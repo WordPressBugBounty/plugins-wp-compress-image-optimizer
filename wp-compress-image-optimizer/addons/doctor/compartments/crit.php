@@ -153,6 +153,8 @@ if (!class_exists('wps_ic_doctor_crit')) {
             } elseif ($holdUntil > $now) {
                 $first = is_array($holds) && $holds ? $holds[0] : [];
                 $verdict = self::verdict('warn', 'held', sprintf('the service holds automatic dispatches (%s, %s) until %s', $first['scope'] ?? '?', $first['type'] ?? '?', $holdUntil === PHP_INT_MAX ? 'the plugin version changes' : self::at($holdUntil)));
+            } elseif (function_exists('wpc_folder_state') && defined('WPS_IC_CRITICAL') && wpc_folder_state(WPS_IC_CRITICAL) !== 'writable') {
+                $verdict = self::verdict('fail', 'folder-not-writable', 'the plugin cannot write ' . self::relative(WPS_IC_CRITICAL) . ' (' . (wpc_folder_state(WPS_IC_CRITICAL) === 'missing' ? 'missing' : 'not writable') . '): critical CSS cannot be stored for any page');
             } elseif ($parkUntil > $now) {
                 $verdict = self::verdict('fail', 'parked', sprintf('parked after %d generations that never landed, until %s', function_exists('wpc_gen_landless_count') ? wpc_gen_landless_count($landless, $now) : 0, self::at($parkUntil)));
             } elseif ($newestPending > 0 && $newestPending >= $landedAt) {

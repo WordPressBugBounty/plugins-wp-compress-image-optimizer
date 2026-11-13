@@ -2121,8 +2121,7 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
         var msMonth = Math.max(0, (sv.ms_month || 0) + (sv.ms_today || 0));
         var msTotal = Math.max(0, (sv.ms_total || 0) + (sv.ms_today || 0));
         var msYear  = Math.max(0, (sv.ms_year || 0) + (sv.ms_today || 0));
-        var rate    = Math.max(0, sv.rate_ms_per_s || 0);
-        if (msTotal <= 0 && rate <= 0) { return; }
+        if (msTotal <= 0) { return; }
         boxEl.style.display = '';
         var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         function fmt(ms) {
@@ -2140,18 +2139,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             clockEl.textContent = fmt(msMonth);
             subEl.textContent = cfg.i18nMonth + '  ·  ' + fmt(msYear) + ' ' + cfg.i18nYear + '  ·  ' + fmt(msTotal) + ' ' + cfg.i18nTotal;
         }
-        var last = Date.now();
-        var tick = function () {
-            var now = Date.now();
-            var add = rate * (now - last) / 1000;
-            last = now;
-            if (!document.hidden) {
-                msMonth += add; msTotal += add; msYear += add;
-                paint();
-            }
-            setTimeout(tick, 200);
-        };
-        setTimeout(tick, 200);
         paint();
         // live tail: real beacons landing in today's day-file while the tab is open
         if (!cfg.n || typeof ajaxurl === 'undefined' || !window.fetch) { return; }

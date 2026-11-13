@@ -193,9 +193,6 @@ class wps_ic_image_variants
                 $compressing_status = (is_array($compressing) && !empty($compressing['status'])) ? (string) $compressing['status'] : '';
                 if ($compressing_status !== 'optimizing' && $compressing_status !== 'queueing') {
                     self::mark_compressed($id, $src);
-                    if ($compressing_status !== 'compressed') {
-                        update_post_meta($id, 'ic_compressing', ['status' => 'compressed']);
-                    }
                 }
             }
         }
@@ -244,13 +241,13 @@ class wps_ic_image_variants
         delete_transient('wpc_forget_done14_' . (int) $id);
     }
 
-    /** The AVIF and WebP files beside this attachment's own files, as absolute paths; never its own files. */
+    /** The AVIF, WebP and (for a source that is not a JPEG) JPEG files its variant record lists beside this attachment's own files, as absolute paths; never its own files and never a file of another attachment's upload. */
     public static function twin_files($id)
     {
-        return self::twins_on_disk($id, true);
+        return self::twins_on_disk($id, true, true);
     }
 
-    private static function twins_on_disk($id, $ask_uploads)
+    private static function twins_on_disk($id, $ask_uploads, $with_jpeg)
     {
         $id = (int) $id;
         $attached = $id > 0 ? (string) get_attached_file($id) : '';
@@ -292,6 +289,9 @@ class wps_ic_image_variants
                 $exts[] = $ext;
             }
         }
+        if ($with_jpeg && $mime !== 'image/jpeg') {
+            $exts[] = 'jpg';
+        }
         $alt = implode('|', array_map(function ($base) {
             return preg_quote((string) $base, '/');
         }, array_keys($bases)));
@@ -308,6 +308,20 @@ class wps_ic_image_variants
                     if (preg_match('/^(?:' . $alt . ')(?:-scaled)?(?:-\d+x\d+|-\d+w)?\.' . $ext . '$/i', basename((string) $file))) {
                         $found[(string) $file] = true;
                     }
+                }
+            }
+        }
+        if ($with_jpeg && $mime !== 'image/jpeg' && !empty($found)) {
+            $recorded = [];
+            foreach (self::get($id) as $entry) {
+                $url = is_array($entry) && !empty($entry['url']) ? basename((string) preg_replace('/\?.*$/', '', (string) $entry['url'])) : '';
+                if ($url !== '') {
+                    $recorded[strtolower($url)] = true;
+                }
+            }
+            foreach (array_keys($found) as $file) {
+                if (strtolower((string) pathinfo($file, PATHINFO_EXTENSION)) === 'jpg' && !isset($recorded[strtolower(basename((string) $file))])) {
+                    unset($found[$file]);
                 }
             }
         }
@@ -515,7 +529,7 @@ class wps_ic_image_variants
     {
         $id = (int) $id;
         $attached = $id > 0 ? (string) get_attached_file($id) : '';
-        $twins = $attached === '' ? [] : self::twins_on_disk($id, false);
+        $twins = $attached === '' ? [] : self::twins_on_disk($id, false, false);
         if (empty($twins) || !function_exists('wp_get_upload_dir') || !function_exists('wpc_v2_variant_identity_sweep_referenced')) {
             return [];
         }
@@ -603,7 +617,7 @@ class wps_ic_image_variants
     }
 
     /** Promote the image to compressed: the status every library count and the render lanes read. */
-    public static function mark_compressed($id, $src)
+    public static function mark_compressed($id, $src, $settle_compressing = true)
     {
         $id = (int) $id;
         if (self::landing_refused($id)) {
@@ -611,6 +625,13 @@ class wps_ic_image_variants
             return;
         }
         update_post_meta($id, 'ic_status', 'compressed');
+        $compressing = get_post_meta($id, 'ic_compressing', true);
+        $compressing_status = (is_array($compressing) && !empty($compressing['status'])) ? (string) $compressing['status'] : '';
+        if ($settle_compressing && $compressing_status !== 'optimizing' && $compressing_status !== 'queueing' && $compressing_status !== 'compressed') {
+            $settled = is_array($compressing) ? $compressing : [];
+            $settled['status'] = 'compressed';
+            update_post_meta($id, 'ic_compressing', $settled);
+        }
         delete_post_meta($id, 'wpc_reopt_intent');
         // The path-A optimized-ids cache names which images get the origin <picture> upgrade;
         // refresh it so the next render sees this one instead of waiting out its 300 s TTL.

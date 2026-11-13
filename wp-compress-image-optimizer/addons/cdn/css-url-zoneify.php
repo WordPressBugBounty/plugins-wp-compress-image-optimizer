@@ -48,6 +48,9 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
                 return $css;
             }
             $exts = array_map('strtolower', (array) ($o['exts'] ?? ['png', 'jpg', 'jpeg', 'webp', 'avif']));
+            if (function_exists('wpc_image_extra_extensions')) {
+                $exts = array_values(array_unique(array_merge($exts, wpc_image_extra_extensions())));
+            }
             // Never fonts, svg or gif, whatever the caller passes.
             $exts = array_values(array_diff($exts, ['woff2', 'woff', 'ttf', 'otf', 'eot', 'svg', 'gif']));
             if ($exts === []) {
@@ -114,6 +117,9 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
         {
             if (!is_string($css) || stripos($css, 'url(') === false) {
                 return false;
+            }
+            if (function_exists('wpc_image_extra_extensions')) {
+                $exts = array_values(array_unique(array_merge($exts, wpc_image_extra_extensions())));
             }
             $alt = implode('|', array_map(function ($e) { return preg_quote((string) $e, '#'); }, $exts));
             return $alt !== '' && (bool) preg_match('#url\(\s*["\']?[^"\')]*\.(?:' . $alt . ')(?:[?\#][^"\')]*)?["\']?\s*\)#i', $css);

@@ -787,7 +787,7 @@ jQuery(document).ready(function ($) {
             }
             else {
                 // Error
-                alert('Your token is invalid!');
+                alert((response.data && typeof response.data.text === 'string' && response.data.text !== '') ? response.data.text.substring(0, 300) : 'Your token is invalid!');
             }
         });
 
@@ -825,7 +825,7 @@ jQuery(document).ready(function ($) {
             }
             else {
                 // Error
-                alert('Your token is invalid!');
+                alert((response.data && typeof response.data.text === 'string' && response.data.text !== '') ? response.data.text.substring(0, 300) : 'Your token is invalid!');
             }
         });
 

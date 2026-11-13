@@ -458,21 +458,16 @@ class wps_ic_cache
      * recent-posts lists keep the rules they have). Per address: the page store's folder with the
      * cookie and signed-in variants and the stale copies, the pre-load warm-up's copies, the static
      * mirror, Varnish, Cloudflare by URL and the third-party page caches that purge by URL
-     * (wps_ic_cache_integrations::purgeUrlHtml). The edge purge is let through whatever request asks:
-     * the coalescing window and the gate for a request that is another plugin's ajax action are for
-     * the purges of a page that is still public.
+     * (wps_ic_cache_integrations::purgeUrlHtml). The removal is our event, so it runs first-party
+     * (wpc_purge_first_party): the request gate and the coalescing window do not apply.
      */
     public static function purgeUnpublished(array $urls, $why, $postId = 0)
     {
         if (!class_exists('wps_ic_cache_integrations') || !class_exists('wps_ic_url_key')) {
             return [];
         }
-        $coalesce = function () { return 0; };
-        $allow = '__return_true';
-        add_filter('wpc_cf_purge_coalesce_s', $coalesce, PHP_INT_MAX);
-        add_filter('wpc_purge_allow_foreign_ajax', $allow, PHP_INT_MAX);
-        $purged = [];
-        try {
+        $purge = function () use ($urls) {
+            $purged = [];
             foreach (array_values(array_unique($urls)) as $url) {
                 $clean = wps_ic_url_key::sanitizeSameHostUrl((string) $url);
                 if ($clean === '') {
@@ -490,10 +485,9 @@ class wps_ic_cache
                     wps_cacheHtml::removeDirectory(WP_CONTENT_DIR . '/cache/wp-preload/' . $key);
                 }
             }
-        } finally {
-            remove_filter('wpc_cf_purge_coalesce_s', $coalesce, PHP_INT_MAX);
-            remove_filter('wpc_purge_allow_foreign_ajax', $allow, PHP_INT_MAX);
-        }
+            return $purged;
+        };
+        $purged = function_exists('wpc_purge_first_party') ? wpc_purge_first_party($purge) : $purge();
         if ($purged !== [] && function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('post-unpublished', '', '', ['post' => (int) $postId, 'why' => (string) $why, 'urls' => count($purged), 'keys' => array_slice(array_keys($purged), 0, 12)]);
         }
@@ -897,7 +891,7 @@ class wps_ic_cache
             if (function_exists('apply_filters') && !apply_filters('wpc_save_purge_defer', true)) {
                 $cacheHtml->removeCacheFiles('all');
                 self::invalidateCriticalOnSave('all', 'template-save');
-                self::purgeEdgeHtmlUrls([home_url('/')]);
+                self::purgeEdgeAfterSave([], true);
                 return;
             }
             self::wpc_queue_save_purge(0);
@@ -917,7 +911,7 @@ class wps_ic_cache
     }
 
 
-    public static function purgeEdgeHtmlUrls($urls, $inline = false)
+    public static function purgeEdgeHtmlUrls($urls, $inline = false, $bypassCoalesce = false)
     {
         if (empty($urls) || !is_array($urls)) {
             return;
@@ -947,21 +941,24 @@ class wps_ic_cache
         // landing purges: measured on wpcompress.com, 48.8% of same-URL purges arrive within 10
         // SECONDS of the previous one and 54.8% within 60s (median gap 14s). The second purge
         // inside that window evicts nothing the first did not.
-        $coalesce_window = (int) apply_filters('wpc_cf_purge_coalesce_s', 60);
-        if ($coalesce_window > 0 && function_exists('get_transient')) {
+        // A first-party purge (wpc_purge_first_party, defines.php) is never coalesced.
+        $coalesce_window = (function_exists('wpc_purge_is_first_party') && wpc_purge_is_first_party())
+            ? 0 : (int) apply_filters('wpc_cf_purge_coalesce_s', 60);
+        if (!$bypassCoalesce && $coalesce_window > 0 && function_exists('get_transient')) {
             $kept_urls = [];
-            $dropped_count = 0;
+            $dropped_urls = [];
             foreach ($urls as $candidate_url) {
-                $coalesce_key = 'wpc_cfp_' . md5((string) $candidate_url);
-                if (get_transient($coalesce_key)) {
-                    $dropped_count++;
+                if (get_transient('wpc_cfp_' . md5((string) $candidate_url))) {
+                    $dropped_urls[] = $candidate_url;
                     continue;
                 }
-                set_transient($coalesce_key, 1, $coalesce_window);
                 $kept_urls[] = $candidate_url;
             }
-            if ($dropped_count > 0 && function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('cf-purge-coalesced', '', '', ['dropped' => $dropped_count, 'win' => $coalesce_window]);
+            if ($dropped_urls !== []) {
+                self::cfPurgePendingAdd($dropped_urls, 0, $coalesce_window + 5, true);
+                if (function_exists('wpc_cache_first_log')) {
+                    wpc_cache_first_log('cf-purge-coalesced', '', '', ['dropped' => count($dropped_urls), 'win' => $coalesce_window]);
+                }
             }
             if (empty($kept_urls)) {
                 return true;
@@ -972,6 +969,28 @@ class wps_ic_cache
         $cf = get_option(WPS_IC_CF);
         if (empty($cf['token']) || empty($cf['zone'])) {
             return; // Cloudflare not connected → nothing to evict at the edge
+        }
+
+        $claimed = [];
+        $held = [];
+        $owed_before = $urls;
+        if (!$bypassCoalesce && $coalesce_window > 0 && self::cfPurgeKept('off_cf_purge_claim')) {
+            $claim = self::cfPurgeClaim($urls);
+            $claimed = $claim['claimed'];
+            $owed_before = $claim['owed'];
+            $folded = array_values(array_diff($urls, $claimed));
+            if ($folded !== []) {
+                self::cfPurgePendingAdd($folded, 0, $coalesce_window + 5);
+                if (function_exists('wpc_cache_first_log')) {
+                    wpc_cache_first_log('cf-purge-coalesced', '', '', ['dropped' => count($folded), 'win' => $coalesce_window, 'inflight' => 1]);
+                }
+            }
+            if (empty($claimed)) {
+                return true;
+            }
+            $urls = $claimed;
+        } elseif (self::cfPurgeKept('off_cf_purge_claim')) {
+            $held = self::cfPurgeHold($urls);
         }
 
         $send = function () use ($cf, $urls) {
@@ -1034,6 +1053,7 @@ class wps_ic_cache
                     foreach (array_chunk(array_keys($prefixes), 30) as $chunk) { // v7.10.667 CF prefix cap = 30/request
                         $res = $sdk->purgeByPrefixes($cf['zone'], $chunk);
                         if (is_wp_error($res) || empty($res['success'])) {
+                            $ok = false;
                             $prefix_error = is_wp_error($res) ? $res->get_error_message()
                                 : (is_array($res) && !empty($res['errors'][0]['message']) ? $res['errors'][0]['message'] : 'unknown');
                             $plog   = get_option('wpc_purge_debug_log', []);
@@ -1077,7 +1097,10 @@ class wps_ic_cache
                             $host_set[$root_host] = 1;
                             $host_set[(strpos($root_host, 'www.') === 0) ? substr($root_host, 4) : ('www.' . $root_host)] = 1;
                         }
-                        $sdk->purgeByHosts($cf['zone'], array_keys($host_set));
+                        $hostRes = $sdk->purgeByHosts($cf['zone'], array_keys($host_set));
+                        if (is_wp_error($hostRes) || empty($hostRes['success'])) {
+                            $ok = false;
+                        }
                     }
                 }
                 if ($tag_reset !== '') {
@@ -1095,15 +1118,354 @@ class wps_ic_cache
             }
         };
 
+        $settle = function () use ($send, $urls, $coalesce_window, $claimed, $owed_before, $held) {
+            $sent = $send();
+            self::cfPurgeSettle($urls, $sent, $coalesce_window, $claimed, $owed_before, $held);
+            return $sent;
+        };
+
         if ($inline) {
-            return $send();
+            return $settle();
         }
-        register_shutdown_function(function () use ($send) {
+        register_shutdown_function(function () use ($settle) {
             if ((function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) {
                 wpc_finish_request();
             }
-            $send();
+            $settle();
         });
+    }
+
+    const CF_PURGE_PENDING = 'wpc_cf_purge_pending';
+    const CF_PURGE_PENDING_EVENT = 'wpc_cf_purge_pending';
+    const CF_PURGE_PENDING_TRIES = 3;
+    const CF_PURGE_PENDING_CAP = 200;
+    const CF_PURGE_INFLIGHT = 'wpc_cf_purge_inflight';
+    const CF_PURGE_GAVE_UP = 'wpc_cf_purge_gave_up';
+    const CF_PURGE_GAVE_UP_CAP = 50;
+    const CF_PURGE_LOCK = 'cf_purge_state';
+    const CF_PURGE_CLAIM_TTL = 120;
+    const CF_PURGE_NOTICE = 'cf_purge_gave_up';
+
+    private static function cfPurgeKept($cohort)
+    {
+        return !function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort((string) $cohort) !== 1;
+    }
+
+    private static function cfPurgeLocked(callable $work)
+    {
+        $locked = self::cfPurgeKept('off_cf_owed_lock') && function_exists('wpc_worker_lock') && function_exists('wpc_worker_unlock')
+            && wpc_worker_lock(self::CF_PURGE_LOCK, 200);
+        if ($locked) { self::cfPurgeFresh(); }
+        try {
+            return $work();
+        } finally {
+            if ($locked) { wpc_worker_unlock(self::CF_PURGE_LOCK); }
+        }
+    }
+
+    private static function cfPurgeFresh()
+    {
+        if (!function_exists('wp_cache_delete')) { return; }
+        $names = [self::CF_PURGE_PENDING, self::CF_PURGE_INFLIGHT];
+        foreach ($names as $name) { wp_cache_delete($name, 'options'); }
+        if (!function_exists('wp_cache_get') || !function_exists('wp_cache_set')) { return; }
+        $missing = wp_cache_get('notoptions', 'options');
+        if (!is_array($missing)) { return; }
+        $held = false;
+        foreach ($names as $name) {
+            if (isset($missing[$name])) { unset($missing[$name]); $held = true; }
+        }
+        if ($held) { wp_cache_set('notoptions', $missing, 'options'); }
+    }
+
+    private static function cfPurgeOwed()
+    {
+        $pending = get_option(self::CF_PURGE_PENDING, []);
+        return is_array($pending) ? $pending : [];
+    }
+
+    private static function cfPurgeOwedFold(array $pending, array $tries)
+    {
+        foreach ($tries as $url => $count) {
+            $url = (string) $url;
+            if ($url === '') { continue; }
+            $pending[$url] = max((int) $count, (int) ($pending[$url] ?? 0));
+        }
+        if (count($pending) > self::CF_PURGE_PENDING_CAP) {
+            $pending = array_slice($pending, -self::CF_PURGE_PENDING_CAP, null, true);
+        }
+        return $pending;
+    }
+
+    private static function cfPurgeSchedule($delay)
+    {
+        if (function_exists('wp_next_scheduled') && function_exists('wp_schedule_single_event') && !wp_next_scheduled(self::CF_PURGE_PENDING_EVENT)) {
+            wp_schedule_single_event(time() + max(5, (int) $delay), self::CF_PURGE_PENDING_EVENT);
+        }
+    }
+
+    private static function cfPurgeClaim(array $urls)
+    {
+        $claimed = [];
+        $owed = [];
+        self::cfPurgeLocked(function () use ($urls, &$claimed, &$owed) {
+            $map = self::cfPurgeInflightLive();
+            $now = time();
+            $marked = false;
+            foreach ($urls as $url) {
+                $key = md5((string) $url);
+                if (isset($map[$key])) {
+                    $map['d' . $key] = $now;
+                    $marked = true;
+                    continue;
+                }
+                $map[$key] = $now;
+                $claimed[] = $url;
+            }
+            if ($claimed !== [] || $marked) {
+                update_option(self::CF_PURGE_INFLIGHT, $map, false);
+            }
+            if ($claimed !== []) {
+                $pending = self::cfPurgeOwed();
+                foreach ($claimed as $url) {
+                    if (isset($pending[(string) $url])) { $owed[] = $url; }
+                }
+            }
+        });
+        return ['claimed' => $claimed, 'owed' => $owed];
+    }
+
+    private static function cfPurgeInflightLive()
+    {
+        $map = get_option(self::CF_PURGE_INFLIGHT, []);
+        $map = is_array($map) ? $map : [];
+        $now = time();
+        foreach ($map as $key => $at) {
+            if ((int) $at < $now - self::CF_PURGE_CLAIM_TTL) { unset($map[$key]); }
+        }
+        return $map;
+    }
+
+    private static function cfPurgeHolders(array $map)
+    {
+        $holders = [];
+        foreach ($map as $key => $at) {
+            $key = (string) $key;
+            if (strlen($key) === 32) { $holders[$key] = true; }
+            elseif (strlen($key) > 33 && $key[0] === 'b' && $key[33] === '-') { $holders[substr($key, 1, 32)] = true; }
+        }
+        return $holders;
+    }
+
+    private static function cfPurgeHold(array $urls)
+    {
+        $held = [];
+        $token = substr(md5(uniqid('', true)), 0, 8);
+        self::cfPurgeLocked(function () use ($urls, $token, &$held) {
+            $map = self::cfPurgeInflightLive();
+            $now = time();
+            foreach ($urls as $url) {
+                $key = 'b' . md5((string) $url) . '-' . $token;
+                $map[$key] = $now;
+                $held[] = $key;
+            }
+            if ($held !== []) { update_option(self::CF_PURGE_INFLIGHT, $map, false); }
+        });
+        return $held;
+    }
+
+    private static function cfPurgeMarkHeld(array $urls)
+    {
+        $map = self::cfPurgeInflightLive();
+        $holders = self::cfPurgeHolders($map);
+        $now = time();
+        $marked = false;
+        foreach ($urls as $url) {
+            $key = md5((string) $url);
+            if (isset($holders[$key])) { $map['d' . $key] = $now; $marked = true; }
+        }
+        if ($marked) { update_option(self::CF_PURGE_INFLIGHT, $map, false); }
+    }
+
+    private static function cfPurgeUnclaim(array $urls, array $held = [])
+    {
+        $map = get_option(self::CF_PURGE_INFLIGHT, []);
+        if (!is_array($map)) { return; }
+        $changed = false;
+        $keys = [];
+        foreach ($urls as $url) {
+            $key = md5((string) $url);
+            $keys[$key] = true;
+            if (isset($map[$key])) { unset($map[$key]); $changed = true; }
+        }
+        foreach ($held as $heldKey) {
+            $keys[substr((string) $heldKey, 1, 32)] = true;
+            if (isset($map[$heldKey])) { unset($map[$heldKey]); $changed = true; }
+        }
+        $holders = self::cfPurgeHolders($map);
+        foreach (array_keys($keys) as $key) {
+            if (!isset($holders[$key]) && isset($map['d' . $key])) { unset($map['d' . $key]); $changed = true; }
+        }
+        if (!$changed) { return; }
+        if ($map === []) { delete_option(self::CF_PURGE_INFLIGHT); } else { update_option(self::CF_PURGE_INFLIGHT, $map, false); }
+    }
+
+    private static function cfPurgePendingAdd(array $urls, $tries, $delay, $mark = false)
+    {
+        $add = [];
+        foreach ($urls as $url) { $add[(string) $url] = (int) $tries; }
+        self::cfPurgeLocked(function () use ($add, $mark) {
+            if ($mark && self::cfPurgeKept('off_cf_purge_claim')) { self::cfPurgeMarkHeld(array_keys($add)); }
+            update_option(self::CF_PURGE_PENDING, self::cfPurgeOwedFold(self::cfPurgeOwed(), $add), false);
+        });
+        self::cfPurgeSchedule($delay);
+    }
+
+    private static function cfPurgeSettle(array $urls, $sent, $window, array $claimed = [], $owedBefore = null, array $held = [])
+    {
+        $owedBefore = is_array($owedBefore) ? $owedBefore : $urls;
+        $dropped = 0;
+        $retry = false;
+        self::cfPurgeLocked(function () use ($urls, $sent, $claimed, $held, $owedBefore, &$dropped, &$retry) {
+            $pending = self::cfPurgeOwed();
+            $changed = false;
+            if ($sent === true) {
+                $newer = get_option(self::CF_PURGE_INFLIGHT, []);
+                $newer = is_array($newer) ? $newer : [];
+                foreach ($owedBefore as $url) {
+                    if (isset($newer['d' . md5((string) $url)])) { continue; }
+                    if (isset($pending[(string) $url])) { unset($pending[(string) $url]); $changed = true; }
+                }
+            } elseif ($sent === false) {
+                $again = [];
+                foreach ($urls as $url) {
+                    $tries = (int) ($pending[(string) $url] ?? 0) + 1;
+                    if ($tries < self::CF_PURGE_PENDING_TRIES) {
+                        $again[(string) $url] = $tries;
+                    } else {
+                        $dropped++;
+                        unset($pending[(string) $url]);
+                        $changed = true;
+                    }
+                }
+                if ($again !== []) {
+                    $pending = self::cfPurgeOwedFold($pending, $again);
+                    $changed = true;
+                    $retry = true;
+                }
+            }
+            if ($changed) { update_option(self::CF_PURGE_PENDING, $pending, false); }
+            if ($claimed !== [] || $held !== []) { self::cfPurgeUnclaim($claimed, $held); }
+        });
+        if ($sent === true) {
+            foreach ($urls as $url) {
+                if ($window > 0) { set_transient('wpc_cfp_' . md5((string) $url), 1, $window); }
+            }
+            self::cfPurgeGaveUpClear($urls);
+            return;
+        }
+        if ($sent !== false) {
+            return;
+        }
+        if ($dropped > 0) {
+            if (function_exists('wpc_cache_first_log')) { wpc_cache_first_log('cf-purge-gave-up', '', '', ['n' => $dropped]); }
+            self::cfPurgeGaveUpRaise($urls, $dropped);
+        }
+        if ($retry) {
+            self::cfPurgeSchedule(120);
+        }
+    }
+
+    private static function cfPurgeGaveUpRaise(array $urls, $count)
+    {
+        if (!self::cfPurgeKept('off_cf_owed_lock') || !function_exists('wpc_set_state_notice')) {
+            return;
+        }
+        $held = get_option(self::CF_PURGE_GAVE_UP, []);
+        $keys = (is_array($held) && isset($held['keys']) && is_array($held['keys'])) ? $held['keys'] : [];
+        foreach ($urls as $url) { $keys[md5((string) $url)] = 1; }
+        $keys = array_slice($keys, -self::CF_PURGE_GAVE_UP_CAP, null, true);
+        update_option(self::CF_PURGE_GAVE_UP, ['at' => time(), 'n' => (int) $count, 'keys' => $keys], true);
+        wpc_set_state_notice(self::CF_PURGE_NOTICE, 'warning', __('Some pages could not be cleared from the Cloudflare cache after three attempts, so visitors may still see an older copy of them. Use Purge Cache, or save the page again, to clear them.', 'wp-compress-image-optimizer'), '', '', '');
+    }
+
+    private static function cfPurgeGaveUpClear($urls)
+    {
+        $held = get_option(self::CF_PURGE_GAVE_UP, false);
+        if (!is_array($held)) {
+            return;
+        }
+        $keys = (is_array($urls) && isset($held['keys']) && is_array($held['keys'])) ? $held['keys'] : [];
+        if (is_array($urls)) {
+            foreach ($urls as $url) { unset($keys[md5((string) $url)]); }
+        }
+        if ($keys !== []) {
+            update_option(self::CF_PURGE_GAVE_UP, ['at' => (int) ($held['at'] ?? 0), 'n' => (int) ($held['n'] ?? 0), 'keys' => $keys], true);
+            return;
+        }
+        delete_option(self::CF_PURGE_GAVE_UP);
+        if (function_exists('wpc_clear_state_notice')) { wpc_clear_state_notice(self::CF_PURGE_NOTICE); }
+    }
+
+    public static function cfPurgeForget()
+    {
+        self::cfPurgeLocked(function () {
+            delete_option(self::CF_PURGE_PENDING);
+            delete_option(self::CF_PURGE_INFLIGHT);
+        });
+        if (function_exists('wp_clear_scheduled_hook')) {
+            wp_clear_scheduled_hook(self::CF_PURGE_PENDING_EVENT);
+        }
+        self::cfPurgeGaveUpClear(null);
+    }
+
+    /** The trailing purge: everything owed goes out in one call, past the coalesce window, counted as an attempt when it fails. */
+    public static function cfPurgePendingRun()
+    {
+        $cf = get_option(WPS_IC_CF);
+        $urls = [];
+        $busy = false;
+        $stop = false;
+        $gone = false;
+        self::cfPurgeLocked(function () use ($cf, &$urls, &$busy, &$stop, &$gone) {
+            $pending = self::cfPurgeOwed();
+            if ($pending === []) { $stop = true; return; }
+            if (!is_array($cf) || empty($cf['token']) || empty($cf['zone'])) {
+                delete_option(self::CF_PURGE_PENDING);
+                $stop = true;
+                $gone = true;
+                return;
+            }
+            if (self::cfPurgeKept('off_cf_owed_lock')) {
+                $map = get_option(self::CF_PURGE_INFLIGHT, []);
+                $map = is_array($map) ? $map : [];
+                if (isset($map['run']) && (int) $map['run'] >= time() - self::CF_PURGE_CLAIM_TTL) { $busy = true; return; }
+                $map['run'] = time();
+                update_option(self::CF_PURGE_INFLIGHT, $map, false);
+            }
+            $urls = array_keys($pending);
+        });
+        if ($gone) {
+            self::cfPurgeForget();
+        }
+        if ($stop) {
+            return null;
+        }
+        if ($busy) {
+            self::cfPurgeSchedule(60);
+            return null;
+        }
+        $sent = self::purgeEdgeHtmlUrls($urls, true, true);
+        if (self::cfPurgeKept('off_cf_owed_lock')) {
+            self::cfPurgeLocked(function () {
+                $map = get_option(self::CF_PURGE_INFLIGHT, []);
+                if (is_array($map) && isset($map['run'])) {
+                    unset($map['run']);
+                    if ($map === []) { delete_option(self::CF_PURGE_INFLIGHT); } else { update_option(self::CF_PURGE_INFLIGHT, $map, false); }
+                }
+            });
+        }
+        return $sent;
     }
 
 
@@ -1243,6 +1605,7 @@ class wps_ic_cache
                         $method .= '+hosts';
                     } else {
                         $method .= '+hosts-FAIL';
+                        $ok = false;
                     }
                 }
                 $backstop = '';
@@ -1264,7 +1627,11 @@ class wps_ic_cache
                 // A successful edge purge IS the crown proof: long edge TTL is safe exactly
                 // because purge-on-land works — stamp the verification from the live receipt.
                 if ($ok) {
-                    update_option('wpc_cf_purge_verified', ['t' => time(), 'm' => $method], false);
+                    self::cfPurgeGaveUpClear(null);
+                    $crown = get_option('wpc_cf_purge_verified');
+                    if (!is_array($crown) || !isset($crown['method']) || ($crown['via'] ?? '') === 'purge') {
+                        update_option('wpc_cf_purge_verified', ['t' => time(), 'm' => $method, 'method' => $method, 'via' => 'purge'], false);
+                    }
                 }
                 return $ok ? ($method . ($reset !== '' ? '+' . $reset : '')) : false;
             } catch (\Throwable $e) {
@@ -1667,7 +2034,7 @@ class wps_ic_cache
             self::invalidateCriticalOnSave((string) get_permalink($post_id), 'post-save');
             $permalink = get_permalink($post_id);
             if (!empty($permalink)) {
-                self::purgeEdgeHtmlUrls([$permalink]);
+                self::purgeEdgeAfterSave([$permalink], false);
             }
             return;
         }
@@ -1746,9 +2113,30 @@ class wps_ic_cache
         }
         self::removeHtmlCacheFiles('all');
         self::invalidateCriticalOnSave('all', 'template-save');
+        self::purgeEdgeAfterSave([], true);
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('template-save-purge-all-trailing', '', '', []);
         }
+    }
+
+    /**
+     * The edge half of a content save, the one place a save reaches Cloudflare. A save is our
+     * event whatever request carries it, so it runs first-party (wpc_purge_first_party): the
+     * request gate refused Elementor's `elementor_ajax` and Quick Edit's `inline-save`, and the
+     * edge kept the old page for a day (ticket 12341). A template (header, footer, any Elementor
+     * library item) is on every page, so its save purges all edge HTML; it used to purge the
+     * homepage alone and every interior page kept the old header at the edge.
+     */
+    private static function purgeEdgeAfterSave(array $urls, $template_saved)
+    {
+        $purge = function () use ($urls, $template_saved) {
+            if ($template_saved) {
+                return self::cfPurgeAllHtml();
+            }
+            $urls = array_values(array_unique(array_filter(array_map('strval', $urls))));
+            return $urls === [] ? null : self::purgeEdgeHtmlUrls($urls);
+        };
+        return function_exists('wpc_purge_first_party') ? wpc_purge_first_party($purge) : $purge();
     }
 
     public static function wpc_queue_save_purge($post_id)
@@ -1802,11 +2190,12 @@ class wps_ic_cache
             @set_time_limit(60);
         }
         $purged_urls = [];
+        $template_saved = false;
         foreach ($post_ids as $post_id) {
             if ($post_id === 0) {
                 self::removeHtmlCacheFiles('all');
                 self::invalidateCriticalOnSave('all', 'template-save');
-                $purged_urls[] = home_url('/');
+                $template_saved = true;
                 continue;
             }
             self::removeHtmlCacheFiles($post_id);
@@ -1816,9 +2205,7 @@ class wps_ic_cache
                 $purged_urls[] = $permalink;
             }
         }
-        if (!empty($purged_urls)) {
-            self::purgeEdgeHtmlUrls(array_values(array_unique($purged_urls)));
-        }
+        self::purgeEdgeAfterSave($purged_urls, $template_saved);
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('save-purge-deferred', '', '', ['n' => count($post_ids)]);
         }

@@ -8,12 +8,14 @@
     $images_charts = '';
     $date_format = 'm/d/Y';
 
-    function format_KB($value)
-    {
-        $value = $value / 1000;
-        $value = $value / 1000;
+    if (!function_exists('wpc_format_kb')) {
+        function wpc_format_kb($value)
+        {
+            $value = $value / 1000;
+            $value = $value / 1000;
 
-        return round($value, 2);
+            return round($value, 2);
+        }
     }
 
     $labels_dates = [];
@@ -135,12 +137,12 @@
     if ($labels) {
         foreach ($labels as $date => $data) {
             $labels_js .= '"' . date($date_format, strtotime($data['date'])) . '",';
-            $in_traffic .= format_KB($data['total_input'] - $data['total_output']) . ',';
-            $out_traffic .= format_KB($data['total_output']) . ',';
-            $in_traffic_sum .= format_KB($data['total_input']) . ',';
+            $in_traffic .= wpc_format_kb($data['total_input'] - $data['total_output']) . ',';
+            $out_traffic .= wpc_format_kb($data['total_output']) . ',';
+            $in_traffic_sum .= wpc_format_kb($data['total_input']) . ',';
 
-            $kbIN = format_KB($data['total_input']);
-            $kbOUT = format_KB($data['total_output']);
+            $kbIN = wpc_format_kb($data['total_input']);
+            $kbOUT = wpc_format_kb($data['total_output']);
 
             if ($kbIN > $kbOUT) {
                 if ($biggestY < $kbIN) {
@@ -210,8 +212,10 @@
     $data_total   = [];
     $traffic_sum_array = [];
 
-    function format_KB_clean($value) {
-        return round($value / 1000000, 2);
+    if (!function_exists('wpc_format_kb_clean')) {
+        function wpc_format_kb_clean($value) {
+            return round($value / 1000000, 2);
+        }
     }
 
     if ($stats) {
@@ -223,10 +227,10 @@
             $input  = max(0, $value->original);
             $output = max(0, $value->compressed);
 
-            $data_bottom[] = format_KB_clean($output);
-            $data_top[]    = format_KB_clean($input - $output);
-            $data_total[]  = format_KB_clean($input);
-            $traffic_sum_array[] = format_KB_clean($input);
+            $data_bottom[] = wpc_format_kb_clean($output);
+            $data_top[]    = wpc_format_kb_clean($input - $output);
+            $data_total[]  = wpc_format_kb_clean($input);
+            $traffic_sum_array[] = wpc_format_kb_clean($input);
         }
     }
     ?>

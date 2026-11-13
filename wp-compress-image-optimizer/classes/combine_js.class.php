@@ -19,6 +19,7 @@ class wps_ic_combine_js
     public $zone_name;
     public $hmwpReplace;
     public $hmwp_rewrite;
+    private $hmwp_prefixes = null;
     public $current_file;
     public $no_content_excludes;
     public $file_count;
@@ -61,6 +62,15 @@ class wps_ic_combine_js
             $hmwp_controller = new HMWP_Classes_ObjController();
             $this->hmwp_rewrite = $hmwp_controller::getClass('HMWP_Models_Rewrite');
         }
+    }
+
+    private function hmwp_table()
+    {
+        $table = (is_object($this->hmwp_rewrite) && isset($this->hmwp_rewrite->_replace)) ? $this->hmwp_rewrite->_replace : null;
+        if (!is_array($table) || empty($table['from']) || empty($table['to']) || !is_array($table['from']) || !is_array($table['to'])) {
+            return ['from' => [], 'to' => []];
+        }
+        return ['from' => $table['from'], 'to' => $table['to']];
     }
 
     public function combine_exists()
@@ -338,9 +348,13 @@ class wps_ic_combine_js
         }
 
         if ($this->hmwpReplace) {
+            $table = $this->hmwp_table();
 
-            foreach ($this->hmwp_rewrite->_replace['from'] as $key => $value) {
-                $replace = $this->hmwp_rewrite->_replace['to'][$key];
+            foreach ($table['from'] as $key => $value) {
+                if (!isset($table['to'][$key])) {
+                    continue;
+                }
+                $replace = $table['to'][$key];
                 $header_links = str_replace($value, $replace, $header_links);
                 $footer_links = str_replace($value, $replace, $footer_links);
             }
@@ -409,10 +423,16 @@ class wps_ic_combine_js
     public function getLocalContent($url)
     {
 
+        $tableBuilt = false;
         if ($this->hmwpReplace) {
+            $table = $this->hmwp_table();
+            $tableBuilt = $table['to'] !== [];
 
-            foreach ($this->hmwp_rewrite->_replace['to'] as $key => $value) {
-                $replace = $this->hmwp_rewrite->_replace['from'][$key];
+            foreach ($table['to'] as $key => $value) {
+                if (!isset($table['from'][$key])) {
+                    continue;
+                }
+                $replace = $table['from'][$key];
                 $url = str_replace($value, $replace, $url);
             }
         }
@@ -441,6 +461,12 @@ class wps_ic_combine_js
             $path = ltrim($url, '/');
         }
 
+        if ($this->hmwpReplace && !$tableBuilt && apply_filters('wpc_corpus_hmwp_map', true)) {
+            if ($this->hmwp_prefixes === null) {
+                $this->hmwp_prefixes = wpc_hmwp_prefixes();
+            }
+            $path = ltrim(wpc_hmwp_real_path($path, site_url(), $this->hmwp_prefixes), '/');
+        }
 
         $last_abspath = basename(ABSPATH);
         $first_path = explode('/', $path)[0];

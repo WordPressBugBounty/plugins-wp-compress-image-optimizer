@@ -4,7 +4,7 @@
  * Plugin URI: https://www.wpcompress.com
  * Author: WP Compress
  * Author URI: https://www.wpcompress.com
- * Version: 7.30.45
+ * Version: 7.30.70
  * Description: Automatically compress and optimize images to shrink image file size, improve  times and boost SEO ranks - all without lifting a finger after setup.
  * Text Domain: wp-compress-image-optimizer
  * Domain Path: /languages
@@ -12,7 +12,7 @@
 
 
 if (!defined('WPC_PLUGIN_VERSION')) {
-    define('WPC_PLUGIN_VERSION', '7.30.45');
+    define('WPC_PLUGIN_VERSION', '7.30.70');
 }
 
 
@@ -123,25 +123,10 @@ if (function_exists('wpc_warm_request') && wpc_warm_request()) {
     // governor reads a ~1min-lagging average); the +60s cron backstop re-fires what
     // yields here, so a 503 loses nothing.
     if (function_exists('sys_getloadavg')) {
-        $wpc_warm_load = @sys_getloadavg();
+        $wpc_warm_load = wpc_load_average();
         if (is_array($wpc_warm_load) && isset($wpc_warm_load[0])) {
-            $wpc_warm_cpus = 0;
-            $wpc_cpuinfo = @is_readable('/proc/cpuinfo') ? (string) @file_get_contents('/proc/cpuinfo') : '';
-            if ($wpc_cpuinfo !== '' && preg_match_all('/^processor\s*:/m', $wpc_cpuinfo, $wpc_cpuinfo_matches)) {
-                $wpc_warm_cpus = max(1, count($wpc_cpuinfo_matches[0]));
-            } else {
-                $wpc_cgroup_cpu_max = @is_readable('/sys/fs/cgroup/cpu.max') ? trim((string) @file_get_contents('/sys/fs/cgroup/cpu.max')) : '';
-                if ($wpc_cgroup_cpu_max !== '' && preg_match('/^(\d+)\s+(\d+)$/', $wpc_cgroup_cpu_max, $wpc_cgroup_max_parts) && (int) $wpc_cgroup_max_parts[2] > 0) {
-                    $wpc_warm_cpus = max(1, (int) ceil((int) $wpc_cgroup_max_parts[1] / (int) $wpc_cgroup_max_parts[2]));
-                } else {
-                    $wpc_cfs_quota = @is_readable('/sys/fs/cgroup/cpu/cpu.cfs_quota_us') ? (int) trim((string) @file_get_contents('/sys/fs/cgroup/cpu/cpu.cfs_quota_us')) : 0;
-                    $wpc_cfs_period = @is_readable('/sys/fs/cgroup/cpu/cpu.cfs_period_us') ? (int) trim((string) @file_get_contents('/sys/fs/cgroup/cpu/cpu.cfs_period_us')) : 0;
-                    if ($wpc_cfs_quota > 0 && $wpc_cfs_period > 0) {
-                        $wpc_warm_cpus = max(1, (int) ceil($wpc_cfs_quota / $wpc_cfs_period));
-                    }
-                }
-            }
-            if ($wpc_warm_cpus > 0 && (float) $wpc_warm_load[0] > $wpc_warm_cpus * 2.0) {
+            $wpc_warm_cpus = wpc_cpu_capacity();
+            if (!empty($wpc_warm_cpus['known']) && (float) $wpc_warm_load[0] > $wpc_warm_cpus['visible'] * 2.0) {
                 @header('Retry-After: 30');
                 if (function_exists('http_response_code')) { http_response_code(503); }
                 exit;
@@ -256,8 +241,8 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'addons/cache/beacon.php',
             'addons/cache/cacheHtml.php',
             'addons/cache/crit-leg-reopen.php',
-            'addons/cache/html-br-land.php',
             'addons/cache/host-cache-purge.php',
+            'addons/cache/html-br-land.php',
             'addons/cache/link-preset.php',
             'addons/cache/warm.php',
             'addons/cache/wpc-fs.php',
@@ -275,6 +260,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'addons/cf-sdk/cf-sdk.php',
             'addons/criticalCss/criticalCss-v2.php',
             'addons/criticalCss/criticalCss.php',
+            'addons/criticalCss/css-lanes.php',
             'addons/debug/db-health.php',
             'addons/doctor/compartment.php',
             'addons/doctor/compartments/assets.php',
@@ -299,6 +285,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'addons/v2/v2-concurrency.php',
             'addons/v2/v2-config-sync.php',
             'addons/v2/v2-customer-purge.php',
+            'addons/v2/v2-delivery-verify.php',
             'addons/v2/v2-direct-entry.php',
             'addons/v2/v2-fast-404.php',
             'addons/v2/v2-html-cache-purge.php',
@@ -309,6 +296,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'addons/v2/v2-lcp-health.php',
             'addons/v2/v2-lcp-nocache.php',
             'addons/v2/v2-level.php',
+            'addons/v2/v2-local-trigger.php',
             'addons/v2/v2-natural-url-buffer.php',
             'addons/v2/v2-policy.php',
             'addons/v2/v2-pull-manifest.php',
@@ -345,6 +333,9 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'classes/connect.class.php',
             'classes/controller.class.php',
             'classes/crit_corpus.class.php',
+            'classes/delay_v6_flags.php',
+            'classes/delay_v7_atf.php',
+            'classes/delay_v7_flags.php',
             'classes/enqueues.class.php',
             'classes/hero_land.class.php',
             'classes/htaccess.class.php',
@@ -354,6 +345,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'classes/image_sizing.class.php',
             'classes/image_variants.class.php',
             'classes/integrations.class.php',
+            'classes/jquery_dependency.class.php',
             'classes/js_delay.class.php',
             'classes/js_delay_v2.class.php',
             'classes/js_delay_v3.class.php',
@@ -414,6 +406,9 @@ if (!function_exists('wpc_plugin_tree_offer_repair')) {
     /** Filter on site_transient_update_plugins while files are missing: the package wordpress.org listed as up to date becomes an offered update, unless WordPress already offers one or that package is older than this copy. */
     function wpc_plugin_tree_offer_repair($updates)
     {
+        if (!((function_exists('is_admin') && is_admin()) || (function_exists('wp_doing_cron') && wp_doing_cron()) || (defined('WP_CLI') && WP_CLI))) {
+            return $updates;
+        }
         $file = plugin_basename(__FILE__);
         if (!is_object($updates) || !empty($updates->response[$file]->package) || empty($updates->no_update[$file]->package)
             || version_compare((string) ($updates->no_update[$file]->new_version ?? '0'), WPC_PLUGIN_VERSION, '<')) {

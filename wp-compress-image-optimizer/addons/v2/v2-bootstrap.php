@@ -17,6 +17,7 @@ require_once WPC_V2_DIR . '/v2-inbound.php';
 require_once WPC_V2_DIR . '/v2-capabilities.php';
 require_once WPC_V2_DIR . '/v2-level.php';
 require_once WPC_V2_DIR . '/v2-client.php';
+require_once WPC_V2_DIR . '/v2-local-trigger.php';
 require_once WPC_V2_DIR . '/v2-store.php';
 require_once WPC_V2_DIR . '/v2-callback.php';
 require_once WPC_V2_DIR . '/v2-sse.php';
@@ -26,6 +27,7 @@ require_once WPC_V2_DIR . '/v2-fast-404.php';
 require_once WPC_V2_DIR . '/v2-sized-trigger.php';
 require_once WPC_V2_DIR . '/v2-policy.php';
 require_once WPC_V2_DIR . '/v2-sd-activity.php';
+require_once WPC_V2_DIR . '/v2-delivery-verify.php';
 
 // v7.10.654 — SELF-INTEGRITY: never assume our own code is still on disk.
 // Receipt (thepttv, 2026-07-31): a host malware scanner (Imunify-class, realtime/root)

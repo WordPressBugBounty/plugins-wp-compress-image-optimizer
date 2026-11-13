@@ -35,7 +35,138 @@ class wps_ic_fonts
         $mt  = @filemtime(WPS_IC_FONTS_DIR . $rel);
         return $mt ? $url . '?fdv=' . (int) $mt : $url;
     }
-    /** @var string $filename */
+
+    const OWN_PATH_LEAD = '(?<![\w.+:/\\\\@\]=?&-])';
+
+    public static function sameOriginOn()
+    {
+        if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('font_url_same_origin') !== 1) {
+            return false;
+        }
+        if (defined('WPC_FONT_URL_SAME_ORIGIN_OFF') && WPC_FONT_URL_SAME_ORIGIN_OFF) {
+            return false;
+        }
+        return !function_exists('apply_filters') || (bool) apply_filters('wpc_font_url_same_origin', true);
+    }
+
+    public static function cachePath()
+    {
+        if (!defined('WPS_IC_FONTS_URL')) {
+            return '';
+        }
+        $path = (string) parse_url((string) WPS_IC_FONTS_URL, PHP_URL_PATH);
+        return (strlen($path) > 1 && $path[0] === '/' && $path[1] !== '/' && substr($path, -1) === '/') ? $path : '';
+    }
+
+    public static function isCachePath($url)
+    {
+        if (!self::sameOriginOn()) {
+            return false;
+        }
+        $path = self::cachePath();
+        return $path !== '' && strpos((string) $url, $path) === 0;
+    }
+
+    public static function urlPattern($delimiter)
+    {
+        $base = preg_quote((string) WPS_IC_FONTS_URL, $delimiter);
+        if (!self::sameOriginOn()) {
+            return $base;
+        }
+        $path = self::cachePath();
+        if ($path === '' || $path === (string) WPS_IC_FONTS_URL) {
+            return $base;
+        }
+        return '(?:' . $base . '|' . self::OWN_PATH_LEAD . preg_quote($path, $delimiter) . ')';
+    }
+
+    public static function fileOf($url)
+    {
+        $url = (string) $url;
+        if (strpos($url, (string) WPS_IC_FONTS_URL) !== 0 && self::isCachePath($url)) {
+            return (string) WPS_IC_FONTS_DIR . substr($url, strlen(self::cachePath()));
+        }
+        return str_replace((string) WPS_IC_FONTS_URL, (string) WPS_IC_FONTS_DIR, $url);
+    }
+
+    public static function mentions($text, $suffix = '', $caseless = false)
+    {
+        $needle = (string) WPS_IC_FONTS_URL . $suffix;
+        $found = $caseless ? stripos((string) $text, $needle) !== false : strpos((string) $text, $needle) !== false;
+        if ($found || !self::sameOriginOn()) {
+            return $found;
+        }
+        $path = self::cachePath();
+        return $path !== '' && preg_match('~' . self::OWN_PATH_LEAD . preg_quote($path . $suffix, '~') . '~' . ($caseless ? 'i' : ''), (string) $text) === 1;
+    }
+
+    public static function sameOriginDoc($html)
+    {
+        if (!is_string($html) || $html === '' || !self::sameOriginOn() || stripos($html, 'wp-cio-fonts') === false) {
+            return $html;
+        }
+        if (preg_match('/<base\b[^>]*\bhref\s*=/i', $html)) {
+            return $html;
+        }
+        $path = self::cachePath();
+        $hosts = self::ownHostPattern();
+        if ($path === '' || $hosts === '') {
+            return $html;
+        }
+        $lead = self::OWN_PATH_LEAD . '(?i:https?:)?';
+        $out = preg_replace('~' . $lead . '//' . $hosts . '(?=' . preg_quote($path, '~') . ')~', '', $html);
+        if (!is_string($out)) {
+            return $html;
+        }
+        if (strpos($out, '\\/') !== false) {
+            $escaped = preg_replace('~' . $lead . '\\\\/\\\\/' . $hosts . '(?=' . preg_quote(str_replace('/', '\\/', $path), '~') . ')~', '', $out);
+            if (is_string($escaped)) {
+                $out = $escaped;
+            }
+        }
+        return $out;
+    }
+
+    private static function ownHostPattern()
+    {
+        $hosts = [];
+        $ports = ['80' => '80', '443' => '443'];
+        foreach ([function_exists('home_url') ? home_url('/') : '', function_exists('site_url') ? site_url('/') : ''] as $own) {
+            $host = strtolower((string) parse_url((string) $own, PHP_URL_HOST));
+            $port = (string) parse_url((string) $own, PHP_URL_PORT);
+            if ($host === '') {
+                continue;
+            }
+            $bare = strpos($host, 'www.') === 0 ? substr($host, 4) : $host;
+            $hosts[$bare] = preg_quote($bare, '~');
+            if ($port !== '') {
+                $ports[$port] = preg_quote($port, '~');
+            }
+        }
+        if ($hosts === []) {
+            return '';
+        }
+        return '(?i:(?:www\.)?(?:' . implode('|', $hosts) . '))(?::(?:' . implode('|', $ports) . '))?';
+    }
+
+    private static function sheetFontsOnDisk($sheetPath)
+    {
+        $css = (string) @file_get_contents($sheetPath, false, null, 0, 262144);
+        if ($css === '' || !preg_match_all('/url\(\s*["\']?([^"\')\s]+)/i', $css, $found)) {
+            return true;
+        }
+        foreach ($found[1] as $url) {
+            if (!self::mentions($url)) {
+                continue;
+            }
+            $file = strtok(self::fileOf($url), '?#');
+            if (!is_string($file) || $file === '' || !@file_exists($file)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private $filename;
     /** @var string $path */
     private $path;
@@ -102,6 +233,9 @@ class wps_ic_fonts
                 if (!file_exists(WPS_IC_FONTS_DIR . $replaceData['dir'] . '/' . $replaceData['filename'])) {
                     continue;
                 }
+                if (self::sameOriginOn() && !self::sheetFontsOnDisk(WPS_IC_FONTS_DIR . $replaceData['dir'] . '/' . $replaceData['filename'])) {
+                    continue;
+                }
 
                 $replaceUrl = WPS_IC_FONTS_URL . $replaceData['dir'] . '/' . $replaceData['filename'];
                 $styleEncoded = str_replace('&', '&#038;', $style);
@@ -113,9 +247,9 @@ class wps_ic_fonts
 
 
             $fixed = preg_replace_callback(
-                '~(' . preg_quote(WPS_IC_FONTS_URL, '~') . '[^"\'\s>()]+?\.css)(?:[?&](?:#038;)?[^"\'\s>()]*)?~i',
+                '~(' . self::urlPattern('~') . '[^"\'\s>()]+?\.css)(?:[?&](?:#038;)?[^"\'\s>()]*)?~i',
                 function ($m) {
-                    $p = str_replace(WPS_IC_FONTS_URL, WPS_IC_FONTS_DIR, $m[1]);
+                    $p = self::fileOf($m[1]);
                     $mt = @filemtime($p);
                     return $mt ? $m[1] . '?fdv=' . (int) $mt : $m[1];
                 },
@@ -153,6 +287,7 @@ class wps_ic_fonts
                 if (empty($sheetData['filename']) || empty($sheetData['dir'])) { continue; }
                 $localSheetPath = WPS_IC_FONTS_DIR . $sheetData['dir'] . '/' . $sheetData['filename'];
                 if (!file_exists($localSheetPath)) { continue; }
+                if (self::sameOriginOn() && !self::sheetFontsOnDisk($localSheetPath)) { continue; }
                 // v7.21.133 — VERIFY THE FILE, NOT THE URL (.132's law applied to the
                 // localizer): .127 proved coverage against families the URL *asked for*;
                 // the swap's real guarantee is what the localized FILE *declares*. A file
@@ -204,6 +339,7 @@ class wps_ic_fonts
                 foreach ($this->stylesheetMap as $wpc_rt_style => $wpc_rt_d) {
                     if (empty($wpc_rt_d) || empty($wpc_rt_d['filename']) || empty($wpc_rt_d['dir'])) { continue; }
                     if (!file_exists(WPS_IC_FONTS_DIR . $wpc_rt_d['dir'] . '/' . $wpc_rt_d['filename'])) { continue; }
+                    if (self::sameOriginOn() && !self::sheetFontsOnDisk(WPS_IC_FONTS_DIR . $wpc_rt_d['dir'] . '/' . $wpc_rt_d['filename'])) { continue; }
                     $wpc_rt_key = html_entity_decode((string) $wpc_rt_style, ENT_QUOTES);
                     $wpc_rt_map[$wpc_rt_key] = self::versionedFontsCssUrl($wpc_rt_d['dir'] . '/' . $wpc_rt_d['filename']);
                 }
@@ -254,7 +390,7 @@ class wps_ic_fonts
             if (!defined('WPS_IC_FONTS_URL') || !defined('WPS_IC_FONTS_DIR')) {
                 return $html;
             }
-            if (stripos($html, (string) WPS_IC_FONTS_URL) === false) {
+            if (!self::mentions($html, '', true)) {
                 return $html;
             }
 
@@ -264,12 +400,12 @@ class wps_ic_fonts
             $critTagPresent = (strpos($html, 'id="wpc-critical-css"') !== false);
             $deferredFontSheetHref = '';
             $inlinedHtml = preg_replace_callback(
-                '~<link\b[^>]*href=["\'](' . preg_quote((string) WPS_IC_FONTS_URL, '~') . '[^"\']+?\.css)(?:\?[^"\']*)?["\'][^>]*>~i',
+                '~<link\b[^>]*href=["\'](' . self::urlPattern('~') . '[^"\']+?\.css)(?:\?[^"\']*)?["\'][^>]*>~i',
                 function ($m) use ($inlineMaxBytes, $critTagPresent, &$deferredFontSheetHref, $html, $fontFaces) {
                     if (stripos($m[0], 'wpc-late-stylesheet') !== false) { return $m[0]; } // FA-late stays late
                     if (preg_match('/media\s*=\s*["\']?print/i', $m[0])) { return $m[0]; }
                     if (stripos($m[0], 'as=') !== false && stripos($m[0], 'preload') !== false) { return $m[0]; }
-                    $p = str_replace((string) WPS_IC_FONTS_URL, (string) WPS_IC_FONTS_DIR, $m[1]);
+                    $p = self::fileOf($m[1]);
                     $css = @file_get_contents($p);
                     if (is_string($css) && $css !== '' && strlen($css) <= $inlineMaxBytes
                         && stripos($css, '</style') === false && stripos($css, '<script') === false) {
@@ -347,7 +483,7 @@ class wps_ic_fonts
 
             if ($deferredFontSheetHref !== '' || strpos($html, 'id="wpc-fonts-css"') !== false) {
                 $preloadsDroppedHtml = preg_replace_callback(
-                    '~<link\b[^>]*rel=["\']preload["\'][^>]*href=["\']' . preg_quote((string) WPS_IC_FONTS_URL, '~') . '[^"\']*\.css[^"\']*["\'][^>]*>\s*~i',
+                    '~<link\b[^>]*rel=["\']preload["\'][^>]*href=["\']' . self::urlPattern('~') . '[^"\']*\.css[^"\']*["\'][^>]*>\s*~i',
                     function ($pm) { return (stripos($pm[0], 'as="style"') !== false || stripos($pm[0], "as='style'") !== false) ? '' : $pm[0]; },
                     $html, 2);
                 if (is_string($preloadsDroppedHtml)) {
@@ -603,7 +739,7 @@ class wps_ic_fonts
         //      exact family|weight|style|range is served by a file-backed LOCAL face in the
         //      same document is redundant bytes (dalton's triple Poppins stack) — removed
         //      only on that exact-coverage proof, never blind.
-        if (strpos($html, (string) WPS_IC_FONTS_URL) !== false) {
+        if (self::mentions($html)) {
             $faceKeyOf = function ($block) {
                 $fam = preg_match('/font-family\s*:\s*[\'"]?([^;\'"}]+)/i', $block, $m1) ? strtolower(trim($m1[1])) : '';
                 $wgt = preg_match('/font-weight\s*:\s*([0-9]{3}|normal|bold)\b/i', $block, $m2) ? strtolower($m2[1]) : '400';
@@ -624,8 +760,6 @@ class wps_ic_fonts
                     $embeddedFaceKeys[$faceKeyOf($embeddedBlock)] = 1;
                 }
             }
-            $inlineFontsBase = WPS_IC_FONTS_URL . self::INLINE_DIR . '/';
-            $localFontsBase = (string) WPS_IC_FONTS_URL;
             $embeddedFamilies = [];
             foreach (array_keys($embeddedFaceKeys) as $embeddedKey) {
                 $embeddedFamilies[strtok((string) $embeddedKey, '|')] = 1;
@@ -636,13 +770,13 @@ class wps_ic_fonts
             $localFaceKeys = [];
             if (preg_match_all('#@font-face\s*\{[^{}]*\}#i', $html, $faceMatches)) {
                 foreach ($faceMatches[0] as $faceBlock) {
-                    if (strpos($faceBlock, $localFontsBase) === false) {
+                    if (!self::mentions($faceBlock)) {
                         continue;
                     }
-                    if (!preg_match('#url\(\s*["\']?(' . preg_quote($localFontsBase, '#') . '[^"\')\s]+)#i', $faceBlock, $localUrlMatch)) {
+                    if (!preg_match('#url\(\s*["\']?(' . self::urlPattern('#') . '[^"\')\s]+)#i', $faceBlock, $localUrlMatch)) {
                         continue;
                     }
-                    $localFontPath = str_replace($localFontsBase, (string) WPS_IC_FONTS_DIR, $localUrlMatch[1]);
+                    $localFontPath = self::fileOf($localUrlMatch[1]);
                     $localFontPath = (string) preg_replace('/\?.*$/', '', $localFontPath);
                     if (!@file_exists($localFontPath)) {
                         continue;
@@ -650,8 +784,8 @@ class wps_ic_fonts
                     $localFaceKeys[$faceKeyOf($faceBlock) . '|' . $rangeKeyOf($faceBlock)] = 1;
                 }
             }
-            $rewrittenHtml = preg_replace_callback('#@font-face\s*\{[^{}]*\}#i', function ($m) use ($inlineFontsBase, $localFontsBase, $embeddedFaceKeys, $faceKeyOf, $rangeKeyOf, $embeddedFamilies, $localFaceKeys) {
-                if (strpos($m[0], $localFontsBase) === false) {
+            $rewrittenHtml = preg_replace_callback('#@font-face\s*\{[^{}]*\}#i', function ($m) use ($embeddedFaceKeys, $faceKeyOf, $rangeKeyOf, $embeddedFamilies, $localFaceKeys) {
+                if (!self::mentions($m[0])) {
                     if (stripos($m[0], 'fonts.gstatic.com') !== false
                         && isset($localFaceKeys[$faceKeyOf($m[0]) . '|' . $rangeKeyOf($m[0])])
                         && apply_filters('wpc_font_dup_standdown', true)) {
@@ -660,7 +794,7 @@ class wps_ic_fonts
                     return $m[0];
                 }
                 $faceKey = $faceKeyOf($m[0]);
-                if (strpos($m[0], $inlineFontsBase) !== false
+                if (self::mentions($m[0], self::INLINE_DIR . '/')
                     && !empty($embeddedFaceKeys) && isset($embeddedFaceKeys[$faceKey])) {
                     return '/*wpc-inline-face-standdown*/';
                 }
@@ -843,9 +977,9 @@ class wps_ic_fonts
         }
         if ($html === '') {
             $ua   = defined('WPS_IC_API_USERAGENT') ? WPS_IC_API_USERAGENT : 'WPCompress';
-            $resp = wp_remote_get(home_url('/'), ['timeout' => 8, 'redirection' => 3,
+            $resp = wpc_own_html_get(home_url('/'), ['timeout' => 8, 'redirection' => 3,
                 'headers' => ['User-Agent' => $ua, 'X-WPC-Cache-Warm' => wpc_warm_header_for(home_url('/'))]]);
-            if (is_wp_error($resp)) {
+            if (is_wp_error($resp) || wpc_response_is_challenge($resp)) {
                 return 0;
             }
             $html = (string) wp_remote_retrieve_body($resp);

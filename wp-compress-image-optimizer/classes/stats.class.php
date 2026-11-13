@@ -323,7 +323,7 @@ class wps_ic_stats
 
         }
 
-        return false;
+        return $transient;
     }
 
 	/**
@@ -395,6 +395,10 @@ class wps_ic_stats
 				if (!empty($status)){
 					return $status;
 				}
+
+        if (empty(self::$api_key)) {
+            return false;
+        }
 
         // Check privileges
         $url = 'https://apiv3.wpcompress.com/api/site/credits';

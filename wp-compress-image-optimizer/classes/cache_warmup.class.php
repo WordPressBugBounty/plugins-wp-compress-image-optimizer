@@ -40,6 +40,9 @@ class wps_ic_cache_warmup{
 			}
 			// The local-only copy of the same page goes too, or it would keep serving after the re-warm.
 			@unlink(WPS_IC_CACHE . $urlKey . '/' . WPC_COPY_FAMILY_LOCALONLY . 'index.html_gzip');
+			if (class_exists('wps_ic_cache_integrations')) {
+				wps_ic_cache_integrations::purgeVariantFolders($urlKey);
+			}
 
 			// "Call" the site by making an HTTP request.
 

@@ -162,28 +162,28 @@ if (!function_exists('wpc_v2_lazy_purge_enqueue')) {
 }
 
 if (!function_exists('wpc_landed_purge_acquire_lock')) {
-    function wpc_landed_purge_acquire_lock()
+    function wpc_landed_purge_acquire_lock($option = WPC_LANDED_PURGE_LOCK_OPTION)
     {
         if (!function_exists('add_option')) {
             return true;
         }
         for ($i = 0; $i < 6; $i++) {
-            if (add_option(WPC_LANDED_PURGE_LOCK_OPTION, time(), '', 'no')) {
+            if (add_option($option, time(), '', 'no')) {
                 return true;
             }
-            $held = (int) get_option(WPC_LANDED_PURGE_LOCK_OPTION, 0);
+            $held = (int) get_option($option, 0);
             if ($held > 0 && time() - $held > 30) {
-                delete_option(WPC_LANDED_PURGE_LOCK_OPTION);
+                delete_option($option);
                 continue;
             }
             usleep(50000);
         }
         return false;
     }
-    function wpc_landed_purge_release_lock()
+    function wpc_landed_purge_release_lock($option = WPC_LANDED_PURGE_LOCK_OPTION)
     {
         if (function_exists('delete_option')) {
-            delete_option(WPC_LANDED_PURGE_LOCK_OPTION);
+            delete_option($option);
         }
     }
 }

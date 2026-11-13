@@ -194,7 +194,13 @@ class wps_ic_enqueues extends wps_ic
         wp_register_script($handle, '', [], $this::$version, true);
         wp_enqueue_script($handle);
 
-        $js = <<<'JS'
+        $js = str_replace('__WPC_AJAX__', esc_url_raw(admin_url('admin-ajax.php')), self::gf_nonce_js());
+        wp_add_inline_script($handle, $js);
+    }
+
+    public static function gf_nonce_js()
+    {
+        return <<<'JS'
 (function(){
   if(!window.fetch||!document.querySelectorAll){return;}
   var AJAX="__WPC_AJAX__";
@@ -225,8 +231,6 @@ class wps_ic_enqueues extends wps_ic
   });
 })();
 JS;
-        $js = str_replace('__WPC_AJAX__', esc_url_raw(admin_url('admin-ajax.php')), $js);
-        wp_add_inline_script($handle, $js);
     }
 
     public function isPluginActive($plugin)
@@ -377,7 +381,8 @@ JS;
         }
 
         $webp = 'false';
-        if (!empty($options['generate_webp']) && $options['generate_webp'] == '1') {
+        if (!empty($options['generate_webp']) && $options['generate_webp'] == '1'
+            && !(class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::format_barred('webp', $options))) {
             $webp = 'true';
         }
 
@@ -443,7 +448,7 @@ JS;
                 }
                 $allowLive = get_option('wps_ic_allow_live') && $cfLive;
 
-                if ((self::$settings['serve']['jpg'] == 0 && self::$settings['serve']['png'] == 0 && self::$settings['serve']['gif'] == 0 && self::$settings['serve']['svg'] == 0) || !$allowLive) {
+                if (!WPC_Negotiated_Delivery::image_lane_on(self::$settings) || !$allowLive) {
 
                     if (!empty(self::$settings['inline-js']) && self::$settings['inline-js'] == 1) {
                         wp_register_script($this::$slug . '-aio', '');
@@ -509,13 +514,11 @@ JS;
                 // image through the cdn host on a CDN-off site (bestexteriorsinc: 13 images
                 // downloaded twice). Zone fields empty = runtime restores origin srcs.
                 $zone_off = true;
-                foreach (['jpg', 'png', 'gif', 'svg'] as $image_type) {
-                    if (!empty(self::$settings['serve'][$image_type]) && self::$settings['serve'][$image_type] == '1') { $zone_off = false; break; }
-                }
+                if (class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::cdn_images_enabled(self::$settings)) { $zone_off = false; }
                 wp_localize_script($this::$slug . '-aio', 'ngf298gh738qwbdh0s87v_vars', ['zoneName' => $zone_off ? '' : get_option('ic_cdn_zone_name'), 'siteurl' => site_url(), 'api_url' => $zone_off ? '' : ('https://' . self::$zone_name . '/'), 'quality' => self::$quality, 'lazyMargin' => (int) apply_filters('wpc_lazy_margin_px', 120), 'ajaxurl' => admin_url('admin-ajax.php'), 'spinner' => WPS_IC_URI . 'assets/images/spinner.svg', 'background_sizing' => $background_sizing, 'lazy_enabled' => $lazy, 'webp_enabled' => $webp, 'retina_enabled' => $retina, 'force_retina' => $force_retina, 'exif_enabled' => $exif, 'adaptive_enabled' => $adaptive, 'js_debug' => self::$js_debug, 'slider_compatibility' => self::$slider_compatibility, 'triggerDomEvent' => self::$settings['disable-trigger-dom-event']]);
             } else {
 
-                if (self::$settings['css'] == 0 && self::$settings['js'] == 0 && self::$settings['serve']['jpg'] == 0 && self::$settings['serve']['png'] == 0 && self::$settings['serve']['gif'] == 0 && self::$settings['serve']['svg'] == 0) {
+                if (self::$settings['css'] == 0 && self::$settings['js'] == 0 && !WPC_Negotiated_Delivery::image_lane_on(self::$settings)) {
 
                     if (!empty(self::$settings['inline-js']) && self::$settings['inline-js'] == 1) {
                         wp_register_script($this::$slug . '-aio', '');
@@ -678,6 +681,8 @@ JS;
             $this->lite();
             wp_enqueue_style($this::$slug . '-v4-style-css', WPS_IC_URI . 'assets/v4/css/style.css', [], $this::$version);
             wp_enqueue_script($this::$slug . '-scripts-v4-js', WPS_IC_URI . 'assets/v4/js/scripts.js', ['jquery'], $this::$version);
+            wp_enqueue_script($this::$slug . '-popups-js', WPS_IC_URI . 'assets/v4/js/popups.js', ['jquery'], $this::$version);
+            wp_localize_script($this::$slug . '-popups-js', 'wpc_ajaxVar', $this->get_ajax_var_data());
             $this->inject_brand_colors();
         } else {
             $this->lite();
@@ -968,8 +973,8 @@ JS;
 
     public function bootstrap()
     {
-        wp_enqueue_script($this::$slug . '-bootstrap-js', 'https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/js/bootstrap.bundle.min.js', ['jquery'], '1.0.0');
-        wp_enqueue_style($this::$slug . '-bootstrap-css', 'https://cdn.jsdelivr.net/npm/bootstrap@5.0.2/dist/css/bootstrap.min.css', []);
+        wp_enqueue_script($this::$slug . '-bootstrap-js', WPS_IC_URI . 'assets/js/admin/bootstrap/bootstrap.bundle.min.js', ['jquery'], '5.0.2');
+        wp_enqueue_style($this::$slug . '-bootstrap-css', WPS_IC_URI . 'assets/js/admin/bootstrap/bootstrap.min.css', [], '5.0.2');
     }
 
     public function v3()
@@ -1110,6 +1115,7 @@ JS;
         wp_enqueue_script($handle);
         $s = is_array(self::$settings) ? self::$settings : [];
         $flag = function ($k) use ($s) { return (!empty($s[$k]) && $s[$k] == '1') ? 'true' : 'false'; };
+        $webp_flag = (class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::format_barred('webp', $s)) ? 'false' : $flag('generate_webp');
         wp_localize_script($handle, 'ngf298gh738qwbdh0s87v_vars', [
             'zoneName'           => $strip_zone ? '' : (string) get_option('ic_cdn_zone_name'),
             'siteurl'            => site_url(),
@@ -1119,7 +1125,7 @@ JS;
             'spinner'            => WPS_IC_URI . 'assets/images/spinner.svg',
             'background_sizing'  => $flag('background-sizing'),
             'lazy_enabled'       => $flag('lazy'),
-            'webp_enabled'       => $flag('generate_webp'),
+            'webp_enabled'       => $webp_flag,
             'retina_enabled'     => wpc_retina_on($s) ? 'true' : 'false',
             'force_retina'       => '0',
             'exif_enabled'       => $flag('preserve-exif'),

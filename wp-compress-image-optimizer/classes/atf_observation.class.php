@@ -182,6 +182,7 @@ class wps_ic_atf_observation
     private static $widths = [];
     private static $multiUse = [];
     private static $naturalSizes = null;
+    private static $collided = [];
     private static $interactive = [];
     private static $cvContainers = [];
     private static $fontPreloadUnused = [];
@@ -246,6 +247,123 @@ class wps_ic_atf_observation
         return self::$rows[$cache_key];
     }
 
+    /** True while the stem_strip_rung cohort is on and neither WPC_STEM_STRIP_RUNG_OFF nor the wpc_stem_strip_rung filter turns it off. */
+    public static function stemJoinOn()
+    {
+        if (defined('WPC_STEM_STRIP_RUNG_OFF') && WPC_STEM_STRIP_RUNG_OFF) {
+            return false;
+        }
+        $on = function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('stem_strip_rung') === 1;
+        return function_exists('apply_filters') ? (bool) apply_filters('wpc_stem_strip_rung', $on) : $on;
+    }
+
+    /**
+     * The one name both sides of an observation join are reduced to: lower case, no query or
+     * fragment, the basename, image extensions removed, then every trailing `-WxH`, `-Nw` (two to
+     * four digits, no leading zero, 16 or more), `-scaled` and `@Nx` (one digit) removed, in any
+     * order. A name made only of those suffixes reduces to '', which is no stem.
+     */
+    public static function joinStem($value)
+    {
+        $name = strtolower((string) $value);
+        $name = (string) preg_replace('/[?#].*$/', '', $name);
+        $name = (string) basename($name);
+        $name = (string) preg_replace('/(?:\.(?:jpe?g|png|gif|webp|avif|svg|bmp|tiff?))+$/', '', $name);
+        do {
+            $before = $name;
+            $name = (string) preg_replace('/^(.*?)(?:-\d+x\d+|-scaled|@\dx)$/', '$1', $name);
+            if (preg_match('/^(.*?)-([1-9]\d{1,3})w$/', $name, $rung) && (int) $rung[2] >= 16) {
+                $name = $rung[1];
+            }
+        } while ($name !== $before);
+        return $name;
+    }
+
+    /** The file a row names by its own `url`, as the legacy stem of that file; '' when it names none. */
+    private static function entryFileKey($entry)
+    {
+        if (!is_array($entry) || empty($entry['url']) || !is_string($entry['url'])) {
+            return '';
+        }
+        return wps_ic_image_sizing::stem($entry['url']);
+    }
+
+    /**
+     * joinStem() names that two different files of one device's lists reduce to: a genuine
+     * `logo-160w.png` next to `logo.png`. Those join by the file's own name, never by the shared
+     * one, so neither takes the other's observation.
+     */
+    private static function collidedJoinStems($page = false)
+    {
+        $memoKey = $page ? 'page' : 'any';
+        if (isset(self::$collided[$memoKey])) {
+            return self::$collided[$memoKey];
+        }
+        self::$collided[$memoKey] = [];
+        $document = self::document($page);
+        if (!is_array($document)) {
+            return self::$collided[$memoKey];
+        }
+        foreach (['mobile', 'desktop'] as $device) {
+            $names = [];
+            foreach (['atf_images', 'oversized_images'] as $field) {
+                $lists = (isset($document[$field]) && is_array($document[$field])) ? $document[$field] : [];
+                $list = (isset($lists[$device]) && is_array($lists[$device])) ? $lists[$device] : [];
+                if (empty($list) && empty($lists['mobile']) && empty($lists['desktop']) && isset($lists[0])) {
+                    $list = $lists;
+                }
+                foreach ($list as $entry) {
+                    if (is_array($entry) && !empty($entry['stem']) && is_string($entry['stem'])) {
+                        $file = self::entryFileKey($entry);
+                        $names[self::joinStem($entry['stem'])][$file !== '' ? $file : strtolower($entry['stem'])] = true;
+                    }
+                }
+            }
+            foreach ($names as $joined => $own) {
+                if (count($own) > 1) {
+                    self::$collided[$memoKey][$joined] = true;
+                }
+            }
+        }
+        return self::$collided[$memoKey];
+    }
+
+    /**
+     * The key an observation row is stored under: its lower-cased stem as the service wrote it
+     * with the cohort off, the shared joinStem() with it on, or the lower-cased stem when
+     * another file of the same device shares that joinStem().
+     */
+    public static function rowKey($stem, $page = false, $entry = null)
+    {
+        $own = strtolower((string) $stem);
+        if (!self::stemJoinOn()) {
+            return $own;
+        }
+        $joined = self::joinStem($own);
+        if ($joined === '') {
+            return $own;
+        }
+        if (isset(self::collidedJoinStems($page)[$joined])) {
+            $file = self::entryFileKey($entry);
+            return $file !== '' ? $file : $own;
+        }
+        return $joined;
+    }
+
+    /**
+     * The key a page's file looks an observation up by: $legacy (what the caller derived before
+     * this join existed) with the cohort off, otherwise the same key rowKey() gives the row of
+     * that file. $file is the page's URL or file name.
+     */
+    public static function joinKey($file, $legacy, $page = false)
+    {
+        if (!self::stemJoinOn()) {
+            return $legacy;
+        }
+        $joined = self::joinStem($file);
+        return ($joined === '' || isset(self::collidedJoinStems($page)[$joined])) ? (string) $legacy : $joined;
+    }
+
     /**
      * stem => ['m' => width, 'd' => width, 'mh' => height, 'dh' => height] for the scope,
      * with the widest-box resolution and the shrunken-desktop clamp applied. Widths and
@@ -253,8 +371,9 @@ class wps_ic_atf_observation
      */
     public static function widths($scope)
     {
-        if (isset(self::$widths[$scope])) {
-            return self::$widths[$scope];
+        $memoKey = $scope . '|' . (int) self::stemJoinOn();
+        if (isset(self::$widths[$memoKey])) {
+            return self::$widths[$memoKey];
         }
         // A file the service saw on more than one <img> cannot be sized by stem at all: one
         // `sizes` attribute keyed by file name hits every one of those tags. Baking the hero's
@@ -271,7 +390,7 @@ class wps_ic_atf_observation
                 if (empty($entry['css_w'])) {
                     continue;
                 }
-                $stem = strtolower((string) $entry['stem']);
+                $stem = self::rowKey((string) $entry['stem'], false, $entry);
                 if ($stem === '' || isset($multi_use[$stem])) {
                     continue;
                 }
@@ -288,8 +407,8 @@ class wps_ic_atf_observation
         foreach ($map as $stem => $record) {
             $map[$stem] = self::clamp_shrunken_desktop($record);
         }
-        self::$widths[$scope] = $map;
-        return self::$widths[$scope];
+        self::$widths[$memoKey] = $map;
+        return self::$widths[$memoKey];
     }
 
     /**
@@ -326,7 +445,7 @@ class wps_ic_atf_observation
                     }
                     $natW = isset($entry['nat_w']) ? (int) $entry['nat_w'] : 0;
                     $natH = isset($entry['nat_h']) ? (int) $entry['nat_h'] : 0;
-                    if ($natW > 0 && $natH > 0) {
+                    if ($natW > 0 && $natH > 0 && !wps_ic_image_sizing::isPlaceholderSize($natW, $natH)) {
                         self::$naturalSizes[strtolower($entry['stem'])][$natW . 'x' . $natH] = [$natW, $natH];
                     }
                 }
@@ -341,18 +460,19 @@ class wps_ic_atf_observation
      */
     public static function multiUseStems($scope)
     {
-        if (isset(self::$multiUse[$scope])) {
-            return self::$multiUse[$scope];
+        $memoKey = $scope . '|' . (int) self::stemJoinOn();
+        if (isset(self::$multiUse[$memoKey])) {
+            return self::$multiUse[$memoKey];
         }
         $multi_use = [];
         foreach (['mobile', 'desktop'] as $device) {
             foreach (self::rows($scope, $device) as $entry) {
                 if (self::reports_multiple_uses($entry)) {
-                    $multi_use[strtolower((string) $entry['stem'])] = true;
+                    $multi_use[self::rowKey((string) $entry['stem'], false, $entry)] = true;
                 }
             }
         }
-        self::$multiUse[$scope] = $multi_use;
+        self::$multiUse[$memoKey] = $multi_use;
         return $multi_use;
     }
 
@@ -371,6 +491,9 @@ class wps_ic_atf_observation
         }
         $nat_w = isset($entry['nat_w']) ? (int) $entry['nat_w'] : 0;
         $nat_h = isset($entry['nat_h']) ? (int) $entry['nat_h'] : 0;
+        if (wps_ic_image_sizing::isPlaceholderSize($nat_w, $nat_h)) {
+            return false;
+        }
         $css_w = isset($entry['css_w']) ? (int) $entry['css_w'] : 0;
         $css_h = isset($entry['css_h']) ? (int) $entry['css_h'] : 0;
         if ($nat_w > 0 && $nat_h > 0 && $css_w > 0 && $css_h > 0
@@ -465,6 +588,9 @@ class wps_ic_atf_observation
         // A held background has no preload to build, whatever the merge above took from lcp[dev].
         if (self::heroFold() && self::documentHolds($document, $device)) {
             unset($element['url'], $element['net_url']);
+        }
+        if (isset($element['nat_w'], $element['nat_h']) && wps_ic_image_sizing::isPlaceholderSize($element['nat_w'], $element['nat_h'])) {
+            unset($element['nat_w'], $element['nat_h']);
         }
         return $element;
     }
@@ -605,6 +731,62 @@ class wps_ic_atf_observation
         return $hints;
     }
 
+    public static function lcpHint($device)
+    {
+        $document = self::document(true);
+        $element = self::lcpElement($device, true);
+        $leg = isset($document['leg_status'][$device]) && is_array($document['leg_status'][$device]) ? $document['leg_status'][$device] : [];
+        $type = isset($element['type']) && is_string($element['type']) ? strtolower(trim($element['type'])) : '';
+        if (!in_array($device, ['mobile', 'desktop'], true) || !in_array($type, ['img', 'bg', 'bg-img'], true)
+            || self::documentHolds($document, $device)
+            || (array_key_exists('measured', $leg) && empty($leg['measured']))
+            || (array_key_exists('lcp_read', $leg) && $leg['lcp_read'] === false)
+            || (isset($element['nat_w']) && (int) $element['nat_w'] === 0)
+            || ($type === 'img' && !self::entry_is_laid_out($element))
+            || self::reports_multiple_uses($element)) {
+            return [];
+        }
+        $url = '';
+        foreach (['painted_url', 'src', 'url', 'net_url'] as $field) {
+            if (!empty($element[$field]) && self::lcpHintUrl($element[$field])) {
+                $url = trim($element[$field]);
+                break;
+            }
+        }
+        if ($url === '') {
+            return [];
+        }
+        foreach (['atf_images', 'oversized_images'] as $list) {
+            $rows = isset($document[$list][$device]) && is_array($document[$list][$device]) ? $document[$list][$device] : [];
+            foreach ($rows as $row) {
+                if (!is_array($row) || empty($row['url']) || !class_exists('wps_ic_image_preload_set')
+                    || wps_ic_image_preload_set::imageKey($row['url']) !== wps_ic_image_preload_set::imageKey($url)) {
+                    continue;
+                }
+                if ((isset($row['nat_w']) && (int) $row['nat_w'] === 0) || self::reports_multiple_uses($row)
+                    || ($type === 'img' && !self::entry_is_laid_out($row))) {
+                    return [];
+                }
+            }
+        }
+        $srcset = isset($element['srcset']) && is_string($element['srcset']) && strlen($element['srcset']) <= 8192 ? $element['srcset'] : '';
+        foreach (wpc_srcset_urls($srcset) as $candidate) {
+            if (!self::lcpHintUrl($candidate)) {
+                $srcset = '';
+                break;
+            }
+        }
+        return ['url' => $url, 'type' => $type, 'sel' => isset($element['sel']) ? $element['sel'] : '',
+            'srcset' => $srcset, 'sizes' => $srcset !== '' && isset($element['sizes']) && is_string($element['sizes']) ? $element['sizes'] : ''];
+    }
+
+    private static function lcpHintUrl($url)
+    {
+        return is_string($url) && strlen($url) <= 2048
+            && preg_match('#^https?://[^/?\#\s"\'<>\\\\]+/[^\#\s"\'<>\\\\]*\.(?:jpe?g|png|webp|avif|gif|svg)(?:\?[^\#\s"\'<>\\\\]*)?$#i', $url)
+            && self::ownHost((string) wp_parse_url($url, PHP_URL_HOST));
+    }
+
     /**
      * The page the observation behind the image-identity questions measured (`page.url_key`, the
      * service's canonical key, host and path), '' when the document does not say: written before
@@ -697,7 +879,7 @@ class wps_ic_atf_observation
                 if (!is_array($entry) || empty($entry['stem']) || !is_string($entry['stem']) || !isset($entry['top']) || !is_numeric($entry['top'])) {
                     continue;
                 }
-                $stem = strtolower($entry['stem']);
+                $stem = self::rowKey($entry['stem'], true, $entry);
                 $top = (int) $entry['top'];
                 if (!isset($tops[$stem]) || $top < $tops[$stem]) {
                     $tops[$stem] = $top;
@@ -777,7 +959,7 @@ class wps_ic_atf_observation
     public static function concealedBoxes($device)
     {
         $document = self::document(true);
-        if (!is_array($document) || !isset($document['atf_conceal']) || !is_array($document['atf_conceal'])) {
+        if (!is_array($document) || self::census_fallback($document) || !isset($document['atf_conceal']) || !is_array($document['atf_conceal'])) {
             return [];
         }
         $entries = [];
@@ -829,8 +1011,27 @@ class wps_ic_atf_observation
         $verdicts = [];
         if (is_array($document)) {
             self::harvest_selector_verdicts($document, $verdicts);
+            if (self::census_fallback($document)) {
+                $verdicts = array_filter($verdicts, function ($verdict) {
+                    return !$verdict;
+                });
+            }
         }
         return $verdicts;
+    }
+
+    /**
+     * True when a decoded lcp.json or delay.json names a `census_source` (a top-level string:
+     * hermetic_fallback, hermetic_retry, hermetic_first, leg_unmeasured), which the service
+     * writes only on an observation that was not a live one. Such a document measured no
+     * geometry: a reserve, a pin or a size taken from it is unmeasured.
+     */
+    public static function census_fallback($decoded)
+    {
+        if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_census_fallback') === 1) {
+            return false;
+        }
+        return is_array($decoded) && isset($decoded['census_source']) && is_string($decoded['census_source']) && $decoded['census_source'] !== '';
     }
 
     private static function harvest_selector_verdicts($node, &$verdicts)
@@ -2118,6 +2319,30 @@ class wps_ic_atf_observation
         return self::documentHolds(self::document($page), $device);
     }
 
+    /**
+     * True when every device this render serves is held (lcpHeld on the page's own lcp.json) under the hero_fold
+     * cohort, so no preload of the held hero may be written. $devices defaults to both under combined crit,
+     * else the render's device. Kill WPC_LCP_PRELOAD_HOLD_OFF or filter wpc_lcp_preload_honour_hold.
+     */
+    public static function preloadHeld(array $devices = [])
+    {
+        if (!self::heroFold() || (defined('WPC_LCP_PRELOAD_HOLD_OFF') && WPC_LCP_PRELOAD_HOLD_OFF)) {
+            return false;
+        }
+        if ($devices === []) {
+            if (!class_exists('wps_rewriteLogic')) {
+                return false;
+            }
+            $devices = wps_rewriteLogic::wpc_combined_crit_on() ? ['mobile', 'desktop'] : [!empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop'];
+        }
+        foreach ($devices as $device) {
+            if (!self::lcpHeld($device, true)) {
+                return false;
+            }
+        }
+        return function_exists('apply_filters') ? (bool) apply_filters('wpc_lcp_preload_honour_hold', true) : true;
+    }
+
     /** lcpHeld() over a decoded lcp.json the caller already has (the cache admission reads one by key). */
     public static function documentHolds($document, $device)
     {
@@ -2512,6 +2737,10 @@ class wps_ic_atf_observation
         if (!is_array($document) || !isset($document[self::CV_CONTAINERS_FIELD])) {
             return $out;
         }
+        if (self::census_fallback($document)) {
+            $out['state'] = 'unmeasured';
+            return self::$cvContainers[$device] = $out;
+        }
         $field = $document[self::CV_CONTAINERS_FIELD];
         if (!is_array($field)) {
             $out['state'] = 'unparseable';
@@ -2884,6 +3113,7 @@ class wps_ic_atf_observation
         self::$widths = [];
         self::$multiUse = [];
         self::$naturalSizes = null;
+        self::$collided = [];
         self::$interactive = [];
         self::$cvContainers = [];
         self::$fontPreloadUnused = [];

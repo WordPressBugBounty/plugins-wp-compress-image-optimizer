@@ -11398,6 +11398,78 @@ label[for="wpc-cf-token"] {
 .wpc-cf-connect-form .wpc-cf-diag-list .wpc-cf-diag-skipped .wpc-cf-diag-icon {
   color: #64748b;
 }
+.wpc-cf-connect-form .wpc-cf-report {
+  margin-top: 12px;
+  border-top: 1px solid #e2e8f0;
+  padding-top: 10px;
+  text-align: left;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  color: #374151;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-summary::-webkit-details-marker {
+  display: none;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-summary:focus-visible {
+  outline: 2px solid #5cb1ff;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-title {
+  font-family: 'proxima_semibold', sans-serif;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-counts {
+  color: #64748b;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-counts .wpc-cf-diag-ok {
+  color: #22b73a;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-counts .wpc-cf-diag-fail {
+  color: #ef5a5a;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-counts .wpc-cf-diag-pending {
+  color: #fbae40;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-toggle {
+  margin-left: auto;
+  color: #3b82f6;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-toggle::after {
+  content: " ▸";
+}
+.wpc-cf-connect-form .wpc-cf-report[open] .wpc-cf-report-toggle::after {
+  content: " ▾";
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-list {
+  margin: 10px 0 0;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-list li {
+  display: grid;
+  grid-template-columns: 16px 200px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-list .wpc-cf-diag-name {
+  min-width: 0;
+}
+.wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-list .wpc-cf-diag-detail {
+  overflow-wrap: anywhere;
+}
+@media screen and (max-width: 782px) {
+  .wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-list li {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
+  .wpc-cf-connect-form .wpc-cf-report .wpc-cf-report-list .wpc-cf-diag-detail {
+    grid-column: 2;
+  }
+}
 .wpc-cf-connect-form .circle-check {
   width: 8px !important;
   height: 8px !important;

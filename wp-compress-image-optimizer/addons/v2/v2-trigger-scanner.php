@@ -110,8 +110,18 @@ if (!function_exists('wpc_v2_scan_html_for_lazy_triggers')) {
     {
         if (!is_string($html) || $html === '') return 0;
         if (!function_exists('wpc_lazy_trigger_v2')) return 0;
-        if (!function_exists('wpc_lazy_mode_active') || !wpc_lazy_mode_active()) return 0;
-        if (function_exists('wpc_sized_report_armed') && wpc_sized_report_armed()) return 0;
+        if (!function_exists('wpc_lazy_mode_active') || !wpc_lazy_mode_active()) {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('lazy_mode_off', true);
+            }
+            return 0;
+        }
+        if (function_exists('wpc_sized_report_armed') && wpc_sized_report_armed()) {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('sized_report_armed', true);
+            }
+            return 0;
+        }
 
         // Scanner kill switch. In lazy_cdn mode the canonical path
         // is CDN-driven (CDN sees 404 → fires /optimize-v2 for the SPECIFIC
@@ -127,7 +137,12 @@ if (!function_exists('wpc_v2_scan_html_for_lazy_triggers')) {
                 $wpc_llb_full_ladder = !function_exists('wpc_policy');
             }
         }
-        if (!apply_filters('wpc_v2_lazy_trigger_scanner_enabled', $default_enabled)) return 0;
+        if (!apply_filters('wpc_v2_lazy_trigger_scanner_enabled', $default_enabled)) {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused(function_exists('wpc_cdn_drives_images') && wpc_cdn_drives_images() ? 'cdn_on_lane_off' : 'cdn_off_lane_off', true);
+            }
+            return 0;
+        }
 
         $skip_if_compressed = !isset($opts['skip_if_compressed']) || (bool) $opts['skip_if_compressed'];
         $widths_required = !empty($opts['widths_required']);
@@ -181,8 +196,10 @@ if (!function_exists('wpc_v2_scan_html_for_lazy_triggers')) {
                             $s_fg = get_option(WPS_IC_SETTINGS);
                             $s_fg = is_array($s_fg) ? $s_fg : [];
                             $ceil_fg = class_exists('WPC_Delivery_Resolver') ? WPC_Delivery_Resolver::effective_ceiling($s_fg) : 'avif';
-                            $want_w_fg = ($ceil_fg === 'webp' || $ceil_fg === 'avif' || !empty($s_fg['generate_webp']));
-                            $want_a_fg = ($ceil_fg === 'avif' || !empty($s_fg['picture_avif']));
+                            $bar_w_fg = class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::format_barred('webp', $s_fg);
+                            $bar_a_fg = class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::format_barred('avif', $s_fg);
+                            $want_w_fg = !$bar_w_fg && ($ceil_fg === 'webp' || $ceil_fg === 'avif' || !empty($s_fg['generate_webp']));
+                            $want_a_fg = !$bar_a_fg && ($ceil_fg === 'avif' || !empty($s_fg['picture_avif']));
                             $have_w_fg = $have_a_fg = false;
                             foreach (array_keys($variants) as $vk_fg) {
                                 if (substr($vk_fg, -5) === '-webp') $have_w_fg = true;
@@ -229,6 +246,18 @@ if (!function_exists('wpc_v2_scan_html_for_lazy_triggers')) {
             wpc_v2_defer_lazy_trigger($id, $needed_widths, $wpc_upgrade_partial,
                 (!empty($sig_fg) && $fmt_gap) ? $sig_fg : '', $trigger_opts);
             $triggered++;
+        }
+
+        if (function_exists('wpc_local_trigger_refused')) {
+            if ($triggered > 0) {
+                wpc_local_trigger_refused('spooled');
+            } elseif ($skipped > 0) {
+                wpc_local_trigger_refused('no_new_images', true);
+            } elseif ($skipped_edge > 0) {
+                wpc_local_trigger_refused('origin_images_off', true);
+            } elseif ($skipped_no_widths > 0) {
+                wpc_local_trigger_refused('no_widths', true);
+            }
         }
 
         if ($triggered > 0 || $skipped > 0 || $skipped_edge > 0 || $skipped_no_widths > 0) {

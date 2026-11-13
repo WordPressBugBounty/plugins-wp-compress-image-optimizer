@@ -379,6 +379,42 @@ if (!function_exists('wpc_v2_parked_list_path')) {
     }
 }
 
+if (!function_exists('wpc_v2_retry_after_seconds')) {
+    function wpc_v2_retry_after_seconds($value, $max = 3600)
+    {
+        $value = trim((string) $value);
+        if ($value === '') {
+            return 0;
+        }
+        if (is_numeric($value)) {
+            $seconds = ceil((float) $value);
+        } elseif (($at = strtotime($value)) !== false) {
+            $seconds = (float) ($at - time());
+        } else {
+            return 0;
+        }
+        return $seconds <= 0 ? 0 : (int) min((float) $max, $seconds);
+    }
+}
+
+if (!function_exists('wpc_v2_take_busy_refund')) {
+    function wpc_v2_take_busy_refund($attachment_id)
+    {
+        $attachment_id = (int) $attachment_id;
+        $r    = get_post_meta($attachment_id, 'ic_v2_refunds', true);
+        $n    = (is_array($r) && isset($r['n']))    ? (int) $r['n']    : 0;
+        $last = (is_array($r) && isset($r['last'])) ? (int) $r['last'] : 0;
+        if ($n > 0 && (time() - $last) > 7 * DAY_IN_SECONDS) {
+            $n = 0;
+        }
+        if ($n >= (int) apply_filters('wpc_v2_busy_refund_cap', 3)) {
+            return false;
+        }
+        update_post_meta($attachment_id, 'ic_v2_refunds', ['n' => $n + 1, 'last' => time()]);
+        return true;
+    }
+}
+
 if (!function_exists('wpc_v2_admit_optimize_attempt')) {
     function wpc_v2_admit_optimize_attempt($attachment_id)
     {
@@ -484,10 +520,16 @@ if (!function_exists('wpc_lazy_trigger_v2')) {
         if ($attachment_id <= 0) return false;
 
         if (function_exists('wpc_v2_is_store_broken_active') && wpc_v2_is_store_broken_active()) {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('store_broken');
+            }
             return false;
         }
         $apikey = wpc_v2_get_apikey();
         if ($apikey === '') {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('no_apikey');
+            }
             return false;
         }
         // The dispatch door answers whether the image may go (attempt back-off, lock, parked,
@@ -495,6 +537,9 @@ if (!function_exists('wpc_lazy_trigger_v2')) {
         $refused_by = wps_ic_image_optimize::refusal($attachment_id, 'lazy');
         if ($refused_by !== null) {
             error_log('[WPC LazyV2 trigger] image=' . $attachment_id . ' refused (' . $refused_by . ')');
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('gate_' . $refused_by);
+            }
             return false;
         }
 
@@ -515,6 +560,9 @@ if (!function_exists('wpc_lazy_trigger_v2')) {
 
 
         if (get_transient('wpc_lazy_v2_failbo_' . $attachment_id)) {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('failure_backoff');
+            }
             return false;
         }
         $lock_key = 'wpc_lazy_v2_trigger_' . $attachment_id;

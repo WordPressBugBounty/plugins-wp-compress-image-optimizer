@@ -107,36 +107,7 @@ final class wps_ic_img_lqip
      */
     public static function cspBlocksDataImages($html, $headers = null)
     {
-        $policies = [];
-        if (is_string($html) && $html !== ''
-            && preg_match_all('/<meta\b[^>]*http-equiv\s*=\s*["\']Content-Security-Policy["\'][^>]*\bcontent\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $html, $metas, PREG_SET_ORDER)) {
-            foreach ($metas as $meta) {
-                $policies[] = (string) (isset($meta[2]) && $meta[2] !== '' ? $meta[2] : $meta[1]);
-            }
-        }
-        if ($headers === null) {
-            $headers = function_exists('headers_list') ? headers_list() : [];
-        }
-        foreach ((array) $headers as $line) {
-            if (preg_match('/^content-security-policy\s*:\s*(.*)$/is', (string) $line, $header)) {
-                $policies = array_merge($policies, explode(',', $header[1]));
-            }
-        }
-        foreach ($policies as $policy) {
-            $named = [];
-            foreach (explode(';', $policy) as $directive) {
-                $tokens = preg_split('/\s+/', trim($directive), -1, PREG_SPLIT_NO_EMPTY);
-                $name = is_array($tokens) && $tokens !== [] ? strtolower($tokens[0]) : '';
-                if (($name === 'img-src' || $name === 'default-src') && !isset($named[$name])) {
-                    $named[$name] = array_map('strtolower', array_slice($tokens, 1));
-                }
-            }
-            $sources = isset($named['img-src']) ? $named['img-src'] : (isset($named['default-src']) ? $named['default-src'] : null);
-            if ($sources !== null && !in_array('data:', $sources, true)) {
-                return true;
-            }
-        }
-        return false;
+        return wps_cdn_rewrite::wpc_csp_refuses_data_images($html, $headers);
     }
 
     /** The placeholder's declarations, each !important: the image, the record's size and position, no-repeat, and origin and clip on the content box, so it fills the box the file paints. */

@@ -998,16 +998,15 @@ if (!function_exists('wpc_vitals_base_p75')) {
     {
         if (!is_array($agg)) { return 0.0; }
         $sample = max(1, (int) get_option('wpc_vitals_sample', 1));
-        $vm = (int) (isset($agg['mob']) ? $agg['mob'] : 0);
-        $views = ['m' => $vm, 'd' => max(0, (int) (isset($agg['v']) ? $agg['v'] : 0) - $vm)];
+        $edges = wpc_vitals_bucket_edges(false);
         $ms = 0.0;
         foreach (['m', 'd'] as $dv) {
-            if ($views[$dv] <= 0) { continue; }
             $base = wpc_vitals_base_p75($daily, $dv);
             if ($base <= 0) { continue; }
-            $day = (int) wpc_vitals_p75(['x' => $agg], $dv, 'lcp');
-            if ($day <= 0) { continue; }
-            $ms += (float) ($base - $day) * $views[$dv] * $sample;
+            foreach ((array) (isset($agg[$dv]['lcp']) ? $agg[$dv]['lcp'] : []) as $bucket => $count) {
+                if (!isset($edges[$bucket]) || (int) $count <= 0) { continue; }
+                $ms += (float) max(0, $base - $edges[$bucket]) * (int) $count * $sample;
+            }
         }
         return $ms;
     }

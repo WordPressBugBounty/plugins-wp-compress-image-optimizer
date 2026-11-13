@@ -266,6 +266,59 @@
     .wpc-cf-diag-skipped .wpc-cf-diag-icon { color: @color-text-secondary; }
   }
 
+  // Refresh report: one summary line under the connected row; the rows open on demand.
+  .wpc-cf-report {
+    margin-top: 12px;
+    border-top: 1px solid @color-border;
+    padding-top: 10px;
+    text-align: left;
+
+    .wpc-cf-report-summary {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 4px 12px;
+      cursor: pointer;
+      list-style: none;
+      font-size: 13px;
+      color: @color-text-body;
+
+      &::-webkit-details-marker { display: none; }
+      &:focus-visible { outline: 2px solid @color-primary; outline-offset: 2px; border-radius: 4px; }
+    }
+    .wpc-cf-report-title { font-family: @font-semibold; }
+    .wpc-cf-report-counts {
+      color: @color-text-secondary;
+      .wpc-cf-diag-ok      { color: @color-success; }
+      .wpc-cf-diag-fail    { color: @color-error; }
+      .wpc-cf-diag-pending { color: @color-warning; }
+    }
+    .wpc-cf-report-toggle {
+      margin-left: auto;
+      color: @color-blue;
+      &::after { content: " ▸"; }
+    }
+    &[open] .wpc-cf-report-toggle::after { content: " ▾"; }
+
+    .wpc-cf-report-list {
+      margin: 10px 0 0;
+
+      li {
+        display: grid;
+        grid-template-columns: 16px 200px minmax(0, 1fr);
+        gap: 8px;
+        align-items: baseline;
+      }
+      .wpc-cf-diag-name { min-width: 0; }
+      .wpc-cf-diag-detail { overflow-wrap: anywhere; }
+    }
+  }
+
+  @media screen and (max-width: 782px) {
+    .wpc-cf-report .wpc-cf-report-list li { grid-template-columns: 16px minmax(0, 1fr); }
+    .wpc-cf-report .wpc-cf-report-list .wpc-cf-diag-detail { grid-column: 2; }
+  }
+
   // Circle check dots — matches standard from _section-cards.less
   .circle-check {
     width: 8px !important; // FORCED: match standard dot

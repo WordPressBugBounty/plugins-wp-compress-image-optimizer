@@ -6,12 +6,14 @@
     $out_traffic = '';
     $images_charts = '';
 
-    function format_KB($value)
-    {
-        $value = $value / 1000;
-        $value = $value / 1000;
+    if (!function_exists('wpc_format_kb')) {
+        function wpc_format_kb($value)
+        {
+            $value = $value / 1000;
+            $value = $value / 1000;
 
-        return round($value, 2);
+            return round($value, 2);
+        }
     }
 
     $labels_dates = [];
@@ -87,12 +89,12 @@
     if ($labels) {
         foreach ($labels as $date => $data) {
             $labels_js      .= '"'.date('m/d/Y', strtotime($data['date'])).'",';
-            $in_traffic     .= format_KB($data['total_input'] - $data['total_output']).',';
-            $out_traffic    .= format_KB($data['total_output']).',';
-            $in_traffic_sum .= format_KB($data['total_input']).',';
+            $in_traffic     .= wpc_format_kb($data['total_input'] - $data['total_output']).',';
+            $out_traffic    .= wpc_format_kb($data['total_output']).',';
+            $in_traffic_sum .= wpc_format_kb($data['total_input']).',';
 
-            $kbIN  = format_KB($data['total_input']);
-            $kbOUT = format_KB($data['total_output']);
+            $kbIN  = wpc_format_kb($data['total_input']);
+            $kbOUT = wpc_format_kb($data['total_output']);
 
             if ($kbIN > $kbOUT) {
                 if ($biggestY < $kbIN) {

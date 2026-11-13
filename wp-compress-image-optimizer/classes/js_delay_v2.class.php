@@ -589,7 +589,7 @@ class wps_ic_js_delay_v2
         // they run), so it must consult them itself: a script whose handle has an inline -after
         // companion, or a jQuery tag on a page whose companions call jQuery at parse, must stay
         // truly eager — deferring it here re-creates the order inversion the guards exist for.
-        $may_defer = true;
+        $may_defer = !wpc_script_opted_out($attributes);
         $script_id = isset($attributes['id']) ? strtolower(trim((string) $attributes['id'])) : '';
         if ($script_id !== '') {
             if (!empty($this->wpc_inline_pair_ids[$script_id])) {
@@ -702,7 +702,7 @@ class wps_ic_js_delay_v2
             return true;
         }
 
-        if (!empty($attributes['data-nodefer'])) {
+        if (wpc_script_opted_out($attributes)) {
             return true;
         }
 

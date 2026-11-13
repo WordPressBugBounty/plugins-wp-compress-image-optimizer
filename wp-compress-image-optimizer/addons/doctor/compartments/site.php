@@ -18,7 +18,7 @@ if (!class_exists('wps_ic_doctor_site')) {
         const NAME = 'site';
         const TITLE = 'Site';
         const SYMPTOMS = 'which build and host; is the page cache wired in; can the plugin write its folders; is the box under load';
-        const EVENTS = ['plugin-file-gutted', 'opcache-full', 'meta-write-fail', 'mc-breaker-trip', 'pressure-', 'rail-', 'wpcache-verdict'];
+        const EVENTS = ['plugin-file-gutted', 'opcache-full', 'meta-write-fail', 'mc-breaker-trip', 'pressure-', 'rail-', 'wpcache-verdict', 'selfcheck-'];
 
         /** The marker the plugin's drop-in defines (templates/samples/advancedCacheSample.php). */
         const DROPIN_MARKER = 'WP_COMPRESS_ADVANCED_CACHE';
@@ -79,8 +79,9 @@ if (!class_exists('wps_ic_doctor_site')) {
             $folders = [];
             $unwritable = [];
             foreach (['cache' => defined('WPS_IC_CACHE') ? WPS_IC_CACHE : '', 'critical' => defined('WPS_IC_CRITICAL') ? WPS_IC_CRITICAL : ''] as $name => $dir) {
-                $exists = $dir !== '' && @is_dir($dir);
-                $writable = $exists && @is_writable($dir);
+                $state = function_exists('wpc_folder_state') ? wpc_folder_state($dir) : 'missing';
+                $exists = $state !== 'missing';
+                $writable = $state === 'writable';
                 $folders[$name] = ['path' => self::relative($dir), 'exists' => $exists, 'writable' => $writable];
                 if (!$writable) {
                     $unwritable[] = $name . ($exists ? '' : ' (missing)');
@@ -92,12 +93,30 @@ if (!class_exists('wps_ic_doctor_site')) {
             $safeMode = function_exists('wpc_safe_mode') ? wpc_safe_mode() : (bool) get_option('wpc_safe_mode', 0);
             $safeSince = (int) get_option('wpc_safe_mode_at', 0);
             $facts[] = self::fact('safe mode (every background lane stands down, every render is shed)', $safeMode ? ['on' => true, 'since' => self::at($safeSince), 'source' => function_exists('wpc_safe_mode_source') ? wpc_safe_mode_source() : ''] : false, 'fn:wpc_safe_mode, wpc_safe_mode_source; option:wpc_safe_mode_at');
+            $selfChecks = [];
+            foreach ($ctx->journal as $entry) {
+                if (strpos((string) ($entry['event'] ?? ''), 'selfcheck-') === 0 && $ctx->entry_is_mine($entry)) {
+                    $layers = is_array($entry['layers'] ?? null) ? $entry['layers'] : [];
+                    $selfChecks[] = [
+                        'at'     => self::at((int) ($entry['t'] ?? 0)),
+                        'event'  => (string) $entry['event'],
+                        'http'   => isset($layers['http']) ? (int) $layers['http'] : null,
+                        'reason' => isset($layers['reason']) ? (string) $layers['reason'] : '',
+                        'rung'   => isset($layers['rung']) ? (string) $layers['rung'] : '',
+                    ];
+                }
+            }
+            $facts[] = self::fact('post-update self-check', [
+                'fails'       => (int) get_option('wpc_selfcheck_fails29', 0),
+                'last_rearm'  => self::at((int) get_option('wpc_selfcheck_rearm_at', 0)),
+                'last'        => array_slice($selfChecks, -5),
+            ], 'option:wpc_selfcheck_fails29, wpc_selfcheck_rearm_at; receipt:selfcheck-*');
             $warmOn = (bool) get_option('wpc_url_warm_on_purge', 1);
             $facts[] = self::fact('warm scheduler', $warmOn ? 'enabled' : ['paused' => true, 'since' => self::at((int) get_option('wpc_warm_paused_at', 0))], 'option:wpc_url_warm_on_purge, wpc_warm_paused_at');
 
             // The box.
             $box = self::box($now);
-            $facts[] = self::fact('box', $box['box'], 'fn:wpc_box_cores, wpc_is_core_count_known, sys_getloadavg, wpc_memory_pressure');
+            $facts[] = self::fact('box', $box['box'], 'fn:wpc_cpu_capacity, sys_getloadavg, wpc_memory_pressure');
             $facts[] = self::fact('opcache', $box['opcache'], 'ini:opcache.*; fn:opcache_get_status');
             $facts[] = self::fact('WP-Cron backlog', $box['cron'], 'fn:_get_cron_array; const:DISABLE_WP_CRON');
             $facts[] = self::fact('object cache', function_exists('wp_using_ext_object_cache') && wp_using_ext_object_cache() ? 'external' : 'none: every transient is an options-table row', 'fn:wp_using_ext_object_cache');
@@ -114,7 +133,7 @@ if (!class_exists('wps_ic_doctor_site')) {
             } elseif ($unwritable) {
                 $verdict = self::verdict('fail', 'folder-not-writable', 'the plugin cannot write ' . implode(', ', $unwritable) . ': no page copy or critical CSS can be stored');
             } elseif ($safeMode) {
-                $verdict = self::verdict('warn', 'safe-mode', 'safe mode is on' . ($safeSince > 0 ? ' since ' . self::at($safeSince) : '') . ': every background lane stands down and every render is shed');
+                $verdict = self::verdict('warn', 'safe-mode', 'safe mode is on' . ($safeSince > 0 ? ' since ' . self::at($safeSince) : '') . ' (source: ' . (function_exists('wpc_safe_mode_source') ? wpc_safe_mode_source() : '') . '): every background lane stands down and every render is shed');
             } elseif ($box['hot'] !== '') {
                 $verdict = self::verdict('warn', 'pressure', $box['hot'] . ': background work defers and renders may be shed');
             } elseif ($box['opcache']['state'] !== 'on') {
@@ -151,9 +170,10 @@ if (!class_exists('wps_ic_doctor_site')) {
          */
         private static function box($now)
         {
-            $cores = function_exists('wpc_box_cores') ? (int) wpc_box_cores() : 0;
-            $coresKnown = function_exists('wpc_is_core_count_known') ? (bool) wpc_is_core_count_known() : false;
-            $load = function_exists('sys_getloadavg') ? @sys_getloadavg() : false;
+            $capacity = function_exists('wpc_cpu_capacity') ? wpc_cpu_capacity() : ['visible' => 0, 'known' => false];
+            $cores = (int) $capacity['visible'];
+            $coresKnown = (bool) $capacity['known'];
+            $load = function_exists('wpc_load_average') ? wpc_load_average() : (function_exists('sys_getloadavg') ? @sys_getloadavg() : false);
             $memoryHot = function_exists('wpc_memory_pressure') ? (bool) wpc_memory_pressure() : false;
             $threshold = (float) apply_filters('wpc_pressure_threshold', 1.5);
             $hot = '';
@@ -162,11 +182,23 @@ if (!class_exists('wps_ic_doctor_site')) {
             } elseif (is_array($load) && isset($load[0]) && $coresKnown && $cores > 0 && (float) $load[0] > $cores * $threshold) {
                 $hot = sprintf('load %.2f on %d cores (over %.1f per core)', (float) $load[0], $cores, $threshold);
             }
+            $memoryRaise = 'on';
+            if (function_exists('wpc_memory_raise_allowed') ? !wpc_memory_raise_allowed() : (defined('WPC_DISABLE_MEMORY_RAISE') && WPC_DISABLE_MEMORY_RAISE)) {
+                $memoryRaise = 'off';
+            } else {
+                $memoryTarget = apply_filters('wpc_memory_limit_target', '1024M', (string) ini_get('memory_limit'));
+                if ($memoryTarget === false) {
+                    $memoryRaise = 'off';
+                } elseif ($memoryTarget !== '1024M') {
+                    $memoryRaise = 'filtered';
+                }
+            }
             $box = [
                 'cores'        => $cores > 0 ? $cores : 'unknown',
                 'cores_known'  => $coresKnown,
                 'load'         => is_array($load) ? array_map(function ($value) { return round((float) $value, 2); }, array_slice($load, 0, 3)) : 'unavailable',
                 'memory_limit' => (string) ini_get('memory_limit'),
+                'memory_raise' => $memoryRaise,
                 'memory_used'  => function_exists('memory_get_usage') ? (int) memory_get_usage(true) : 0,
                 'memory_hot'   => $memoryHot,
             ];

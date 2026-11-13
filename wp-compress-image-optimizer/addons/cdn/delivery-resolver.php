@@ -54,22 +54,55 @@ class WPC_Delivery_Resolver
         return isset($n[$tier]) ? $n[$tier] : 'unknown';
     }
 
+    /** The tier name the stored state and the applied fingerprint record; reads two options, no resolution, no I/O. */
+    public static function stored_tier($state = null)
+    {
+        if (!is_array($state)) {
+            $state = get_option(self::STATE_OPTION, []);
+            if (!is_array($state)) $state = [];
+        }
+        $fingerprint = get_option('wpc_delivery_applied_fp', '');
+        $tier = is_string($fingerprint) && preg_match('/^([0-3]):[01]:(?:off|webp|avif)(?::(?:plain|names))?$/D', $fingerprint, $match)
+            ? self::tier_name((int) $match[1]) : 'unknown';
+        if (isset($state['tier']) && is_int($state['tier']) && in_array($state['tier'], [0, 1, 2, 3], true)) {
+            $tier = self::tier_name($state['tier']);
+        }
+        return $tier;
+    }
+
     public static function stored_summary()
     {
         $state = get_option(self::STATE_OPTION, []);
         if (!is_array($state)) $state = [];
         $verify = isset($state['verify']) && is_array($state['verify']) ? $state['verify'] : [];
         $cdn = isset($verify['cdn']) && is_array($verify['cdn']) ? $verify['cdn'] : [];
-        $fingerprint = get_option('wpc_delivery_applied_fp', '');
-        $tier = is_string($fingerprint) && preg_match('/^([0-3]):[01]:(?:off|webp|avif)(?::(?:plain|names))?$/D', $fingerprint, $match)
-            ? self::tier_name((int) $match[1]) : 'unknown';
         return [
-            'tier' => $tier,
+            'tier' => self::stored_tier($state),
             'cdn_ok' => isset($cdn['ok']) && is_bool($cdn['ok']) ? $cdn['ok'] : null,
             'fails' => isset($state['fails']) ? max(0, (int) $state['fails']) : 0,
             'detail' => isset($cdn['detail']) && is_string($cdn['detail']) ? $cdn['detail'] : '',
             'checked' => isset($state['at']) ? max(0, (int) $state['at']) : 0,
-        ];
+            'reason' => isset($state['reason']) && is_string($state['reason']) ? $state['reason'] : '',
+            'warnings' => isset($state['warnings']) && is_array($state['warnings']) ? array_values(array_filter($state['warnings'], 'is_string')) : [],
+            'cf_unkeyed' => isset($state['cf_unkeyed']) && is_bool($state['cf_unkeyed']) ? $state['cf_unkeyed'] : null,
+        ] + self::landed_counts();
+    }
+
+    /** @return array{landed:int|null, images:int|null} images whose local variants landed (the set the origin <picture> reads), out of the library's optimizable images */
+    public static function landed_counts()
+    {
+        global $wpdb;
+        if (!is_object($wpdb) || !method_exists($wpdb, 'get_var')) {
+            return ['landed' => null, 'images' => null];
+        }
+        $mimes = function_exists('wpc_optimizable_mimes') ? array_values((array) wpc_optimizable_mimes()) : ['image/jpeg', 'image/png', 'image/gif'];
+        if ($mimes === [] || !method_exists($wpdb, 'prepare')) {
+            return ['landed' => null, 'images' => null];
+        }
+        $placeholders = implode(',', array_fill(0, count($mimes), '%s'));
+        $images = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'attachment' AND post_status <> 'trash' AND post_mime_type IN ($placeholders)", ...$mimes));
+        $landed = $wpdb->get_var($wpdb->prepare("SELECT COUNT(DISTINCT pm.post_id) FROM {$wpdb->postmeta} pm INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id WHERE pm.meta_key = 'ic_status' AND pm.meta_value = 'compressed' AND p.post_type = 'attachment' AND p.post_status <> 'trash' AND p.post_mime_type IN ($placeholders)", ...$mimes));
+        return ['landed' => $landed === null ? null : (int) $landed, 'images' => $images === null ? null : (int) $images];
     }
 
 
@@ -132,6 +165,9 @@ class WPC_Delivery_Resolver
         if (!is_array($probes)) { $out['detail'] = 'no-probes'; return $out; }
         foreach (['avif', 'webp', 'legacy'] as $pc) {
             if (isset($probes[$pc]['url']) && !self::cdn_probe_url_negotiable($probes[$pc]['url'])) return null;
+        }
+        if (isset($probes['legacy']['cf_cache']) && in_array($probes['legacy']['cf_cache'], ['hit', 'miss', 'expired', 'stale', 'updating', 'revalidated'], true)) {
+            $out['cf_cached'] = true;
         }
         // Note the interim-AVIF signal (additive — does NOT change pass/fail). Lets the UI
         // distinguish "edge is generating AVIF in the background" from a genuine miss.
@@ -383,6 +419,8 @@ class WPC_Delivery_Resolver
             // prove → can't origin-redirect yet; fall through (safe).
             if ($rt === 'origin' && is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['ok']) && empty($verify_merged['cdn']['mode_b'])) {
                 $warnings[] = 'edge_origin_needs_mode_b';
+            } elseif (is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['cf_url_keyed'])) {
+                $warnings[] = 'cdn_inconclusive_cf_url_keyed:' . (isset($verify_merged['cdn']['detail']) ? $verify_merged['cdn']['detail'] : '?');
             } elseif (is_array($verify_merged['cdn'])) {
                 $warnings[] = 'cdn_verify_failed:' . (isset($verify_merged['cdn']['detail']) ? $verify_merged['cdn']['detail'] : '?');
             } else {
@@ -490,7 +528,7 @@ class WPC_Delivery_Resolver
     }
 
 
-    public static function effective_ceiling($settings)
+    public static function mode_ceiling($settings)
     {
         $s = is_array($settings) ? $settings : [];
         if (isset($s[self::NEXTGEN_OPTION]) && $s[self::NEXTGEN_OPTION] !== '') {
@@ -505,12 +543,263 @@ class WPC_Delivery_Resolver
         return $gw ? 'avif' : 'off';
     }
 
+    public static function effective_ceiling($settings)
+    {
+        static $reading = false;
+        $s = is_array($settings) ? $settings : [];
+        $ceiling = self::mode_ceiling($s);
+        if ($ceiling === 'off' || $reading) {
+            return $ceiling;
+        }
+        $gw = !empty($s['generate_webp']) && (string) $s['generate_webp'] === '1';
+        $pa = !empty($s['picture_avif']) && (string) $s['picture_avif'] === '1';
+        if ($gw && ($pa || $ceiling !== 'avif')) {
+            return $ceiling;
+        }
+        $reading = true;
+        try {
+            if (!self::ceiling_reader_on() || !function_exists('wpc_setting_chosen')) {
+                return $ceiling;
+            }
+            if (!$gw && wpc_setting_chosen('generate_webp')) {
+                return 'off';
+            }
+            if ($ceiling === 'avif' && !$pa && wpc_setting_chosen('picture_avif')) {
+                return 'webp';
+            }
+        } finally {
+            $reading = false;
+        }
+        return $ceiling;
+    }
+
+    public static function cohort_ceiling($settings = null)
+    {
+        if (!self::ceiling_reader_on()) {
+            return '';
+        }
+        $s = is_array($settings) ? $settings : (function_exists('get_option') && defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : []);
+        $s = is_array($s) ? $s : [];
+        $mode_set = isset($s[self::NEXTGEN_OPTION]) && $s[self::NEXTGEN_OPTION] !== '';
+        $gw = !empty($s['generate_webp']) && (string) $s['generate_webp'] === '1';
+        if (!$mode_set && !$gw && !(function_exists('wpc_setting_chosen') && wpc_setting_chosen('generate_webp'))) {
+            return '';
+        }
+        return self::effective_ceiling($s);
+    }
+
+    public static function cohort_mode($settings)
+    {
+        $map = ['avif' => 'auto', 'webp' => 'webp', 'off' => 'off'];
+        $c = self::cohort_ceiling($settings);
+        return isset($map[$c]) ? $map[$c] : '';
+    }
+
+    public static function format_barred($format, $settings = null)
+    {
+        $c = self::cohort_ceiling($settings);
+        if ($c === '') {
+            return false;
+        }
+        return (string) $format === 'avif' ? $c !== 'avif' : $c === 'off';
+    }
+
+    public static function url_names_barred($url, $settings = null)
+    {
+        $url = trim((string) $url, " \t\r\n\"'");
+        if ($url === '' || stripos($url, 'data:') === 0) {
+            return false;
+        }
+        $path = preg_replace('/[?#].*$/', '', $url);
+        $ext = strtolower((string) pathinfo((string) $path, PATHINFO_EXTENSION));
+        if ($ext !== 'avif' && $ext !== 'webp') {
+            return false;
+        }
+        return self::format_barred($ext, $settings);
+    }
+
+    public static function any_barred($settings = null)
+    {
+        return self::cohort_ceiling($settings) !== '' && (self::format_barred('avif', $settings) || self::format_barred('webp', $settings));
+    }
+
+    public static function css_without_barred($css, $settings = null)
+    {
+        $css = (string) $css;
+        if ($css === '' || stripos($css, 'image-set(') === false || !self::any_barred($settings)) {
+            return $css;
+        }
+        $avif = self::format_barred('avif', $settings);
+        $webp = self::format_barred('webp', $settings);
+        if (!($avif && stripos($css, 'avif') !== false) && !($webp && stripos($css, 'webp') !== false)) {
+            return $css;
+        }
+        $out = '';
+        $pos = 0;
+        $changed = false;
+        while (preg_match('/(?:-webkit-)?image-set\(/i', $css, $found, PREG_OFFSET_CAPTURE, $pos)) {
+            $start = (int) $found[0][1];
+            $open = $start + strlen($found[0][0]);
+            $end = self::css_group_end($css, $open);
+            if ($end < 0) {
+                break;
+            }
+            $arms = self::css_split_arms(substr($css, $open, $end - 1 - $open));
+            $allowed = [];
+            foreach ($arms as $arm) {
+                if (!self::css_arm_barred($arm, $settings)) {
+                    $allowed[self::css_arm_resolution($arm)] = true;
+                }
+            }
+            $keep = [];
+            foreach ($arms as $arm) {
+                if (!self::css_arm_barred($arm, $settings) || !isset($allowed[self::css_arm_resolution($arm)])) {
+                    $keep[] = $arm;
+                }
+            }
+            if ($keep && count($keep) !== count($arms)) {
+                $out .= substr($css, $pos, $start - $pos) . $found[0][0] . implode(',', $keep) . ')';
+                $changed = true;
+            } else {
+                $out .= substr($css, $pos, $end - $pos);
+            }
+            $pos = $end;
+        }
+        return $changed ? $out . substr($css, $pos) : $css;
+    }
+
+    private static function css_group_end($css, $from)
+    {
+        $depth = 1;
+        $n = strlen($css);
+        for ($i = $from; $i < $n; $i++) {
+            $ch = $css[$i];
+            if ($ch === '"' || $ch === "'") {
+                for ($i++; $i < $n; $i++) {
+                    if ($css[$i] === '\\') {
+                        $i++;
+                        continue;
+                    }
+                    if ($css[$i] === $ch) {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if ($ch === '(') {
+                $depth++;
+            } elseif ($ch === ')') {
+                $depth--;
+                if ($depth === 0) {
+                    return $i + 1;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static function css_split_arms($inner)
+    {
+        $arms = [];
+        $depth = 0;
+        $from = 0;
+        $n = strlen($inner);
+        for ($i = 0; $i < $n; $i++) {
+            $ch = $inner[$i];
+            if ($ch === '"' || $ch === "'") {
+                for ($i++; $i < $n; $i++) {
+                    if ($inner[$i] === '\\') {
+                        $i++;
+                        continue;
+                    }
+                    if ($inner[$i] === $ch) {
+                        break;
+                    }
+                }
+                continue;
+            }
+            if ($ch === '(') {
+                $depth++;
+            } elseif ($ch === ')') {
+                $depth--;
+            } elseif ($ch === ',' && $depth === 0) {
+                $arms[] = substr($inner, $from, $i - $from);
+                $from = $i + 1;
+            }
+        }
+        $arms[] = substr($inner, $from);
+        return $arms;
+    }
+
+    private static function css_arm_resolution($arm)
+    {
+        $rest = trim((string) preg_replace('/\btype\([^)]*\)/i', ' ', (string) $arm));
+        $rest = trim((string) preg_replace('/^(?:url\(\s*(?:"[^"]*"|\'[^\']*\'|[^)]*)\s*\)|"[^"]*"|\'[^\']*\')/i', '', $rest));
+        if ($rest === '') {
+            return '1x';
+        }
+        if (preg_match('/^(\d+(?:\.\d+)?|\.\d+)(x|dppx)$/i', $rest, $found)) {
+            return ((string) (float) $found[1]) . 'x';
+        }
+        return '?' . strtolower($rest) . '#' . md5((string) $arm);
+    }
+
+    private static function css_arm_barred($arm, $settings)
+    {
+        if (preg_match('/\btype\(\s*(["\'])image\/(avif|webp)\1\s*\)/i', $arm, $typed) && self::format_barred(strtolower($typed[2]), $settings)) {
+            return true;
+        }
+        if (preg_match('/^\s*(?:url\(\s*)?(["\']?)([^"\'()\s]+)\1/i', $arm, $named)) {
+            return self::url_names_barred($named[2], $settings);
+        }
+        return false;
+    }
+
+    public static function ceiling_reader_on()
+    {
+        if (defined('WPC_NEXTGEN_CEILING_READER_OFF') && WPC_NEXTGEN_CEILING_READER_OFF) {
+            return false;
+        }
+        $on = function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('nextgen_ceiling_reader') === 1;
+        return function_exists('apply_filters') ? (bool) apply_filters('wpc_nextgen_ceiling_reader', $on) : $on;
+    }
+
+    public static function ceiling_widens_nextgen($settings)
+    {
+        $s = is_array($settings) ? $settings : [];
+        if (self::effective_ceiling($s) === 'off' || (!empty($s['generate_webp']) && $s['generate_webp'] == '1')) {
+            return false;
+        }
+        if (!self::ceiling_reader_on()) {
+            return false;
+        }
+        return !(function_exists('wpc_setting_chosen') && wpc_setting_chosen('generate_webp'));
+    }
+
+    public static function emits_nextgen($settings)
+    {
+        $s = is_array($settings) ? $settings : [];
+        if (self::effective_ceiling($s) !== 'off' && !empty($s['generate_webp']) && $s['generate_webp'] == '1') {
+            return true;
+        }
+        return self::ceiling_widens_nextgen($s);
+    }
+
     /** The advanced mechanism override; 'auto' (resolver decides) unless explicitly forced. */
     public static function override_mechanism($settings)
     {
         $s = is_array($settings) ? $settings : [];
         $o = isset($s[self::OVERRIDE_OPTION]) ? strtolower((string) $s[self::OVERRIDE_OPTION]) : 'auto';
         return in_array($o, ['picture', 'htaccess', 'cdn', 'edge'], true) ? $o : 'auto';
+    }
+
+    public static function single_url_format_mode($settings = null)
+    {
+        $s = $settings === null && defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : $settings;
+        $mode = is_array($s) && isset($s['single-url-image-format']) && is_string($s['single-url-image-format']) ? $s['single-url-image-format'] : 'auto';
+        if (!in_array($mode, ['auto', 'same-ext', 'webp', 'avif'], true)) $mode = 'auto';
+        $mode = apply_filters('wpc_single_url_image_format', $mode);
+        return in_array($mode, ['auto', 'same-ext', 'webp', 'avif'], true) ? $mode : 'auto';
     }
 
     /**
@@ -554,9 +843,16 @@ class WPC_Delivery_Resolver
         if (!function_exists('get_option') || !defined('WPS_IC_CF')) return false;
         $witness = get_option(WPC_CF_VARY_IMAGES_OPTION);
         $cf = get_option(WPS_IC_CF);
-        return is_array($witness) && is_array($cf) && !empty($cf['token']) && !empty($cf['zone'])
-            && isset($witness['zone']) && (string) $witness['zone'] === (string) $cf['zone'];
+        if (!is_array($witness) || !is_array($cf) || empty($cf['token']) || empty($cf['zone'])
+            || !isset($witness['zone']) || (string) $witness['zone'] !== (string) $cf['zone']) {
+            return false;
+        }
+        $maxAge = (int) apply_filters('wpc_cf_vary_witness_max_age', self::CF_VARY_WITNESS_MAX_AGE);
+        $age = time() - (int) ($witness['t'] ?? 0);
+        return $maxAge > 0 && (int) ($witness['t'] ?? 0) > 0 && $age >= -300 && $age <= $maxAge;
     }
+
+    const CF_VARY_WITNESS_MAX_AGE = 345600;
 
     /** Stable signature of the inputs that affect tiering → re-verify when it changes. */
     public static function env_signature($caps)
@@ -588,6 +884,12 @@ class WPC_Delivery_Resolver
             'pic'  => !empty($c['picture_allowed']) ? 1 : 0,
             'host' => isset($c['host']) ? (string) $c['host'] : '',
         ];
+        if (!empty($c['format_mode']) && $c['format_mode'] !== 'auto') {
+            $parts['format'] = (string) $c['format_mode'];
+        }
+        if (!empty($c['plain_paths'])) {
+            $parts['plain'] = 1;
+        }
 
 
         if (!empty($c['edge_origin_opt_in'])) {
@@ -599,16 +901,22 @@ class WPC_Delivery_Resolver
         return $parts;
     }
 
-    /** The stored verdict, re-stamped with the current image host when it carries the old form of the signature and no host. */
+    /** The stored verdict, re-stamped when it carries a prior signature of the same environment. */
     private static function state_for_signature($state, $caps, $sig)
     {
-        if (!is_array($state) || !isset($state['sig']) || $state['sig'] === $sig || array_key_exists('ihost', $state)) {
+        if (!is_array($state) || !isset($state['sig']) || array_key_exists('sig_version', $state)) {
             return $state;
         }
-        if ($state['sig'] !== self::env_signature_stored_form($caps)) {
+        $previousCaps = $caps;
+        unset($previousCaps['format_mode'], $previousCaps['plain_paths']);
+        if ($state['sig'] !== $sig && $state['sig'] !== self::env_signature($previousCaps)
+            && (array_key_exists('ihost', $state)
+                || ($state['sig'] !== self::env_signature_stored_form($caps)
+                    && $state['sig'] !== self::env_signature_stored_form($previousCaps)))) {
             return $state;
         }
         $state['sig'] = $sig;
+        $state['sig_version'] = 1;
         $state['ihost'] = isset($caps['image_host']) ? (string) $caps['image_host'] : '';
         if (function_exists('update_option') && (self::can_verify_inline() || (defined('DOING_CRON') && DOING_CRON))) {
             update_option(self::STATE_OPTION, $state, false);
@@ -649,6 +957,8 @@ class WPC_Delivery_Resolver
             ),
             'generate_webp'     => $nextgen_on,
             'ceiling'           => $ceiling,
+            'format_mode'       => self::single_url_format_mode($settings),
+            'plain_paths'       => function_exists('wpc_image_plain_on') && wpc_image_plain_on(),
             'avif_enabled'      => ($ceiling === 'avif'),
             'host'              => $host,
             'cf_unkeyed'        => self::cf_edge_closed(),
@@ -798,6 +1108,7 @@ class WPC_Delivery_Resolver
 
 
         $res['cf_polish'] = (string) wp_remote_retrieve_header($resp, 'cf-polished');
+        $res['cf_cache'] = strtolower((string) wp_remote_retrieve_header($resp, 'cf-cache-status'));
         $body         = (string) wp_remote_retrieve_body($resp);
         $res['fmt']   = self::classify_format($body);
 
@@ -832,7 +1143,7 @@ class WPC_Delivery_Resolver
     private static function cdn_probe_url_negotiable($url)
     {
         $path = parse_url((string) $url, PHP_URL_PATH);
-        return is_string($path) && in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), ['webp', 'avif'], true);
+        return is_string($path) && in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'webp', 'avif'], true);
     }
 
     /** Run the live verifications for whichever optimistic tiers are applicable. */
@@ -894,31 +1205,34 @@ class WPC_Delivery_Resolver
         }
 
 
+        $origin_only = null;
         $st = self::wpc_ensure_selftest_image();
         if (is_array($st) && !empty($st['url'])
             && class_exists('WPC_Negotiated_Delivery') && method_exists('WPC_Negotiated_Delivery', 'build_probe_url')) {
             $st_webp = (string) WPC_Negotiated_Delivery::build_probe_url('wpc-selftest.png', ['file' => 'wpc-selftest.png']);
             if (!self::cdn_probe_url_negotiable($st_webp)) $st_webp = '';
-            if ($st_webp !== $st['url']) {
+            if ($st_webp !== '' && $st_webp !== $st['url']) {
                 $cache = ['attachment_id' => 0, 'origin_jpg_url' => $st['url'], 'cdn_webp_url' => $st_webp, 'local_variant' => false, 'selftest' => true];
                 return $cache;
             }
+            $origin_only = ['attachment_id' => 0, 'origin_jpg_url' => $st['url'], 'cdn_webp_url' => '', 'local_variant' => false, 'selftest' => true];
         }
 
+        $fallback = null;
+        $seen = [];
+        foreach (['image/jpeg', 'image/png'] as $mime) {
         $atts = get_posts([
             'post_type'      => 'attachment',
-            'post_mime_type' => ['image/jpeg', 'image/png'],
+            'post_mime_type' => $mime,
             'post_status'    => 'inherit',
             'posts_per_page' => 8,
             'orderby'        => 'ID',
             'order'          => 'DESC',
             'fields'         => 'ids',
         ]);
-        if (empty($atts)) return $cache;
-
-        $fallback = null;
-        $origin_only = null;
-        foreach ($atts as $id) {
+        foreach ((array) $atts as $id) {
+            if (isset($seen[(int) $id])) continue;
+            $seen[(int) $id] = true;
             $file = function_exists('get_attached_file') ? get_attached_file($id) : '';
             if (!$file || !file_exists($file)) continue;
 
@@ -967,6 +1281,8 @@ class WPC_Delivery_Resolver
 
             if ($fallback === null) $fallback = $entry;
         }
+        if ($fallback !== null) break;
+        }
         $cache = $fallback !== null ? $fallback : $origin_only;
         return $cache;
     }
@@ -988,9 +1304,11 @@ class WPC_Delivery_Resolver
             return $out;
         }
         $limit = max(1, min(5, (int) $limit));
+        $seen = [];
+        foreach (['image/jpeg', 'image/png'] as $mime) {
         $atts = get_posts([
             'post_type'      => 'attachment',
-            'post_mime_type' => ['image/jpeg', 'image/png'],
+            'post_mime_type' => $mime,
             'post_status'    => 'inherit',
             'posts_per_page' => 12,
             'orderby'        => 'ID',
@@ -998,8 +1316,9 @@ class WPC_Delivery_Resolver
             'fields'         => 'ids',
             'suppress_filters' => true,
         ]);
-        if (empty($atts)) return $out;
-        foreach ($atts as $id) {
+        foreach ((array) $atts as $id) {
+            if (isset($seen[(int) $id])) continue;
+            $seen[(int) $id] = true;
             $file = function_exists('get_attached_file') ? get_attached_file($id) : '';
             if (!$file || !@file_exists($file)) continue;
             $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($id) : [];
@@ -1016,7 +1335,8 @@ class WPC_Delivery_Resolver
             $cdn_webp = (string) WPC_Negotiated_Delivery::build_probe_url($sub_file, $meta);
             if (!self::cdn_probe_url_negotiable($cdn_webp)) continue;
             $out[] = ['attachment_id' => (int) $id, 'cdn_webp_url' => $cdn_webp];
-            if (count($out) >= $limit) break;
+            if (count($out) >= $limit) break 2;
+        }
         }
         return $out;
     }
@@ -1025,46 +1345,8 @@ class WPC_Delivery_Resolver
     {
         static $cache = false;
         if ($cache !== false) return $cache;
-        $cache = null;
-        if (!function_exists('get_posts')) return $cache;
-        if (!class_exists('WPC_Negotiated_Delivery') && defined('WPS_IC_DIR')
-            && @file_exists(WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php')) {
-            require_once WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php';
-        }
-        if (!class_exists('WPC_Negotiated_Delivery') || !method_exists('WPC_Negotiated_Delivery', 'build_probe_url')) {
-            return $cache;
-        }
-        $atts = get_posts([
-            'post_type'      => 'attachment',
-            'post_mime_type' => ['image/jpeg', 'image/png'],
-            'post_status'    => 'inherit',
-            'posts_per_page' => 8,
-            'orderby'        => 'ID',
-            'order'          => 'DESC',
-            'fields'         => 'ids',
-        ]);
-        if (empty($atts)) return $cache;
-        foreach ($atts as $id) {
-            $file = function_exists('get_attached_file') ? get_attached_file($id) : '';
-            if (!$file || !@file_exists($file)) continue;
-            $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($id) : [];
-            if (!is_array($meta) || empty($meta['file'])) continue;
-            // Prefer the SMALLEST registered subsize (-WxH) — always inside the edge OTF budget — over
-            // the full-size original. Fall back to the full natural URL if no subsizes are recorded.
-            $sub_file  = basename((string) $meta['file']);
-            $best_area = PHP_INT_MAX;
-            if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
-                foreach ($meta['sizes'] as $sz) {
-                    if (empty($sz['file']) || empty($sz['width']) || empty($sz['height'])) continue;
-                    $area = (int) $sz['width'] * (int) $sz['height'];
-                    if ($area > 0 && $area < $best_area) { $best_area = $area; $sub_file = (string) $sz['file']; }
-                }
-            }
-            $cdn_webp = (string) WPC_Negotiated_Delivery::build_probe_url($sub_file, $meta);
-            if (!self::cdn_probe_url_negotiable($cdn_webp)) continue;
-            $cache = ['attachment_id' => (int) $id, 'cdn_webp_url' => $cdn_webp];
-            return $cache;
-        }
+        $picked = self::pick_real_image_probes(1);
+        $cache = !empty($picked[0]) ? $picked[0] : null;
         return $cache;
     }
 
@@ -1112,6 +1394,8 @@ class WPC_Delivery_Resolver
     public static function resolve_verbose($force = false)
     {
         $caps = self::gather_capabilities();
+        $settings = defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : [];
+        $override = self::override_mechanism(is_array($settings) ? $settings : []);
         $sig  = self::env_signature($caps);
         $state = self::state_for_signature(function_exists('get_option') ? get_option(self::STATE_OPTION) : null, $caps, $sig);
         $fresh = is_array($state)
@@ -1141,8 +1425,14 @@ class WPC_Delivery_Resolver
                 $fresh_verify = self::run_verifications($caps);
                 // Demote-hysteresis: don't drop a proven tier on a single failed probe.
                 $persist = self::persist_after_verify($sig, $state, $fresh_verify);
+                $persist['sig_version'] = 1;
                 $persist['ihost'] = isset($caps['image_host']) ? (string) $caps['image_host'] : '';
                 $verify  = $persist['verify'];
+                $decided = self::resolve_tier_from($caps, $verify, $override);
+                $persist['tier'] = $decided['tier'];
+                $persist['reason'] = (string) $decided['reason'];
+                $persist['warnings'] = array_values(array_filter((array) $decided['warnings'], 'is_string'));
+                $persist['cf_unkeyed'] = !empty($caps['cf_unkeyed']);
                 if (function_exists('update_option')) {
                     update_option(self::STATE_OPTION, $persist, false);
                 }
@@ -1155,8 +1445,6 @@ class WPC_Delivery_Resolver
             $verify = isset($state['verify']) ? $state['verify'] : ['cdn' => null, 'htaccess' => null];
         }
 
-        $settings = defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : [];
-        $override = self::override_mechanism(is_array($settings) ? $settings : []);
         $out = self::resolve_tier_from($caps, $verify, $override);
         // A forced cdn/edge override is accepted on the orchestrator's witness although the
         // canary failed: the canary probes m:0/a: on the zapwp host, not what the page emits.
@@ -1229,6 +1517,7 @@ class WPC_Delivery_Resolver
                 || (is_array($fresh_verify['cdn']) && (!array_key_exists('ok', $fresh_verify['cdn']) || $fresh_verify['cdn']['ok'] === null)))
             && isset($prior_state['verify']['cdn']) && is_array($prior_state['verify']['cdn'])) {
             $ht = isset($fresh_verify['htaccess']) && is_array($fresh_verify['htaccess']) ? $fresh_verify['htaccess'] : [];
+            $keep_checked_at = false;
             if (isset($ht['ok']) && is_bool($ht['ok'])) {
                 $prior_ht_ok = isset($prior_state['verify']['htaccess']['ok']) && $prior_state['verify']['htaccess']['ok'] === true;
                 if ($ht['ok']) {
@@ -1238,11 +1527,13 @@ class WPC_Delivery_Resolver
                 }
                 if ($ht['ok'] || !$prior_ht_ok || $prior_state['fails'] >= self::VERIFY_FAIL_GRACE) {
                     $prior_state['verify']['htaccess'] = $ht;
+                } else {
+                    $keep_checked_at = true;
                 }
             }
             $prior_state['held'] = 1;
             $prior_state['inconclusive'] = 1;
-            $prior_state['at'] = self::now();
+            $prior_state['at'] = $keep_checked_at ? (int) (isset($prior_state['at']) ? $prior_state['at'] : 0) : self::now();
             return $prior_state;
         }
 
@@ -1257,6 +1548,17 @@ class WPC_Delivery_Resolver
 
         if (!$prior_proven && !$fresh_proven) {
             $fcdn = (isset($fresh_verify['cdn']) && is_array($fresh_verify['cdn'])) ? $fresh_verify['cdn'] : null;
+            if (is_array($fcdn) && !empty($fcdn['inconsistent']) && !empty($fcdn['cf_cached'])) {
+                $fcdn['ok'] = null;
+                $fcdn['cf_url_keyed'] = true;
+                return [
+                    'sig'          => $sig,
+                    'verify'       => ['cdn' => $fcdn, 'htaccess' => (isset($fresh_verify['htaccess']) ? $fresh_verify['htaccess'] : null)],
+                    'at'           => self::now(),
+                    'fails'        => 0,
+                    'inconclusive' => 1,
+                ];
+            }
             // Cold miss (no-200 = the rendition is not warm yet) and a self-contradicting probe set
             // both describe the edge's state, not this site's: pending, with a short retry, never a
             // 12h negative that drops every page to <picture>.

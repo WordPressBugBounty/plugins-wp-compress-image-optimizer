@@ -58,12 +58,17 @@ final class wps_ic_hero_land
 
     public static function landOn()
     {
-        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_land_first') === 1;
+        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_land_first') === 1 && !self::avifBarred();
     }
 
     public static function sameOriginOn()
     {
-        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_same_origin') === 1;
+        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_same_origin') === 1 && !self::avifBarred();
+    }
+
+    public static function avifBarred()
+    {
+        return class_exists('WPC_Delivery_Resolver') && defined('WPS_IC_SETTINGS') && WPC_Delivery_Resolver::format_barred('avif');
     }
 
     /**

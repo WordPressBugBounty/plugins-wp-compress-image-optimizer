@@ -239,6 +239,9 @@ if (!function_exists('wpc_v2_inbound_verify')) {
 
     function wpc_v2_pull_read_url($url, $timeout = 15)
     {
+        if (empty(get_option('wps_ic')['api_key'])) {
+            return false;
+        }
         $ctx = stream_context_create(['http' => ['timeout' => (int) $timeout, 'follow_location' => 0, 'max_redirects' => 0]]);
         if (!wpc_v2_pull_host_guard_on()) {
             return @file_get_contents($url, false, $ctx);

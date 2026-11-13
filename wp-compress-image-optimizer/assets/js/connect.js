@@ -198,6 +198,24 @@ jQuery(document).ready(function ($) {
                 var tests = $('.wps-ic-tests-container', swal_container);
                 var init = $('.wps-ic-init-container', swal_container);
                 var left = $('.wps-lite-connect-left', swal_container);
+                var wpcRefusalText = function (response) {
+                    var t = (response && response.data && typeof response.data.text === 'string') ? response.data.text : '';
+                    return t.substring(0, 300);
+                };
+                var wpcRefusalShow = function (text) {
+                    var h2 = $('h2', error_message_text).first();
+                    if (typeof h2.data('wpcOrig') === 'undefined') {
+                        h2.data('wpcOrig', h2.text());
+                    }
+                    h2.text(text);
+                    $(error_message_text).show();
+                };
+                var wpcRefusalReset = function () {
+                    var h2 = $('h2', error_message_text).first();
+                    if (typeof h2.data('wpcOrig') !== 'undefined') {
+                        h2.text(h2.data('wpcOrig'));
+                    }
+                };
 
 
                 $('.wps-use-lite').on('click', function (e) {
@@ -208,6 +226,7 @@ jQuery(document).ready(function ($) {
 
 
                     wpcStates.hide();
+                    wpcRefusalReset();
                     $(init, swal_container).hide();
                     $(form_container).hide();
                     $(loader).hide();
@@ -236,7 +255,11 @@ jQuery(document).ready(function ($) {
                             $(loaderLite).hide();
                             $(form_container).hide();
                             wpcStates.hide();
-                            $(unableToCommunicate).show();
+                            if (wpcRefusalText(response) !== '') {
+                                wpcRefusalShow(wpcRefusalText(response));
+                            } else {
+                                $(unableToCommunicate).show();
+                            }
                         }
                     }).fail(function () {
                         wpcConnT0 = 0;
@@ -298,6 +321,7 @@ jQuery(document).ready(function ($) {
                     }
 
                     wpcStates.hide();
+                    wpcRefusalReset();
                     $(success_message_text).hide();
                     $(error_message_container).hide();
                     $(init, swal_container).hide();
@@ -343,7 +367,9 @@ jQuery(document).ready(function ($) {
                             $(tests).hide();
 
                             wpcStates.hide();
-                            if (wpcMsg == 'site-already-connected') {
+                            if (wpcRefusalText(response) !== '') {
+                                wpcRefusalShow(wpcRefusalText(response));
+                            } else if (wpcMsg == 'site-already-connected') {
                                 $(already_connected).show();
                             } else if (wpcMsg == 'api-issue' || wpcMsg == '') {
                                 wpcStates.hide();

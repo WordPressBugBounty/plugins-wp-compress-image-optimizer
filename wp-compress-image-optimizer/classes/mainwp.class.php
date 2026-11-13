@@ -81,6 +81,9 @@ class wps_ic_mainwp extends wps_ic
                         'code' => isset($result['code']) ? $result['code'] : 'not-successful',
                         'uri' => isset($result['url']) ? $result['url'] : '',
                     ];
+                    if (isset($result['code']) && $result['code'] === 'site-address-refused' && !empty($result['msg'])) {
+                        $information['wpc']['msg'] = (string) $result['msg'];
+                    }
                 }
                 break;
 

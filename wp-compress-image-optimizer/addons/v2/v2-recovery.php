@@ -311,6 +311,81 @@ if (defined('WP_CLI') && WP_CLI) {
 }
 
 
+if (!function_exists('wpc_cdn_debug_transport_line')) {
+    function wpc_cdn_debug_transport_line($response)
+    {
+        if (!is_wp_error($response)) {
+            return 'yes (HTTP ' . (int) wp_remote_retrieve_response_code($response) . ')';
+        }
+        if (strpos((string) $response->get_error_code(), 'wpc_') === 0) {
+            return 'NOT TESTED - refused by this plugin\'s own network guard (' . $response->get_error_code() . '), not by the host';
+        }
+        return 'NO - ' . $response->get_error_message() . '  <- outbound blocked at this host (security plugin / firewall / DNS)';
+    }
+}
+
+if (!function_exists('wpc_cdn_debug_safe_mode')) {
+    function wpc_cdn_debug_safe_mode()
+    {
+        $on = function_exists('wpc_safe_mode') ? (bool) wpc_safe_mode() : (bool) get_option('wpc_safe_mode', 0);
+        return [
+            'on'     => $on,
+            'source' => $on && function_exists('wpc_safe_mode_source') ? wpc_safe_mode_source() : '',
+            'since'  => $on ? (int) get_option('wpc_safe_mode_at', 0) : 0,
+        ];
+    }
+}
+
+if (!function_exists('wpc_cdn_debug_trip_rows')) {
+    function wpc_cdn_debug_trip_rows()
+    {
+        $safe = wpc_cdn_debug_safe_mode();
+        $allow_live  = function_exists('get_option') ? get_option('wps_ic_allow_live', 'unset') : 'unset';
+        $cf_cname = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
+        $cf_option = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
+        $cname_verified = get_option('wpc_cf_cname_verified', '(unset=legacy, passes)');
+        $cf_wait_trips = ($cf_cname !== '' && is_array($cf_option) && !empty($cf_option['settings']['cdn'])
+            && $cname_verified !== '1' && $cname_verified !== 1);
+        $zone_foreign = function_exists('wpc_cdn_zone_is_foreign') ? wpc_cdn_zone_is_foreign() : null;
+        $zone_cdn_disabled = function_exists('wpc_v2_zone_cdn_disabled') ? wpc_v2_zone_cdn_disabled() : null;
+        $zone_auto_disabled = function_exists('wpc_v2_zone_auto_disabled') ? wpc_v2_zone_auto_disabled() : null;
+        $suppression_reason = function_exists('wpc_v2_cdn_suppression_reason') ? wpc_v2_cdn_suppression_reason() : '';
+        $challenge_witness = get_option('wpc_cf_verify_challenged2114');
+        $last_echo = get_option('wpc_v2_last_echo2115');
+        $format_trip  = function ($v) { return $v === null ? '(n/a)' : ($v ? 'YES <- TRIP' : 'no'); };
+        $suppressed = function_exists('wpc_v2_zone_cdn_suppressed') ? (bool) wpc_v2_zone_cdn_suppressed() : null;
+        if ($safe['on']) {
+            $umbrella = 'SHEDDING - safe mode is on, no page is rewritten' . ($suppressed ? ' (and the CDN is suppressed)' : '');
+        } else {
+            $umbrella = $suppressed === null ? '(n/a)' : ($suppressed ? 'SUPPRESSED' : 'serving');
+        }
+        return array(
+            '-- SUPPRESSION TRIPS (in evaluation order; first YES wins) --' => '',
+            'UMBRELLA verdict'         => $umbrella,
+            '0 safe mode trips'        => $safe['on'] ? 'YES <- TRIP' : 'no',
+            '  safe mode source'       => $safe['on'] ? ($safe['source'] === '' ? '(unknown)' : $safe['source']) : '(off)',
+            '  safe mode since'        => $safe['on'] ? ($safe['since'] > 0 ? gmdate('Y-m-d H:i:s', $safe['since']) . 'Z' : '(unrecorded)') : '(off)',
+            '1 account gate trips'     => ($allow_live !== 'unset' && !$allow_live) ? 'YES <- TRIP' : 'no',
+            '  wps_ic_allow_live raw'  => var_export($allow_live, true),
+            '2 cfwait trips'           => $cf_wait_trips ? 'YES <- TRIP' : 'no',
+            '  cf cname'               => $cf_cname === '' ? '(none)' : $cf_cname,
+            '  cf settings[cdn]'       => is_array($cf_option) ? var_export(isset($cf_option['settings']['cdn']) ? $cf_option['settings']['cdn'] : '(unset)', true) : '(no cf option)',
+            '  wpc_cf_cname_verified'  => var_export($cname_verified, true),
+            '3 foreign zone trips'     => $format_trip($zone_foreign),
+            '4 orch cdn_disabled trips' => $format_trip($zone_cdn_disabled),
+            '  auto_disabled trips'    => $format_trip($zone_auto_disabled),
+            '  suppression reason'     => is_array($suppression_reason) ? wp_json_encode($suppression_reason) : '(none)',
+            '-- CF VERIFICATION STATE --' => '',
+            'challenge witness'        => is_array($challenge_witness) ? wp_json_encode($challenge_witness) : '(none recorded)',
+            'bypass token cached'      => get_option('wpc_cf_bypass_tok2114', '') !== '' ? 'yes' : 'no',
+            '-- LAST SERVICE ECHO (/v2/config, what actually arrived) --' => '',
+            'last echo'                => is_array($last_echo) ? wp_json_encode($last_echo) : '(no sync recorded since 7.21.15)',
+            'zone id'                  => function_exists('wpc_v2_get_zone_id') ? (string) wpc_v2_get_zone_id() : '(n/a)',
+        );
+    }
+}
+
+
 add_action('template_redirect', function () {
     if (empty($_GET['wpc_cdn_debug'])) { return; }
     if (!function_exists('current_user_can') || !current_user_can('manage_options')) { return; }
@@ -327,6 +402,7 @@ add_action('template_redirect', function () {
         if (empty($_GET['wps_ic_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['wps_ic_nonce'])), 'wpc_cdn_fix')) {
             wp_die('WPC: that link expired — reload the debug page and click the button again.');
         }
+        if (function_exists('wpc_render_guard_disarm')) { wpc_render_guard_disarm(); }
         $steps = array();
 
         // 1. Clear everything that can silently swallow the sync.
@@ -343,9 +419,7 @@ add_action('template_redirect', function () {
         $orch = function_exists('wpc_v2_orchestrator_url') ? (string) wpc_v2_orchestrator_url() : '';
         if ($orch !== '') {
             $tp = wp_remote_get(rtrim($orch, '/') . '/v2/config', ['timeout' => 8, 'sslverify' => true]);
-            $steps['orchestrator reachable'] = is_wp_error($tp)
-                ? 'NO — ' . $tp->get_error_message() . '  <- outbound blocked at this host (security plugin / firewall / DNS)'
-                : 'yes (HTTP ' . (int) wp_remote_retrieve_response_code($tp) . ')';
+            $steps['orchestrator reachable'] = wpc_cdn_debug_transport_line($tp);
         } else {
             $steps['orchestrator reachable'] = '(no orchestrator URL configured)';
         }
@@ -381,7 +455,11 @@ add_action('template_redirect', function () {
         }
 
         // 5. Verdict AFTER the sequence + purge so a lifted state re-renders immediately.
+        $safe_now = wpc_cdn_debug_safe_mode();
         $after = function_exists('wpc_v2_zone_cdn_suppressed') ? (wpc_v2_zone_cdn_suppressed() ? 'STILL SUPPRESSED — read the trips table for the remaining trip' : 'SERVING — suppression lifted') : '(n/a)';
+        if ($safe_now['on']) {
+            $after = 'STILL SHEDDING — safe mode is on (source: ' . ($safe_now['source'] === '' ? 'unknown' : $safe_now['source']) . '), no page is rewritten';
+        }
         if (strpos($after, 'SERVING') === 0 && class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'removeHtmlCacheFiles')) {
             wps_ic_cache::removeHtmlCacheFiles('all');
             $after .= '; HTML cache purged';
@@ -398,6 +476,7 @@ add_action('template_redirect', function () {
     // last firewall events for the cdn host — the read that names WHO is challenging the
     // fonts, from wp-admin, with the site's own stored token. Nobody needs dashboard access.
     if ($_GET['wpc_cdn_debug'] === 'cf') {
+        if (function_exists('wpc_render_guard_disarm')) { wpc_render_guard_disarm(); }
         $inspector_cf = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
         if (!is_array($inspector_cf) || empty($inspector_cf['token']) || empty($inspector_cf['zone'])) {
             wp_die('WPC: no Cloudflare integration credentials stored on this site — the inspector needs the CF token the plugin uses to write rules.');
@@ -518,42 +597,7 @@ add_action('template_redirect', function () {
         'plugin version'               => defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '(?)',
     );
 
-    // v7.21.15 — THE UMBRELLA, DECOMPOSED. "suppressed: yes" without the trip is a diagnosis
-    // that still needs a diagnosis; every trip below is shown from its RAW inputs so the one
-    // holding the site is named, not inferred. Order matches wpc_v2_zone_cdn_suppressed().
-    $allow_live  = function_exists('get_option') ? get_option('wps_ic_allow_live', 'unset') : 'unset';
-    $cf_cname = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
-    $cf_option = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
-    $cname_verified = get_option('wpc_cf_cname_verified', '(unset=legacy, passes)');
-    $cf_wait_trips = ($cf_cname !== '' && is_array($cf_option) && !empty($cf_option['settings']['cdn'])
-        && $cname_verified !== '1' && $cname_verified !== 1);
-    $zone_foreign = function_exists('wpc_cdn_zone_is_foreign') ? wpc_cdn_zone_is_foreign() : null;
-    $zone_cdn_disabled = function_exists('wpc_v2_zone_cdn_disabled') ? wpc_v2_zone_cdn_disabled() : null;
-    $zone_auto_disabled = function_exists('wpc_v2_zone_auto_disabled') ? wpc_v2_zone_auto_disabled() : null;
-    $suppression_reason = function_exists('wpc_v2_cdn_suppression_reason') ? wpc_v2_cdn_suppression_reason() : '';
-    $challenge_witness = get_option('wpc_cf_verify_challenged2114');
-    $last_echo = get_option('wpc_v2_last_echo2115');
-    $format_trip  = function ($v) { return $v === null ? '(n/a)' : ($v ? 'YES <- TRIP' : 'no'); };
-    $rows += array(
-        '-- SUPPRESSION TRIPS (in evaluation order; first YES wins) --' => '',
-        'UMBRELLA verdict'         => function_exists('wpc_v2_zone_cdn_suppressed') ? (wpc_v2_zone_cdn_suppressed() ? 'SUPPRESSED' : 'serving') : '(n/a)',
-        '1 account gate trips'     => ($allow_live !== 'unset' && !$allow_live) ? 'YES <- TRIP' : 'no',
-        '  wps_ic_allow_live raw'  => var_export($allow_live, true),
-        '2 cfwait trips'           => $cf_wait_trips ? 'YES <- TRIP' : 'no',
-        '  cf cname'               => $cf_cname === '' ? '(none)' : $cf_cname,
-        '  cf settings[cdn]'       => is_array($cf_option) ? var_export(isset($cf_option['settings']['cdn']) ? $cf_option['settings']['cdn'] : '(unset)', true) : '(no cf option)',
-        '  wpc_cf_cname_verified'  => var_export($cname_verified, true),
-        '3 foreign zone trips'     => $format_trip($zone_foreign),
-        '4 orch cdn_disabled trips' => $format_trip($zone_cdn_disabled),
-        '  auto_disabled trips'    => $format_trip($zone_auto_disabled),
-        '  suppression reason'     => is_array($suppression_reason) ? wp_json_encode($suppression_reason) : '(none)',
-        '-- CF VERIFICATION STATE --' => '',
-        'challenge witness'        => is_array($challenge_witness) ? wp_json_encode($challenge_witness) : '(none recorded)',
-        'bypass token cached'      => get_option('wpc_cf_bypass_tok2114', '') !== '' ? 'yes' : 'no',
-        '-- LAST SERVICE ECHO (/v2/config, what actually arrived) --' => '',
-        'last echo'                => is_array($last_echo) ? wp_json_encode($last_echo) : '(no sync recorded since 7.21.15)',
-        'zone id'                  => function_exists('wpc_v2_get_zone_id') ? (string) wpc_v2_get_zone_id() : '(n/a)',
-    );
+    $rows += wpc_cdn_debug_trip_rows();
 
     $dump = "WP COMPRESS - CDN STATE DEBUG\n=============================\n\n";
     foreach ($rows as $k => $v) {

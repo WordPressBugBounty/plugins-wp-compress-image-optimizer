@@ -68,6 +68,9 @@ class wps_ic_preload_warmup
 
     public function geoLocate()
     {
+        if (empty(get_option(WPS_IC_OPTIONS)['api_key'])) {
+            return ['country' => 'EU', 'server' => 'frankfurt.zapwp.net'];
+        }
         $force_location = get_option('wpc-ic-force-location');
         if (!empty($force_location)) {
             return $force_location;
@@ -1469,13 +1472,11 @@ class wps_ic_preload_warmup
         if (!apply_filters('wpc_cron_preload_warm', true)) {
             return;
         }
-        if (function_exists('home_url') && function_exists('wp_remote_get')) {
-            wp_remote_get(home_url('/'), [
-                'timeout'   => 5,
-                'blocking'  => false,
-                'sslverify' => false,
-                'headers'   => ['X-WPC-Cache-Warm' => wpc_warm_header_for(home_url('/'))],
-            ]);
+        if (function_exists('home_url') && function_exists('wpc_loopback_target') && function_exists('wpc_loopback_send')) {
+            $wpc_warm_target = wpc_loopback_target(home_url('/'));
+            if ($wpc_warm_target) {
+                wpc_loopback_send($wpc_warm_target, ['User-Agent' => 'WordPress/' . get_bloginfo('version') . '; ' . home_url('/'), 'X-WPC-Cache-Warm' => wpc_warm_header_for(home_url('/')), 'Accept' => 'text/html'], 0, false, true);
+            }
         }
         if (function_exists('wpc_warm_home_dispatch_queue')) {
             wpc_warm_home_dispatch_queue('cron-preload');

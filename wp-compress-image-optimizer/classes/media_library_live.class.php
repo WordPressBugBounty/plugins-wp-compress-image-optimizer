@@ -1172,7 +1172,7 @@ class wps_ic_media_library_live extends wps_ic
         }
 
         // ─── Compressed state ─────────────────────
-        if ((!empty($compressing['status']) && ($compressing['status'] == 'compressed' || $compressing['status'] == 'no-further')) || !empty($stats)) {
+        if ($is_already_compressed || $ic_compressing_status === 'no-further' || !empty($stats)) {
             $ic_savings = get_post_meta($imageID, 'ic_savings', true);
             $ic_bytes   = get_post_meta($imageID, 'ic_savings_bytes', true);
             $ic_base    = get_post_meta($imageID, 'ic_savings_baseline', true);

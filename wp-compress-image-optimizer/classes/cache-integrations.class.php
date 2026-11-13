@@ -428,7 +428,8 @@ class wps_ic_cache_integrations
      */
     public static function removeFiles($path)
     {
-        $keep = (array) apply_filters('wpc_crit_purge_preserve', ['tpl.txt', 'url.txt', 'used_tpl.txt', 'page.html_gzip', 'page_mobile.html_gzip', 'page_dropped.txt', 'page_mobile_dropped.txt']);
+        $keep = (array) apply_filters('wpc_crit_purge_preserve', ['tpl.txt', 'url.txt', 'used_tpl.txt', 'page.html_gzip', 'page_mobile.html_gzip', 'page_dropped.txt', 'page_mobile_dropped.txt',
+            'page.html_gzip.css_lanes.json', 'page_mobile.html_gzip.css_lanes.json', 'page.html_gzip.lock', 'page_mobile.html_gzip.lock']);
         $path = rtrim($path, '/');
         if (@is_link($path)) {
             return;
@@ -514,10 +515,11 @@ class wps_ic_cache_integrations
      * The page's logged-in variants (<md5>/<key>) and cookie variants (<key>, the separator, the
      * segments); the separator is in no page key, so a sibling page is never matched.
      */
-    public static function purgeVariantFolders($url_key)
+    public static function variantFolders($url_key)
     {
         $cache_dir = WPS_IC_CACHE;
         $variant_separator = wps_ic_url_key::variantSeparator();
+        $variant_dirs = [];
         foreach ([
             $cache_dir . $url_key . $variant_separator . '*',
             $cache_dir . '*/' . $url_key,
@@ -527,9 +529,29 @@ class wps_ic_cache_integrations
                 if (wpc_fs_link_below($cache_dir, $variant_dir)) {
                     continue;
                 }
-                self::removeFiles($variant_dir);
+                $variant_dirs[] = $variant_dir;
             }
         }
+        return $variant_dirs;
+    }
+
+    public static function purgeVariantFolders($url_key)
+    {
+        foreach (self::variantFolders($url_key) as $variant_dir) {
+            self::removeFiles($variant_dir);
+        }
+    }
+
+    public static function staleMarkVariantFolders($url_key)
+    {
+        $marked = 0;
+        if (!class_exists('wps_cacheHtml') || !method_exists('wps_cacheHtml', 'wpc_stale_mark_page_dir')) {
+            return $marked;
+        }
+        foreach (self::variantFolders($url_key) as $variant_dir) {
+            $marked += wps_cacheHtml::wpc_stale_mark_page_dir($variant_dir);
+        }
+        return $marked;
     }
 
     public static function wpc_purgeCF($return = false)
@@ -804,12 +826,11 @@ class wps_ic_cache_integrations
         // 1. Local hashed page cache. Rebuild mode: leave in place — the warm overwrite replaces it.
         if ($rebuild) {
             $layers['local'] = 'rebuild';
-            if ($swap) {
-                self::purgeVariantFolders($url_key);
-            }
+            self::purgeVariantFolders($url_key);
         } elseif (!empty($opts['soft']) && $clean !== '' && function_exists('wpc_purge_is_soft') && wpc_purge_is_soft('soft')
             && class_exists('wps_cacheHtml') && method_exists('wps_cacheHtml', 'wpc_stale_mark_page_dir')) {
             wps_cacheHtml::wpc_stale_mark_page_dir(WPS_IC_CACHE . $url_key);
+            self::staleMarkVariantFolders($url_key);
             $layers['local'] = 'stale';
         } else {
             $layers['local'] = (bool) self::purgeCacheFiles($url_key);
@@ -924,7 +945,9 @@ class wps_ic_cache_integrations
             if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'purgeEdgeHtmlUrls')) {
                 $forms   = [$clean];
                 $forms[] = (substr($clean, -1) === '/') ? rtrim($clean, '/') : $clean . '/';
-                wps_ic_cache::purgeEdgeHtmlUrls(array_filter($forms), !empty($opts['inline']));
+                $bypass = strpos((string) ($opts['context'] ?? ''), 'crit') === 0
+                    && (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_cf_purge_claim') !== 1);
+                wps_ic_cache::purgeEdgeHtmlUrls(array_filter($forms), !empty($opts['inline']), $bypass);
                 $layers['cf'] = !empty($opts['inline']) ? 'sent' : 'queued';
             }
         } catch (\Throwable $e) {

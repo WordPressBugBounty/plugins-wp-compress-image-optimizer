@@ -53,6 +53,7 @@ class wps_ic_image_optimize
 
     /** How long a 401 invalid_apikey holds automatic dispatches before the next try. */
     const INVALID_KEY_HOLD_SECONDS = 3600;
+    const BUSY_EXHAUSTED = 'busy_retries_exhausted';
 
     /**
      * reason => the gates it asks, in the order they are asked. Every reason asks first whether
@@ -115,7 +116,7 @@ class wps_ic_image_optimize
             $result = $prep['client']->optimize($id, $prep['variants'], $prep['options']);
             $result = self::resend_scaled($id, $reason, $prep, $result);
             $wall_ms = (int) round((microtime(true) - $t0) * 1000);
-            self::after_answer($id, $reason, $result);
+            $result = self::after_answer($id, $reason, $result);
             if (empty($result['ok'])) {
                 self::failed($id, $reason, $result);
                 return [
@@ -212,6 +213,9 @@ class wps_ic_image_optimize
         $apikey = function_exists('wpc_v2_get_apikey') ? (string) wpc_v2_get_apikey() : '';
         $orch   = function_exists('wpc_v2_orchestrator_url') ? (string) wpc_v2_orchestrator_url() : '';
         if ($apikey === '' || $orch === '') {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused($apikey === '' ? 'no_apikey' : 'no_orchestrator_url');
+            }
             return new WP_Error('wpc_no_service', 'no apikey or orchestrator url');
         }
         $body = ['apikey' => $apikey, 'items' => array_values($items)];
@@ -220,6 +224,9 @@ class wps_ic_image_optimize
         }
         $body_raw = wp_json_encode($body);
         if ($body_raw === false) {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('items_do_not_encode');
+            }
             return new WP_Error('wpc_encode', 'items do not encode');
         }
         $ts  = time();
@@ -227,7 +234,7 @@ class wps_ic_image_optimize
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('image-dispatch', '', '', ['src' => 'sized-trigger', 'n' => count($items)]);
         }
-        return wp_remote_post(rtrim($orch, '/') . '/v2/sized-trigger', [
+        $answer = wp_remote_post(rtrim($orch, '/') . '/v2/sized-trigger', [
             'timeout'   => 8,
             'blocking'  => true,
             'sslverify' => true,
@@ -238,6 +245,10 @@ class wps_ic_image_optimize
             ],
             'body' => $body_raw,
         ]);
+        if (function_exists('wpc_local_trigger_answered')) {
+            wpc_local_trigger_answered(is_wp_error($answer) ? 0 : (int) wp_remote_retrieve_response_code($answer));
+        }
+        return $answer;
     }
 
     /**
@@ -355,9 +366,9 @@ class wps_ic_image_optimize
     {
         $code = (int) ($result['http_code'] ?? (empty($result['ok']) ? 0 : 200));
         if (empty($result['ok']) && ($code < 200 || $code > 299)) {
-            self::hold_on_refusal($id, $reason, $result);
-            return;
+            return self::hold_on_refusal($id, $reason, $result);
         }
+        delete_post_meta($id, 'ic_v2_refunds');
         $hold = get_option(self::SERVICE_HOLD_OPTION, null);
         if (is_array($hold)) {
             delete_option(self::SERVICE_HOLD_OPTION);
@@ -365,12 +376,13 @@ class wps_ic_image_optimize
                 wpc_cache_first_log('image-service-hold-cleared', (string) $id, '', ['reason' => (string) ($hold['reason'] ?? ''), 'id' => (int) $id, 'src' => (string) $reason]);
             }
         }
+        return $result;
     }
 
     /**
      * The service refused the site, not the image: a 429 (`pool_full`, its encoders are out of
      * capacity) or a 401 (`invalid_apikey`, the key has no site row at the service). Automatic
-     * dispatches and the bulk run then wait: a 429 for its Retry-After (10 to 600 s, 30 s when it
+     * dispatches and the bulk run then wait: a 429 for its Retry-After (10 to 3600 s, 30 s when it
      * names none), a 401 for an hour. The attempt this request counted is given back, because the
      * image did nothing wrong. The site's key is never touched.
      *
@@ -387,21 +399,26 @@ class wps_ic_image_optimize
         $error = (string) ($result['error'] ?? '');
         if ($error === 'pool_full') {
             $retry_after = (int) ($result['retry_after'] ?? 0);
-            $seconds = $retry_after > 0 ? max(10, min(600, $retry_after)) : 30;
+            $seconds = $retry_after > 0 ? max(10, min(3600, $retry_after)) : 30;
         } elseif ($error === 'invalid_apikey') {
             $retry_after = 0;
             $seconds = self::INVALID_KEY_HOLD_SECONDS;
         } else {
-            return;
+            return $result;
         }
         if (in_array('attempts', self::GATES[$reason] ?? [], true)) {
-            self::refund_attempt($id);
+            if ($error === 'pool_full' && function_exists('wpc_v2_take_busy_refund') && !wpc_v2_take_busy_refund($id)) {
+                $result['error'] = self::BUSY_EXHAUSTED;
+            } else {
+                self::refund_attempt($id);
+            }
         }
+        self::release_in_flight($id);
         $prev = get_option(self::SERVICE_HOLD_OPTION, null);
         $until = time() + $seconds;
         $running = is_array($prev) && (int) ($prev['until'] ?? 0) > time() && ($prev['reason'] ?? '') === $error;
         if ($running && (int) $prev['until'] >= $until) {
-            return;   // the hold already covers this answer (the other images of the same batch)
+            return $result;
         }
         update_option(self::SERVICE_HOLD_OPTION, [
             'reason'      => $error,
@@ -415,6 +432,16 @@ class wps_ic_image_optimize
                 'reason' => $error, 'until' => $until, 'retry_after' => $retry_after,
                 'http' => (int) ($result['http_code'] ?? 0), 'id' => (int) $id, 'src' => (string) $reason,
             ]);
+        }
+        return $result;
+    }
+
+    private static function release_in_flight($id)
+    {
+        $state = get_post_meta($id, 'ic_compressing', true);
+        if (is_array($state) && ($state['status'] ?? '') === 'optimizing' && function_exists('wpc_v2_ic_compressing_set_status')) {
+            wpc_v2_ic_compressing_set_status($id, 'failed');
+            wp_cache_delete($id, 'post_meta');
         }
     }
 
@@ -571,6 +598,9 @@ class wps_ic_image_optimize
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('image-dispatch-refused', (string) $id, '', ['id' => (int) $id, 'reason' => (string) $gate, 'src' => (string) $reason]);
         }
+        if (function_exists('wpc_local_trigger_refused')) {
+            wpc_local_trigger_refused('gate_' . $gate);
+        }
         return [
             'ok'      => false,
             'refused' => true,
@@ -587,10 +617,16 @@ class wps_ic_image_optimize
     private static function prepare($id, $reason, array $opts)
     {
         if (!class_exists('wps_ic_ajax') || !method_exists('wps_ic_ajax', 'prepare_v2_optimize')) {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('handler_unavailable');
+            }
             return ['ok' => false, 'error' => 'handler-unavailable'];
         }
         if (function_exists('wpc_encode_on_view_formats_off') && wpc_encode_on_view_formats_off($reason)
             && function_exists('wpc_should_rewrite_jpeg_inplace') && !wpc_should_rewrite_jpeg_inplace()) {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('encode_on_view_formats_off');
+            }
             return ['ok' => false, 'error' => 'encode_on_view'];
         }
         if (in_array('attempts', self::GATES[$reason], true) && function_exists('wpc_v2_bump_attempts')) {
@@ -604,6 +640,9 @@ class wps_ic_image_optimize
         $opts['dispatch_reason'] = $reason;
         $prep = wps_ic_ajax::prepare_v2_optimize($id, $opts);
         if (empty($prep['ok'])) {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('prepare_' . (string) ($prep['error'] ?? 'failed'));
+            }
             return $prep;
         }
         if (in_array($reason, self::INTENT_REASONS, true)) {
@@ -669,7 +708,7 @@ class wps_ic_image_optimize
             foreach ($preps as $id => $p) {
                 $result = $p['client']->optimize($id, $p['variants'], $p['options']);
                 $result = self::resend_scaled($id, $reason, $p, $result);
-                self::after_answer($id, $reason, $result);
+                $result = self::after_answer($id, $reason, $result);
                 $answers[$id] = empty($result['ok']) ? (string) ($result['error'] ?? 'unknown') : self::answered($id, $reason, $result);
                 if (empty($result['ok'])) {
                     self::failed($id, $reason, $result);
@@ -680,6 +719,7 @@ class wps_ic_image_optimize
         }
         $mh = curl_multi_init();
         $handles = [];
+        $retry_after_headers = [];
         foreach ($preps as $id => $p) {
             $env = $p['client']->build_envelope($id, $p['variants'], $p['options']);
             if (empty($env['ok'])) {
@@ -699,6 +739,14 @@ class wps_ic_image_optimize
                 CURLOPT_POSTFIELDS     => $env['body_json'],
                 CURLOPT_HTTPHEADER     => $hdrs,
                 CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_HEADERFUNCTION => function ($handle, $line) use (&$retry_after_headers, $id) {
+                    if (stripos($line, 'HTTP/') === 0) {
+                        $retry_after_headers[$id] = '';
+                    } elseif (stripos($line, 'Retry-After:') === 0) {
+                        $retry_after_headers[$id] = trim(substr($line, 12));
+                    }
+                    return strlen($line);
+                },
                 CURLOPT_TIMEOUT        => 30,
                 CURLOPT_CONNECTTIMEOUT => 10,
                 CURLOPT_SSL_VERIFYPEER => true,
@@ -725,18 +773,21 @@ class wps_ic_image_optimize
             $body_raw  = curl_multi_getcontent($h['ch']);
             $http_code = (int) curl_getinfo($h['ch'], CURLINFO_HTTP_CODE);
             $wall_ms   = (int) round((microtime(true) - $h['t0']) * 1000);
+            if (function_exists('wpc_local_trigger_answered')) {
+                wpc_local_trigger_answered($http_code);
+            }
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('media-wire-in', (string) $id, '', [
                     'code' => $http_code, 'len' => strlen((string) $body_raw),
                     'ms' => $wall_ms, 'curl' => (string) curl_error($h['ch']), 'lane' => 'bulk',
                 ]);
             }
-            $result = $h['client']->process_response($id, $http_code, $body_raw);
+            $result = $h['client']->process_response($id, $http_code, $body_raw, $retry_after_headers[$id] ?? '', $reason);
             if (empty($result['ok']) && $http_code !== 0) {
                 $result = self::resend_scaled($id, $reason, $preps[$id], $result);
             }
             if ($http_code !== 0) {
-                self::after_answer($id, $reason, $result);
+                $result = self::after_answer($id, $reason, $result);
             }
             if (empty($result['ok'])) {
                 if ($http_code === 0) {

@@ -81,7 +81,7 @@ $wpc_sd_paused_line = $wpc_sd_paused_at > 0 ? sprintf(__('Paused on %s when you 
                 <span class="wpc-sd-strip-meta"><?php echo esc_html($wpc_sd_kept); ?></span>
             <?php } ?>
             <span class="wpc-sd-strip-end">
-                <?php if ($wpc_sd_paused) { ?>
+                <?php if ($wpc_sd_paused && wpc_sd_writer_allowed()) { ?>
                     <form class="wpc-sd-resume" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                         <input type="hidden" name="action" value="wpc_sd_resume">
                         <?php wp_nonce_field('wpc_sd_resume'); ?>

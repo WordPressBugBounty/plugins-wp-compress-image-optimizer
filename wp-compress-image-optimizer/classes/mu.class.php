@@ -252,6 +252,10 @@ class wps_ic_mu extends wps_ic
                 } else {
                     $reconnect_msg = 'api-error';
                     $results['failed'][] = $siteID;
+                    $refusal = wps_ic_connect::refusal($body);
+                    if ($refusal !== null && wps_ic_connect::refusal_copy($refusal) !== '') {
+                        $results['refused'][] = ['site' => $siteID, 'text' => wps_ic_connect::refusal_copy($refusal)];
+                    }
                 }
             } else {
                 $reconnect_msg = 'api-error';
@@ -527,6 +531,9 @@ class wps_ic_mu extends wps_ic
             }
         }
 
+        if (class_exists('WPC_Negotiated_Delivery')) {
+            $form_settings = WPC_Negotiated_Delivery::stamp_formats_split($form_settings);
+        }
         update_option('multisite_default_settings', $form_settings);
 
         wp_send_json_success();
@@ -585,6 +592,9 @@ class wps_ic_mu extends wps_ic
             }
 
             unset($form_settings['permissions']);
+            if (class_exists('WPC_Negotiated_Delivery')) {
+                $form_settings = WPC_Negotiated_Delivery::stamp_formats_split($form_settings);
+            }
             update_option(WPS_IC_SETTINGS, $form_settings);
         }
 
@@ -642,6 +652,9 @@ class wps_ic_mu extends wps_ic
         }
 
         unset($form_settings['permissions']);
+        if (class_exists('WPC_Negotiated_Delivery')) {
+            $form_settings = WPC_Negotiated_Delivery::stamp_formats_split($form_settings);
+        }
         update_option(WPS_IC_SETTINGS, $form_settings);
 
         wp_send_json_success();
@@ -689,8 +702,11 @@ class wps_ic_mu extends wps_ic
     public function new_mu_site(WP_Site $new_site)
     {
         // Setup Database
+        $depth = isset($GLOBALS['_wp_switched_stack']) ? count((array) $GLOBALS['_wp_switched_stack']) : 0;
         $this->mu_autoconnect_site($new_site->blog_id, true);
-        restore_current_blog();
+        while (isset($GLOBALS['_wp_switched_stack']) && count((array) $GLOBALS['_wp_switched_stack']) > $depth) {
+            if (!restore_current_blog()) { break; }
+        }
     }
 
     public function mu_autoconnect_site($siteID, $viaHook = false)
@@ -724,6 +740,10 @@ class wps_ic_mu extends wps_ic
 
             // Verify API Key is our database and user has is confirmed getresponse
             $get = wp_remote_get($uri, ['timeout' => 60, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
+
+            if (is_wp_error($get) && function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('keys-call-failed', '', '', ['action' => 'connect_mu_single', 'why' => 'transport:' . substr($get->get_error_message(), 0, 60)]);
+            }
 
             if (wp_remote_retrieve_response_code($get) == 200) {
                 $body = wp_remote_retrieve_body($get);
@@ -1004,6 +1024,10 @@ class wps_ic_mu extends wps_ic
 
                 wp_send_json_success($output);
             } else {
+                $refusal = wps_ic_connect::refusal($body);
+                if ($refusal !== null && wps_ic_connect::refusal_copy($refusal) !== '') {
+                    wp_send_json_error(['msg' => $refusal['code'], 'text' => wps_ic_connect::refusal_copy($refusal)]);
+                }
                 $reconnect_msg = 'api-error';
                 wp_send_json_error(['msg' => $reconnect_msg, 'body' => $body_msg]);
             }

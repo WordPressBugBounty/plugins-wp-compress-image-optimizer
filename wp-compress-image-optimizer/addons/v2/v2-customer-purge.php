@@ -437,11 +437,11 @@ if (!function_exists('wpc_collect_orch')) {
         }
 
         if ($code === 429 || $code === 503) {
-            $retry_after = (int) wp_remote_retrieve_header($resp, 'retry-after');
+            $retry_after = wpc_v2_retry_after_seconds(wp_remote_retrieve_header($resp, 'retry-after'), 5);
             if ($retry_after <= 0) {
                 $retry_after = 2;
             }
-            sleep(min($retry_after, 5));
+            sleep($retry_after);
             $resp = $post();
             if (!is_wp_error($resp)) {
                 $code  = (int) wp_remote_retrieve_response_code($resp);

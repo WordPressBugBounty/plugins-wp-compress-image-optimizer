@@ -5,7 +5,7 @@ Tags:  wpcompress, performance, image optimization, cache, speed
 Requires PHP: 8.0
 Requires at least: 6.5
 Tested up to: 7.1
-Stable tag: 7.30.45
+Stable tag: 7.30.70
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -221,6 +221,14 @@ Yes, in addition to our incredible live chat support you can visit our help desk
 6. Example Results from Aggressive Mode + Smart Optimization
 
 == Changelog ==
+
+= 7.30.70 =
+* Cloudflare Integration Improvements and Accurate Cache Purging
+* WebP/AVIF Settings Now Respected on CDN and Local Delivery
+* Smarter Script Delay with Better Compatibility for Consent Banners and Maps
+* Elementor, Beaver Builder and Slider Fixes
+* Improved Multisite, Reconnect and Memory Handling
+* Security, Accessibility and Cleanup Fixes
 
 = 7.30.45 =
 * Improved Resource Usage and Reliability

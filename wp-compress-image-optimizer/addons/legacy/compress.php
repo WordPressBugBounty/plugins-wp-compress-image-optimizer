@@ -1049,7 +1049,9 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
             }
 
             @set_time_limit(180);
-            wp_raise_memory_limit('image');
+            if (!function_exists('wpc_memory_raise_allowed') || wpc_memory_raise_allowed()) {
+                wp_raise_memory_limit('image');
+            }
 
             // Suppress the on_upload auto-compress hook during regen — we don't want the
             // just-restored image to immediately re-compress.
@@ -2784,7 +2786,9 @@ class wps_local_compress
      * @return void
      */
     public function raiseLimits() {
-        wp_raise_memory_limit('image');
+        if (!function_exists('wpc_memory_raise_allowed') || wpc_memory_raise_allowed()) {
+            wp_raise_memory_limit('image');
+        }
         if (function_exists('wpc_raise_memory_limit')) {
             wpc_raise_memory_limit('1024M');
         }
@@ -3032,7 +3036,9 @@ class wps_local_compress
     public function singleCompressV4($imageID, $output = 'json', $allowRetry = true, $source = 'unknown')
     {
         @set_time_limit(120);
-        wp_raise_memory_limit('image');
+        if (!function_exists('wpc_memory_raise_allowed') || wpc_memory_raise_allowed()) {
+            wp_raise_memory_limit('image');
+        }
         $t_compress_start = microtime(true);
 
 
@@ -3143,7 +3149,9 @@ class wps_local_compress
             require_once(ABSPATH . "wp-admin" . '/includes/media.php');
         }
 
-        wp_raise_memory_limit('image');
+        if (!function_exists('wpc_memory_raise_allowed') || wpc_memory_raise_allowed()) {
+            wp_raise_memory_limit('image');
+        }
 
         $restored = false;
         $restore_source = 'unknown';
@@ -3666,7 +3674,7 @@ class wps_local_compress
      * Clean all optimization metadata and variants. Used by every restore exit path.
      * Guarantees the image is never stuck in a compressed/optimizing state.
      * Answers ['journal_dropped' => how many journal files the variant owner dropped,
-     * 'twins' => how many .jpg twins of a non-JPEG source it deleted] (the image-restored receipt).
+     * 'twins' => how many twin files (AVIF, WebP, a non-JPEG source's JPEG) the variant owner deleted] (the image-restored receipt).
      */
     private function cleanRestoreMeta($imageID) {
         delete_post_meta($imageID, 'wpc_reopt_intent');
@@ -3684,11 +3692,7 @@ class wps_local_compress
 
         $attachedFile = get_attached_file($imageID);
         if ($attachedFile) {
-            $wpc_rg_mime = (string) get_post_mime_type($imageID);
-            wps_ic_image_variants::delete_twins($imageID, 'restore');
-            if ($wpc_rg_mime !== 'image/jpeg') {
-                $twins = $this->delete_jpg_twins($imageID, $attachedFile);
-            }
+            $twins = wps_ic_image_variants::delete_twins($imageID, 'restore');
         }
 
         delete_post_meta($imageID, 'ic_bulk_running');
@@ -3770,83 +3774,6 @@ class wps_local_compress
         if (function_exists('wpc_invalidate_local_cache')) { wpc_invalidate_local_cache(); }
 
         return ['journal_dropped' => $journal_dropped, 'twins' => $twins];
-    }
-
-    /**
-     * Deletes the .jpg twins the plugin wrote beside a non-JPEG attachment's own files and answers
-     * how many it deleted. The set is exact, never a glob ({base}*.jpg would match base-2.jpg,
-     * another attachment's original): the attached file, the unscaled original and every
-     * registered size with its extension replaced by .jpg, plus <stem>-WxH.jpg for every bare
-     * WxH key in ic_local_variants (a jpeg entry's key is its size label, wpc_v2_variant_key: the
-     * envelope rungs the dispatch added that are not registered sizes). Called before
-     * wps_ic_image_variants::clear() drops that set. A twin is deleted only when it exists and is
-     * not one of the attachment's own files.
-     *
-     * Rule: a PNG (or any non-JPEG) dispatch asked for a jpeg output named stem.jpg, so a .jpg
-     * beside a non-JPEG source is ours, and a restore removes what the optimization added.
-     * Observed (gmob.ca, ticket 12231, 2026-10-14): the restore put the PNG back and deleted its
-     * webp/avif, and the July jpg twins (flattened to black) stayed to answer the webp requests
-     * through the fast-404 redirect.
-     */
-    private function delete_jpg_twins($imageID, $attachedFile)
-    {
-        $dir = dirname($attachedFile);
-        $original = function_exists('wp_get_original_image_path') ? (string) wp_get_original_image_path($imageID) : '';
-        $own = [$attachedFile => true];
-        if ($original !== '') {
-            $own[$original] = true;
-        }
-        $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($imageID) : [];
-        if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
-            foreach ($meta['sizes'] as $size) {
-                if (!empty($size['file'])) {
-                    $own[$dir . '/' . basename((string) $size['file'])] = true;
-                }
-            }
-        }
-
-        $twins = [];
-        foreach (array_keys($own) as $file) {
-            $twins[preg_replace('/\.[^.\/]+$/', '', $file) . '.jpg'] = true;
-        }
-        $stem = preg_replace('/-scaled$/', '', (string) pathinfo($attachedFile, PATHINFO_FILENAME));
-        $set = get_post_meta($imageID, 'ic_local_variants', true);
-        if (is_array($set)) {
-            foreach (array_keys($set) as $key) {
-                if (preg_match('/^(\d+)x(\d+)$/', (string) $key, $m)) {
-                    $twins[$dir . '/' . $stem . '-' . $m[1] . 'x' . $m[2] . '.jpg'] = true;
-                }
-            }
-        }
-
-        $found = [];
-        foreach (array_keys($twins) as $twin) {
-            if (!isset($own[$twin]) && @is_file($twin)) {
-                $found[$twin] = (string) pathinfo($twin, PATHINFO_FILENAME);
-            }
-        }
-        if (!$found) {
-            return 0;
-        }
-        $held = wps_ic_image_variants::held_by_others($imageID, array_values(array_unique(array_merge([$stem], array_values($found)))));
-        if (isset($held[$stem])) {
-            return 0;
-        }
-
-        $deleted = 0;
-        foreach ($found as $twin => $name) {
-            if (isset($held[$name])) {
-                continue;
-            }
-            $bytes = (int) @filesize($twin);
-            if (@unlink($twin)) {
-                if (function_exists('wpc_add_twin_bytes')) {
-                    wpc_add_twin_bytes(-$bytes);
-                }
-                $deleted++;
-            }
-        }
-        return $deleted;
     }
 
 }

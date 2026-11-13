@@ -386,12 +386,16 @@ if (!function_exists('wpc_host_cache_purge_url')) {
 
 if (!function_exists('wpc_host_cache_verify_schedule')) {
     /** One outstanding check: attempt 1 is not rescheduled while one is pending (a pending record older than 2 h is dead). */
-    function wpc_host_cache_verify_schedule($ref, $attempt = 1)
+    function wpc_host_cache_verify_schedule($ref, $attempt = 1, $front = false)
     {
         $attempt = (int) $attempt;
         $st = wpc_host_cache_state();
         $p = isset($st['pending']) && is_array($st['pending']) ? $st['pending'] : null;
-        if ($attempt === 1 && $p !== null && (time() - (int) ($p['at'] ?? 0)) < 7200) {
+        $took = !$front && $attempt === 1 && $p !== null && !empty($p['front']);
+        if ($front && $p !== null && (empty($p['front']) ? wpc_host_cache_purge_on() : (time() - (int) ($p['at'] ?? 0)) < 7200)) {
+            return false;
+        }
+        if ($attempt === 1 && $p !== null && !$took && (time() - (int) ($p['at'] ?? 0)) < 7200) {
             return false;
         }
         if ((function_exists('wpc_safe_mode') && wpc_safe_mode()) || !function_exists('wpc_pl_sched')) {
@@ -405,6 +409,11 @@ if (!function_exists('wpc_host_cache_verify_schedule')) {
             }
         }
         $st['pending'] = ['ref' => (int) $ref, 'attempt' => $attempt, 'at' => time(), 'due' => $due];
+        if ($front) {
+            $st['pending']['front'] = 1;
+        } elseif ($took) {
+            $st['pending']['took'] = 1;
+        }
         wpc_host_cache_state_save($st);
         return true;
     }
@@ -493,7 +502,9 @@ if (!function_exists('wpc_host_cache_verify_run')) {
     function wpc_host_cache_verify_run($attempt = 1)
     {
         try {
-            if (!wpc_host_cache_purge_on() || !function_exists('home_url') || !function_exists('wp_remote_get')) {
+            $hcpOn = wpc_host_cache_purge_on();
+            $frontOn = function_exists('wpc_front_cache_report_on') && wpc_front_cache_report_on();
+            if (!($hcpOn || $frontOn) || !function_exists('home_url') || !function_exists('wp_remote_get')) {
                 return null;
             }
             $attempt = max(1, (int) $attempt);
@@ -501,6 +512,12 @@ if (!function_exists('wpc_host_cache_verify_run')) {
             $p = isset($st['pending']) && is_array($st['pending']) ? $st['pending'] : null;
             if ($p === null || (int) ($p['attempt'] ?? 0) !== $attempt) {
                 return null;
+            }
+            if (!empty($p['took']) && time() < (int) ($p['due'] ?? 0) && function_exists('wpc_pl_sched')) {
+                $re = wpc_pl_sched((int) $p['due'], 'wpc_host_cache_verify', [$attempt]);
+                if ($re !== false && !(function_exists('is_wp_error') && is_wp_error($re))) {
+                    return null;
+                }
             }
             unset($st['pending']);
             wpc_host_cache_state_save($st);
@@ -520,6 +537,13 @@ if (!function_exists('wpc_host_cache_verify_run')) {
                 foreach ((is_object($r['headers']) && method_exists($r['headers'], 'getAll')) ? $r['headers']->getAll() : (array) $r['headers'] as $k => $v) {
                     $headers[strtolower((string) $k)] = $v;
                 }
+            }
+            if ($frontOn) {
+                $frontCode = $err ? 0 : (int) wp_remote_retrieve_response_code($r);
+                wpc_front_cache_note(($frontCode >= 200 && $frontCode < 400) ? $headers : null);
+            }
+            if (!$hcpOn || !empty($p['front'])) {
+                return null;
             }
             $obs = wpc_host_cache_observe($err ? 0 : (int) wp_remote_retrieve_response_code($r), $headers, $err ? '' : (string) wp_remote_retrieve_body($r));
             $ref = (int) ($p['ref'] ?? 0);
@@ -610,6 +634,155 @@ if (!function_exists('wpc_host_cache_echo')) {
             'wpc_mint_age_s'   => $v !== [] ? (int) $v['mint_age_s'] : -1,
             'wpc_cohort_sig'   => $v !== [] ? (string) ($v['served_coh'] ?? '') : '',
         ];
+    }
+}
+
+if (!function_exists('wpc_front_cache_report_on')) {
+    function wpc_front_cache_report_on()
+    {
+        if (defined('WPC_FRONT_CACHE_REPORT_OFF') && WPC_FRONT_CACHE_REPORT_OFF) {
+            return false;
+        }
+        if (function_exists('wpc_policy_cohort')) {
+            $on = (int) wpc_policy_cohort('front_cache_report') === 1;
+        } else {
+            $on = function_exists('wpc_policy_cohort_stored') && wpc_policy_cohort_stored('front_cache_report');
+        }
+        if (!$on) {
+            return false;
+        }
+        return !function_exists('apply_filters') || apply_filters('wpc_front_cache_report', true) !== false;
+    }
+}
+
+if (!function_exists('wpc_front_cache_classify')) {
+    function wpc_front_cache_classify($headers)
+    {
+        $h = [];
+        foreach ((array) $headers as $k => $v) {
+            $v = is_array($v) ? implode(', ', array_map('strval', array_filter($v, 'is_scalar'))) : (is_scalar($v) ? (string) $v : '');
+            $h[strtolower(trim((string) $k))] = trim(substr($v, 0, 256));
+        }
+        $word = function ($name) use ($h) {
+            return (isset($h[$name]) && preg_match('/^[A-Za-z-]{1,16}/', $h[$name], $m)) ? strtoupper($m[0]) : '';
+        };
+        $server = strtolower($h['server'] ?? '');
+        $age = (isset($h['age']) && preg_match('/^\d{1,10}$/', $h['age'])) ? (int) $h['age'] : 0;
+        $out = [];
+        if (strpos($server, 'sucuri') !== false || isset($h['x-sucuri-id']) || isset($h['x-sucuri-cache'])) {
+            $out[] = ['name' => 'sucuri', 'state' => $word('x-sucuri-cache')];
+        }
+        $cfs = $word('cf-cache-status');
+        if (isset($h['ki-cf-cache-status']) || isset($h['x-kinsta-cache'])) {
+            $out[] = ['name' => 'kinsta', 'state' => $word(isset($h['ki-cf-cache-status']) ? 'ki-cf-cache-status' : 'x-kinsta-cache')];
+        } elseif (in_array($cfs, ['HIT', 'MISS', 'EXPIRED', 'STALE', 'UPDATING', 'REVALIDATED'], true)) {
+            $out[] = ['name' => 'cloudflare-html', 'state' => $cfs];
+        }
+        if (preg_match('/^hcdn\b/', $server) && $age > 0) {
+            $out[] = ['name' => 'hcdn', 'state' => ''];
+        }
+        if (isset($h['x-varnish']) || strpos(strtolower($h['via'] ?? ''), 'varnish') !== false) {
+            $out[] = ['name' => 'varnish', 'state' => $word('x-cache')];
+        }
+        if (isset($h['x-litespeed-cache'])) {
+            $out[] = ['name' => 'litespeed', 'state' => $word('x-litespeed-cache')];
+        }
+        if ($out === [] && $age > 0) {
+            $out[] = ['name' => 'unknown-public-cache', 'state' => ''];
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('wpc_front_cache_note')) {
+    function wpc_front_cache_note($headers)
+    {
+        $st = get_option('wpc_front_cache', []);
+        $st = is_array($st) ? $st : [];
+        $st['tried'] = time();
+        if (is_array($headers)) {
+            $st['seen'] = array_slice(wpc_front_cache_classify($headers), 0, 4);
+            $st['at'] = time();
+        }
+        update_option('wpc_front_cache', $st, false);
+        return $st;
+    }
+}
+
+if (!function_exists('wpc_front_cache_purgeable')) {
+    function wpc_front_cache_purgeable($name, array $layers, $held)
+    {
+        if ($name === 'sucuri') {
+            return false;
+        }
+        if ($name === 'cloudflare-html') {
+            $cf = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
+            return (is_array($cf) && !empty($cf['token']) && !empty($cf['zone'])) || (function_exists('has_action') && has_action('swcfpc_purge_cache'));
+        }
+        if ($held) {
+            return null;
+        }
+        if (in_array($name, ['varnish', 'litespeed', 'kinsta'], true)) {
+            return ($layers[$name] ?? null) === true;
+        }
+        foreach ($layers as $layer => $state) {
+            if ($state === true && !in_array((string) $layer, ['local', 'mirror', 'cf', 'fullonly', 'ls_ping', 'external'], true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+if (!function_exists('wpc_front_cache_notice_text')) {
+    function wpc_front_cache_notice_text($name)
+    {
+        $labels = ['sucuri' => 'Sucuri', 'cloudflare-html' => 'Cloudflare', 'varnish' => 'Varnish', 'litespeed' => 'LiteSpeed', 'kinsta' => 'Kinsta'];
+        $plugin = function_exists('wpc_get_plugin_name') ? trim((string) wpc_get_plugin_name()) : '';
+        $plugin = $plugin !== '' ? $plugin : __('This plugin', 'wp-compress-image-optimizer');
+        if (isset($labels[$name])) {
+            return sprintf(__('%1$s, the cache in front of this site, may still be serving an older copy of the page. %2$s saved the new optimizations and cleared its own caches, but it cannot clear %1$s. Clear the cache in %1$s to show the new version.', 'wp-compress-image-optimizer'), $labels[$name], $plugin);
+        }
+        return sprintf(__('A cache in front of this site may still be serving an older copy of the page. %s saved the new optimizations and cleared its own caches, but it cannot clear that cache. Clear that cache to show the new version.', 'wp-compress-image-optimizer'), $plugin);
+    }
+}
+
+if (!function_exists('wpc_front_cache_ack')) {
+    function wpc_front_cache_ack($layers, $held = false)
+    {
+        try {
+            if (!wpc_front_cache_report_on()) {
+                return null;
+            }
+            $layers = is_array($layers) ? $layers : [];
+            $st = get_option('wpc_front_cache', []);
+            $st = is_array($st) ? $st : [];
+            $recheck = max(600, (int) apply_filters('wpc_front_cache_recheck_s', 6 * HOUR_IN_SECONDS));
+            if (time() - (int) ($st['tried'] ?? 0) >= $recheck) {
+                wpc_host_cache_verify_schedule(0, 1, true);
+            }
+            $front = null;
+            $rows = (time() - (int) ($st['at'] ?? 0) < 14 * DAY_IN_SECONDS && isset($st['seen']) && is_array($st['seen'])) ? $st['seen'] : [];
+            foreach ($rows as $row) {
+                if (!is_array($row) || !in_array($row['name'] ?? '', ['sucuri', 'cloudflare-html', 'kinsta', 'hcdn', 'varnish', 'litespeed', 'unknown-public-cache'], true)) {
+                    continue;
+                }
+                $p = wpc_front_cache_purgeable($row['name'], $layers, (bool) $held);
+                if ($front === null || ($front['purgeable'] !== false && $p === false)) {
+                    $front = ['name' => $row['name'], 'purgeable' => $p, 'state' => (string) preg_replace('/[^A-Z-]/', '', substr((string) ($row['state'] ?? ''), 0, 16)), 'seen' => (int) $st['at']];
+                }
+            }
+            if (function_exists('wpc_set_state_notice')) {
+                if ($front !== null && $front['purgeable'] === false) {
+                    wpc_set_state_notice('front_cache', 'warning', wpc_front_cache_notice_text($front['name']), '', '', 'manage_options');
+                } elseif ($front === null || $front['purgeable'] === true) {
+                    wpc_clear_state_notice('front_cache');
+                }
+            }
+            return $front;
+        } catch (\Throwable $e) {
+            return null;
+        }
     }
 }
 

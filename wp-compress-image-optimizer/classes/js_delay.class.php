@@ -46,6 +46,9 @@ class wps_ic_js_delay
         if (is_array($tag)) {
             $tag = $tag[0];
         }
+        if (wpc_author_opted_out($tag)) {
+            return $tag;
+        }
         if (self::$excludes->strInArray($tag, self::$excludes->scriptsToFooterExcludes())) {
             return $tag;
         }
@@ -136,6 +139,10 @@ class wps_ic_js_delay
 
         if (is_array($tag)) {
             $tag = $tag[0];
+        }
+
+        if (wpc_author_opted_out($tag)) {
+            return $tag;
         }
 
         $tagLower = strtolower($tag);

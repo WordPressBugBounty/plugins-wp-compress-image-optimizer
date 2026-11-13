@@ -747,6 +747,21 @@ class wps_ic_comms extends wps_ic
     public function saveCFOption()
     {
         $form = json_decode(stripslashes($_GET['form'] ?? '{}'), true);
+        if (!is_array($form) || (!empty($form['cf']) && !is_array($form['cf']))) {
+            wp_send_json_error('invalid-payload');
+        }
+        if (!empty($form['cf'])) {
+            $incoming_zone  = $form['cf']['zone'] ?? '';
+            $incoming_token = $form['cf']['token'] ?? '';
+            if (!is_string($incoming_zone) || !is_string($incoming_token)) {
+                wp_send_json_error('invalid-payload');
+            }
+            $current_cf   = get_option(WPS_IC_CF);
+            $current_zone = is_array($current_cf) ? (string) ($current_cf['zone'] ?? '') : '';
+            if (trim($incoming_zone) !== '' && trim($incoming_zone) !== $current_zone && trim($incoming_token) === '') {
+                wp_send_json_error('zone-change-needs-token');
+            }
+        }
         // Rule: the relay never erases the Cloudflare token. The portal does not hold it
         // (getSettings stopped sending it in 7.24.22), so its Refresh and Connect relay a cf array
         // with an empty token; writing that erased the site's token and every later Cloudflare
@@ -782,9 +797,23 @@ class wps_ic_comms extends wps_ic
 
     public function deleteCFOption()
     {
+        $stored_cf = get_option(WPS_IC_CF);
+        $token     = is_array($stored_cf) ? (string) ($stored_cf['token'] ?? '') : '';
+        $zone      = is_array($stored_cf) ? (string) ($stored_cf['zone'] ?? '') : '';
+        $cnameHost = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME)) : '';
+
         delete_option(WPS_IC_CF);
         delete_transient('wpc_cdn_backup');
-        wp_send_json_success();
+
+        if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR') && is_file(WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php')) {
+            include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php';
+        }
+        if (class_exists('WPC_CloudflareAPI')) {
+            $teardown = WPC_CloudflareAPI::teardownOwned($token, $zone, $cnameHost);
+        } else {
+            $teardown = ['steps' => ['waf_rules' => ['status' => 'skipped'], 'renderer_access' => ['status' => 'skipped'], 'ip_whitelist' => ['status' => 'skipped']], 'dns_kept' => $cnameHost];
+        }
+        wp_send_json_success(['remote' => $teardown['steps'], 'dns_kept' => $teardown['dns_kept'], 'host_exempt_kept' => !empty($teardown['host_exempt_kept'])]);
     }
 
     public function getPurgeRules()
@@ -1002,6 +1031,8 @@ class wps_ic_comms extends wps_ic
             }
         }
 
+        $serveSubmitted = (isset($form['options']['serve']) && is_array($form['options']['serve'])) ? $form['options']['serve'] : [];
+
         if (!empty($settings)) {
             foreach ($settings as $key => $value) {
                 if (isset($form['options'][$key])) {
@@ -1036,13 +1067,21 @@ class wps_ic_comms extends wps_ic
         }
 
 
-        $cdnEnabled = '0';
-        foreach (['jpg', 'png', 'gif', 'svg'] as $_k) {
-            if (!empty($settings['serve'][$_k]) && $settings['serve'][$_k] == '1') {
-                $cdnEnabled = '1';
-                break;
+        if (isset($serveSubmitted['jpg']) && class_exists('WPC_Negotiated_Delivery')) {
+            $formatsApart = false;
+            foreach (['png', 'gif', 'svg'] as $_k) {
+                if (isset($serveSubmitted[$_k]) && (string) $serveSubmitted[$_k] !== (string) $serveSubmitted['jpg']) {
+                    $formatsApart = true;
+                }
+            }
+            if ($formatsApart) {
+                $settings['serve_formats_split'] = '1';
+            } else {
+                $settings = WPC_Negotiated_Delivery::mirror_images_master($settings);
             }
         }
+
+        $cdnEnabled = WPC_Negotiated_Delivery::image_lane_on($settings) ? '1' : '0';
         if (!$cdnEnabled && !empty($settings['css'])   && $settings['css']   == '1') $cdnEnabled = '1';
         if (!$cdnEnabled && !empty($settings['js'])    && $settings['js']    == '1') $cdnEnabled = '1';
         if (!$cdnEnabled && !empty($settings['fonts']) && $settings['fonts'] == '1') $cdnEnabled = '1';
@@ -1171,7 +1210,11 @@ class wps_ic_comms extends wps_ic
         $options = get_option(WPS_IC_SETTINGS);
         $options['live-cdn'] = '0';
 
-        if (isset($options['serve'])) {
+        if (class_exists('WPC_Negotiated_Delivery', false)) {
+            if (WPC_Negotiated_Delivery::serve_lane_on($options)) {
+                $options['live-cdn'] = '1';
+            }
+        } elseif (isset($options['serve'])) {
             foreach ($options['serve'] as $file => $status) {
                 if (!empty($options['serve'][$file]) && $options['serve'][$file] == '1') {
                     $options['live-cdn'] = '1';
@@ -1221,6 +1264,10 @@ class wps_ic_comms extends wps_ic
             require_once WPS_IC_DIR . 'addons/cdn/delivery-resolver.php';
         }
         $delivery_summary = WPC_Delivery_Resolver::stored_summary();
+        if (!function_exists('wpc_local_trigger_state')) {
+            require_once WPS_IC_DIR . 'addons/v2/v2-local-trigger.php';
+        }
+        $delivery_summary = (is_array($delivery_summary) ? $delivery_summary : []) + ['local_trigger' => wpc_local_trigger_state()];
 
         wp_send_json_success([
             'settings'       => $options,
@@ -1252,6 +1299,7 @@ class wps_ic_comms extends wps_ic
                 'state' => function_exists('wpc_auto_state') ? wpc_auto_state(true) : [],
             ],
             'crit_off'       => function_exists('wpc_crit_off_state') ? wpc_crit_off_state() : null,
+            'crit_folder'    => function_exists('wpc_folder_state') && defined('WPS_IC_CRITICAL') ? wpc_folder_state(WPS_IC_CRITICAL) : null,
         ]);
     }
 

@@ -2307,6 +2307,7 @@ function wpc_v2_handle_bg_swap_single(WP_REST_Request $request)
     wps_ic_image_variants::record($imageID, [$variant_key => [
         'sizeLabel'      => $sizeLabel,
         'format'         => $format,
+        'url'            => $output_url,
         'size'           => $bytes_size,
         'originalSize'   => $original_size > 0 ? $original_size : null,
         'savings'        => ($original_size > 0)

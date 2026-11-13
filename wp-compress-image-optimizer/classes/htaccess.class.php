@@ -21,7 +21,7 @@ class wps_ic_htaccess extends wps_ic
 
 
     public function isApache() {
-        $serverSoftware = $_SERVER['SERVER_SOFTWARE'];
+        $serverSoftware = isset($_SERVER['SERVER_SOFTWARE']) ? $_SERVER['SERVER_SOFTWARE'] : '';
         if (!empty($serverSoftware)) {
             if (strpos(strtolower($serverSoftware), 'litespeed') !== false || strpos(strtolower($serverSoftware), 'apache') !== false) {
                 $this->isApache = true;
@@ -940,7 +940,7 @@ HTACCESS;
         wpc_fs_put($dir . 'index.html_gzip', gzencode($html, 8));
         wpc_fs_put($dir . 'index.html', $html);
 
-        $resp = wp_remote_get(home_url('/' . $nonce), [
+        $resp = wpc_own_html_get(home_url('/' . $nonce), [
             'timeout'    => 10,
             'sslverify'  => false,
             'headers'    => ['Accept-Encoding' => 'gzip'],
@@ -948,37 +948,16 @@ HTACCESS;
         ]);
         $ok = (!is_wp_error($resp) && strpos((string) wp_remote_retrieve_body($resp), $marker) !== false);
 
-        // A proxy front (CF bot filtering, challenges) can eat the public loopback while
-        // the host serves the rules fine — retry against the origin directly before
-        // declaring failure. Marker found = the static serve is real; enable it.
-        $wpc_via = '';
-        if (!$ok) {
-            foreach (['https://127.0.0.1/', 'http://127.0.0.1/'] as $wpc_scheme) {
-                $wpc_r2 = wp_remote_get($wpc_scheme . $nonce, [
-                    'timeout'    => 8,
-                    'sslverify'  => false,
-                    'headers'    => ['Host' => $host, 'Accept-Encoding' => 'gzip'],
-                    'user-agent' => 'wpc-static-selftest',
-                ]);
-                if (!is_wp_error($wpc_r2) && strpos((string) wp_remote_retrieve_body($wpc_r2), $marker) !== false) {
-                    $ok = true;
-                    $wpc_via = $wpc_scheme;
-                    if (function_exists('wpc_cache_first_log')) {
-                        wpc_cache_first_log('static-selftest-via-origin', '', $wpc_scheme, []);
-                    }
-                    break;
-                }
-            }
-        }
-
         if (!$ok) {
             if (is_wp_error($resp)) {
                 $wpc_probe = 'loopback: ' . substr(preg_replace('/[^a-zA-Z0-9 :._-]/', '', $resp->get_error_message()), 0, 60);
             } else {
                 $wpc_code  = (int) wp_remote_retrieve_response_code($resp);
                 $wpc_by    = (string) wp_remote_retrieve_header($resp, 'x-cache-by');
-                $wpc_probe = 'http ' . $wpc_code . ($wpc_by !== '' ? ' served-by ' . $wpc_by : ' no-marker')
-                           . ' — rules did not serve the test file (rewrite not matching on this host)';
+                $wpc_probe = wpc_response_is_challenge($resp)
+                    ? 'challenge ' . $wpc_code . ' — a security check answered, the rules were not tested'
+                    : 'http ' . $wpc_code . ($wpc_by !== '' ? ' served-by ' . $wpc_by : ' no-marker')
+                      . ' — rules did not serve the test file (rewrite not matching on this host)';
             }
 
 
@@ -1590,7 +1569,8 @@ HTACCESS;
         $s = is_array($settings) ? $settings : [];
         $wanted = !empty($s['cache']['advanced']) && (string) $s['cache']['advanced'] === '1'
             && !(isset($s['live-cdn']) && (string) $s['live-cdn'] === '1')
-            && !empty($s['generate_webp']) && (string) $s['generate_webp'] === '1';
+            && !empty($s['generate_webp']) && (string) $s['generate_webp'] === '1'
+            && !(class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::format_barred('webp', $s));
         $this->isApache();
         if ($wanted) {
             return $this->addWebpReplace();

@@ -83,6 +83,9 @@ class WPS_LocalV2
         }
 
         if (is_wp_error($response)) {
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('transport_failed');
+            }
             if (defined('WP_DEBUG') && WP_DEBUG) {
                 error_log(sprintf(
                     '[WPC V2Client transport_fail] imageID=%s url=%s err_code=%s err_msg=%s',
@@ -97,7 +100,10 @@ class WPS_LocalV2
 
         $http_code = (int) wp_remote_retrieve_response_code($response);
         $body_raw  = wp_remote_retrieve_body($response);
-        return $this->process_response($imageID, $http_code, $body_raw, (string) wp_remote_retrieve_header($response, 'retry-after'));
+        if (function_exists('wpc_local_trigger_answered')) {
+            wpc_local_trigger_answered($http_code);
+        }
+        return $this->process_response($imageID, $http_code, $body_raw, (string) wp_remote_retrieve_header($response, 'retry-after'), (string) ($options['dispatch_reason'] ?? ''));
     }
 
 
@@ -116,12 +122,18 @@ class WPS_LocalV2
                     'original' => basename($original_path) . ':' . (($original_path && @file_exists($original_path)) ? 1 : 0),
                 ]);
             }
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused($body === null ? 'animated_webp' : 'source_file_missing');
+            }
             return ['ok' => false, 'error' => 'request_build_failed'];
         }
         $body_json = wp_json_encode($body);
         if ($body_json === false) {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('media-env-fail', (string) $imageID, '', ['why' => 'json_encode_failed']);
+            }
+            if (function_exists('wpc_local_trigger_refused')) {
+                wpc_local_trigger_refused('json_encode_failed');
             }
             return ['ok' => false, 'error' => 'json_encode_failed'];
         }
@@ -178,20 +190,18 @@ class WPS_LocalV2
      * after curl_multi_getcontent() to walk the same response routing that
      * optimize() does (429 / 401 / 413 / 200 + apply_phase_a_response).
      */
-    public function process_response($imageID, $http_code, $body_raw, $retry_after_header = '')
+    public function process_response($imageID, $http_code, $body_raw, $retry_after_header = '', $reason = '')
     {
         $http_code = (int) $http_code;
         $parsed    = json_decode((string) $body_raw, true);
 
-        // A 429 names its wait in the Retry-After header and in the body's `retry_after`
-        // (server.js, the Phase A overload answer); the bulk lane's curl_multi reads no headers,
-        // so the body is read too. The dispatch door turns it into the site-wide hold.
-        if ($http_code === 429) {
-            $retry_after = (int) $retry_after_header;
-            if ($retry_after <= 0 && is_array($parsed)) {
-                $retry_after = (int) ($parsed['retry_after'] ?? ($parsed['retryAfter'] ?? 0));
+        if ($http_code === 429 || ($http_code === 503 && $reason === 'bulk')) {
+            $retry_after = wpc_v2_retry_after_seconds($retry_after_header);
+            $body_wait = is_array($parsed) ? ($parsed['retry_after'] ?? ($parsed['retryAfter'] ?? 0)) : 0;
+            if ($retry_after <= 0 && is_numeric($body_wait) && (float) $body_wait > 0) {
+                $retry_after = wpc_v2_retry_after_seconds($body_wait);
             }
-            return ['ok' => false, 'error' => 'pool_full', 'http_code' => 429, 'retry_after' => max(0, $retry_after), 'parsed' => $parsed, 'body' => $body_raw];
+            return ['ok' => false, 'error' => 'pool_full', 'http_code' => $http_code, 'retry_after' => max(0, $retry_after), 'parsed' => $parsed, 'body' => $body_raw];
         }
         if ($http_code === 401) {
             return ['ok' => false, 'error' => 'invalid_apikey', 'http_code' => 401, 'body' => $body_raw];
@@ -536,6 +546,15 @@ class WPS_LocalV2
             if (!in_array('webp', $global_formats, true)) { $global_formats[] = 'webp'; }
             if (!in_array('avif', $global_formats, true)) { $global_formats[] = 'avif'; }
         }
+        if (class_exists('WPC_Delivery_Resolver') && defined('WPS_IC_SETTINGS')) {
+            $wpc_gf_kept = [];
+            foreach ($global_formats as $wpc_gf) {
+                $wpc_gf_barred = ($wpc_gf === 'avif' || $wpc_gf === 'webp') && WPC_Delivery_Resolver::format_barred($wpc_gf)
+                    && !($wpc_gf === 'webp' && $wpc_src_mime_wb === 'image/webp');
+                if (!$wpc_gf_barred) { $wpc_gf_kept[] = $wpc_gf; }
+            }
+            $global_formats = !empty($wpc_gf_kept) ? $wpc_gf_kept : [$wpc_src_mime_wb === 'image/webp' ? 'webp' : 'jpeg'];
+        }
 
 
         if (function_exists('wpc_v2_formats_consumer_enabled')
@@ -553,6 +572,19 @@ class WPS_LocalV2
                     && $per_variant !== $global_formats) {
                     $variants[$vi]['formats'] = array_values(array_unique(array_map('strval', $per_variant)));
                 }
+            }
+        }
+        if (class_exists('WPC_Delivery_Resolver') && defined('WPS_IC_SETTINGS')) {
+            foreach ($variants as $vi => $v) {
+                if (!isset($v['formats']) || !is_array($v['formats'])) { continue; }
+                $wpc_pv_kept = [];
+                foreach ($v['formats'] as $wpc_pv) {
+                    $wpc_pv_barred = ($wpc_pv === 'avif' || $wpc_pv === 'webp') && WPC_Delivery_Resolver::format_barred($wpc_pv)
+                        && !($wpc_pv === 'webp' && $wpc_src_mime_wb === 'image/webp');
+                    if (!$wpc_pv_barred) { $wpc_pv_kept[] = $wpc_pv; }
+                }
+                if (count($wpc_pv_kept) === count($v['formats'])) { continue; }
+                if (empty($wpc_pv_kept)) { unset($variants[$vi]['formats']); } else { $variants[$vi]['formats'] = $wpc_pv_kept; }
             }
         }
 
@@ -812,7 +844,7 @@ class WPS_LocalV2
                 $this->record_pending_variants($imageID, $async_pending, $jobId);
                 // No parent bytes to record (the service's parent was no smaller than the file on
                 // disk), so the owner's rule cannot see it: the promotion is made here.
-                wps_ic_image_variants::mark_compressed($imageID, 'phase-a');
+                wps_ic_image_variants::mark_compressed($imageID, 'phase-a', false);
                 $this->promote_to_compressed($imageID);
                 return ['ok' => true, 'variants_written' => [], 'jobId' => $jobId, 'parents_skipped' => $intentional_skip_count];
             }

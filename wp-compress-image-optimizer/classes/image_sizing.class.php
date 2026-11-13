@@ -53,6 +53,8 @@ final class wps_ic_image_sizing
     /** File reads (getimagesize / SVG head) allowed per request. */
     const MEASURE_LIMIT = 40;
 
+    const SVG_PLACEHOLDER = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAwIiBoZWlnaHQ9IjEwMCI+PHBhdGggZD0iTTIgMmgxMDAwdjEwMEgyeiIgZmlsbD0iI2ZmZiIgb3BhY2l0eT0iMCIvPjwvc3ZnPg==';
+
     /** Original-size header reads the crop guard may make per request, apart from MEASURE_LIMIT. */
     const CROP_PROBE_LIMIT = 400;
 
@@ -147,7 +149,7 @@ final class wps_ic_image_sizing
         if (self::off()) {
             return ['sizes' => '', 'why' => 'off'];
         }
-        $stem = self::stem($src);
+        $stem = wps_ic_atf_observation::joinKey(html_entity_decode((string) $src, ENT_QUOTES), self::stem($src));
         $key = $stem . '|' . (int) $tagWidth . '|' . (int) $tagHeight;
         $firstAsk = !isset($this->sizesAnswers[$key]);
         if ($firstAsk) {
@@ -339,6 +341,19 @@ final class wps_ic_image_sizing
 
         // 4. One bounded read of the file itself, when it is this site's.
         return self::measure($src);
+    }
+
+    public static function isPlaceholderSize($width, $height)
+    {
+        static $sizes = null;
+        if ($sizes === null) {
+            $sizes = ['300x150' => true];
+            $svg = base64_decode(substr(self::SVG_PLACEHOLDER, strpos(self::SVG_PLACEHOLDER, ',') + 1), true);
+            if (preg_match('/\bwidth="(\d+)"/', (string) $svg, $w) && preg_match('/\bheight="(\d+)"/', (string) $svg, $h)) {
+                $sizes[(int) $w[1] . 'x' . (int) $h[1]] = true;
+            }
+        }
+        return isset($sizes[(int) $width . 'x' . (int) $height]);
     }
 
     /**

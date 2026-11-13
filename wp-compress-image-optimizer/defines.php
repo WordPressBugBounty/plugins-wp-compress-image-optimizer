@@ -1,5 +1,6 @@
 <?php
 include_once __DIR__ . '/addons/cache/wpc-fs.php';
+include_once __DIR__ . '/addons/criticalCss/css-lanes.php';
 define('WPS_IC_TEXTDOMAIN', 'wp-compress-image-optimizer');
 
 if (!function_exists('wpc_crit_meta_write')) {
@@ -54,13 +55,14 @@ if (!function_exists('wpc_crit_meta_files')) {
      */
     function wpc_crit_meta_files()
     {
-        return ['url.txt', 'uuid.txt', 'land_uuid.txt', 'dispatch_ts.txt', 'land_ts.txt',
+        return ['url.txt', 'uuid.txt', 'land_uuid.txt', 'pointer_checked.txt', 'dispatch_ts.txt', 'land_ts.txt',
             'stale.txt', 'tpl.txt', 'used_tpl.txt', 'lcp_url.txt', 'lcp_src.txt',
             'delay_url.txt', 'fonts_url.txt', 'used_css_url.txt', 'used_css_mobile_url.txt',
             'used_css_desktop_url.txt', 'used_css_sheets_url.txt', 'crit_combined_url.txt',
             'crit_combined_src.txt', 'font-preload.txt', 'font-below-fold.json', 'corpus.txt', 'land_corpus.txt', 'dom_ids54.txt',
             'dispatch_record.json', 'land_url_key.txt', 'latest_404.txt', 'status_ok.txt', 'delay_404.txt',
-            'lcp_404.txt', 'presc_404.txt', 'inline_why.txt', 'reland_obs.txt', 'repull_force.txt', 'page_dropped.txt', 'page_mobile_dropped.txt'];
+            'lcp_404.txt', 'presc_404.txt', 'inline_why.txt', 'reland_obs.txt', 'repull_force.txt', 'page_dropped.txt', 'page_mobile_dropped.txt',
+            'page.html_gzip.css_lanes.json', 'page_mobile.html_gzip.css_lanes.json', 'page.html_gzip.lock', 'page_mobile.html_gzip.lock'];
     }
 }
 
@@ -85,6 +87,9 @@ define('WPC_POLICY_LOCAL_OPTION', 'wpc_policy23_local');
 define('WPC_POLICY_MATERIALIZE_HOOK', 'wpc_policy23_materialize');
 define('WPC_POLICY_RESYNC_HOOK', 'wpc_policy23_resync');
 define('WPC_VARIANT_FORGET_HOOK', 'wpc_v2_variant_forget23');
+define('WPC_FORGET_SPOOL_OPTION', 'wpc_forget_spool');
+define('WPC_FORGET_SPOOL_LOCK_OPTION', 'wpc_forget_spool_lock');
+define('WPC_FORGET_HOLD_OPTION', 'wpc_forget_hold');
 define('WPC_TWIN_BYTES_OPTION', 'wpc_twin_bytes29');
 define('WPC_SIZED_TRIGGER_DRAIN_HOOK', 'wpc_szt_drain79');
 define('WPC_THUMB_REGEN_SWEEP_HOOK', 'wpc_regen_sweep12');
@@ -413,6 +418,128 @@ if (!function_exists('wpc_object_cache_flush')) {
         return $flushed;
     }
 }
+function wpc_service_request_allowed($url, array $frames)
+{
+    $options = get_option(WPS_IC_OPTIONS);
+    if (!empty($options['api_key'])) {
+        return true;
+    }
+    $host = strtolower((string) parse_url((string) $url, PHP_URL_HOST));
+    foreach ([home_url(), site_url()] as $local) {
+        if ($host !== '' && $host === strtolower((string) parse_url($local, PHP_URL_HOST))) {
+            return true;
+        }
+    }
+    $own = rtrim(str_replace('\\', '/', __DIR__), '/') . '/';
+    $entry = -1;
+    foreach ($frames as $i => $frame) {
+        $function = isset($frame['function']) ? $frame['function'] : '';
+        if (in_array($function, ['wp_remote_get', 'wp_remote_post', 'wp_remote_head', 'wp_remote_request', 'wp_safe_remote_get', 'wp_safe_remote_post', 'wp_safe_remote_head', 'wp_safe_remote_request', 'download_url'], true)
+            || ((isset($frame['class']) ? $frame['class'] : '') === 'WP_Http' && in_array($function, ['request', 'get', 'post', 'head'], true))) {
+            $entry = $i;
+            break;
+        }
+    }
+    if ($entry >= 0) {
+        $frames = array_slice($frames, $entry);
+        $core = [];
+        foreach ([ABSPATH . WPINC, ABSPATH . 'wp-admin'] as $dir) {
+            foreach (array_unique([$dir, (string) realpath($dir)]) as $path) {
+                if ($path !== '') {
+                    $core[] = rtrim(str_replace('\\', '/', $path), '/') . '/';
+                }
+            }
+        }
+        $caller = '';
+        foreach ($frames as $frame) {
+            $file = isset($frame['file']) ? str_replace('\\', '/', $frame['file']) : '';
+            $inCore = false;
+            foreach ($core as $dir) {
+                if (strpos($file, $dir) === 0) {
+                    $inCore = true;
+                    break;
+                }
+            }
+            if ($file !== '' && !$inCore) {
+                $caller = $file;
+                break;
+            }
+        }
+        if ($caller === '' || strpos($caller, $own) !== 0 || strpos($caller, $own . 'tests/') === 0) {
+            return true;
+        }
+    }
+    $owned = false;
+    $viaNewSite = false;
+    $viaAutoconnect = false;
+    foreach ($frames as $frame) {
+        $class = isset($frame['class']) ? $frame['class'] : '';
+        $function = isset($frame['function']) ? $frame['function'] : '';
+        if ($class === 'wps_ic_mu' && $function === 'new_mu_site') {
+            $viaNewSite = true;
+        }
+        if ($class === 'wps_ic_mu' && $function === 'mu_autoconnect_site') {
+            $viaAutoconnect = true;
+        }
+        if ($host === 'keys.wpmediacompress.com' && $class === 'wps_ic_connect'
+            && in_array($function, ['connectLite', 'connectWithKey'], true)) {
+            return true;
+        }
+        if (in_array($host, ['keys.wpmediacompress.com', 'app.wpcompress.com'], true) && $class === 'wps_ic_mu'
+            && in_array($function, ['mu_connect', 'mu_connect_sites', 'mu_connect_single_site'], true)
+            && current_user_can('manage_wpc_settings')
+            && wp_verify_nonce(isset($_POST['wps_ic_nonce']) ? $_POST['wps_ic_nonce'] : '', 'wps_ic_nonce_action')) {
+            return true;
+        }
+        $file = isset($frame['file']) ? str_replace('\\', '/', $frame['file']) : '';
+        if ($file !== '' && strpos($file, $own) === 0 && strpos($file, $own . 'tests/') !== 0) {
+            $owned = true;
+        }
+    }
+    if ($host === 'keys.wpmediacompress.com' && $viaNewSite && $viaAutoconnect && doing_action('wp_initialize_site') && function_exists('get_blog_option')) {
+        $muSettings = get_blog_option(1, WPS_IC_MU_SETTINGS);
+        if (is_array($muSettings) && !empty($muSettings['autoconnect']) && $muSettings['autoconnect'] == '1' && !empty($muSettings['token'])) {
+            return true;
+        }
+    }
+    return !$owned;
+}
+
+function wpc_service_http_consent($response, $args, $url)
+{
+    $options = get_option(WPS_IC_OPTIONS);
+    if (!empty($options['api_key'])) {
+        return $response;
+    }
+    if (!wpc_service_request_allowed($url, debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS))) {
+        return new WP_Error('wpc_not_connected', __('Connect WP Compress before using external services.', 'wp-compress-image-optimizer'));
+    }
+    return $response;
+}
+
+function wpc_service_http_args($args, $url, array $frames = [])
+{
+    $options = get_option(WPS_IC_OPTIONS);
+    if (!empty($options['api_key'])) {
+        return $args;
+    }
+    if (!$frames) {
+        $frames = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS);
+    }
+    if (!wpc_service_request_allowed('', $frames)) {
+        $host = strtolower((string) parse_url((string) $url, PHP_URL_HOST));
+        foreach ([home_url(), site_url()] as $local) {
+            if ($host !== '' && $host === strtolower((string) parse_url($local, PHP_URL_HOST))) {
+                $args['redirection'] = 0;
+            }
+        }
+    }
+    return $args;
+}
+
+add_filter('pre_http_request', 'wpc_service_http_consent', PHP_INT_MAX, 3);
+add_filter('http_request_args', 'wpc_service_http_args', PHP_INT_MAX, 2);
+
 if (!function_exists('wpc_service_sslverify')) {
     /**
      * Whether a request that carries the site key to the service checks the server's certificate:
@@ -833,6 +960,109 @@ function wpc_install_file_real($file)
     }
     return '';
 }
+
+/**
+ * The renamed-to-real directory pairs Hide My WP applies to a page, longest renamed first, as
+ * [renamed, real] paths relative to the site root. Read from its options (the plugin and theme
+ * hash lists, the plugins, themes, uploads, content and includes names, the theme style name)
+ * with getOption (the names it serves) and getDefault (the names WordPress has), never from
+ * HMWP_Models_Rewrite::$_replace, which only an output buffer, a feed or a URL filter fills and a
+ * dispatch (cron, admin-ajax, the kick receiver) never runs. [] when the class or either method
+ * is not there, or the mode is off.
+ */
+function wpc_hmwp_prefixes()
+{
+    $found = [];
+    $tools = 'HMWP_Classes_Tools';
+    if (!class_exists($tools) || !is_callable([$tools, 'getOption']) || !is_callable([$tools, 'getDefault'])) {
+        return $found;
+    }
+    try {
+        $raw = function ($key) use ($tools) { return call_user_func([$tools, 'getOption'], $key); };
+        $opt = function ($key) use ($raw) { $v = $raw($key); return is_scalar($v) ? trim((string) $v, '/') : ''; };
+        $def = function ($key) use ($tools) { $v = call_user_func([$tools, 'getDefault'], $key); return is_scalar($v) ? trim((string) $v, '/') : ''; };
+        if ($opt('hmwp_mode') === 'default') {
+            return $found;
+        }
+        $pairs = [];
+        $add = function ($renamed, $real) use (&$pairs) {
+            $renamed = trim((string) $renamed, '/');
+            $real = trim((string) $real, '/');
+            if ($renamed === '' || $real === '' || strcasecmp($renamed, $real) === 0
+                || strpos($renamed, '..') !== false || strpos($real, '..') !== false) {
+                return;
+            }
+            $pairs[strtolower($renamed)] = [$renamed, $real];
+        };
+        $pluginsOpt = $opt('hmwp_plugin_url');
+        $pluginsDef = $def('hmwp_plugin_url');
+        $themesOpt = $opt('hmwp_themes_url');
+        $themesDef = $def('hmwp_wp-content_url') . '/' . $def('hmwp_themes_url');
+        $themeStyleOpt = $opt('hmwp_themes_style');
+        $themeStyleDef = $def('hmwp_themes_style');
+        foreach ([['hmwp_hide_plugins', 'hmwp_plugins', $pluginsOpt, $pluginsDef, '', ''], ['hmwp_hide_themes', 'hmwp_themes', $themesOpt, $themesDef, $themeStyleOpt, $themeStyleDef]] as $set) {
+            $names = $raw($set[1]);
+            if (!$raw($set[0]) || !is_array($names) || empty($names['from']) || empty($names['to'])
+                || !is_array($names['from']) || !is_array($names['to'])) {
+                continue;
+            }
+            foreach ($names['to'] as $index => $hash) {
+                $from = isset($names['from'][$index]) && is_string($names['from'][$index]) ? trim(str_replace('+', ' ', $names['from'][$index]), '/') : '';
+                if (!is_string($hash) || trim($hash, '/') === '' || $from === '' || $from === '.') {
+                    continue;
+                }
+                $renamedDir = $set[2] . '/' . trim($hash, '/');
+                $realDir = $set[3] . '/' . $from;
+                if ($set[4] !== '' && $set[5] !== '' && $set[4] !== $set[5]) {
+                    $add($renamedDir . '/' . $set[4], $realDir . '/' . $set[5]);
+                }
+                $add($renamedDir, $realDir);
+            }
+        }
+        $add($pluginsOpt, $pluginsDef);
+        $add($themesOpt, $themesDef);
+        if (!defined('UPLOADS')) {
+            $add($opt('hmwp_upload_url'), $def('hmwp_wp-content_url') . '/' . $def('hmwp_upload_url'));
+        }
+        $add($opt('hmwp_wp-content_url'), $def('hmwp_wp-content_url'));
+        $add($opt('hmwp_wp-includes_url'), $def('hmwp_wp-includes_url'));
+    } catch (\Throwable $e) {
+        return $found;
+    }
+    $pairs = array_values($pairs);
+    usort($pairs, function ($a, $b) { return strlen($b[0]) - strlen($a[0]); });
+    return $pairs;
+}
+
+/**
+ * $path, a path relative to the site root with no host or query, with the directory names Hide My WP
+ * serves put back to the ones the site has on disk: the longest renamed directory (from
+ * wpc_hmwp_prefixes) the path starts with, on a directory boundary, is replaced once. A path with a
+ * parent step, or one no renamed directory starts, comes back as it was. $siteUrl names the home
+ * path of a site in a subdirectory.
+ */
+function wpc_hmwp_real_path($path, $siteUrl, array $prefixes)
+{
+    $path = (string) $path;
+    if ($path === '' || strpos($path, "\0") !== false || strpos($path, '..') !== false || $prefixes === []) {
+        return $path;
+    }
+    $lead = ltrim($path, '/');
+    $head = '';
+    $home = trim((string) parse_url((string) $siteUrl, PHP_URL_PATH), '/');
+    if ($home !== '' && stripos($lead, $home . '/') === 0) {
+        $head = substr($lead, 0, strlen($home) + 1);
+        $lead = substr($lead, strlen($home) + 1);
+    }
+    foreach ($prefixes as $pair) {
+        $len = strlen($pair[0]);
+        if (strncasecmp($lead, $pair[0], $len) === 0 && (strlen($lead) === $len || $lead[$len] === '/')) {
+            return $head . $pair[1] . substr($lead, $len);
+        }
+    }
+    return $path;
+}
+
 
 /** The address of the homepage: the static front page when the site shows one, else the site's home. */
 function wpc_home_page_url()
@@ -2066,6 +2296,72 @@ if (!function_exists('wpc_setting_chosen')) {
     }
 }
 
+if (!function_exists('wpc_bulk_compress_error')) {
+    function wpc_bulk_compress_error()
+    {
+        return function_exists('wpc_get_optimization_mode') && wpc_get_optimization_mode() === 'lazy_cdn'
+            ? __('Smart Delivery optimizes images as visitors view them; bulk is not needed', WPS_IC_TEXTDOMAIN)
+            : '';
+    }
+}
+
+if (!function_exists('wpc_settings_preserve_optimization_mode')) {
+    function wpc_settings_preserve_optimization_mode($new, $old)
+    {
+        if (is_array($new) && is_array($old) && !array_key_exists('wpc_optimization_mode', $new)
+            && array_key_exists('wpc_optimization_mode', $old)) {
+            $new['wpc_optimization_mode'] = $old['wpc_optimization_mode'];
+        }
+        return $new;
+    }
+}
+
+if (!function_exists('wpc_sd_admin_request')) {
+    function wpc_sd_admin_request()
+    {
+        return function_exists('current_user_can')
+            && (current_user_can('manage_options') || current_user_can('manage_wpc_settings'));
+    }
+}
+
+if (!function_exists('wpc_sd_trusted_context')) {
+    function wpc_sd_trusted_context()
+    {
+        return (wpc_sd_admin_request()
+            || (function_exists('wp_doing_cron') && wp_doing_cron())
+            || (defined('DOING_CRON') && DOING_CRON))
+            && wpc_sd_entitled();
+    }
+}
+
+if (!function_exists('wpc_sd_entitled')) {
+    function wpc_sd_entitled($keyless_ok = false)
+    {
+        if (!$keyless_ok && (!function_exists('wpc_v2_get_apikey') || wpc_v2_get_apikey() === '')) {
+            return false;
+        }
+        if (class_exists('wps_ic_plan') && !wps_ic_plan::allows('smart_delivery')) {
+            return false;
+        }
+        return true;
+    }
+}
+
+if (!function_exists('wpc_sd_writer_allowed')) {
+    function wpc_sd_writer_allowed($keyless_ok = false)
+    {
+        return wpc_sd_admin_request() && wpc_sd_entitled($keyless_ok);
+    }
+}
+
+if (!function_exists('wpc_sd_claim')) {
+    function wpc_sd_claim($name)
+    {
+        $version = defined('WPC_PLUGIN_VERSION') ? (string) WPC_PLUGIN_VERSION : '';
+        return (bool) add_option('wpc_sd_claim_' . sanitize_key((string) $name . '_' . $version), time(), '', 'no');
+    }
+}
+
 if (!function_exists('wpc_upgrade_nextgen_settings')) {
     function wpc_upgrade_nextgen_settings($settings)
     {
@@ -2121,6 +2417,17 @@ if (!function_exists('wpc_crit_off_state')) {
         }
         $r = get_option('wpc_crit_off', null);
         return is_array($r) && isset($r['by'], $r['at']) ? ['by' => (string) $r['by'], 'at' => (int) $r['at']] : null;
+    }
+}
+
+if (!function_exists('wpc_folder_state')) {
+    function wpc_folder_state($dir)
+    {
+        $dir = rtrim((string) $dir, '/\\');
+        if ($dir === '' || !@is_dir($dir)) {
+            return 'missing';
+        }
+        return @is_writable($dir) ? 'writable' : 'not_writable';
     }
 }
 
@@ -2210,8 +2517,38 @@ if (!function_exists('wpc_page_cache_blocked_settings')) {
     }
 }
 
+if (!function_exists('wpc_settings_keep_site_key')) {
+    function wpc_settings_keep_site_key($new, $old = null)
+    {
+        if (!is_array($new) || !array_key_exists('api_key', $new)) {
+            return $new;
+        }
+        $incoming = is_scalar($new['api_key']) ? (string) $new['api_key'] : null;
+        if ($incoming === '') {
+            return $new;
+        }
+        $canonical = get_option(WPS_IC_OPTIONS);
+        $canonicalKey = is_array($canonical) && isset($canonical['api_key']) && is_string($canonical['api_key']) ? $canonical['api_key'] : '';
+        $storedKey = is_array($old) && isset($old['api_key']) && is_scalar($old['api_key']) ? (string) $old['api_key'] : '';
+        if ($incoming !== null && ($incoming === $storedKey || ($canonicalKey !== '' && $incoming === $canonicalKey))) {
+            return $new;
+        }
+        if (is_array($old) && array_key_exists('api_key', $old)) {
+            $new['api_key'] = $old['api_key'];
+        } else {
+            unset($new['api_key']);
+        }
+        return $new;
+    }
+}
+
 if (function_exists('add_filter') && defined('WPS_IC_SETTINGS')) {
+    add_filter('pre_update_option_' . WPS_IC_SETTINGS, 'wpc_settings_keep_site_key', 1, 2);
+    if (defined('WPS_IC_OPTIONS_V2')) {
+        add_filter('pre_update_option_' . WPS_IC_OPTIONS_V2, 'wpc_settings_keep_site_key', 1, 2);
+    }
     add_filter('pre_update_option_' . WPS_IC_SETTINGS, 'wpc_page_cache_blocked_settings', 1, 1);
+    add_filter('pre_update_option_' . WPS_IC_SETTINGS, 'wpc_settings_preserve_optimization_mode', 2, 2);
     if (wpc_page_cache_blocked()) {
         add_filter('option_' . WPS_IC_SETTINGS, 'wpc_page_cache_blocked_settings', 1, 1);
     }
@@ -2751,7 +3088,7 @@ if (!function_exists('wpc_cdn_active')) {
      * The dispatch kept its own copy of these terms and disagreed with the render through seven review
      * rounds, so no caller derives them again.
      *
-     * Without $page_excludes it answers for the site. A render passes its page's exclude array: the
+     * Without $page_excludes it answers for the site; $site_only drops the request's own ?cdn=0&wpcnc test as well. A render passes its page's exclude array: the
      * page's own CDN exclude then counts (0 forces off, 1 forces every lane on while live-cdn is on), and
      * so does the crit corpus request (?criticalCombine or its header), which renders from the origin.
      *
@@ -2759,7 +3096,7 @@ if (!function_exists('wpc_cdn_active')) {
      * 'lanes' => the lane values the answer sets for this render (css, js, jpg, png, gif, svg) or [] to keep the person's,
      * 'suppressed' => bool].
      */
-    function wpc_cdn_active($page_excludes = null)
+    function wpc_cdn_active($page_excludes = null, $site_only = false)
     {
         $settings = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : false;
         if (!is_array($settings)) {
@@ -2773,7 +3110,9 @@ if (!function_exists('wpc_cdn_active')) {
         $cfLive = is_array($cf) && isset($cf['settings']) && is_array($cf['settings'])
             && ($cf['settings']['assets'] ?? null) == '1' && ($cf['settings']['cdn'] ?? null) == '0';
         $accountLive = function_exists('get_option') && get_option('wps_ic_allow_live');
-        $suppressed = function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed();
+        $suppressed = $site_only
+            ? (function_exists('wpc_v2_zone_cdn_suppressed_site') && wpc_v2_zone_cdn_suppressed_site())
+            : (function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed());
 
         $on = $intent;
         $why = $intent ? 'on' : 'live-cdn-off';
@@ -2799,6 +3138,17 @@ if (!function_exists('wpc_cdn_active')) {
         $laneValues = array_merge(['css' => $settings['css'] ?? null, 'js' => $settings['js'] ?? null, 'jpg' => $serve['jpg'] ?? null,
             'png' => $serve['png'] ?? null, 'gif' => $serve['gif'] ?? null, 'svg' => $serve['svg'] ?? null], $lanes);
         $anyLane = !empty($settings['fonts']);
+        if (class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::images_master_readers_on()) {
+            $laneSettings = $settings;
+            $laneSettings['serve'] = $serve;
+            foreach (['jpg', 'png', 'gif', 'svg'] as $imageLane) {
+                if (isset($laneValues[$imageLane])) {
+                    $laneSettings['serve'][$imageLane] = $laneValues[$imageLane];
+                }
+            }
+            $anyLane = $anyLane || WPC_Negotiated_Delivery::cdn_images_enabled($laneSettings);
+            unset($laneValues['jpg'], $laneValues['png'], $laneValues['gif'], $laneValues['svg']);
+        }
         foreach ($laneValues as $value) {
             $anyLane = $anyLane || (!empty($value) && $value != 0);
         }
@@ -3918,13 +4268,43 @@ if (!function_exists('wpc_heal_changed_home_host')) {
  * 18 minutes means the edge never accumulates hits — the plugin was manufacturing its own
  * cache-miss rate.
  *
- * Fails OPEN in the safe direction: a blocked purge only means the edge keeps serving what it
- * already has, and the real content-change paths (save_post, crit published, orch landings)
- * are unaffected.
+ * The gate judges the REQUEST, so it only decides for purges whose cause is the request itself.
+ * A purge whose cause is our own event (a content save, a plugin update, a post leaving public
+ * view) runs inside wpc_purge_first_party() and passes whatever request carries it: Elementor
+ * saves through admin-ajax `elementor_ajax` and Quick Edit through `inline-save`, so the
+ * foreign-ajax test refused every such save's Cloudflare purge and the edge kept the old page
+ * for its full s-maxage (ticket 12341).
  */
+if (!function_exists('wpc_purge_first_party')) {
+    /**
+     * Runs $purge as a purge our own event decided: the request gate lets it through and the
+     * per-URL coalesce window does not apply (a person who saves twice within a minute changed
+     * the page twice; coalescing the second purge left the edge on the first version).
+     */
+    function wpc_purge_first_party(callable $purge)
+    {
+        $GLOBALS['wpc_purge_first_party_depth'] = (int) ($GLOBALS['wpc_purge_first_party_depth'] ?? 0) + 1;
+        try {
+            return $purge();
+        } finally {
+            $GLOBALS['wpc_purge_first_party_depth']--;
+        }
+    }
+}
+
+if (!function_exists('wpc_purge_is_first_party')) {
+    function wpc_purge_is_first_party()
+    {
+        return !empty($GLOBALS['wpc_purge_first_party_depth']);
+    }
+}
+
 if (!function_exists('wpc_purge_request_allowed')) {
     function wpc_purge_request_allowed($what = '')
     {
+        if (wpc_purge_is_first_party()) {
+            return true;
+        }
         try {
             // The WP heartbeat cannot change page content, and it repeats every 15-60s for as
             // long as any admin tab stays open — the single largest source in the ledger.
@@ -5315,15 +5695,21 @@ if (!function_exists('wpc_saved_page_read')) {
      * to the epoch the file had when the returned html was read (0 for ''): a file replaced while it
      * is read is read again, so the html and the epoch are always the same copy.
      */
-    function wpc_saved_page_read($urlKey, $mobile = false, &$mtime = null)
+    function wpc_saved_page_read($urlKey, $mobile = false, &$mtime = null, &$cssLanes = null)
     {
         $mtime = 0;
+        $cssLanes = [];
+        $lock = false;
         try {
             $urlKey = ltrim((string) $urlKey, '/');
             if ($urlKey === '' || strpos($urlKey, '..') !== false || !defined('WPS_IC_CRITICAL') || !function_exists('gzdecode')) {
                 return '';
             }
             $file = wpc_saved_page_file($urlKey, $mobile);
+            if (func_num_args() >= 4 && is_dir(dirname($file))) {
+                $lock = @fopen($file . '.lock', 'c');
+                if ($lock && !@flock($lock, LOCK_SH | LOCK_NB)) { @fclose($lock); $lock = false; }
+            }
             for ($attempt = 0; $attempt < 2; $attempt++) {
                 clearstatcache(true, $file);
                 $before = (int) @filemtime($file);
@@ -5339,11 +5725,17 @@ if (!function_exists('wpc_saved_page_read')) {
                     return '';
                 }
                 $mtime = $before;
+                if ($lock) {
+                    $meta = json_decode((string) @file_get_contents(wpc_saved_page_lanes_file($urlKey, $mobile)), true);
+                    if (is_array($meta) && isset($meta['hash'], $meta['value']) && $meta['hash'] === sha1($html) && is_array($meta['value'])) { $cssLanes = $meta['value']; }
+                }
                 return $html;
             }
             return '';
         } catch (\Throwable $e) {
             return '';
+        } finally {
+            if ($lock) { @flock($lock, LOCK_UN); @fclose($lock); }
         }
     }
 
@@ -5359,6 +5751,7 @@ if (!function_exists('wpc_saved_page_read')) {
      */
     function wpc_saved_page_keep($urlKey)
     {
+        $lock = false;
         try {
             $urlKey = ltrim((string) $urlKey, '/');
             $html = isset($GLOBALS['wpc_pristine_buffer_html']) ? $GLOBALS['wpc_pristine_buffer_html'] : '';
@@ -5411,10 +5804,18 @@ if (!function_exists('wpc_saved_page_read')) {
             if (!is_dir($dir) && !@mkdir($dir, 0777, true)) {
                 return false;
             }
+            $lock = @fopen($file . '.lock', 'c');
+            if (!$lock || !@flock($lock, LOCK_EX | LOCK_NB)) { return false; }
             $tmp = $file . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
             if (@file_put_contents($tmp, gzencode($html, 6)) === false || !@rename($tmp, $file)) {
                 @unlink($tmp);
                 return false;
+            }
+            $lanesFile = wpc_saved_page_lanes_file($urlKey, $mobile);
+            @unlink($lanesFile);
+            if (!empty($GLOBALS['wpc_css_lanes_render']['active'])) {
+                $GLOBALS['wpc_css_lanes_render']['saved'][] = ['key' => $urlKey, 'mobile' => $mobile, 'hash' => sha1($html), 'lock' => $lock];
+                $lock = false;
             }
             if (!@is_file($dir . '/tpl.txt') && function_exists('wpc_compute_tpl_key') && function_exists('wpc_crit_meta_write')) {
                 $tplKey = trim((string) wpc_compute_tpl_key());
@@ -5440,6 +5841,8 @@ if (!function_exists('wpc_saved_page_read')) {
             return true;
         } catch (\Throwable $e) {
             return false;
+        } finally {
+            if ($lock) { @flock($lock, LOCK_UN); @fclose($lock); }
         }
     }
 
@@ -5623,12 +6026,17 @@ if (!function_exists('wpc_saved_page_read')) {
                     $reason = 'unknown';
                 }
                 $file = wpc_saved_page_file($urlKey, $device);
-                if (!@is_file($file) || !@unlink($file)) {
-                    continue;
-                }
-                $first = $first === '' ? $reason : $first;
-                if (function_exists('wpc_crit_meta_write')) {
-                    wpc_crit_meta_write(wpc_saved_page_dropped_file($urlKey, $device), $reason . ' ' . time());
+                if (!@is_file($file)) { continue; }
+                $pageLock = @fopen($file . '.lock', 'c');
+                try {
+                    if (!$pageLock || !@flock($pageLock, LOCK_EX | LOCK_NB) || !@unlink($file)) { continue; }
+                    @unlink(wpc_saved_page_lanes_file($urlKey, $device));
+                    $first = $first === '' ? $reason : $first;
+                    if (function_exists('wpc_crit_meta_write')) {
+                        wpc_crit_meta_write(wpc_saved_page_dropped_file($urlKey, $device), $reason . ' ' . time());
+                    }
+                } finally {
+                    if ($pageLock) { @flock($pageLock, LOCK_UN); @fclose($pageLock); }
                 }
             }
             $why = $first;
@@ -6221,7 +6629,8 @@ if (!function_exists('wpc_gen_apply_served_hold')) {
             }
             $holdSeconds = isset($answerJson['retry_after']) ? (int) $answerJson['retry_after'] : 0;
             if ($holdSeconds <= 0 && function_exists('wp_remote_retrieve_header')) {
-                $holdSeconds = (int) wp_remote_retrieve_header($call, 'retry-after');
+                $holdHeader = wp_remote_retrieve_header($call, 'retry-after');
+                $holdSeconds = function_exists('wpc_v2_retry_after_seconds') ? wpc_v2_retry_after_seconds($holdHeader, 172800) : (int) $holdHeader;
             }
             if ($holdSeconds <= 0) {
                 return 0;
@@ -6296,11 +6705,76 @@ if (!function_exists('wpc_ucss_union_is_ok')) {
 //          occupies the img's exact old tree position. The pic-guard inline tests them
 //          in the real browser and unwraps only proven matches.
 // Per-sheet results cached by (path,size,mtime) — the artifact's content is in the key.
+if (!function_exists('wpc_pic_guard_struct_on')) {
+    function wpc_pic_guard_struct_on()
+    {
+        if (defined('WPC_PIC_GUARD_STRUCT_OFF') && WPC_PIC_GUARD_STRUCT_OFF) {
+            return false;
+        }
+        $on = function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('pic_guard_struct') === 1;
+        return function_exists('apply_filters') ? (bool) apply_filters('wpc_pic_guard_struct', $on) : $on;
+    }
+}
+if (!function_exists('wpc_picture_struct_entry')) {
+    /**
+     * One `st` entry for a selector whose subject is a type img carrying a structural pseudo, or null.
+     * [s, x, o]: s = the rule with the img compound replaced by picture.wpc-picture plus its structural pseudos
+     * only (tested on the wrapper: "would the img match at the wrapper's position"), x = img plus the compound's
+     * other simple selectors (tested on the img), o = the rule as written (tested on the img where it sits).
+     * User-action states are dropped (structure-only test, as for tags); pseudo-elements, :has, picture and an
+     * earlier type-img token (a wrapped sibling the browser would see as a picture) are not handled: null.
+     */
+    function wpc_picture_struct_entry($sel, $flat)
+    {
+        static $struct = '/:(?:first-child|last-child|only-child|first-of-type|last-of-type|only-of-type|nth-child|nth-last-child|nth-of-type|nth-last-of-type)(?![\w-])/i';
+        if (strpos($sel, '::') !== false || !preg_match($struct, $sel)
+            || !preg_match('/(?:^|[+~>\s])\s*([^\s+~>]+)\s*$/', $flat, $fm, PREG_OFFSET_CAPTURE)) {
+            return null;
+        }
+        $cstart = $fm[1][1];
+        $compound = substr($sel, $cstart);
+        $prefix = substr($sel, 0, $cstart);
+        if (!preg_match('/^img(?![\w-])/i', $compound) || preg_match('/(?<![\w.#\'"-])img(?![\w-])/i', $prefix)) {
+            return null;
+        }
+        // simple selectors of the compound after "img": .c #i [a] :p :p(args) (balanced parentheses)
+        if (!preg_match_all('/\.[\w-]+|#[\w-]+|\[[^\]]*\]|:[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?/', substr($compound, 3), $tm)
+            || implode('', $tm[0]) !== substr($compound, 3)) {
+            return null;
+        }
+        $p = '';
+        $x = '';
+        foreach ($tm[0] as $t) {
+            if (preg_match('/^:(hover|focus-within|focus-visible|focus|active)$/i', $t)) {
+                continue;
+            }
+            if (preg_match($struct, $t)) {
+                $p .= $t;
+            } else {
+                $x .= $t;
+            }
+        }
+        if ($p === '') {
+            return null;
+        }
+        $drop = '/:(hover|focus-within|focus-visible|focus|active)(?![\w-])/i';
+        $s = (string) preg_replace($drop, '', $prefix) . 'picture.wpc-picture' . $p;
+        $o = (string) preg_replace($drop, '', $sel);
+        if (strlen($o) > 300 || strlen($s) > 300) {
+            return null;
+        }
+        return [$s, $x === '' ? '' : 'img' . $x, $o];
+    }
+}
 if (!function_exists('wpc_picture_scan_css_selectors')) {
 
     function wpc_picture_scan_css_selectors($css)
     {
         $out = ['cls' => [], 'tags' => [], 'inh' => [], 'ihc' => []];
+        $structOn = wpc_pic_guard_struct_on();
+        if ($structOn) {
+            $out['st'] = [];
+        }
         try {
             if (!is_string($css) || $css === '' || strlen($css) > 1572864) {
                 return $out;
@@ -6376,6 +6850,9 @@ if (!function_exists('wpc_picture_scan_css_selectors')) {
                             $out['inh'][] = ['s' => substr($sel, 0, $inheritFinal[1][1]) . 'picture.wpc-picture' . $inheritAttrs, 'm' => $media, 'd' => $inheritDecls];
                             $out['ihc'] = array_merge($out['ihc'], $inheritClasses);
                         }
+                    }
+                    if ($structOn && count($out['st']) < 40 && ($stEntry = wpc_picture_struct_entry($sel, $flat)) !== null) {
+                        $out['st'][] = ['s' => $stEntry[0], 'x' => $stEntry[1], 'o' => $stEntry[2], 'm' => $media];
                     }
                     if (strpbrk($flat, '+~>') === false) {
                         continue;
@@ -6475,7 +6952,8 @@ if (!function_exists('wpc_picture_scan_css_selectors')) {
         if (!is_array($store)) {
             $store = [];
         }
-        if (isset($store[$key]) && is_array($store[$key]) && isset($store[$key]['cls'], $store[$key]['tags'], $store[$key]['inh'], $store[$key]['ihc'])) {
+        if (isset($store[$key]) && is_array($store[$key]) && isset($store[$key]['cls'], $store[$key]['tags'], $store[$key]['inh'], $store[$key]['ihc'])
+            && (isset($store[$key]['st']) || !wpc_pic_guard_struct_on())) {
             return $memo[$key] = $store[$key];
         }
         $r = wpc_picture_scan_css_selectors((string) @file_get_contents($path));
@@ -6538,6 +7016,9 @@ if (!function_exists('wpc_picture_scan_css_selectors')) {
                     }
                     $res['inh'] = array_merge($res['inh'], $r['inh']);
                     $res['ihc'] = array_merge($res['ihc'], $r['ihc']);
+                    if (!empty($r['st'])) {
+                        $res['st'] = array_merge(isset($res['st']) ? $res['st'] : [], $r['st']);
+                    }
                 }
             }
             if (preg_match_all('/<link\b[^>]{0,600}?href=["\']([^"\']+\.css[^"\']*)["\'][^>]*>/i', (string) $html, $lm)) {
@@ -6555,6 +7036,9 @@ if (!function_exists('wpc_picture_scan_css_selectors')) {
                     }
                     $res['inh'] = array_merge($res['inh'], $r['inh']);
                     $res['ihc'] = array_merge($res['ihc'], $r['ihc']);
+                    if (!empty($r['st'])) {
+                        $res['st'] = array_merge(isset($res['st']) ? $res['st'] : [], $r['st']);
+                    }
                 }
             }
             $res['cls'] = array_values(array_unique($res['cls']));
@@ -6576,6 +7060,13 @@ if (!function_exists('wpc_picture_scan_css_selectors')) {
             }
             $res['inh'] = array_slice(array_values($unique_inherits), 0, 60);
             $res['ihc'] = array_slice(array_values(array_unique($res['ihc'])), 0, 100);
+            if (!empty($res['st'])) {
+                $unique_struct = [];
+                foreach ($res['st'] as $t) {
+                    $unique_struct[$t['o'] . '|' . $t['m']] = $t;
+                }
+                $res['st'] = array_slice(array_values($unique_struct), 0, 40);
+            }
         } catch (\Throwable $e) {
             $res = ['cls' => [], 'tags' => [], 'capped' => 0, 'inh' => [], 'ihc' => []];
         }
@@ -6848,6 +7339,9 @@ if (!function_exists('wpc_render_guard_active')) {
         return !empty($GLOBALS['wpc_render_net_guard']) && empty($GLOBALS['wpc_response_released']);
     }
 }
+if (!defined('WPC_NET_DEFER_MAX')) {
+    define('WPC_NET_DEFER_MAX', 16);
+}
 if (!function_exists('wpc_net_defer')) {
     function wpc_net_defer($id, $fn)
     {
@@ -6855,7 +7349,7 @@ if (!function_exists('wpc_net_defer')) {
             $GLOBALS['wpc_net_defer_queue'] = [];
         }
         $id = (string) $id;
-        if (count($GLOBALS['wpc_net_defer_queue']) >= 16 && !isset($GLOBALS['wpc_net_defer_queue'][$id])) {
+        if (count($GLOBALS['wpc_net_defer_queue']) >= WPC_NET_DEFER_MAX && !isset($GLOBALS['wpc_net_defer_queue'][$id])) {
             return false;
         }
         $GLOBALS['wpc_net_defer_queue'][$id] = $fn;
@@ -6863,13 +7357,67 @@ if (!function_exists('wpc_net_defer')) {
     }
 }
 if (!function_exists('wpc_net_defer_on_render_guard')) {
-    function wpc_net_defer_on_render_guard($resp, $id, $fn)
+    function wpc_net_defer_on_render_guard($resp, $id, $fn, &$queued = null)
     {
         if (!is_object($resp) || !is_a($resp, 'WP_Error') || $resp->get_error_code() !== 'wpc_render_guard') {
             return false;
         }
-        wpc_net_defer($id, $fn);
+        $queued = wpc_net_defer($id, $fn);
         return true;
+    }
+}
+if (!function_exists('wpc_script_opted_out')) {
+    function wpc_script_opted_out($script)
+    {
+        if (is_array($script)) {
+            foreach ($script as $name => $value) {
+                $name = strtolower((string) $name);
+                if ($name === 'data-nodefer' || $name === 'data-no-defer') {
+                    return true;
+                }
+            }
+            return false;
+        }
+        $script = (string) $script;
+        if (preg_match('/^\s*<script\b((?:[^>"\']|"[^"]*"|\'[^\']*\')*)>/i', $script, $open)) {
+            $script = $open[1];
+        }
+        $bare = (string) preg_replace('/(["\'])(?:(?!\1).)*\1/s', ' ', $script);
+        return preg_match('/(?<![-\w=])data-no-?defer(?![-\w])/i', $bare) === 1;
+    }
+}
+if (!function_exists('wpc_author_opted_out')) {
+    function wpc_author_opted_out($script)
+    {
+        if (!wpc_script_opted_out($script)) {
+            return false;
+        }
+        if (is_array($script)) {
+            $attributes = array_change_key_case($script, CASE_LOWER);
+            $id = isset($attributes['id']) ? (string) $attributes['id'] : '';
+            $src = isset($attributes['src']) ? (string) $attributes['src'] : '';
+            $names = array_keys($attributes);
+        } else {
+            $open = (string) $script;
+            if (preg_match('/^\s*<script\b((?:[^>"\']|"[^"]*"|\'[^\']*\')*)>/i', $open, $found)) {
+                $open = $found[1];
+            }
+            $id = preg_match('/(?<![-\w])id\s*=\s*["\']([^"\']*)["\']/i', $open, $found) ? $found[1] : '';
+            $src = preg_match('/(?<![-\w])src\s*=\s*["\']([^"\']*)["\']/i', $open, $found) ? $found[1] : '';
+            $bare = (string) preg_replace('/(["\'])(?:(?!\1).)*\1/s', ' ', $open);
+            preg_match_all('/(?<![-\w=])(data-wpc-[\w-]+)(?![-\w])/i', $bare, $found);
+            $names = $found[1];
+        }
+        $ownIds = ['wpc-after-hero', 'wpc-atf-handover', 'wpc-bgl255-arm', 'wpc-body-js', 'wpc-click-record', 'wpc-css-orb-fallback', 'wpc-defer-video', 'wpc-dev-check', 'wpc-ela', 'wpc-embed-loads', 'wpc-ga-bot-shield', 'wpc-hero-faces-go', 'wpc-hero-lqip-swap', 'wpc-hero-painted', 'wpc-icon-belt', 'wpc-img-after-hero', 'wpc-img-lqip', 'wpc-late-faces-flip', 'wpc-lf-flip924', 'wpc-loader-after-lcp', 'wpc-menu-live', 'wpc-rum-beacon', 'wpc-scripts-late', 'wpc-ucss-heal'];
+        if ($id !== '' && in_array($id, $ownIds, true)) {
+            return false;
+        }
+        foreach ($names as $name) {
+            if (preg_match('/^data-wpc-(?:defer|fb|fpb?|menu|att|late-[\w-]+|endbody|md)$/i', (string) $name)) {
+                return false;
+            }
+        }
+        return preg_match('#delay-v3-loader|/wpc-assets/|wpc-yield-|vitals-collector#i', $src) !== 1;
     }
 }
 if (!function_exists('wpc_render_guard_own_frame')) {
@@ -7094,7 +7642,7 @@ if (!function_exists('wpc_render_guard_release')) {
         }
         $n = 0;
         foreach ($q as $id => $fn) {
-            if (++$n > 8) {
+            if (++$n > WPC_NET_DEFER_MAX) {
                 break;
             }
             try {
@@ -7108,6 +7656,17 @@ if (!function_exists('wpc_render_guard_release')) {
             set_transient('wpc_rg39_drained', 1, 600);
             wpc_cache_first_log('render-net-drained', '', '', ['n' => $n, 'blocked' => isset($g['n']) ? (int) $g['n'] : 0, 'ids' => implode(',', array_slice(array_keys($q), 0, 6))]);
         }
+    }
+}
+if (!function_exists('wpc_render_guard_disarm')) {
+    function wpc_render_guard_disarm()
+    {
+        $wasArmed = !empty($GLOBALS['wpc_render_net_guard']);
+        $GLOBALS['wpc_render_net_guard'] = false;
+        if (function_exists('remove_filter')) {
+            remove_filter('pre_http_request', 'wpc_render_guard_filter', -2147483647);
+        }
+        return $wasArmed;
     }
 }
 if (function_exists('add_action')) {
@@ -7469,6 +8028,51 @@ if (!function_exists('wpc_unzone_css')) {
         } catch (\Throwable $e) {
             return $css;
         }
+    }
+}
+
+if (!function_exists('wpc_csp_violation_fallback_on')) {
+    /** True while cohort csp_violation_fallback is on for the site and its kill filter (wpc_csp_violation_fallback) has not been turned off. */
+    function wpc_csp_violation_fallback_on()
+    {
+        return function_exists('wpc_policy_cohort') && wpc_policy_cohort('csp_violation_fallback') === 1
+            && (!function_exists('apply_filters') || apply_filters('wpc_csp_violation_fallback', true) !== false);
+    }
+}
+
+if (!function_exists('wpc_csp_carrier_attr')) {
+    /** The attribute that marks a data: script carrier as the plugin's own while cohort csp_violation_fallback is on; empty otherwise. */
+    function wpc_csp_carrier_attr()
+    {
+        return wpc_csp_violation_fallback_on() ? ' data-wpc-carrier="1"' : '';
+    }
+}
+
+if (!function_exists('wpc_csp_carrier_body')) {
+    /** A carrier's script text with the statement that marks the carrier as run, after any directive prologue; unchanged while cohort csp_violation_fallback is off. */
+    function wpc_csp_carrier_body($code)
+    {
+        $code = (string) $code;
+        if (!wpc_csp_violation_fallback_on()) {
+            return $code;
+        }
+        $flag = 'document.currentScript&&document.currentScript.setAttribute("data-wpc-ran","1");';
+        $prologue = preg_match('/^\s*(?:(["\'])use strict\1\s*;?\s*)+/', $code, $match) === 1 ? $match[0] : '';
+        return $prologue . $flag . substr($code, strlen($prologue));
+    }
+}
+
+if (!function_exists('wpc_csp_fallback_script')) {
+    /** The inline script that runs a data: script carrier of ours inline when the page's Content-Security-Policy refused it. */
+    function wpc_csp_fallback_script()
+    {
+        return '<script id="wpc-csp-fallback">(function(){var d=document,w=0;'
+            . 'function b(u){var i=u.indexOf(","),p=u.slice(i+1);return/;base64$/i.test(u.slice(0,i))?decodeURIComponent(escape(atob(p))):decodeURIComponent(p)}'
+            . 'function r(c){var u=c.getAttribute("src"),k=c.getAttribute("type"),t=0;'
+            . 'if(w||!u||u.slice(0,5).toLowerCase()!=="data:"||(k&&!/^(?:text|application)\/(?:x-)?javascript$/i.test(k))||c.hasAttribute("data-wpc-ran")||c.hasAttribute("data-wpc-rec"))return;'
+            . 'c.setAttribute("data-wpc-rec","1");try{t=d.createElement("script");t.text=b(u);c.parentNode.insertBefore(t,c.nextSibling)}catch(e){}'
+            . 'if(!t||!t.hasAttribute("data-wpc-ran")){w=1;console.warn("[WPC] a script carrier refused by the page Content-Security-Policy could not be run inline either")}}'
+            . 'd.addEventListener("error",function(e){var c=e.target;if(c&&c.nodeType===1&&c.tagName==="SCRIPT"&&c.hasAttribute("data-wpc-carrier"))r(c)},true)})();</script>';
     }
 }
 
@@ -8027,17 +8631,6 @@ if (!function_exists('wpc_cdn_cname_is_reachable')) {
     }
 }
 
-if (!function_exists('wpc_ua_is_robot')) {
-    /**
-     * Whether a user agent is a robot: empty, or a crawler, command-line client or headless browser. Read
-     * from the request, never stored. The one list wpc_visitor_kind() and the Delay JS report handler read.
-     */
-    function wpc_ua_is_robot($ua = null)
-    {
-        $ua = $ua === null ? (isset($_SERVER['HTTP_USER_AGENT']) ? (string) $_SERVER['HTTP_USER_AGENT'] : '') : (string) $ua;
-        return $ua === '' || preg_match('/bot|crawl|spider|slurp|facebookexternalhit|headless|curl\/|python-|wget|go-http|java\/|httpclient|libwww|semrush|ahrefs|mj12|bingpreview|wp-compress/i', $ua) === 1;
-    }
-}
 if (!function_exists('wpc_fonts_origin_settings')) {
     /**
      * $settings with replace-fonts as lever fonts_origin reads it, in memory only: on is the
@@ -8200,19 +8793,7 @@ if (!function_exists('wpc_visitor_kind')) {
             if ($urlKey !== null && function_exists('wpc_gen_human_evidence') && wpc_gen_human_evidence($urlKey)) {
                 return 'human';
             }
-            $ua = isset($_SERVER['HTTP_USER_AGENT']) ? (string) $_SERVER['HTTP_USER_AGENT'] : '';
-            if (wpc_warm_request()
-                || (function_exists('wp_doing_cron') && wp_doing_cron())
-                || (defined('WP_CLI') && WP_CLI)) {
-                return 'bot';
-            }
-            if (wpc_ua_is_robot($ua)) {
-                return 'bot';
-            }
-            if (empty($_COOKIE) && empty($_SERVER['HTTP_ACCEPT_LANGUAGE'])) {
-                return 'bot';
-            }
-            return 'human';
+            return wpc_request_is_human() ? 'human' : 'bot';
         } catch (\Throwable $e) {
             return 'bot';
         }
@@ -8353,7 +8934,11 @@ if (!function_exists('wpc_views_24h')) {
             if ((string) $url_key === '' || !function_exists('get_transient')) {
                 return 0;
             }
-            return (int) get_transient(wpc_views_24h_key($url_key));
+            $n = (int) get_transient(wpc_views_24h_key($url_key));
+            if (function_exists('wpc_views_on_cache_hit_on') && wpc_views_on_cache_hit_on() && function_exists('wpc_hit_view_count')) {
+                $n += wpc_hit_view_count((string) $url_key);
+            }
+            return $n;
         } catch (\Throwable $e) {
             return 0;
         }
@@ -8856,8 +9441,9 @@ if (!function_exists('wpc_purge_human_save')) {
      *   - a person's click whose request names no save, only while it runs inside
      *     wpc_purge_as_human_save(), which names the origin: the per-page meta box ('meta-box'; an
      *     ordinary post save stays an automatic, soft purge), an administrator's Undo of what
-     *     visitors' reports changed ('effect-undo'), the CSS passthrough toggle ('css-passthrough')
-     *     and the device-blind cache fix ('devblind-fix').
+     *     visitors' reports changed ('effect-undo'), the CSS passthrough toggle ('css-passthrough'),
+     *     the device-blind cache fix ('devblind-fix') and an administrator's Resume or Switch to
+     *     Smart Delivery ('smart-delivery').
      * Automatic triggers (cron, content saves, the update window, integrations, config sync, R2,
      * the land) never match, so they keep serving stale while they rewarm. Only the page copies
      * change mode: critical CSS is invalidated by each save exactly as before.
@@ -8939,6 +9525,15 @@ if (!function_exists('wpc_builder_file_clear_hooks')) {
 }
 
 if (!function_exists('wpc_save_is_crit_enable_only')) {
+    function wpc_save_request_receipt($save = null)
+    {
+        static $receipt = null;
+        if (func_num_args() > 0) {
+            $receipt = $save;
+        }
+        return $receipt;
+    }
+
     function wpc_save_settings_delta($old, $new)
     {
         try {
@@ -8974,13 +9569,15 @@ if (!function_exists('wpc_save_is_crit_enable_only')) {
                 };
                 $soft = $soft && $sort($before) === $sort($after);
             }
-            update_option('wpc_crit_enable_save', [
+            $save = [
                 'soft' => $soft && !wpc_save_cf_changed(),
                 'signature' => wpc_delivery_config_signature(),
                 'cf' => md5(serialize(get_option(WPS_IC_CF))),
                 'origin' => wpc_purge_human_save(),
                 'expires' => time() + 300,
-            ], false);
+            ];
+            update_option('wpc_crit_enable_save', $save, false);
+            wpc_save_request_receipt($save);
         } catch (\Throwable $e) {
             try { delete_option('wpc_crit_enable_save'); } catch (\Throwable $ignored) {}
         }
@@ -9011,6 +9608,9 @@ if (!function_exists('wpc_save_is_crit_enable_only')) {
                 $keys = $form['changed_keys'] ?? [];
             }
             if (isset($keys) && (!is_array($keys) || !$keys || array_diff($keys, ['critical,css', 'used-css']))) {
+                return false;
+            }
+            if (!isset($keys) && $save !== wpc_save_request_receipt()) {
                 return false;
             }
             return $origin !== '' && is_array($save) && !empty($save['soft']) && isset($save['signature'], $save['origin'], $save['expires'])
@@ -9706,6 +10306,10 @@ if (!function_exists('wpc_lite_apply_pillar_riders')) {
             }
             $settings[$key[0]][$key[1]] = $v;
 
+            if ($key[0] === 'serve' && $key[1] === 'jpg' && class_exists('WPC_Negotiated_Delivery')) {
+                $settings = WPC_Negotiated_Delivery::mirror_images_master($settings);
+            }
+
             // Optimize CSS carries Used CSS Delivery (v7.10.825).
             if ($key[0] === 'critical' && $key[1] === 'css') {
                 $settings['used-css'] = $v;
@@ -9732,6 +10336,7 @@ if (!function_exists('wpc_lite_apply_pillar_riders')) {
             case 'cdnAll':
                 $settings['live-cdn'] = $v;
                 $settings['serve']    = ['jpg' => $v, 'gif' => $v, 'png' => $v, 'svg' => $v];
+                unset($settings['serve_formats_split']);
                 $settings['css']      = $v;
                 $settings['js']       = $v;
                 $settings['fonts']    = $v;
@@ -10575,15 +11180,41 @@ if (!function_exists('wpc_memory_to_bytes')) {
     }
 }
 
+if (!function_exists('wpc_memory_raise_allowed')) {
+    function wpc_memory_raise_allowed()
+    {
+        return !(defined('WPC_DISABLE_MEMORY_RAISE') && WPC_DISABLE_MEMORY_RAISE);
+    }
+}
+
 if (!function_exists('wpc_raise_memory_limit')) {
+    /**
+     * The single writer of memory_limit, and it only raises: the limit is set to $target when $target is
+     * above the current limit, and is never lowered or touched when it is unlimited (-1).
+     * define('WPC_DISABLE_MEMORY_RAISE', true) switches every raise off; the target passes through the
+     * wpc_memory_limit_target filter (target, current limit), and an answer that is not a size means no raise.
+     * Returns true only when memory_limit was written.
+     */
     function wpc_raise_memory_limit($target)
     {
         if (!function_exists('ini_get') || !function_exists('ini_set')) {
             return false;
         }
+        // The raise stays on by default: large sites on a low limit fatal at 256M, and a fatal is a blank page.
+        // The constant and the filter exist for operators who size containers deliberately: a container sized
+        // for N workers times the php.ini limit swaps when one request may grow to 1 GB (ticket 12296).
+        // WP_MAX_MEMORY_LIMIT is not read: WordPress defines it itself when the site does not, so a deliberate
+        // value cannot be told from the default and honouring it would cap every site.
+        if (!wpc_memory_raise_allowed()) {
+            return false;
+        }
         $current = trim((string) @ini_get('memory_limit'));
         if ($current === '' || $current === '-1') {
             return false;
+        }
+        if (function_exists('apply_filters')) {
+            // A filter answer that is not a size (false, '', 0) converts to 0 bytes below and ends in no raise.
+            $target = apply_filters('wpc_memory_limit_target', $target, $current);
         }
         $current_bytes = wpc_memory_to_bytes($current);
         $target_bytes = wpc_memory_to_bytes($target);

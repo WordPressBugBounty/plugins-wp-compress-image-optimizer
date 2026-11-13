@@ -35,6 +35,9 @@ if (!function_exists('wpc_v2_pull_open')) {
 if (!function_exists('wpc_v2_pull_add')) {
 
     function wpc_v2_pull_add($ctx, $idx, $url, array $o) {
+        if (empty(get_option('wps_ic')['api_key'])) {
+            return false;
+        }
         $ch = curl_init();
         if (!$ch) {
             return false;

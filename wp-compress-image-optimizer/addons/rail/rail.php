@@ -284,7 +284,8 @@ if (!function_exists('wpc_rail_on')) {
     function wpc_rail_run_endpoint()
     {
         $k = isset($_GET['k']) ? (string) $_GET['k'] : '';
-        if (!hash_equals(substr(md5('wpc-rail:' . (string) get_option('wpc_rail_key')), 0, 20), $k)) {
+        $secret = (string) get_option('wpc_rail_key', '');
+        if ($secret === '' || !hash_equals(substr(md5('wpc-rail:' . $secret), 0, 20), $k)) {
             wp_die('', '', ['response' => 403]);
         }
         // System-cron observation: external runner pings upgrade the engine label
@@ -321,8 +322,8 @@ if (!function_exists('wpc_rail_on')) {
     // Install + engine detection ride the deferred post-update lane, never a request
     add_action('wpc_v2_postupdate_purge', function () {
         try {
-            if (get_option('wpc_rail_key') === false) {
-                update_option('wpc_rail_key', substr(md5(uniqid('', true)), 0, 16), false);
+            if (!get_option('wpc_rail_key')) {
+                update_option('wpc_rail_key', wp_generate_password(32, false), false);
             }
             wpc_rail_install();
             wpc_rail_detect_engine();

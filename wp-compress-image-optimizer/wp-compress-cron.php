@@ -80,6 +80,13 @@ add_action('wpc_apiv3_reconnect', function () {
     }
 });
 
+add_action('wpc_delivery_verify_run', function () {
+    wpc_cron_lane_load_core();
+    if (function_exists('wpc_dv_cron')) {
+        wpc_dv_cron();
+    }
+});
+
 add_action('wpc_legacy_upgrade_lane', function () {
     wpc_cron_lane_load_core();
     class_exists('wps_ic_upgrader');

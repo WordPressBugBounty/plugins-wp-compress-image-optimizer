@@ -198,13 +198,19 @@ jQuery(document).ready((function($) {
     if (claim.pending) { window.__wpcClaimPolls = 0; schedulePoll(2e4); }
     var initialStates = {};
     var pendingChanges = {};
+    var saveInFlight = false;
+    var saveGeneration = 0;
+    var saveButtonHTML = $(".save-button-lite").html();
     $(".wpc-box-for-checkbox-lite .wpc-ic-settings-v4-checkbox").each((function() {
         initialStates[$(this).attr("name")] = $(this).is(":checked");
     }));
     function checkForChanges() {
         var hasChanges = Object.keys(pendingChanges).length > 0;
         if (hasChanges) {
-            $(".save-button").fadeIn(400);
+            if (!saveInFlight) {
+                $(".save-button-lite").removeClass("wpc-saved").html(saveButtonHTML);
+            }
+            $(".save-button").css({ opacity: "", transform: "", transition: "" }).fadeIn(400);
         } else {
             $(".save-button").fadeOut(250);
         }
@@ -234,12 +240,20 @@ jQuery(document).ready((function($) {
     }));
     $(".save-button-lite").on("click", (function(e) {
         e.preventDefault();
+        if (saveInFlight) return false;
         var $btn = $(this);
         var $pill = $(".save-button");
-        var btnOrigHTML = $btn.html();
+        var btnOrigHTML = saveButtonHTML;
         var changeKeys = Object.keys(pendingChanges);
         if (changeKeys.length === 0) return false;
-        $btn.addClass("wpc-saving").css("pointer-events", "none");
+        var submittedChanges = {};
+        changeKeys.forEach((function(name) {
+            submittedChanges[name] = pendingChanges[name];
+        }));
+        saveInFlight = true;
+        var requestGeneration = ++saveGeneration;
+        $pill.css({ opacity: "", transform: "", transition: "" });
+        $btn.removeClass("wpc-saved").addClass("wpc-saving").prop("disabled", true).attr("aria-disabled", "true").css("pointer-events", "none");
         $btn.html('<span class="wpc-save-pill-spinner"></span> ' + (wpc_ajaxVar.saving || "Saving..."));
         var hadError = false;
         // v7.21.149 — ONE request for the whole save. Firing wps_ic_ajax_checkbox per toggle
@@ -250,8 +264,8 @@ jQuery(document).ready((function($) {
         var changes = changeKeys.map((function(settingName) {
             return {
                 name: settingName.replace(/^options\[/, "").replace(/\]/g, "").replace(/\[/g, ","),
-                value: pendingChanges[settingName],
-                checked: pendingChanges[settingName] === "1" ? "true" : "false"
+                value: submittedChanges[settingName],
+                checked: submittedChanges[settingName] === "1" ? "true" : "false"
             };
         }));
         var purgeKeys = changes.map((function(c) {
@@ -277,40 +291,65 @@ jQuery(document).ready((function($) {
             }
         });
         function onAllSaved() {
+            saveInFlight = false;
+            $btn.prop("disabled", false).attr("aria-disabled", "false");
             if (hadError) {
                 $btn.removeClass("wpc-saving").css("pointer-events", "");
                 $btn.html(btnOrigHTML);
                 $pill.css("animation", "headShake 0.5s");
                 setTimeout((function() {
+                    if (requestGeneration !== saveGeneration || saveInFlight) return;
                     $pill.css("animation", "");
                 }), 600);
                 return;
             }
-            $btn.removeClass("wpc-saving").addClass("wpc-saved");
-            $btn.html('<span class="wpc-save-pill-check-ico"></span> ' + (wpc_ajaxVar.saved || "Saved"));
             changeKeys.forEach((function(name) {
-                initialStates[name] = pendingChanges[name] === "1";
+                initialStates[name] = submittedChanges[name] === "1";
             }));
-            pendingChanges = {};
+            $(".wpc-box-for-checkbox-lite .wpc-ic-settings-v4-checkbox").each((function() {
+                var name = $(this).attr("name");
+                var checked = $(this).is(":checked");
+                if (checked === initialStates[name]) {
+                    delete pendingChanges[name];
+                } else {
+                    pendingChanges[name] = checked ? "1" : "0";
+                }
+            }));
             $.post(ajaxurl, {
                 action: "wps_ic_purge_after_save",
                 wps_ic_nonce: wpc_ajaxVar.nonce,
                 changed_keys: purgeKeys
             });
+            $btn.removeClass("wpc-saving");
+            if (Object.keys(pendingChanges).length > 0) {
+                $btn.css("pointer-events", "").html(btnOrigHTML);
+                checkForChanges();
+                return;
+            }
+            $btn.addClass("wpc-saved");
+            $btn.html('<span class="wpc-save-pill-check-ico"></span> ' + (wpc_ajaxVar.saved || "Saved"));
             setTimeout((function() {
+                if (requestGeneration !== saveGeneration || saveInFlight) return;
+                if (Object.keys(pendingChanges).length > 0) {
+                    $btn.removeClass("wpc-saved").css("pointer-events", "").html(btnOrigHTML);
+                    checkForChanges();
+                    return;
+                }
                 $pill.css({
                     transition: "all 0.5s cubic-bezier(0.16, 1, 0.3, 1)",
                     opacity: "0",
                     transform: "translateY(-8px) scale(0.98)"
                 });
                 setTimeout((function() {
-                    $pill.hide().css({
+                    if (requestGeneration !== saveGeneration || saveInFlight) return;
+                    $pill.css({
                         opacity: "",
                         transform: "",
                         transition: ""
                     });
                     $btn.removeClass("wpc-saved").css("pointer-events", "");
                     $btn.html(btnOrigHTML);
+                    checkForChanges();
                 }), 500);
             }), 1e3);
         }

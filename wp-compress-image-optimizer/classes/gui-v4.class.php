@@ -1139,6 +1139,10 @@ class wpc_gui_v4 extends wps_ic
         }
 
 
+        static $renderIndex = 0;
+        $inputID = 'wpc-switch-' . md5(__FUNCTION__ . $optionName) . '-' . ++$renderIndex;
+        $titleID = $inputID . '-title';
+
         // Is it locked?
         $lockedCss = '';
         if ($locked) {
@@ -1153,25 +1157,25 @@ class wpc_gui_v4 extends wps_ic
             $cssClass = 'no-description';
         }
 
-        $html = '<div class="wpc-box-for-checkbox ' . $cssClass . ' ' . $lockedCss . '">
+        $html = '<div class="wpc-box-for-checkbox ' . esc_attr($cssClass) . ' ' . esc_attr($lockedCss) . '">
                                        <div class="wpc-box-content">
                                        <div class="wpc-checkbox-title-holder">
-                                           <div class="circle-check ' . $circleActive . '"></div>
+                                           <div class="circle-check ' . esc_attr($circleActive) . '"></div>
                                            ';
 
         if (!empty($configure) && $configure !== false) {
             $hasOverrides = self::hasPopupOverrides($configure);
             $overrideClass = $hasOverrides ? ' wpc-has-overrides' : '';
-            $html .= '<h4>' . $title;
+            $html .= '<h4 id="' . esc_attr($titleID) . '">' . $title;
             if ($beta) {
                 $html .= '<span class="wpc-beta-badge">' . (is_string($beta) ? $beta : 'BETA') . '</span>';
             }
-            $html .= '<a href="#" class="wps-ic-configure-popup' . $overrideClass . '" data-popup="' . $configure . '" data-popup-width="750">';
+            $html .= '<a href="#" class="wps-ic-configure-popup' . esc_attr($overrideClass) . '" data-popup="' . esc_attr($configure) . '" data-popup-width="750">';
             $html .= '<svg class="wpc-gear-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor"><path d="M200.1-16l112 0 19.7 95.5c14.1 6 27.3 13.7 39.3 22.8l92.6-30.7 56 97-72.9 64.8c.9 7.4 1.3 15 1.3 22.7s-.5 15.3-1.3 22.7l72.9 64.8-56 97-92.6-30.7c-12.1 9.1-25.3 16.7-39.3 22.8l-19.7 95.5-112 0-19.7-95.5c-14.1-6-27.2-13.7-39.3-22.8l-92.6 30.7-56-97 72.9-64.8c-.9-7.4-1.3-15-1.3-22.7s.5-15.3 1.3-22.7l-72.9-64.8 56-97 92.6 30.7c12.1-9.1 25.3-16.7 39.3-22.8L200.1-16zm56 352a80 80 0 1 0 -.1-160 80 80 0 1 0 .1 160z"/></svg>';
             $html .= '</a>';
             $html .= '</h4>';
         } else {
-            $html .= '<h4>' . $title;
+            $html .= '<h4 id="' . esc_attr($titleID) . '">' . $title;
             if ($beta) {
                 $html .= '<span class="wpc-beta-badge">' . (is_string($beta) ? $beta : 'BETA') . '</span>';
             }
@@ -1206,7 +1210,7 @@ class wpc_gui_v4 extends wps_ic
             $wpc_feature_key = is_array($option) ? (string) $option[0] : (string) $option;
             $wpc_feature = isset($wpc_feature_map[$wpc_feature_key]) ? $wpc_feature_map[$wpc_feature_key] : '';
             $html .= '<label class="wpc-switch" data-wpc-feature="' . esc_attr($wpc_feature) . '" data-wpc-feature-title="' . esc_attr(wp_strip_all_tags((string) $title)) . '">
-  <input type="checkbox" class="wpc-ic-settings-v4-checkbox" value="0" id="' . $optionName_cleaned . '" name="' . $optionName . '" disabled />
+  <input type="checkbox" aria-labelledby="' . esc_attr($titleID) . '" class="wpc-ic-settings-v4-checkbox" value="0" id="' . esc_attr($inputID) . '" name="' . esc_attr($optionName) . '" disabled />
   <span class="wpc-switch-slider wpc-switch-disabled wpc-switch-round"></span>
   </label>';
 
@@ -1214,12 +1218,12 @@ class wpc_gui_v4 extends wps_ic
 
             if ($active) {
                 $html .= '<label class="wpc-switch">
-  <input type="checkbox" class="wpc-ic-settings-v4-checkbox ' . $popup . '" data-popup="' . $popupData . '" ' . $contactSupport . ' checked="checked" value="1" id="' . $optionName_cleaned . '" name="' . $optionName . '"  data-recommended="' . $default . '" data-safe="' . $safe . '" data-connected-slave-option="' . $optionName_cleaned . '"/>
+  <input type="checkbox" aria-labelledby="' . esc_attr($titleID) . '" class="wpc-ic-settings-v4-checkbox ' . esc_attr($popup) . '" data-popup="' . esc_attr($popupData) . '" ' . $contactSupport . ' checked="checked" value="1" id="' . esc_attr($inputID) . '" name="' . esc_attr($optionName) . '"  data-recommended="' . esc_attr($default) . '" data-safe="' . esc_attr($safe) . '" data-connected-slave-option="' . esc_attr($optionName_cleaned) . '"/>
   <span class="wpc-switch-slider wpc-switch-round"></span>
   </label>';
             } else {
                 $html .= '<label class="wpc-switch">
-  <input type="checkbox" class="wpc-ic-settings-v4-checkbox ' . $popup . '" data-popup="' . $popupData . '" ' . $contactSupport . ' value="1" id="' . $optionName_cleaned . '" name="' . $optionName . '"  data-recommended="' . $default . '" data-safe="' . $safe . '" data-connected-slave-option="' . $optionName_cleaned . '"/>
+  <input type="checkbox" aria-labelledby="' . esc_attr($titleID) . '" class="wpc-ic-settings-v4-checkbox ' . esc_attr($popup) . '" data-popup="' . esc_attr($popupData) . '" ' . $contactSupport . ' value="1" id="' . esc_attr($inputID) . '" name="' . esc_attr($optionName) . '"  data-recommended="' . esc_attr($default) . '" data-safe="' . esc_attr($safe) . '" data-connected-slave-option="' . esc_attr($optionName_cleaned) . '"/>
   <span class="wpc-switch-slider wpc-switch-round"></span>
   </label>';
             }
@@ -1396,6 +1400,10 @@ class wpc_gui_v4 extends wps_ic
         }
 
 
+        static $renderIndex = 0;
+        $inputID = 'wpc-switch-' . md5(__FUNCTION__ . $optionName) . '-' . ++$renderIndex;
+        $titleID = $inputID . '-title';
+
         // Is it locked?
         $lockedCss = '';
         if ($locked) {
@@ -1410,23 +1418,23 @@ class wpc_gui_v4 extends wps_ic
             $cssClass = 'no-description';
         }
 
-        $html = '<div class="wpc-box-setting-option wpc-box-for-checkbox-lite ' . $cssClass . ' ' . $lockedCss . '">
+        $html = '<div class="wpc-box-setting-option wpc-box-for-checkbox-lite ' . esc_attr($cssClass) . ' ' . esc_attr($lockedCss) . '">
                                        <div class="wpc-box-content">
                                        <div class="wpc-checkbox-title-holder">';
 
         if (!empty($configure) && $configure !== false) {
             $hasOverrides = self::hasPopupOverrides($configure);
             $overrideClass = $hasOverrides ? ' wpc-has-overrides' : '';
-            $html .= '<span>' . $title;
+            $html .= '<span id="' . esc_attr($titleID) . '">' . $title;
             if ($beta) {
                 $html .= '<span class="wpc-beta-badge">' . (is_string($beta) ? $beta : 'BETA') . '</span>';
             }
-            $html .= '<a href="#" class="wps-ic-configure-popup' . $overrideClass . '" data-popup="' . $configure . '" data-popup-width="750">';
+            $html .= '<a href="#" class="wps-ic-configure-popup' . esc_attr($overrideClass) . '" data-popup="' . esc_attr($configure) . '" data-popup-width="750">';
             $html .= '<svg class="wpc-gear-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="currentColor"><path d="M200.1-16l112 0 19.7 95.5c14.1 6 27.3 13.7 39.3 22.8l92.6-30.7 56 97-72.9 64.8c.9 7.4 1.3 15 1.3 22.7s-.5 15.3-1.3 22.7l72.9 64.8-56 97-92.6-30.7c-12.1 9.1-25.3 16.7-39.3 22.8l-19.7 95.5-112 0-19.7-95.5c-14.1-6-27.2-13.7-39.3-22.8l-92.6 30.7-56-97 72.9-64.8c-.9-7.4-1.3-15-1.3-22.7s.5-15.3 1.3-22.7l-72.9-64.8 56-97 92.6 30.7c12.1-9.1 25.3-16.7 39.3-22.8L200.1-16zm56 352a80 80 0 1 0 -.1-160 80 80 0 1 0 .1 160z"/></svg>';
             $html .= '</a>';
             $html .= '</span>';
         } else {
-            $html .= '<span>' . $title;
+            $html .= '<span id="' . esc_attr($titleID) . '">' . $title;
             if ($beta) {
                 $html .= '<span class="wpc-beta-badge">' . (is_string($beta) ? $beta : 'BETA') . '</span>';
             }
@@ -1461,7 +1469,7 @@ class wpc_gui_v4 extends wps_ic
             $wpc_feature_key = is_array($option) ? (string) $option[0] : (string) $option;
             $wpc_feature = isset($wpc_feature_map[$wpc_feature_key]) ? $wpc_feature_map[$wpc_feature_key] : '';
             $html .= '<label class="wpc-switch" data-wpc-feature="' . esc_attr($wpc_feature) . '" data-wpc-feature-title="' . esc_attr(wp_strip_all_tags((string) $title)) . '">
-  <input type="checkbox" class="wpc-ic-settings-v4-checkbox" value="0" id="' . $optionName_cleaned . '" name="' . $optionName . '" disabled />
+  <input type="checkbox" aria-labelledby="' . esc_attr($titleID) . '" class="wpc-ic-settings-v4-checkbox" value="0" id="' . esc_attr($inputID) . '" name="' . esc_attr($optionName) . '" disabled />
   <span class="wpc-switch-slider wpc-switch-disabled wpc-switch-round"></span>
   </label>';
 
@@ -1469,12 +1477,12 @@ class wpc_gui_v4 extends wps_ic
 
             if ($active) {
                 $html .= '<label class="wpc-switch">
-  <input type="checkbox" class="wpc-ic-settings-v4-checkbox ' . $popup . '" data-popup="' . $popupData . '" ' . $contactSupport . ' checked="checked" value="1" id="' . $optionName_cleaned . '" name="' . $optionName . '"  data-recommended="' . $default . '" data-safe="' . $safe . '" data-connected-slave-option="' . $optionName_cleaned . '"/>
+  <input type="checkbox" aria-labelledby="' . esc_attr($titleID) . '" class="wpc-ic-settings-v4-checkbox ' . esc_attr($popup) . '" data-popup="' . esc_attr($popupData) . '" ' . $contactSupport . ' checked="checked" value="1" id="' . esc_attr($inputID) . '" name="' . esc_attr($optionName) . '"  data-recommended="' . esc_attr($default) . '" data-safe="' . esc_attr($safe) . '" data-connected-slave-option="' . esc_attr($optionName_cleaned) . '"/>
   <span class="wpc-switch-slider wpc-switch-round"></span>
   </label>';
             } else {
                 $html .= '<label class="wpc-switch">
-  <input type="checkbox" class="wpc-ic-settings-v4-checkbox ' . $popup . '" data-popup="' . $popupData . '" ' . $contactSupport . ' value="1" id="' . $optionName_cleaned . '" name="' . $optionName . '"  data-recommended="' . $default . '" data-safe="' . $safe . '" data-connected-slave-option="' . $optionName_cleaned . '"/>
+  <input type="checkbox" aria-labelledby="' . esc_attr($titleID) . '" class="wpc-ic-settings-v4-checkbox ' . esc_attr($popup) . '" data-popup="' . esc_attr($popupData) . '" ' . $contactSupport . ' value="1" id="' . esc_attr($inputID) . '" name="' . esc_attr($optionName) . '"  data-recommended="' . esc_attr($default) . '" data-safe="' . esc_attr($safe) . '" data-connected-slave-option="' . esc_attr($optionName_cleaned) . '"/>
   <span class="wpc-switch-slider wpc-switch-round"></span>
   </label>';
             }

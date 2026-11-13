@@ -55,6 +55,24 @@ jQuery(document).ready(function ($) {
                 var loaderLite = $('.wpc-loading-lite', swal_container);
                 var tests = $('.wps-ic-tests-container', swal_container);
                 var init = $('.wps-ic-init-container', swal_container);
+                var wpcRefusalText = function (response) {
+                    var t = (response && response.data && typeof response.data.text === 'string') ? response.data.text : '';
+                    return t.substring(0, 300);
+                };
+                var wpcRefusalShow = function (text) {
+                    var h2 = $('h2', error_message_text).first();
+                    if (typeof h2.data('wpcOrig') === 'undefined') {
+                        h2.data('wpcOrig', h2.text());
+                    }
+                    h2.text(text);
+                    $(error_message_text).show();
+                };
+                var wpcRefusalReset = function () {
+                    var h2 = $('h2', error_message_text).first();
+                    if (typeof h2.data('wpcOrig') !== 'undefined') {
+                        h2.text(h2.data('wpcOrig'));
+                    }
+                };
 
                 $('.wps-use-lite', swal_container).on('click', function(e){
                     e.preventDefault();
@@ -74,6 +92,7 @@ jQuery(document).ready(function ($) {
                     }
 
                     $(already_connected).hide();
+                    wpcRefusalReset();
                     $(error_message_text).hide();
                     $(success_message_text).hide();
                     $(error_message_container).hide();
@@ -115,7 +134,15 @@ jQuery(document).ready(function ($) {
                             // msg = 'Your api key does not match our records.';
                             //                 title = 'API Key Validation';
 
-                            if (wpcMsg == 'site-already-connected') {
+                            if (wpcRefusalText(response) !== '') {
+                                wpcRefusalShow(wpcRefusalText(response));
+                                $(error_message_container).show();
+                                $(success_message_choice_text).hide();
+                                $(success_message_text).hide();
+                                $(success_message).hide();
+                                $(loader).hide();
+                                $(tests).hide();
+                            } else if (wpcMsg == 'site-already-connected') {
                                 $(already_connected).show();
                                 $(error_message_container).show();
                                 $(error_message_text).hide();
@@ -211,6 +238,24 @@ jQuery(document).ready(function ($) {
                 var loaderLite = $('.wpc-loading-lite', swal_container);
                 var tests = $('.wps-ic-tests-container', swal_container);
                 var init = $('.wps-ic-init-container', swal_container);
+                var wpcRefusalText = function (response) {
+                    var t = (response && response.data && typeof response.data.text === 'string') ? response.data.text : '';
+                    return t.substring(0, 300);
+                };
+                var wpcRefusalShow = function (text) {
+                    var h2 = $('h2', error_message_text).first();
+                    if (typeof h2.data('wpcOrig') === 'undefined') {
+                        h2.data('wpcOrig', h2.text());
+                    }
+                    h2.text(text);
+                    $(error_message_text).show();
+                };
+                var wpcRefusalReset = function () {
+                    var h2 = $('h2', error_message_text).first();
+                    if (typeof h2.data('wpcOrig') !== 'undefined') {
+                        h2.text(h2.data('wpcOrig'));
+                    }
+                };
 
 
                 $('.wps-use-lite').on('click', function (e) {
@@ -232,6 +277,7 @@ jQuery(document).ready(function ($) {
                     }
 
                     $(already_connected).hide();
+                    wpcRefusalReset();
                     $(error_message_text).hide();
                     $(success_message_text).hide();
                     $(error_message_container).hide();
@@ -273,7 +319,15 @@ jQuery(document).ready(function ($) {
                             // msg = 'Your api key does not match our records.';
                             //                 title = 'API Key Validation';
 
-                            if (wpcMsg == 'site-already-connected') {
+                            if (wpcRefusalText(response) !== '') {
+                                wpcRefusalShow(wpcRefusalText(response));
+                                $(error_message_container).show();
+                                $(success_message_choice_text).hide();
+                                $(success_message_text).hide();
+                                $(success_message).hide();
+                                $(loader).hide();
+                                $(tests).hide();
+                            } else if (wpcMsg == 'site-already-connected') {
                                 $(already_connected).show();
                                 $(error_message_container).show();
                                 $(error_message_text).hide();

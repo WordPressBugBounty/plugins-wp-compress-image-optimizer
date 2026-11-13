@@ -32,6 +32,42 @@ class wps_ic_plan
         return self::version() === 'lite';
     }
 
+    /** True when the account has bought a plan; an upgrade prompt is shown only while this is false. */
+    public static function bought()
+    {
+        $row = get_option(self::PLAN_OPTION, []);
+        return is_array($row) && !empty($row['bought']);
+    }
+
+    /**
+     * Takes the plan object of an account-status answer (top level or under data) and stores only its
+     * bought flag, so a sale hides the upgrade prompt at the next poll. Returns the stored flag, or
+     * null when the answer carries no plan.bought.
+     */
+    public static function note_status($body)
+    {
+        $d = self::to_array($body);
+        if (isset($d['data']) && is_array($d['data']) && !isset($d['plan'])) {
+            $d = $d['data'];
+        }
+        if (!isset($d['plan']) || !is_array($d['plan']) || !array_key_exists('bought', $d['plan'])) {
+            return null;
+        }
+        $bought = self::truthy($d['plan']['bought']);
+        $row = get_option(self::PLAN_OPTION, []);
+        $row = is_array($row) ? $row : [];
+        if (!isset($row['bought']) || (bool) $row['bought'] !== $bought) {
+            $row['bought'] = $bought;
+            update_option(self::PLAN_OPTION, $row, false);
+        }
+        return $bought;
+    }
+
+    private static function truthy($v)
+    {
+        return $v === true || $v === 1 || $v === '1' || $v === 'true';
+    }
+
     /**
      * The feature allow-list. What the service sent, or the plan's own default: a Lite site allows
      * nothing that costs the service, an unknown or pro site allows everything (never lock a paying
@@ -55,6 +91,72 @@ class wps_ic_plan
     {
         $f = self::features();
         return !isset($f[$feature]) || !empty($f[$feature]);
+    }
+
+    public static function settled_features()
+    {
+        $row = get_option(self::PLAN_OPTION, []);
+        if (self::is_lite() && is_array($row) && isset($row['settled_features']) && is_array($row['settled_features']) && !empty($row['settled_features'])) {
+            $out = [];
+            foreach (self::FEATURE_KEYS as $k) {
+                $out[$k] = !empty($row['settled_features'][$k]) ? 1 : 0;
+            }
+            return $out;
+        }
+        return self::features();
+    }
+
+    public static function keep_settled_features()
+    {
+        if (!in_array(self::version(), ['free', 'pro'], true)) {
+            return false;
+        }
+        $row = get_option(self::PLAN_OPTION, []);
+        $row = is_array($row) ? $row : [];
+        $row['settled_features'] = self::features();
+        update_option(self::PLAN_OPTION, $row, false);
+        delete_option(self::FEATURES_OPTION);
+        return true;
+    }
+
+    public static function restore_settled_features()
+    {
+        $row = get_option(self::PLAN_OPTION, []);
+        if (!is_array($row) || !isset($row['settled_features']) || !is_array($row['settled_features']) || empty($row['settled_features'])) {
+            return false;
+        }
+        $stored = get_option(self::FEATURES_OPTION, null);
+        if (!is_array($stored) || empty($stored)) {
+            $features = [];
+            foreach (self::FEATURE_KEYS as $k) {
+                $features[$k] = !empty($row['settled_features'][$k]) ? 1 : 0;
+            }
+            update_option(self::FEATURES_OPTION, $features, true);
+        }
+        unset($row['settled_features']);
+        update_option(self::PLAN_OPTION, $row, false);
+        return true;
+    }
+
+    const SD_HOLD_OPTION = 'wpc_sd_plan_hold';
+    private static $connect_refusal = null;
+
+    private static function sd_mode_chosen_value()
+    {
+        $rec = get_option('wpc_settings_chosen', []);
+        return (is_array($rec) && isset($rec['wpc_optimization_mode'])) ? (int) $rec['wpc_optimization_mode'] : null;
+    }
+
+    private static function sd_mode_chosen_set($value)
+    {
+        $rec = get_option('wpc_settings_chosen', []);
+        $rec = is_array($rec) ? $rec : [];
+        if ($value === null) {
+            unset($rec['wpc_optimization_mode']);
+        } else {
+            $rec['wpc_optimization_mode'] = (int) $value;
+        }
+        update_option('wpc_settings_chosen', $rec, false);
     }
 
     /** The setting keys a feature owns: switched off when the plan stops allowing it, taken from the preset when it starts. */
@@ -88,7 +190,7 @@ class wps_ic_plan
             return false;
         }
         $prev_version = self::version();
-        $prev = is_array($prev) ? $prev : self::features();
+        $prev = is_array($prev) ? $prev : self::settled_features();
 
         $o = get_option(WPS_IC_OPTIONS);
         $o = is_array($o) ? $o : [];
@@ -108,6 +210,7 @@ class wps_ic_plan
             'checkout_url'  => isset($data['checkout_url']) ? esc_url_raw((string) $data['checkout_url']) : '',
             'dashboard_url' => isset($data['dashboard_url']) ? esc_url_raw((string) $data['dashboard_url']) : '',
             'account_state' => isset($data['account_state']) ? sanitize_key((string) $data['account_state']) : '',
+            'bought'        => array_key_exists('bought', $data) ? self::truthy($data['bought']) : self::bought(),
             'applied'       => time(),
             'source'        => sanitize_key((string) $source),
         ], false);
@@ -126,9 +229,21 @@ class wps_ic_plan
         $settings = get_option(WPS_IC_SETTINGS);
         $settings = is_array($settings) ? $settings : [];
         $gained = [];
+        $sdHold = null;
+        $sdRestored = false;
+        $sdChosenNow = self::sd_mode_chosen_value();
         foreach ($features as $k => $on) {
             if ($on && empty($prev[$k])) {
                 $gained[] = $k;
+                if ($k === 'smart_delivery') {
+                    $hold = get_option(self::SD_HOLD_OPTION, null);
+                    $current = isset($settings['wpc_optimization_mode']) ? (string) $settings['wpc_optimization_mode'] : '';
+                    if (is_array($hold) && ($hold['mode'] ?? '') === 'lazy_cdn' && in_array($current, ['', 'legacy'], true)
+                        && ($hold['chosen'] ?? null) === $sdChosenNow) {
+                        $settings['wpc_optimization_mode'] = 'lazy_cdn';
+                        $sdRestored = true;
+                    }
+                }
                 foreach (self::feature_settings($k) as $key) {
                     if (is_array($key)) {
                         if (isset($preset[$key[0]][$key[1]])) {
@@ -157,6 +272,7 @@ class wps_ic_plan
             }
             if ($k === 'smart_delivery' && isset($settings['wpc_optimization_mode']) && $settings['wpc_optimization_mode'] === 'lazy_cdn') {
                 $settings['wpc_optimization_mode'] = 'legacy';
+                $sdHold = ['mode' => 'lazy_cdn', 'chosen' => $sdChosenNow];
             }
         }
         if (function_exists('wpc_settings_written_as')) {
@@ -165,6 +281,17 @@ class wps_ic_plan
             });
         } else {
             update_option(WPS_IC_SETTINGS, $settings);
+        }
+        if ($sdHold !== null) {
+            update_option(self::SD_HOLD_OPTION, $sdHold, false);
+            self::sd_mode_chosen_set($sdHold['chosen']);
+        } elseif ($sdRestored) {
+            $after = get_option(WPS_IC_SETTINGS);
+            if (is_array($after) && ($after['wpc_optimization_mode'] ?? '') === 'lazy_cdn') {
+                $hold = get_option(self::SD_HOLD_OPTION, null);
+                self::sd_mode_chosen_set(is_array($hold) ? ($hold['chosen'] ?? null) : null);
+                delete_option(self::SD_HOLD_OPTION);
+            }
         }
         if (defined('WPS_IC_PRESET') && ($gained || $version !== $prev_version)) {
             update_option(WPS_IC_PRESET, $preset_name);
@@ -191,6 +318,10 @@ class wps_ic_plan
             return ['state' => 'error', 'code' => 'invalid-email', 'msg' => __('Enter a valid email address.', 'wp-compress-image-optimizer')];
         }
         $apikey = self::lite_apikey(true);
+        if ($apikey === '' && is_array(self::$connect_refusal) && !empty(self::$connect_refusal['msg'])) {
+            self::receipt('lite-claim-error', ['code' => self::$connect_refusal['code']]);
+            return ['state' => 'error', 'code' => self::$connect_refusal['code'], 'msg' => self::$connect_refusal['msg']];
+        }
         if ($apikey === '') {
             return ['state' => 'error', 'code' => 'api-issue', 'msg' => __('We could not reach the optimization service. Try again in a moment.', 'wp-compress-image-optimizer')];
         }
@@ -319,7 +450,11 @@ class wps_ic_plan
                     if ($code === 'not-successful' && !empty($said['code'])) {
                         $code = (string) $said['code'];
                     }
-                    self::strip('token-' . sanitize_key($code), '');
+                    if ($code === 'site-address-refused' && is_array($res) && !empty($res['msg'])) {
+                        self::strip('refused', '', (string) $res['msg']);
+                    } else {
+                        self::strip('token-' . sanitize_key($code), '');
+                    }
                     self::receipt('connect-token-refused', ['code' => $code]);
                 }
             }
@@ -359,8 +494,12 @@ class wps_ic_plan
         if ($key !== '' || !$create || !class_exists('wps_ic_connect')) {
             return $key;
         }
+        self::$connect_refusal = null;
         $connect = new wps_ic_connect();
         $r = $connect->connectLite(true);
+        if (is_array($r) && empty($r['connected']) && !empty($r['code']) && !empty($r['msg'])) {
+            self::$connect_refusal = ['code' => (string) $r['code'], 'msg' => (string) $r['msg']];
+        }
         if (is_array($r) && !empty($r['connected'])) {
             $o = get_option(WPS_IC_OPTIONS);
             return (is_array($o) && !empty($o['api_key'])) ? (string) $o['api_key'] : '';
@@ -385,7 +524,8 @@ class wps_ic_plan
         $http = (int) wp_remote_retrieve_response_code($call);
         $json = json_decode((string) wp_remote_retrieve_body($call), true);
         if ($http === 429) {
-            $retry = (int) wp_remote_retrieve_header($call, 'retry-after');
+            $retryHeader = wp_remote_retrieve_header($call, 'retry-after');
+            $retry = function_exists('wpc_v2_retry_after_seconds') ? wpc_v2_retry_after_seconds($retryHeader) : (int) $retryHeader;
             return ['ok' => false, 'code' => 'rate-limited', 'retry' => $retry > 0 ? $retry : 300];
         }
         if (!is_array($json)) {
@@ -407,6 +547,7 @@ class wps_ic_plan
             'token-used'     => __('This link was already used. Get a new one from Add site.', 'wp-compress-image-optimizer'),
             'token-expired'  => __('This link expired. Links last 15 minutes. Get a new one from Add site.', 'wp-compress-image-optimizer'),
             'rate-limited'   => __('Try again in a few minutes.', 'wp-compress-image-optimizer'),
+            'apikey-unknown' => __('We could not match this site to an account. Connect it with a key from your dashboard.', 'wp-compress-image-optimizer'),
             'api-issue'      => __('We could not reach the optimization service. Try again in a moment.', 'wp-compress-image-optimizer'),
         ];
         if ($code === 'domain-bound' && !empty($r['data']['owner'])) {
@@ -416,7 +557,7 @@ class wps_ic_plan
         return ['state' => 'error', 'code' => $code, 'msg' => isset($msgs[$code]) ? $msgs[$code] : $msgs['api-issue']];
     }
 
-    private static function strip($state, $email)
+    private static function strip($state, $email, $text = '')
     {
         if (!function_exists('wpc_set_state_notice')) {
             return;
@@ -433,6 +574,9 @@ class wps_ic_plan
                 break;
             case 'expired':
                 wpc_set_state_notice('claim', 'warning', __('The link to finish linking this site expired.', 'wp-compress-image-optimizer'), '#wpc-claim-resend', __('Send a new one', 'wp-compress-image-optimizer'));
+                break;
+            case 'refused':
+                wpc_set_state_notice('claim', 'warning', (string) $text, '', '');
                 break;
             case 'declined':
                 wpc_set_state_notice('claim', 'warning', __('The request to link this site was declined.', 'wp-compress-image-optimizer'), '', '');

@@ -78,8 +78,8 @@ class wps_ic_preload
         update_option('wps_ic_found_scripts', ['files' => $scripts, 'size' => $js_size, 'count' => count($scripts)]);
         update_option('wps_ic_found_styles', ['files' => $styles, 'size' => $css_size, 'count' => count($styles)]);
 
-        wp_remote_get(get_home_url() . "/pricing?action=get_enqueued&apikey=$this->apikey");
-        wp_remote_get(get_home_url() . "/pricing?action=get_registered&apikey=$this->apikey");
+        wpc_own_html_get(get_home_url() . "/pricing?action=get_enqueued&apikey=$this->apikey");
+        wpc_own_html_get(get_home_url() . "/pricing?action=get_registered&apikey=$this->apikey");
 
     }
 

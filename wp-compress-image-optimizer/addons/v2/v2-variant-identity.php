@@ -123,6 +123,62 @@ if (!function_exists('wpc_v2_variant_identity')) {
     }
 
     /**
+     * What the library sweep does: 'run' (today's behaviour, the default), 'dry' (walks and journals what it would
+     * remove, touches no file, queues no purge, keeps its own state) or 'off'. The kill switch above wins; then the
+     * filter wpc_variant_identity_sweep_mode; then the option of the same name, read from the autoloaded set first and,
+     * with $deep (the default), by get_option otherwise, so a value stored without autoload is honoured; without $deep
+     * the autoloaded set is all that is read, which costs no query. An unrecognised value is 'dry'. The write door's
+     * identity check does not read this.
+     */
+    function wpc_v2_variant_identity_sweep_mode($deep = true)
+    {
+        if (!wpc_v2_variant_identity_on()) {
+            return 'off';
+        }
+        $mode = function_exists('apply_filters') ? apply_filters('wpc_variant_identity_sweep_mode', null) : null;
+        if ($mode === null && function_exists('wp_load_alloptions')) {
+            $all = wp_load_alloptions();
+            $mode = is_array($all) && isset($all['wpc_variant_identity_sweep_mode']) ? $all['wpc_variant_identity_sweep_mode'] : null;
+        }
+        if ($deep && $mode === null && function_exists('get_option')) {
+            $mode = get_option('wpc_variant_identity_sweep_mode', null);
+        }
+        if ($mode === null || $mode === '' || $mode === true) {
+            return 'run';
+        }
+        if ($mode === false) {
+            return 'off';
+        }
+        $mode = is_string($mode) ? strtolower(trim($mode)) : '';
+        if ($mode === 'run' || $mode === 'off') {
+            return $mode;
+        }
+        return 'dry';
+    }
+
+    /** True while a sweep run is in dry mode; the run sets it for its duration and clears it on every exit. */
+    function wpc_v2_variant_identity_sweep_dry($set = null)
+    {
+        static $dry = false;
+        if ($set !== null) {
+            $dry = (bool) $set;
+        }
+        return $dry;
+    }
+
+    /** The option that holds the sweep's state: the live one, or the dry run's own so a dry run never marks the live sweep done. */
+    function wpc_v2_variant_identity_sweep_state_key()
+    {
+        return wpc_v2_variant_identity_sweep_dry() ? 'wpc_variant_identity_sweep_dry' : 'wpc_variant_identity_sweep';
+    }
+
+    /** The option that holds the sweep's place inside an attachment, live or dry. */
+    function wpc_v2_variant_identity_sweep_part_key()
+    {
+        return wpc_v2_variant_identity_sweep_dry() ? 'wpc_variant_identity_sweep_dry_part' : 'wpc_variant_identity_sweep_part';
+    }
+
+    /**
      * What this server can decode, probed once per request by a real round trip (a 2x2 image
      * through the encoder and back through the decoder), never by a function name alone: GD decodes
      * AVIF only from PHP 8.1 on a libavif build, and Imagick only with a heif delegate.
@@ -1110,9 +1166,9 @@ if (!function_exists('wpc_v2_variant_identity')) {
      * The one writer of the sweep's state (cursor, counts, histogram, done): the arm and each run store it here,
      * the healthcheck block (wpc_v2_variant_identity_report) reads it. Autoloaded: the arm reads it every request.
      */
-    function wpc_v2_variant_identity_sweep_save(array $state)
+    function wpc_v2_variant_identity_sweep_save(array $state, $dry = null)
     {
-        update_option('wpc_variant_identity_sweep', $state, true);
+        update_option($dry === null ? wpc_v2_variant_identity_sweep_state_key() : ($dry ? 'wpc_variant_identity_sweep_dry' : 'wpc_variant_identity_sweep'), $state, true);
     }
 
     /**
@@ -1123,10 +1179,10 @@ if (!function_exists('wpc_v2_variant_identity')) {
     function wpc_v2_variant_identity_sweep_part_save($part)
     {
         if ($part === null) {
-            delete_option('wpc_variant_identity_sweep_part');
+            delete_option(wpc_v2_variant_identity_sweep_part_key());
             return;
         }
-        update_option('wpc_variant_identity_sweep_part', $part, false);
+        update_option(wpc_v2_variant_identity_sweep_part_key(), $part, false);
     }
 
     /**
@@ -1167,14 +1223,17 @@ if (!function_exists('wpc_v2_variant_identity')) {
         $caps = wpc_v2_variant_identity_decoders_seen();
         $stats = function_exists('get_option') ? get_option('wpc_variant_identity', []) : [];
         $sweep = function_exists('get_option') ? get_option('wpc_variant_identity_sweep', []) : [];
+        $sweep_dry = function_exists('get_option') ? get_option('wpc_variant_identity_sweep_dry', []) : [];
         return [
             'on'        => wpc_v2_variant_identity_on(),
+            'mode'      => wpc_v2_variant_identity_sweep_mode(),
             'threshold' => wpc_v2_variant_identity_threshold(),
             'can_verify' => ['avif' => (bool) $caps['avif'], 'webp' => (bool) $caps['webp'], 'jpeg_png' => (bool) $caps['gd'] || (bool) $caps['imagick']],
             'decoders'  => ['gd' => (bool) $caps['gd'], 'imagick' => (bool) $caps['imagick']],
             'php'       => PHP_VERSION,
             'stats'     => is_array($stats) ? $stats : [],
             'sweep'     => is_array($sweep) ? $sweep : [],
+            'sweep_dry' => is_array($sweep_dry) ? $sweep_dry : [],
         ];
     }
 }
@@ -1615,7 +1674,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
      */
     function wpc_v2_variant_identity_quarantine_tick()
     {
-        if (!wpc_v2_variant_identity_on() || !function_exists('get_option')) {
+        if (wpc_v2_variant_identity_sweep_mode() !== 'run' || !function_exists('get_option')) {
             return;
         }
         $state = get_option('wpc_variant_identity_sweep', []);
@@ -1653,6 +1712,19 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
             }
             return false;
         }
+        if (wpc_v2_variant_identity_sweep_dry()) {
+            if (function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('variant-identity-would-sweep', basename($path), '', [
+                    'id'       => (int) $attachment_id,
+                    'verdict'  => (string) $identity['verdict'],
+                    'distance' => $identity['distance'],
+                    'ext'      => strtolower((string) pathinfo($path, PATHINFO_EXTENSION)),
+                    'reason'   => (string) $identity['reason'],
+                    'dry'      => 1,
+                ]);
+            }
+            return true;
+        }
         if (!wpc_v2_variant_identity_quarantine_move($path)) {
             return false;
         }
@@ -1676,6 +1748,9 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
     /** After a removal: the set entries that pointed at the file, and the service's stored copy of the image. */
     function wpc_v2_variant_identity_sweep_forget($attachment_id, array $paths)
     {
+        if (wpc_v2_variant_identity_sweep_dry()) {
+            return;
+        }
         $names = [];
         foreach ($paths as $path) {
             $names[basename($path)] = true;
@@ -1750,7 +1825,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
             $hist[$bucket] = (isset($hist[$bucket]) ? (int) $hist[$bucket] : 0) + $n;
         }
         $state['hist'] = $hist;
-        if (!empty($one['deleted'])) {
+        if (!empty($one['deleted']) && !wpc_v2_variant_identity_sweep_dry()) {
             wpc_v2_variant_identity_purge_note(count($one['deleted']));
         }
     }
@@ -1875,7 +1950,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         $walk = isset($state['walk']) && is_array($state['walk']) ? $state['walk'] : ['dir' => '', 'file' => ''];
         $dir = (string) ($walk['dir'] ?? '');
         $after_name = (string) ($walk['file'] ?? '');
-        $part = get_option('wpc_variant_identity_sweep_part', []);
+        $part = get_option(wpc_v2_variant_identity_sweep_part_key(), []);
         $part = (is_array($part) && isset($part['walk']) && (string) $part['walk'] === $dir) ? $part : [];
         while ($dir !== null) {
             if ($time_spent()) {
@@ -1959,11 +2034,24 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
      */
     function wpc_v2_variant_identity_sweep_run()
     {
-        global $wpdb;
-        if (!wpc_v2_variant_identity_on()) {
+        $mode = wpc_v2_variant_identity_sweep_mode();
+        if ($mode === 'off') {
             return;
         }
-        $state = get_option('wpc_variant_identity_sweep', []);
+        wpc_v2_variant_identity_sweep_dry($mode === 'dry');
+        try {
+            wpc_v2_variant_identity_sweep_pass();
+        } finally {
+            wpc_v2_variant_identity_sweep_dry(false);
+        }
+    }
+
+    /** The body of one sweep run: live against the live state, or dry against the dry run's own. */
+    function wpc_v2_variant_identity_sweep_pass()
+    {
+        global $wpdb;
+        $dry = wpc_v2_variant_identity_sweep_dry();
+        $state = get_option(wpc_v2_variant_identity_sweep_state_key(), []);
         if (!is_array($state) || !empty($state['done'])) {
             if (function_exists('wp_clear_scheduled_hook')) {
                 wp_clear_scheduled_hook(wpc_v2_variant_identity_sweep_hook());
@@ -1981,8 +2069,10 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
             }
             return;
         }
-        wpc_v2_variant_identity_quarantine_prune();
-        wpc_v2_variant_identity_purge_flush();
+        if (!$dry) {
+            wpc_v2_variant_identity_quarantine_prune();
+            wpc_v2_variant_identity_purge_flush();
+        }
         $budget = (float) (function_exists('apply_filters') ? apply_filters('wpc_variant_identity_sweep_seconds', 5.0) : 5.0);
         $decode_cap = (int) (function_exists('apply_filters') ? apply_filters('wpc_variant_identity_sweep_files', 60) : 60);
         $started = microtime(true);
@@ -1995,10 +2085,13 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         };
         $state['runs'] = (int) ($state['runs'] ?? 0) + 1;
         $state['t'] = time();
+        if ($dry) {
+            $state['dry'] = 1;
+        }
         $deleted_this_run = 0;
         $cursor = (int) ($state['cursor'] ?? 0);
         if (empty($state['attachments_done'])) {
-            $part = get_option('wpc_variant_identity_sweep_part', []);
+            $part = get_option(wpc_v2_variant_identity_sweep_part_key(), []);
             $part = is_array($part) ? $part : [];
             $ids = [];
             if (isset($wpdb) && is_object($wpdb) && method_exists($wpdb, 'get_col')) {
@@ -2059,7 +2152,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
                     'pass' => 'attachments', 'cursor' => $cursor, 'attachments' => $run['attachments'], 'deleted' => $run['deleted'], 'done' => $reached_end ? 1 : 0,
                     'files' => implode(',', array_slice($run['files'], 0, 10)), 'more' => max(0, count($run['files']) - 10),
                     'read' => $decoded, 'stopped_in' => $run['stopped_in'],
-                ]);
+                ] + ($dry ? ['dry' => 1] : []));
             }
         }
         if (!empty($state['attachments_done'])) {
@@ -2075,10 +2168,10 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
                     'pass' => 'files', 'dir' => (string) ($state['walk']['dir'] ?? ''), 'walked' => $walk['walked'], 'deleted' => $walk['deleted'], 'done' => $walk['done'],
                     'files' => implode(',', array_slice($walk['files'], 0, 10)), 'more' => max(0, count($walk['files']) - 10),
                     'read' => $decoded - $read_before, 'stopped_in' => $walk['stopped_in'],
-                ]);
+                ] + ($dry ? ['dry' => 1] : []));
             }
         }
-        if ($deleted_this_run > 0) {
+        if ($deleted_this_run > 0 && !$dry) {
             wpc_v2_variant_identity_count('swept', '', [], $deleted_this_run);
             wpc_v2_variant_identity_purge_flush();
         }
@@ -2104,25 +2197,66 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
      */
     function wpc_v2_variant_identity_sweep_arm()
     {
-        if (!wpc_v2_variant_identity_on() || !function_exists('get_option') || !function_exists('wp_schedule_single_event') || !function_exists('wp_next_scheduled')) {
+        if (!function_exists('get_option') || !function_exists('wp_schedule_single_event') || !function_exists('wp_next_scheduled')) {
+            return;
+        }
+        $mode = wpc_v2_variant_identity_sweep_mode(false);
+        if ($mode === 'off') {
+            return;
+        }
+        $act = wpc_v2_variant_identity_sweep_arm_action($mode);
+        if ($act === '') {
+            return;
+        }
+        $deep = wpc_v2_variant_identity_sweep_mode();
+        if ($deep !== $mode) {
+            $mode = $deep;
+            if ($mode === 'off') {
+                return;
+            }
+            $act = wpc_v2_variant_identity_sweep_arm_action($mode);
+            if ($act === '') {
+                return;
+            }
+        }
+        if ($act === 'init') {
+            if ($mode === 'dry') {
+                wpc_v2_variant_identity_sweep_save(['cursor' => 0, 'armed' => time(), 'done' => 0, 'dry' => 1, 'v' => WPC_V2_VARIANT_IDENTITY_SWEEP_VERSION], true);
+            } else {
+                wpc_v2_variant_identity_sweep_save(['cursor' => 0, 'armed' => time(), 'done' => 0, 'v' => WPC_V2_VARIANT_IDENTITY_SWEEP_VERSION]);
+                wpc_v2_variant_identity_purge_save(['last' => 0, 'pending' => 0]);
+            }
+            if (!wp_next_scheduled(wpc_v2_variant_identity_sweep_hook())) {
+                wp_schedule_single_event(time() + 120, wpc_v2_variant_identity_sweep_hook());
+            }
+            return;
+        }
+        if ($act === 'requeue') {
+            wp_schedule_single_event(time() + 60, wpc_v2_variant_identity_sweep_hook());
             return;
         }
         $state = get_option('wpc_variant_identity_sweep', null);
-        if (is_array($state)) {
-            if (empty($state['done']) && !wp_next_scheduled(wpc_v2_variant_identity_sweep_hook())
-                && time() - (int) (isset($state['t']) ? $state['t'] : (isset($state['armed']) ? $state['armed'] : 0)) > 3600) {
-                wp_schedule_single_event(time() + 60, wpc_v2_variant_identity_sweep_hook());
-            }
-            if (!empty($state['done']) && empty($state['qclear']) && !wp_next_scheduled(wpc_v2_variant_identity_quarantine_hook())) {
-                wp_schedule_single_event(max(time() + 60, (int) ($state['qdue'] ?? 0)), wpc_v2_variant_identity_quarantine_hook());
-            }
-            return;
+        wp_schedule_single_event(max(time() + 60, (int) (is_array($state) ? ($state['qdue'] ?? 0) : 0)), wpc_v2_variant_identity_quarantine_hook());
+    }
+
+    /**
+     * What the arm has to do for a mode, from stored state alone and without writing: 'init' (no state yet), 'requeue'
+     * (not done, nothing scheduled, silent for an hour), 'quarantine' (done, the daily prune not queued) or '' (nothing).
+     */
+    function wpc_v2_variant_identity_sweep_arm_action($mode)
+    {
+        $state = get_option($mode === 'dry' ? 'wpc_variant_identity_sweep_dry' : 'wpc_variant_identity_sweep', null);
+        if (!is_array($state)) {
+            return 'init';
         }
-        wpc_v2_variant_identity_sweep_save(['cursor' => 0, 'armed' => time(), 'done' => 0, 'v' => WPC_V2_VARIANT_IDENTITY_SWEEP_VERSION]);
-        wpc_v2_variant_identity_purge_save(['last' => 0, 'pending' => 0]);
-        if (!wp_next_scheduled(wpc_v2_variant_identity_sweep_hook())) {
-            wp_schedule_single_event(time() + 120, wpc_v2_variant_identity_sweep_hook());
+        if (empty($state['done'])) {
+            return !wp_next_scheduled(wpc_v2_variant_identity_sweep_hook())
+                && time() - (int) (isset($state['t']) ? $state['t'] : (isset($state['armed']) ? $state['armed'] : 0)) > 3600 ? 'requeue' : '';
         }
+        if ($mode !== 'dry' && empty($state['qclear']) && !wp_next_scheduled(wpc_v2_variant_identity_quarantine_hook())) {
+            return 'quarantine';
+        }
+        return '';
     }
 
     /**

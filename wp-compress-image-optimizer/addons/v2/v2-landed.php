@@ -26,6 +26,10 @@ if (@is_file(__DIR__ . '/v2-service.php') && @is_readable(__DIR__ . '/v2-service
     require_once __DIR__ . '/v2-service.php';
 }
 
+if (@is_file(__DIR__ . '/v2-local-trigger.php') && @is_readable(__DIR__ . '/v2-local-trigger.php')) {
+    require_once __DIR__ . '/v2-local-trigger.php';
+}
+
 if (!function_exists('wpc_v2_landed_limits')) {
 
     function wpc_v2_landed_limits()
@@ -395,6 +399,9 @@ if (!function_exists('wpc_v2_landed_limits')) {
             }
             if ((int) $at < time() - (int) wpc_v2_landed_limits()['max_age']) {
                 return wpc_v2_landed_too_old();
+            }
+            if (function_exists('wpc_local_trigger_landed')) {
+                wpc_local_trigger_landed($imageID, $format);
             }
             $sha = @hash_file('sha256', $dest);
             $bytes = @filesize($dest);

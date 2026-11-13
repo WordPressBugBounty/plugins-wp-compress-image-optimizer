@@ -1095,8 +1095,10 @@ class WPC_Modern_Delivery
         $avif_enabled = ($delivery_ceiling === 'avif');
 
 
-        $webp_enabled = ($delivery_ceiling !== 'off')
-            && !empty($settings['generate_webp']) && $settings['generate_webp'] == '1';
+        $webp_enabled = class_exists('WPC_Delivery_Resolver')
+            ? WPC_Delivery_Resolver::emits_nextgen($settings)
+            : (($delivery_ceiling !== 'off')
+                && !empty($settings['generate_webp']) && $settings['generate_webp'] == '1');
 
         $avif_result = $avif_enabled
             ? self::build_gapfill_srcset($attachment_id, $variants, $meta, 'avif', $upload_dir['baseurl'])
@@ -1650,6 +1652,7 @@ class WPC_Modern_Delivery
             try {
                 // Re-read inside the lock so we capture any bg-swap writes that
                 // landed between this handler queuing the backfill and now.
+                if (function_exists('wp_cache_delete')) { wp_cache_delete($aid, 'post_meta'); }
                 $variants = get_post_meta($aid, 'ic_local_variants', true);
                 if (!is_array($variants)) continue;
 

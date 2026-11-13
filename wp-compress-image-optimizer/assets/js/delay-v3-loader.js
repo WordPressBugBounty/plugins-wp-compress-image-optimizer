@@ -1,15 +1,273 @@
+typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
+        "use strict";
+        if (window.wpcV6) return;
+        var cfg = window.wpcDelayV3Cfg, flags = cfg && cfg.v6;
+        if (!flags || typeof flags !== "object") return;
+        var on = function(key) { return +flags[key] === 1; };
+        if (!on("nativeDetails") && !on("foldForm")/* tier2 */ && !on("menuOutcome")/* end tier2 */) return;
+        var nativeAdd = EventTarget.prototype.addEventListener;
+        var api = window.wpcV6 = { flags: flags, promoted: [] };
+        // Decisions the helper took, for the lab and for support (window.wpcV6Evidence). Bounded.
+        api.note = function(kind, value) {
+            var e = window.wpcV6Evidence || (window.wpcV6Evidence = { decisions: [] });
+            if (e.decisions.length < 60) e.decisions.push({ kind: kind, value: value, at: Math.round(performance.now()) });
+        };
+        // Rendered, in the viewport, and (hit=true) the element that answers a tap at its centre.
+        api.visible = function(el, hit) {
+            if (!el || !el.isConnected) return false;
+            var r = el.getBoundingClientRect(), s = getComputedStyle(el);
+            if (r.width < 2 || r.height < 2 || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth
+                || s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) return false;
+            for (var n = el.parentElement; n; n = n.parentElement) {
+                s = getComputedStyle(n);
+                if (s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) return false;
+            }
+            if (!hit) return true;
+            var x = Math.max(1, Math.min(innerWidth - 2, r.left + r.width / 2));
+            var y = Math.max(1, Math.min(innerHeight - 2, r.top + r.height / 2));
+            var top = document.elementFromPoint(x, y);
+            return !!top && (top === el || el.contains(top));
+        };
+        api.inFold = function(el) {
+            var r = el.getBoundingClientRect();
+            return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+        };
+    
+        /* ---- M7 nativeDetails -------------------------------------------------------------------------------------------------
+         * A tap on the <summary> of a <details> is serviced by the browser, with no script. The stock loader stored it as a pending
+         * non-toggle tap and replayed it at wpc-scripts-loaded, which toggled the <details> a second time (menu closed again).
+         * The hook in wpcHoldClick asks here first; true means "not ours to hold or replay".                                      */
+        api.nativeSummary = function(t) {
+            if (!on("nativeDetails") || !t || !t.closest) return false;
+            var s = t.closest("summary"), d = s && s.parentNode;
+            if (!d || d.nodeName !== "DETAILS") return false;
+            // A summary that carries aria-expanded / aria-controls is a disclosure a script manages: the stock hold-and-verify path stays in charge of it.
+            if (s.hasAttribute("aria-expanded") || s.hasAttribute("aria-controls")) return false;
+            for (var n = d.firstElementChild; n; n = n.nextElementSibling) if (n.nodeName === "SUMMARY") return n === s;
+            return false;
+        };
+    
+        /* ---- G foldForm ------------------------------------------------------------------------------------------------------
+         * A Forminator form in the first viewport whose controls are not there yet (the script family that builds them is delayed)
+         * gets exactly that family early, through the loader's own early lane (wpcEarlyRun: one entry at a time, a thrown error puts
+         * the entry back for the normal replay, the load / DOMContentLoaded listeners it registered are flushed). Scoped to that one
+         * case: a form below the fold, a rendered form, or a page without Forminator costs nothing.                                */
+        var FORM_SRC = /forminator/i, FORM_BODY = /\b(?:forminatorFront|forminatorUI|forminator_form|forminatorLoadForms)\b|\.forminator(?:Front|UI)?\s*\(/i;
+        var DEPS = /^(?:jquery(?:-core|-migrate)?|wp-hooks|wp-i18n|wp-util|underscore)-js(?:-(?:before|after|extra))?$/;
+        // "Rendered" means displayed, not hit-testable: a banner over a finished form must not pull its scripts.
+        api.needForm = function() {
+            return Array.prototype.some.call(document.querySelectorAll(".forminator-custom-form"), function(form) {
+                return api.inFold(form) && !Array.prototype.some.call(form.querySelectorAll("input:not([type=hidden]),textarea,select"), function(i) { return api.visible(i); });
+            });
+        };
+        api.formFamily = function(registry, decode) {
+            var handleOf = function(e) { return e.attributes && e.attributes.id || ""; };
+            var hit = registry.filter(function(e) {
+                var src = e.src ? decode(e.src, !!e.encoded) : "", body = !e.src ? decode(e.content || "", !!e.encoded) : "";
+                return FORM_SRC.test(src + " " + handleOf(e)) || FORM_BODY.test(body);
+            });
+            if (!hit.length) return [];
+            var stems = hit.map(function(e) { return String(handleOf(e)).replace(/-(?:before|after|extra)$/, ""); });
+            // Family companions (-before/-after/-extra) and the core libraries they depend on, in document order.
+            return registry.filter(function(e) {
+                var handle = handleOf(e), src = e.src ? decode(e.src, !!e.encoded) : "";
+                return hit.indexOf(e) !== -1 || DEPS.test(handle) || /\/jquery(?:-migrate)?(?:\.min)?\.js(?:[?#]|$)/.test(src)
+                    || stems.some(function(s) { return s && handle.replace(/-(?:before|after|extra)$/, "") === s; });
+            });
+        };
+        api.form = function(h) {
+            if (!on("foldForm") || h.started() || !api.needForm()) return;
+            h.bodies().then(function() {
+                var registry = window.wpcScriptRegistry;
+                if (h.started() || !Array.isArray(registry)) return;
+                var family = api.formFamily(registry, h.decode);
+                if (!family.length) return;
+                api.note("form-family", family.length);
+                var ids = family.map(function(e) { return e.id; }), tries = 0;
+                var go = function() {
+                    if (h.started()) return;                                 // the gesture came first: the normal replay owns them
+                    if (h.busy() || !h.ready()) { if (tries++ < 120) setTimeout(go, 50); return; }
+                    h.run(ids);
+                };
+                go();
+            }, function() {});
+        };
+    
+        /* ---- M1 menuOutcome ---- */
+        /* Stock behaviour this changes (only for a control that has EVIDENCE of a closed menu panel, see menuControl):
+         *  - M1b, a toggle the stock loader matches (Bootstrap offcanvas / collapse): the stock ladder judges the replay by the toggle's own aria-expanded / class, which an
+         *    offcanvas never changes, so it keeps clicking (8 clicks, the panel flaps, 2 of 4 end closed). The panel becoming visible now counts as "serviced": the ladder
+         *    stops. This can only remove clicks.
+         *  - M1, a control the stock selector does not match (HFE, UiCore, ...): the stock does ONE blind click 60 ms after wpc-scripts-loaded, which is lost when the page's
+         *    handler binds seconds later. That one click is deferred until a click listener is bound on the control (the loader records them in window.wpcClickBoundEls), or
+         *    a cap, then sent ONCE. No second click ever; a trusted human gesture in the meantime cancels it; a link with a real destination is never touched.
+         * Nothing here prevents a default action or cancels a navigation. */
+        var MENU_CAP_MS = 8000;
+        // Bind evidence that outlives the release. The stock puts the native addEventListener back once the scripts ran, so a listener a page binds
+        // seconds later (the case this mechanism exists for) is in no record. With menuOutcome on, one pass-through wrapper is installed under the
+        // stock's patch (the stock saves it as its "native" and restores it): it notes the element a click listener is bound to and calls through.
+        // It never changes arguments, return values or the stock's own records (window.wpcClickBoundEls).
+        var menuBound = typeof WeakSet === "function" ? new WeakSet() : null, menuDocClicks = 0;
+        if (on("menuOutcome") && menuBound) {
+            try {
+                var P = EventTarget.prototype, cur = P.addEventListener, base = cur.__wpcCR || cur;
+                if (!cur.__wpcV6) {
+                    var rec = function(t) {
+                        if (t === "click" && this) {
+                            if (this.nodeType === 1 && this !== document.documentElement && this !== document.body) { try { menuBound.add(this); } catch (e) {} }
+                            else if (this === window || this === document || this === document.documentElement || this === document.body) menuDocClicks++;
+                        }
+                        return base.apply(this, arguments);
+                    };
+                    rec.__wpcV6 = 1;
+                    P.addEventListener = rec;
+                }
+            } catch (e) {}
+        }
+        // displayed (not hit-tested): display, visibility and opacity of the element and its ancestors up to `root` (default: the document), and a box
+        var shown = function(el, root) {
+            for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
+                var s = getComputedStyle(n);
+                if (s.display === "none" || s.visibility === "hidden" || +s.opacity === 0) return false;
+                if (n === root) break;
+            }
+            var r = el.getBoundingClientRect();
+            return r.width > 1 && r.height > 1;
+        };
+        var linksOf = function(panel) { return Array.prototype.slice.call(panel.querySelectorAll("a[href]")); };
+        // open = the panel is displayed and one of its links is in the viewport and answers a tap at its centre (an off-canvas drawer parked
+        // off-screen with a transform is displayed but closed)
+        api.panelOpen = function(panel) { return shown(panel) && linksOf(panel).some(function(a) { return api.visible(a, true); }); };
+        var explicitPanels = function(c) {
+            var out = [];
+            ["aria-controls", "data-target", "data-bs-target", "data-toggle-target"].forEach(function(attr) {
+                var v = c.getAttribute(attr);
+                if (!v) return;
+                v.split(/\s+/).forEach(function(id) {
+                    if (!id) return;
+                    var el = null;
+                    try { el = document.getElementById(id.replace(/^#/, "")) || (id.charAt(0) === "#" || id.charAt(0) === "." ? document.querySelector(id) : null); } catch (e) {}
+                    if (el && el !== c && !el.contains(c) && out.indexOf(el) === -1) out.push(el);
+                });
+            });
+            return out;
+        };
+        // A closed panel that is a menu: at least two links. Siblings of the control or of its first ancestors, inside the header / nav that holds the control.
+        var structuralPanels = function(c) {
+            var out = [], scope = c.closest("header,nav,[role=navigation],[data-elementor-type=header],.elementor-location-header,#masthead,#main-header");
+            if (!scope) return out;
+            for (var n = c, i = 0; n && n !== document.body && i < 5; n = n.parentElement, i++) {
+                Array.prototype.forEach.call(n.parentElement ? n.parentElement.children : [], function(sib) {
+                    if (sib === n || sib.contains(c) || out.indexOf(sib) !== -1 || !sib.matches("nav,ul,[role=menu],[role=navigation],div,section")) return;
+                    if (linksOf(sib).length >= 2 && sib.querySelector("ul,[role=menu],nav,a[href]")) out.push(sib);
+                });
+                if (out.length || n === scope) break;
+            }
+            return out;
+        };
+        // The control's own name (aria-label, title, text). A name that says something other than "menu" / "navigation" (Search, Cart, Dark mode,
+        // Close, Login) is a different control: no action. An icon with no name at all stays a candidate.
+        var MENU_NAME = /men[uüú]|meny|меню|nav|burger|☰|≡/i;
+        var otherName = function(c) {
+            var names = [c.getAttribute("aria-label"), c.getAttribute("title"), c.textContent].map(function(x) { return (x || "").replace(/\s+/g, " ").trim(); }).filter(Boolean);
+            return names.length > 0 && !names.some(function(x) { return MENU_NAME.test(x); });
+        };
+        // The control a tap belongs to, and its menu panels, or null: no evidence, no action.
+        api.menuControl = function(t) {
+            if (!t || !t.closest) return null;
+            if (t.closest("a[href]")) return null;                   // a link is never ours: no hold, no deferral, no click, whatever its href
+            if (t.closest("input,select,textarea,label,[contenteditable],summary,details")) return null;
+            var chain = [], n = t;
+            for (var i = 0; n && n !== document.body && i < 5; n = n.parentElement, i++) chain.push(n);
+            for (var k = 0; k < chain.length; k++) {
+                var c = chain[k];
+                if (c.tagName === "BUTTON" && c.form && /^(?:submit|)$/i.test(c.getAttribute("type") || "")) return null;
+                var panels = explicitPanels(c);
+                if (panels.length) {
+                    // a declared target that is not a menu (a search box, a cart, a modal) names the control's job: never fall back to a nearby menu
+                    panels = panels.filter(function(p) { return linksOf(p).length >= 2; });
+                    if (!panels.length) return null;
+                    if (otherName(c)) return null;
+                    return { c: c, panels: panels, explicit: true };
+                }
+                panels = structuralPanels(c);
+                if (panels.length) return otherName(c) ? null : { c: c, panels: panels, explicit: false };
+            }
+            return null;
+        };
+        // At tap time (the loader stores it on its pending tap): which control, which panels, and whether one was already open.
+        api.menuNote = function(t) {
+            if (!on("menuOutcome")) return null;
+            var m = api.menuControl(t);
+            return m ? { c: m.c, panels: m.panels, explicit: m.explicit, open: m.panels.some(api.panelOpen) } : null;
+        };
+        // The panel became visible although it was closed at tap time: the tap was serviced (by the page itself or by a replay).
+        api.menuServiced = function(p) {
+            var v = p && p.v6;
+            return !!(on("menuOutcome") && v && !v.open && v.panels.some(api.panelOpen));
+        };
+        // A click handler can reach the tapped element: a listener on it or its first ancestors (the stock's record before the release, ours after it,
+        // an onclick attribute or property, jQuery's own), or a jQuery handler delegated from an ancestor or the document whose selector matches it.
+        api.bound = function(p) {
+            var rec = window.wpcClickBoundEls, jq = window.jQuery, t = p.t, data = jq && typeof jq._data === "function" ? jq._data : null;
+            for (var n = t, i = 0; n && n.nodeType === 1 && n !== document.body && i < 6; n = n.parentNode, i++) {
+                if (rec && rec.has && rec.has(n)) return true;
+                if (menuBound && menuBound.has(n)) return true;
+                if (n.getAttribute && n.getAttribute("onclick") || typeof n.onclick === "function") return true;
+            }
+            if (!data) return false;
+            for (n = t, i = 0; n; n = n.parentNode, i++) {
+                var ev = null;
+                try { ev = data(n, "events"); } catch (e) {}
+                var hs = ev && ev.click;
+                for (var j = 0; hs && j < hs.length; j++) {
+                    var sel = hs[j].selector;
+                    if (!sel) { if (i < 6 && n.nodeType === 1 && n !== document.body && n !== document.documentElement) return true; continue; }   // direct, on the control or a near ancestor
+                    try { var hit = t.closest(sel); if (hit && (n === document || n.contains(hit))) return true; } catch (e) {}                    // delegated, its selector matches the control
+                }
+                if (n === document) break;
+            }
+            return false;
+        };
+        // The stock non-toggle replay, held back until it can land. Returns true when it took the tap over; go(p) then sends the stock's one click.
+        // Already bound when the stock would fire: the stock's own path, same click, same time.
+        api.menuDefer = function(p, go, claim) {
+            var v = p && p.v6;
+            if (!on("menuOutcome") || !v || p.tog || !v.panels.length || v.open || !p.t || !p.t.isConnected) return false;
+            if (api.bound(p)) { api.note("menu-bound-at-release", 1); return false; }
+            api.note("menu-doc-listeners", menuDocClicks);
+            claim();
+            var started = performance.now(), timer = 0, stopped = false;
+            var types = ["pointerdown", "touchstart", "keydown", "click"];
+            var stop = function() { stopped = true; clearTimeout(timer); types.forEach(function(type) { document.removeEventListener(type, human, true); }); };
+            var human = function(e) { if (e.isTrusted) { api.note("menu-cancelled-by-human", 1); stop(); } };
+            types.forEach(function(type) { nativeAdd.call(document, type, human, { capture: true, passive: true }); });
+            api.note("menu-deferred", 1);
+            var fire = function() { if (stopped) return; stop(); api.note("menu-replay", Math.round(performance.now() - started)); go(p); };
+            var check = function() {
+                if (stopped) return;
+                if (!p.t.isConnected) { api.note("menu-detached", 1); stop(); return; }
+                if (api.menuServiced(p)) { api.note("menu-serviced", 1); stop(); return; }                    // the page opened it by itself: no click at all
+                if (api.bound(p)) { timer = setTimeout(fire, 120); return; }                                    // bound: one click, after a short settle
+                if (performance.now() - started > MENU_CAP_MS) { fire(); return; }
+                timer = setTimeout(check, 100);
+            };
+            timer = setTimeout(check, 100);
+            return true;
+        };
+        /* ---- end M1 ---- */
+    
+        /* The loader calls boot() once, from the place it arms its own early lane. Everything here waits for the window load event. */
+        api.boot = function(h) {
+            var run = function() {
+                try { api.form(h); } catch (e) { api.note("form-error", String(e && e.message).slice(0, 80)); }
+            };
+            if (document.readyState === "complete") setTimeout(run, 0);
+            else nativeAdd.call(window, "load", function() { setTimeout(run, 0); }, { once: true });
+        };
+    }();
 !function() {
     "use strict";
-    // v7.23.15 — CSS-ONLY STAND-DOWN. Critical CSS emits this loader with an EMPTY registry and
-    // cssOnly=1 on renders where the delay engine did not run (delay off, per-page JS off, v3
-    // forced off): nothing is delayed there and the site's own scripts must run 100% natively.
-    // So the whole JS lane stands down — every trap below (addEventListener / dispatchEvent /
-    // readyState / document.write, the jQuery ready trap and accessor, the Elementor boot-heal,
-    // the hamburger responder, heavy-embed parking, park-escape) and the replay itself. The root
-    // guard is re-issued here because it lives below this line. The CSS lane, late sheets,
-    // wpc-bgl255 arming, engagement signals and the crit sweep are separate IIFEs and keep
-    // running exactly as on a delay page. Kill of the whole feature is server-side
-    // (wpc_css_only_loader); this flag is only ever set by that emitter.
     if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.cssOnly === 1) {
         try {
             if (+window.wpcDelayV3Cfg.rootGuard !== 0) {
@@ -279,7 +537,7 @@
                     var s = String(v || "");
                     if (!s || s.indexOf("about:") === 0 || s.indexOf("data:") === 0 || s.indexOf("javascript:") === 0) return false;
                     var l = hvL();
-                    for (var i = 0; i < l.length; i++) if (s.indexOf(l[i]) !== -1) return true;
+                    for (var i = 0; i < l.length; i++) if (l[i] === "connect.facebook.net/" ? /^(?:https?:)?\/\/connect[.]facebook[.]net\/(?:[^/?#]+\/)?sdk[.]js(?:[?#]|$)/i.test(s) : s.indexOf(l[i]) !== -1) return true;
                 } catch (z) {}
                 return false;
             };
@@ -500,20 +758,49 @@
             e("load listener error:", t);
         }
     }
+    // Suppress only the next native duplicate for this element and source. Keep listening
+    // during the guard so a source change can deliver its own load immediately.
+    function wpcFireLoadOnce(t) {
+        var g = window.wpcDelayV3Cfg, el = t.target, done = !1, guard, back,
+            replaySrc = el.src, replayCurrentSrc = el.currentSrc || el.src;
+        if (!(g && 1 === +g.replayLoadOnce) || t.fired || t.options && t.options.once) return wpcFireLoad(t);
+        back = function() {
+            if (done) return;
+            done = !0;
+            f.call(el, "load", guard, t.options);
+            if (!t.removed) y.call(el, "load", t.listener, t.options);
+        };
+        guard = function(ev) {
+            var duplicate = el.src === replaySrc && (el.currentSrc || el.src) === replayCurrentSrc;
+            back();
+            if (!duplicate && !t.removed) {
+                if ("function" == typeof t.listener) t.listener.call(el, ev);
+                else if (t.listener && "function" == typeof t.listener.handleEvent) t.listener.handleEvent(ev);
+            }
+        };
+        try {
+            f.call(el, "load", t.listener, t.options);
+            y.call(el, "load", guard, t.options);
+        } catch (x) {
+            return wpcFireLoad(t);
+        }
+        setTimeout(back, 1e3);
+        wpcFireLoad(t);
+    }
     function wpcElementReplay(t) {
         if (!t.removed) {
             var k = !(!t.options || !t.options.once), g = t.fired && !(wpcIsEmbed(t.target) && t.target.hasAttribute("data-wpc-src")) ? t.held : wpcLoaded(t.target), z = function() {
                 if (k) try {
                     f.call(t.target, "load", t.listener, t.options);
                 } catch (x) {}
-                wpcFireLoad(t);
+                wpcFireLoadOnce(t);
             };
             if (t.held && !(g && k)) try {
                 y.call(t.target, "load", t.listener, t.options);
             } catch (x) {}
             null === g ? setTimeout(function() {
                 t.removed || t.fired || z();
-            }, 2e3) : g && (t.held ? wpcFireLoad(t) : z());
+            }, 2e3) : g && (t.held ? wpcFireLoadOnce(t) : z());
         }
     }
     // Zone failover: delayed srcs may ride the CDN host (cfg.cdnHost). Natural-form zone URLs
@@ -597,6 +884,69 @@
     };
     var wpcEvPending = [], wpcEvQueued = !1, wpcEvIds = new WeakMap, wpcEvSeq = 0, wpcEvUnwrap = [];
     var wpcNativeTimeout = window.setTimeout, wpcYieldChannel = null, wpcYieldQueue = [], wpcReadyDrain = null, wpcReadyIn = 0;
+    if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.afterFirstPaint === 1) (function() {
+        var promise, resolve, ready = !1, cap, frame, timer;
+        var add = EventTarget.prototype.addEventListener, remove = EventTarget.prototype.removeEventListener;
+        function finish() {
+            if (ready) return;
+            ready = !0;
+            clearTimeout(cap);
+            clearTimeout(timer);
+            if (frame && window.cancelAnimationFrame) window.cancelAnimationFrame(frame);
+            remove.call(document, "visibilitychange", visibility, !0);
+            if (resolve) resolve();
+        }
+        function tick() {
+            timer = wpcNativeTimeout.call(window, function() {
+                if (ready) return;
+                if (!window.__wpcEngaged && !document.hidden && document.visibilityState === "visible" && typeof window.requestAnimationFrame === "function"
+                    && window.PerformanceObserver && PerformanceObserver.supportedEntryTypes && PerformanceObserver.supportedEntryTypes.indexOf("paint") !== -1
+                    && !performance.getEntriesByType("paint").length) { frame = window.requestAnimationFrame(tick); return; }
+                finish();
+            }, 0);
+        }
+        function visibility() {
+            if (document.hidden || document.visibilityState !== "visible") tick();
+        }
+        function wait() {
+            if (window.__wpcEngaged) finish();
+            if (!promise) promise = ready ? Promise.resolve() : new Promise(function(done) {
+                resolve = done;
+                cap = wpcNativeTimeout.call(window, finish, 250);
+                if (document.hidden || document.visibilityState !== "visible" || typeof window.requestAnimationFrame !== "function") tick();
+                else frame = window.requestAnimationFrame(tick);
+            });
+            return promise;
+        }
+        function gate(fn, returnsPromise) {
+            return function() {
+                if (window.__wpcEngaged) finish();
+                if (ready) return fn.apply(this, arguments);
+                var self = this, args = arguments, press = wpcPressNow, late = wpcPressLate;
+                var pending = wait().then(function() {
+                    var previous = wpcPressNow, previousLate = wpcPressLate;
+                    wpcPressNow = press;
+                    wpcPressLate = late;
+                    try { return fn.apply(self, args); } finally { wpcPressNow = previous; wpcPressLate = previousLate; }
+                });
+                if (returnsPromise) return pending;
+            };
+        }
+        function gesture(fn) {
+            return function() {
+                var ev = arguments[1] && arguments[1].type ? arguments[1] : arguments[0];
+                if (ev && ev.isTrusted && /^(?:pointerdown|touchstart|keydown|click|wheel)$/.test(ev.type)) finish();
+                return fn.apply(this, arguments);
+            };
+        }
+        add.call(document, "visibilitychange", visibility, !0);
+        wpcAfterInput = gesture(wpcAfterInput);
+        wpcTapDefer = gesture(wpcTapDefer);
+        wpcEarlyRun = gate(wpcEarlyRun, !0);
+        S = gate(S, !0);
+        D = gate(D, !1);
+        I = gate(I, !1);
+    })();
     function wpcReleaseOn(key) {
         var cfg = window.wpcDelayV3Cfg;
         return !!(cfg && +cfg[key] === 1);
@@ -1169,7 +1519,7 @@
                         return n.type = "importmap", e.src ? n.src = wpcJsSrc(t(e.src, !!e.encoded)) : n.text = t(e.content || "", !!e.encoded),
                         r(n, e.attributes), n;
                     }(a), l = function() {
-                        o++, c();
+                        wpcProvMark(a.id), o++, c();
                     };
                     return a.src && (y.call(i, "load", l, {
                         once: !0
@@ -1179,7 +1529,7 @@
                 }
                 if ("module" !== a.type) {
                     var d = E(a), s = d.el, u = d.inline, p = function() {
-                        o++, c();
+                        wpcProvMark(a.id), o++, c();
                     };
                     early && "function" == typeof WeakMap && (wpcEntryOf = wpcEntryOf || new WeakMap).set(s, a);
                     var tag = early ? wpcEarlyLaneAdd(a) : "";
@@ -1200,7 +1550,7 @@
                     var n = document.createElement("script");
                     return n.type = "module", n.src = wpcJsSrc(t(e.src, !!e.encoded)), r(n, e.attributes), early && (n.setAttribute("fetchpriority", "low"), n.setAttribute("data-wpc-early", "1")), n;
                 }(a), h = !1, g = function() {
-                    h || (h = !0, o++, c());
+                    h || (h = !0, wpcProvMark(a.id), o++, c());
                 };
                 y.call(f, "load", g, {
                     once: !0
@@ -1208,7 +1558,7 @@
                     once: !0
                 }), C(f, a.id, early);
             } catch (t) {
-                e("Exception in L_parallel for:", a && a.id, t), o++, c();
+                e("Exception in L_parallel for:", a && a.id, t), wpcProvMark(a && a.id), o++, c();
             }
         }));
     }
@@ -1508,7 +1858,7 @@
     // long dwell = only when the tap landed post-native-bind and replay finished during
     // the dwell). Every resize we dispatch now runs with open Elementor dropdown panels
     // height-isolated for the duration of the synchronous dispatch, then restored.
-    var wpcResizeQueue = [], wpcMenusOpenAtStart = null;
+    var wpcResizeQueue = [], wpcMenusOpenAtStart = null, wpcResizeHoldEnd = 0;
     function wpcOpenMenus() {
         var open = [];
         try {
@@ -1542,10 +1892,21 @@
         if (!window.wpcDelayV3Cfg || +window.wpcDelayV3Cfg.menuResizeHold !== 1 || wpcMenusOpenAtStart === null || !wpcMenuOpenedSinceStart()) return false;
         wpcResizeQueue.push(fire);
         if (wpcResizeQueue.length === 1) {
+            if (!wpcResizeHoldEnd) {
+                wpcResizeHoldEnd = 1;
+                (window.wpcNativeAddEventListener || EventTarget.prototype.addEventListener).call(window, "pagehide", function() { wpcResizeQueue.length = 0; });
+            }
             var until = Date.now() + (+window.wpcDelayV3Cfg.menuResizeHoldMs > 0 ? +window.wpcDelayV3Cfg.menuResizeHoldMs : 6e4);
+            var holdWidth = window.innerWidth;
             var poll = function() {
+                if (!wpcResizeQueue.length) return;
                 var capped = Date.now() >= until;
-                if (!capped && wpcMenuOpenedSinceStart()) {
+                if (wpcMenuOpenedSinceStart()) {
+                    if (+window.wpcDelayV3Cfg.menuHoldWidthRelease === 1 && window.innerWidth !== holdWidth) {
+                        var moved = wpcResizeQueue.splice(0);
+                        for (var m = 0; m < moved.length; m++) wpcResizeNow(moved[m]);
+                        return;
+                    }
                     wpcNativeTimeout.call(window, poll, 400);
                     return;
                 }
@@ -1559,6 +1920,9 @@
         return true;
     }
     window.wpcResizeWithMenusIsolated = function(fire) {
+        if (typeof WPC_V7 !== "undefined" && WPC_V7) {
+            try { if (window.wpcV7DOM && window.wpcV7DOM.holdResize && window.wpcV7DOM.holdResize()) return; } catch (z) {}
+        }
         if (wpcResizeHeld(fire)) return;
         wpcResizeNow(fire);
     };
@@ -1728,6 +2092,19 @@
                     };
                 } catch (z) { return { error: String(z) }; }
             };
+            // elPanelFix (default off; a missing/0 key = stock behaviour). The interim open pins the dropdown
+            // position:absolute to keep its height out of the header's flow measurement. With z-index:auto an
+            // abspos panel paints UNDER every later positioned section (Elementor sections/columns are
+            // position:relative), so the opened links are visible but not hittable ("links covered").
+            //   bit 1: pin only while the interim holds the header section fixed (hamburgerArmedSection). Not armed
+            //          (no sticky declared, sticky not reached yet, native sticky already fixed, section height 0):
+            //          native Elementor leaves the panel in flow and the page pushes down, as on the WPC-off page.
+            //          Stretch menus keep the stock path: Elementor's own CSS makes them absolute (z-index 9997).
+            //   bit 2: whenever the panel IS pinned, lift it above the sections that follow it.
+            var wpcElPanelFix = function() {
+                var v = window.wpcDelayV3Cfg ? +window.wpcDelayV3Cfg.elPanelFix : 0;
+                return v > 0 && v < 4 ? v : 0;
+            };
             var wpcElStretchDir = function(tog) {
                 try {
                     if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.elStretchFitOff === 1) { return ""; }
@@ -1778,6 +2155,7 @@
                         if (closeStretchOurs) { dd.style.removeProperty(closeStretchDir); dd.wpcElStretchWrote = null; }
                         dd.style.removeProperty("top");
                         dd.style.removeProperty("margin-top");
+                        if (dd.wpcElZWrote) { dd.style.removeProperty("z-index"); dd.wpcElZWrote = 0; }
                     }
                     // v7.22.07 — IDENTICAL TO DISABLED, structurally. On the disabled
                     // page the panel is plain in-flow; what stops it pushing the page is
@@ -1829,6 +2207,7 @@
                         };
                         var lastPanelWidth = -1, lastPanelHeight = -1, lastToggleBottom = -1;
                         var stretchDir = wpcElStretchDir(tog);
+                        var panelFix = wpcElPanelFix(), panelPinned = -1;
                         var wpcFitDropdownPanel = function() {
                             var stretchOurs = stretchDir && wpcElStretchOurs(dd, stretchDir);
                             dd.style.removeProperty("position");
@@ -1839,7 +2218,11 @@
                             var panelWidth = Math.round(dd.getBoundingClientRect().width);
                             var panelHeight = dd.scrollHeight;
                             var toggleBottom = Math.round(tog.getBoundingClientRect().bottom);
-                            if (panelWidth >= 10) {
+                            var panelNoPin = (panelFix & 1) && !hamburgerArmedSection && !stretchDir;
+                            if (panelFix && panelPinned !== (panelNoPin ? 0 : 1)) { wpcHamburgerDebugLog("panel-fix", "bits=" + panelFix + " pin=" + (panelNoPin ? 0 : 1)); }
+                            panelPinned = panelNoPin ? 0 : 1;
+                            if (panelNoPin && dd.wpcElZWrote) { dd.style.removeProperty("z-index"); dd.wpcElZWrote = 0; }
+                            if (panelWidth >= 10 && !panelNoPin) {
                                 // a flex container gives an abspos child the container's TOP as
                                 // its static position, not "after the toggle": key the top on
                                 // the toggle's bottom + the panel's own margin (native's rule),
@@ -1853,6 +2236,7 @@
                                 dd.style.setProperty("top", panelTop + "px");
                                 dd.style.setProperty("margin-top", "0px");
                                 dd.style.setProperty("position", "absolute");
+                                if (panelFix & 2) { dd.style.setProperty("z-index", "9997"); dd.wpcElZWrote = 1; }
                                 // FEEDBACK, not faith: a theme margin-top !important beats the
                                 // inline 0 and lands the panel low; whatever the cause, measure
                                 // where it actually landed and correct by the error once.
@@ -1875,7 +2259,8 @@
                             // cheap probe first: only unpin+re-measure when something moved
                             var probePanelWidth = Math.round(dd.getBoundingClientRect().width);
                             var probeToggleBottom = Math.round(tog.getBoundingClientRect().bottom);
-                            if (probePanelWidth !== lastPanelWidth || probeToggleBottom !== lastToggleBottom || dd.scrollHeight !== lastPanelHeight || !hamburgerArmedSection) { wpcFitDropdownPanel(); }
+                            if (probePanelWidth !== lastPanelWidth || probeToggleBottom !== lastToggleBottom || dd.scrollHeight !== lastPanelHeight || !hamburgerArmedSection
+                                || ((panelFix & 1) && !stretchDir && panelPinned !== (hamburgerArmedSection ? 1 : 0))) { wpcFitDropdownPanel(); }
                             if (remeasureFrames++ < 600 && typeof requestAnimationFrame === "function") { requestAnimationFrame(wpcRemeasureOpenMenuFrame); }
                         };
                         if (typeof requestAnimationFrame === "function") { requestAnimationFrame(wpcRemeasureOpenMenuFrame); }
@@ -2286,6 +2671,56 @@
         }
         wpcNoTransitionOn();
     }
+    var wpcProvSt = Object.create(null), wpcProvKnown = null;
+    function wpcProvGet(id) {
+        var st = wpcProvSt[id];
+        st || (st = wpcProvSt[id] = {
+            d: 0
+        });
+        st.p || (st.p = new Promise((function(r) {
+            st.r = r;
+            st.d && r();
+        })));
+        return st;
+    }
+    function wpcProvMark(id) {
+        if (id) {
+            var st = wpcProvSt[id];
+            st ? st.d || (st.d = 1, st.r && st.r()) : wpcProvSt[id] = {
+                d: 1
+            };
+        }
+    }
+    function wpcProvPending(entry) {
+        for (var ids = entry && Array.isArray(entry.after) ? entry.after : [], i = 0; i < ids.length; i++) if (wpcProvKnown && wpcProvKnown[ids[i]] && !(wpcProvSt[ids[i]] && wpcProvSt[ids[i]].d)) return !0;
+        return !1;
+    }
+    function wpcProvRun(entry, ms) {
+        if (!(ms > 0) || !wpcProvPending(entry)) return S(entry);
+        var timer = 0, timedOut = 0;
+        return Promise.race([ Promise.all(entry.after.filter((function(id) {
+            return wpcProvKnown[id];
+        })).map((function(id) {
+            return wpcProvGet(id).p;
+        }))), new Promise((function(q) {
+            timer = setTimeout((function() {
+                timedOut = 1;
+                q();
+            }), ms);
+        })) ]).then((function() {
+            clearTimeout(timer);
+            timedOut && (wpcEarlyRc().provTimeout = (wpcEarlyRc().provTimeout || 0) + 1);
+            return S(entry);
+        }));
+    }
+    function wpcAoHoldFor(d, ord, prom) {
+        for (var last = -1, i = 0; i < d.length; i++) last = Math.max(last, ord.indexOf(d[i]));
+        return prom.filter((function(x) {
+            return ord.indexOf(x.e) < last && !wpcProvPending(x.e);
+        })).map((function(x) {
+            return x.p;
+        }));
+    }
     function D() {
         if (window.wpcJqueryDeferMarker && !window.wpcJqueryDeferMarker.r) {
             window.wpcJqueryDeferMarker.cb = D;
@@ -2306,6 +2741,9 @@
                     await wpcRegistryBodies();
                     wpcEarlyBusy && await Promise.race([ wpcEarlyBusy, wpcEarlyPause(4e3) ]);
                     wpcEv.on = 0;
+                    var wpcAoMs = window.wpcDelayV3Cfg ? +window.wpcDelayV3Cfg.asyncOrderMs : 0, wpcAoOrd = wpcAoMs > 0 && Array.isArray(wpcScriptRegistry) && wpcScriptRegistry.some((function(x) {
+                        return !!(x && x.ao);
+                    })) ? wpcScriptRegistry.slice() : null, wpcAoProm = [], wpcAoBudget = null, wpcAoTimer = 0;
                     if (Array.isArray(wpcScriptRegistry) && wpcScriptRegistry.length && wpcScriptRegistry.sort((function(e, t) {
                         var r = !0 === e.defer || e.attributes && e.attributes.defer, n = !0 === t.defer || t.attributes && t.attributes.defer, a = "module" === e.type, o = "module" === t.type, c = r || a, i = n || o;
                         return c && !i ? 1 : !c && i ? -1 : 0;
@@ -2321,7 +2759,27 @@
                     var wpcZs = !!wpcCdnH && wpcScriptRegistry.some((function(x) {
                         return !!(x && x.src) && wpcJsDecode(x.src, !!x.encoded).indexOf("//" + wpcCdnH) > -1;
                     }));
-                    for (var r = R(wpcScriptRegistry), n = 0; n < r.asyncFire.length; n++) wpcSidOf && (r.asyncFire[n].__wpcRan = 1), S(r.asyncFire[n]);
+                    var wpcPoMs = window.wpcDelayV3Cfg ? +window.wpcDelayV3Cfg.providerOrderMs : 0;
+                    if (wpcPoMs > 0 && Array.isArray(wpcScriptRegistry) && wpcScriptRegistry.some((function(x) {
+                        return !!(x && x.after);
+                    }))) {
+                        wpcProvKnown = Object.create(null);
+                        for (var wpcPk = 0; wpcPk < wpcScriptRegistry.length; wpcPk++) wpcScriptRegistry[wpcPk] && wpcScriptRegistry[wpcPk].id && (wpcProvKnown[wpcScriptRegistry[wpcPk].id] = 1);
+                    }
+                    for (var r = R(wpcScriptRegistry), n = 0; n < r.asyncFire.length; n++) wpcSidOf && (r.asyncFire[n].__wpcRan = 1), wpcAoOrd && r.asyncFire[n].ao ? wpcAoProm.push({
+                        e: r.asyncFire[n],
+                        p: wpcProvRun(r.asyncFire[n], wpcPoMs)
+                    }) : wpcProvRun(r.asyncFire[n], wpcPoMs);
+                    if (wpcAoProm.length) {
+                        wpcAoBudget = new Promise((function(q) {
+                            wpcAoTimer = setTimeout(q, wpcAoMs);
+                        }));
+                        Promise.all(wpcAoProm.map((function(x) {
+                            return x.p;
+                        }))).then((function() {
+                            clearTimeout(wpcAoTimer);
+                        }));
+                    }
                     for (var a = 0; a < r.classicBatches.length; a++) b(r.classicBatches[a].filter((function(e) {
                         return e.src && "module" !== (e.type || "text/javascript");
                     })), "script");
@@ -2344,6 +2802,8 @@
                                 x.__wpcRan = 1;
                             }));
                         }
+                        var wpcAoHold = wpcAoProm.length ? wpcAoHoldFor(d, wpcAoOrd, wpcAoProm) : null;
+                        wpcAoHold && wpcAoHold.length && await Promise.race([ Promise.all(wpcAoHold), wpcAoBudget ]);
                         if (wpcZs) {
                             // Only SRC entries need the await (a retry must not reorder them).
                             // Inline entries keep the direct build+land of the normal batch path:
@@ -2352,13 +2812,23 @@
                             // page whose jQuery is failing would serialize into N x 10s of stall.
                             for (var zq = 0; zq < d.length; zq++) {
                                 if (d[zq] && d[zq].src) { await S(d[zq]); }
-                                else { var zi = E(d[zq]); C(zi.el, d[zq].id); o++; }
+                                else { var zi = E(d[zq]); C(zi.el, d[zq].id); wpcProvMark(d[zq].id); o++; }
                             }
                             continue;
                         }
                         if (1 !== d.length || d[0].src) {
                             for (var s = [], u = 0; u < d.length; u++) {
                                 var p = E(d[u]).el;
+                                wpcProvKnown && wpcProvKnown[d[u].id] && function(el, id) {
+                                    var fin = function() {
+                                        wpcProvMark(id);
+                                    };
+                                    y.call(el, "load", fin, {
+                                        once: !0
+                                    }), y.call(el, "error", fin, {
+                                        once: !0
+                                    });
+                                }(p, d[u].id);
                                 C(p, d[u].id), s.push(p);
                             }
                             await new Promise((function(e) {
@@ -2370,7 +2840,9 @@
                                 }), y.call(t, "error", n, {
                                     once: !0
                                 });
-                            })), o += d.length;
+                            })), o += d.length, wpcProvKnown && d.forEach((function(x) {
+                                wpcProvMark(x.id);
+                            }));
                         } else await S(d[0]);
                     }
                     for (var f = 0; f < r.moduleChain.length; f++) await S(r.moduleChain[f]);
@@ -3362,6 +3834,67 @@
         }));
         return Promise.race([ work, wpcEarlyPause(1500) ]);
     }
+    var wpcAnalyticsDone = 0;
+    function wpcAnalyticsArm() {
+        var cfg = window.wpcDelayV3Cfg, plan = cfg && cfg.analyticsBoot;
+        if (wpcAnalyticsDone || c || !plan || !Array.isArray(plan.ids) || !plan.ids.length || !(+plan.t > 0)) return;
+        wpcAnalyticsDone = 1;
+        var need = +plan.t * 1e3, seen = 0, mark = 0, timer = 0, fired = 0, waits = 0;
+        var stop = function() {
+            if (!timer) return;
+            clearTimeout(timer);
+            timer = 0;
+            seen += performance.now() - mark;
+        };
+        var live = function() {
+            var reg = window.wpcScriptRegistry;
+            if (!Array.isArray(reg)) return null;
+            for (var i = 0; i < plan.ids.length; i++) {
+                if (!reg.some((function(r) {
+                    return r && r.id === plan.ids[i];
+                }))) return null;
+            }
+            return plan.ids.slice();
+        };
+        var run = function() {
+            if (c || window.__wpcEngaged) return;
+            if (document.visibilityState !== "visible") {
+                seen = need;
+                return;
+            }
+            if (wpcEarlyBusy || wpcRealRS() === "loading" || window.wpcJqueryDeferMarker && !window.wpcJqueryDeferMarker.r) {
+                if (++waits < 40) wpcNativeTimeout.call(window, run, 250);
+                return;
+            }
+            var ids = live();
+            if (!ids) return;
+            fired = 1;
+            wpcEarlyBusy = wpcEarlyRun(ids).catch((function() {})).then((function() {
+                wpcEarlyBusy = null;
+            }));
+        };
+        var fire = function() {
+            timer = 0;
+            if (fired || c || window.__wpcEngaged) return;
+            "function" == typeof window.requestIdleCallback ? window.requestIdleCallback(run, {
+                timeout: 2e3
+            }) : wpcNativeTimeout.call(window, run, 0);
+        };
+        var begin = function() {
+            if (fired || c || timer || document.visibilityState !== "visible") return;
+            mark = performance.now();
+            timer = wpcNativeTimeout.call(window, fire, Math.max(0, need - seen));
+        };
+        y.call(document, "visibilitychange", (function() {
+            document.visibilityState === "visible" ? begin() : stop();
+        }));
+        var start = function() {
+            begin();
+        };
+        "complete" === document.readyState ? start() : y.call(window, "load", start, {
+            once: !0
+        });
+    }
     "undefined" != typeof DEBUG && (window.ScriptDelayDebug = {
         scriptRegistry: "undefined" != typeof wpcScriptRegistry ? wpcScriptRegistry : [],
         forceLoad: D,
@@ -3492,7 +4025,20 @@
         window.wpcPaintFirst = wpcPaintFirst;
         window.wpcHardNote = wpcHardNote;
         window.wpcFreshWrite = wpcFreshWrite;
+        wpcAnalyticsArm();
         wpcEarlyArm();
+        if (typeof WPC_V6 !== "undefined" && WPC_V6) {
+            try {
+                window.wpcV6 && window.wpcV6.boot({
+                    started: function() { return !!c; },
+                    busy: function() { return !!wpcEarlyBusy; },
+                    ready: function() { return wpcRealRS() !== "loading" && !(window.wpcJqueryDeferMarker && !window.wpcJqueryDeferMarker.r && !wpcLaneJqOpen()); },
+                    bodies: function() { return wpcRegistryBodies(); },
+                    decode: function(s, enc) { return wpcJsDecode(s, enc); },
+                    run: function(ids) { wpcEarlyBusy = wpcEarlyRun(ids.slice()).catch(function() {}).then(function(n) { wpcEarlyBusy = null; return n; }); return wpcEarlyBusy; }
+                });
+            } catch (z) {}
+        }
         window.wpcPreloadDelayed = function() {
             try {
                 if (Array.isArray(wpcScriptRegistry)) {
@@ -3686,6 +4232,7 @@
     var clickSkip = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.clickSkip === 1);
     var statelessToggleSelector = ".site-navigation-toggle, .oxy-menu-toggle";
     var menuToggleSelector = ".menu-item-has-children > a, li[aria-haspopup] > a, a[aria-haspopup], a[aria-expanded], .elementor-menu-toggle, [role=button][aria-expanded], button[aria-expanded], .menu-toggle, .navbar-toggler" + (menuFix ? ", " + statelessToggleSelector : "");
+    var popupActionSelector = "a[href^='#elementor-action']";
     var lightboxSelector = "a[data-elementor-open-lightbox=yes], a[data-elementor-open-lightbox=default], a[data-elementor-lightbox-slideshow], a.glightbox, a.fancybox, a.lightbox, a[data-fancybox]";
     var lightboxHold = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.lightboxHold === 1);
     var heldActionSelector = "a.ajax_add_to_cart, a[href='#'], a[href^='#'][role=button]" + (lightboxHold ? ", " + lightboxSelector : "");
@@ -3741,7 +4288,33 @@
         } catch (e) {}
         return s;
     };
+    var wpcPopupVisible = function() {
+        var out = [], list = [];
+        try { list = document.querySelectorAll(".elementor-popup-modal"); } catch (e) {}
+        for (var i = 0; i < list.length; i++) {
+            var shown = !list[i].hidden;
+            if (shown) { try { var cs = window.getComputedStyle(list[i]); shown = cs.display !== "none" && cs.visibility !== "hidden"; } catch (e) {} }
+            if (shown) { out.push(list[i]); }
+        }
+        return out;
+    };
+    var wpcPopupEffect = function(p) {
+        if (p.seen) { return true; }
+        var now = location.hash !== p.hash;
+        if (!now) {
+            var v = wpcPopupVisible();
+            for (var i = 0; i < v.length && !now; i++) { now = p.shown.indexOf(v[i]) < 0; }
+        }
+        if (now) { p.seen = 1; }
+        return now;
+    };
+    var wpcPopupWatch = function(p) {
+        var n = 0, iv = setInterval(function() {
+            if (wpcPopupEffect(p) || ++n > 160) { clearInterval(iv); }
+        }, 125);
+    };
     var wpcReplayKey = function(p) {
+        if (p.pop) { return wpcPopupEffect(p) ? "1" : "0"; }
         return p.a !== null
             ? (p.t.getAttribute("aria-expanded") || "") + "|" + (p.t.getAttribute("class") || "")
             : wpcToggleStateSnapshot(p.t, p.stateless);
@@ -3780,7 +4353,7 @@
             if (typeof MutationObserver === "function") {
                 mo = new MutationObserver(moved);
                 mo.observe(p.t, { attributes: true, attributeFilter: ["aria-expanded", "class"] });
-                if (p.a === null) {
+                if (p.a === null && !p.pop) {
                     var wrap = p.stateless ? p.t.parentNode : null;
                     if (wrap && wrap.nodeType === 1) { mo.observe(wrap, { attributes: true, attributeFilter: ["class"] }); }
                     var cid = p.t.getAttribute("aria-controls"), panel = cid ? document.getElementById(cid) : p.t.nextElementSibling;
@@ -3811,6 +4384,9 @@
         return "function" == typeof window.wpcMenuLiveTap && window.wpcMenuLiveTap(t);
     };
     var wpcHoldClick = (function(ev) {
+        if (typeof WPC_V7 !== "undefined" && WPC_V7) {
+            try { if (window.wpcV7DOM && window.wpcV7DOM.tap) { window.wpcV7DOM.tap(ev); } } catch (e) {}
+        }
         if (done || ev.__wpcReplay || ev.isTrusted === false) {
             return;
         }
@@ -3826,9 +4402,16 @@
         if (!t || !t.closest) {
             return;
         }
+        if (typeof WPC_V6 !== "undefined" && WPC_V6) {
+            var wpcV6Skip = false;
+            try { wpcV6Skip = !!(window.wpcV6 && window.wpcV6.nativeSummary(t)); } catch (e) {}
+            if (wpcV6Skip) { return; }
+        }
         var tog = null;
         try { tog = t.closest(menuToggleSelector); } catch (e) {}
-        if (!tog && (clickSkip && wpcClickServiced(t) || window.wpcEarlyAnswered && window.wpcEarlyAnswered(t))) {
+        var pop = null;
+        if (!tog) { try { pop = t.closest(popupActionSelector); if (pop && !/(?:^#elementor-action:|&)action=popup:open(?:&|$)/.test(decodeURIComponent(pop.getAttribute("href") || ""))) { pop = null; } } catch (e) { pop = null; } }
+        if (!tog && !pop && (clickSkip && wpcClickServiced(t) || window.wpcEarlyAnswered && window.wpcEarlyAnswered(t))) {
             return;
         }
         // v7.10.608 — Elementor writes aria-expanded="false" into the SERVER markup, so its
@@ -3838,11 +4421,11 @@
         var stateless = false;
         try { stateless = !!(menuFix && tog && ariaExpandedAtClick === null && tog.matches(statelessToggleSelector)); } catch (e) {}
         var act = null;
-        if (!tog && !scriptsLoadedDone) {
+        if (!tog && !pop && !scriptsLoadedDone) {
             try { act = t.closest(heldActionSelector); } catch (e) {}
             if (!clickSkip && act && wpcClickAlreadyBound(act)) { act = null; }
         }
-        if (!tog && !act && t.closest("a[href], input, textarea, select, label, [contenteditable]")) {
+        if (!tog && !act && !pop && t.closest("a[href], input, textarea, select, label, [contenteditable]")) {
             return;
         }
         // A click on a form's submit button is never recorded for replay: the real click already
@@ -3856,12 +4439,18 @@
         // delivered a v3 or captcha-less SureForms submit. The button's own type and form owner
         // decide (type="submit", missing or invalid; inside the form or tied to it by form="…");
         // type="button" and type="reset" keep the replay, as do toggles.
-        var submitButton = tog || act ? null : t.closest("button");
+        var submitButton = tog || act || pop ? null : t.closest("button");
         if (submitButton && submitButton.type === "submit" && submitButton.form) {
             return;
         }
-        if (tog || act) {
+        if (tog || act || pop) {
             ev.preventDefault();
+        }
+        if (pop && !pop.__wpcPopupHold) {
+            pop.__wpcPopupHold = 1;
+            pop.addEventListener("click", function(replayed) {
+                if (replayed.__wpcReplay) { replayed.preventDefault(); }
+            });
         }
         if (act) {
             setTimeout(function() {
@@ -3882,10 +4471,13 @@
             }, 12000);
         }
         pending = {
-            t: tog || act || t,
+            t: tog || act || pop || t,
             x: ev.clientX,
             y: ev.clientY,
             tog: tog ? 1 : 0,
+            pop: pop ? 1 : 0,
+            hash: location.hash,
+            shown: pop ? wpcPopupVisible() : [],
             a: ariaExpandedAtClick,
             stateless: stateless,
             s: tog ? wpcToggleStateSnapshot(tog, stateless) : "",
@@ -3902,6 +4494,10 @@
             j: scriptsLoadedDone,
             href: tog ? tog.getAttribute("href") : ""
         };
+        if (typeof WPC_V6 !== "undefined" && WPC_V6) {
+            pending.v6 = (function() { try { return window.wpcV6 ? window.wpcV6.menuNote(tog || act || t) : null; } catch (e) { return null; } })();
+        }
+        if (pop) { wpcPopupWatch(pending); }
     });
     document.addEventListener("click", wpcHoldClick, true);
     if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.submitHold === 1) {
@@ -4063,9 +4659,9 @@
         // every later chain halts at its check — single-threaded dispatch means a later
         // rung always observes an earlier rung's effect, never double-toggles.
         var wpcReplayRungOnScriptLoad = function() {
-            // toggles only — the ladder was toggle-only by construction; a non-toggle
-            // pending is fire()'s single dispatch, never ours to repeat.
-            if (!pending || !pending.tog || !pending.t || !pending.t.isConnected) { return; }
+            // toggles and Elementor popup action links only; any other pending is
+            // fire()'s single dispatch, never ours to repeat.
+            if (!pending || !(pending.tog || pending.pop) || !pending.t || !pending.t.isConnected) { return; }
             wpcVerifyReplayedToggle(1);
         };
         try {
@@ -4090,6 +4686,9 @@
                 wpcEndReplay();
                 return;
             }
+            if (typeof WPC_V6 !== "undefined" && WPC_V6) {
+                try { if (window.wpcV6 && window.wpcV6.menuServiced(pending)) { wpcEndReplay(); return; } } catch (e) {}
+            }
             if (menuFix && lastReplayAt && Date.now() - lastReplayAt < 400) {
                 setTimeout((function() {
                     wpcVerifyReplayedToggle(i);
@@ -4104,7 +4703,12 @@
             // when the bind landed inside a rung window — the ladder stopped one click
             // short and the tap was swallowed (hawkeye 2/6, timing-dependent).
             if (i > 0 || (menuFix && pending.dispatched)) {
-                if (pending.a !== null) {
+                if (pending.pop) {
+                    if (wpcPopupEffect(pending)) {
+                        wpcEndReplay();
+                        return;
+                    }
+                } else if (pending.a !== null) {
                     var ariaExpandedOnRung = pending.t.getAttribute("aria-expanded");
                     if ((ariaExpandedOnRung !== null && ariaExpandedOnRung !== pending.a)
                         || (pending.t.getAttribute("class") || "") !== pending.c) {
@@ -4130,7 +4734,10 @@
             }), replayRungDelays[i]);
         };
         var wait = function(n) {
-            if (!pending || !pending.tog) {
+            if (!pending || !(pending.tog || pending.pop)) {
+                if (typeof WPC_V6 !== "undefined" && WPC_V6) {
+                    try { if (window.wpcV6 && pending && window.wpcV6.menuDefer(pending, function(p) { if (pending === p) { setTimeout(fire, 60); } }, function() { done = true; })) { return; } } catch (e) {}
+                }
                 setTimeout(fire, 60);
                 return;
             }
@@ -4142,6 +4749,18 @@
             if (pending.h || pending.m) {
                 done = true;
                 wpcEndReplay();
+                return;
+            }
+            if (typeof WPC_V6 !== "undefined" && WPC_V6) {
+                try { if (window.wpcV6 && window.wpcV6.menuServiced(pending)) { done = true; wpcEndReplay(); return; } } catch (e) {}
+            }
+            if (pending.pop) {
+                done = true;
+                if (wpcPopupEffect(pending)) {
+                    pending = null;
+                    return;
+                }
+                wpcVerifyReplayedToggle(0);
                 return;
             }
             if (pending.stateless) {
@@ -4348,6 +4967,7 @@
                             var m = ds && JSON.parse(ds);
                             anim = (m && (m._animation || m.animation || m._animation_mobile)) || "";
                         } catch (e) {}
+                        if (window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.elAnimCssLive && !document.documentElement.classList.contains("wpc-css-live")) { anim = ""; }
                         el.classList.remove("elementor-invisible");
                         if (anim && anim !== "none") {
                             el.classList.add("animated");
@@ -5594,7 +6214,7 @@ if (!window.__wpcEngaged) {
     }
     var wpcFlipLiveSeen = function(e) {
         var l = e && e.target;
-        l && "LINK" === l.tagName && "print" !== l.getAttribute("media") && (l.__wpcLive = 1);
+        l && "LINK" === l.tagName && "print" !== l.getAttribute("media") && (!(typeof WPC_V7 !== "undefined" && WPC_V7 && window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.v7 && +window.wpcDelayV3Cfg.v7.errorNotLive === 1) || e.type !== "error") && (l.__wpcLive = 1);
     };
     try {
         var wpcFlipLiveAdd = window.wpcNativeAddEventListener || EventTarget.prototype.addEventListener;
@@ -6236,7 +6856,7 @@ if (!window.__wpcEngaged) {
     function isHeavyEmbed(u) {
         var list = window.wpcDelayV3Cfg && Array.isArray(window.wpcDelayV3Cfg.heavyEmbeds) ? window.wpcDelayV3Cfg.heavyEmbeds : [];
         for (var i = 0; i < list.length; i++) {
-            if (u.indexOf(list[i]) !== -1) {
+            if (list[i] === "connect.facebook.net/" ? /^(?:https?:)?\/\/connect[.]facebook[.]net\/(?:[^/?#]+\/)?sdk[.]js(?:[?#]|$)/i.test(u) : u.indexOf(list[i]) !== -1) {
                 return true;
             }
         }
@@ -7212,6 +7832,19 @@ if (!window.__wpcEngaged) {
                 out.push(t.substring(from));
                 return out;
             };
+            var interactive = function(t) {
+                var q = "", bracket = 0;
+                for (var i = 0; i < t.length; i++) {
+                    var c = t.charAt(i);
+                    if (c === "\\") { i++; continue; }
+                    if (q) { if (c === q) { q = ""; } continue; }
+                    if (c === '"' || c === "'") { q = c; }
+                    else if (c === "[") { bracket++; }
+                    else if (c === "]") { bracket--; }
+                    else if (!bracket && c === ":" && t.charAt(i - 1) !== ":" && /^:(hover|focus)(?![\w-])/i.test(t.substring(i))) { return true; }
+                }
+                return false;
+            };
             
             
             var sel = function(t) {
@@ -7252,7 +7885,7 @@ if (!window.__wpcEngaged) {
                         var parts = split(String(r.selectorText)), g = [];
                         for (var k = 0; k < parts.length; k++) {
                             var s = parts[k].replace(/^\s+|\s+$/g, "");
-                            if (s && s.indexOf("&") < 0) { g.push(sel(s)); }
+                            if (s && s.indexOf("&") < 0 && interactive(s)) { g.push(sel(s)); }
                         }
                         if (g.length) { out.push(g.join(",") + "{" + d + "}"); }
                     } else if (r.cssRules && depth < 3) {

@@ -3084,11 +3084,15 @@ class wps_cacheHtml
             }
             if (!$gone && function_exists('wpc_purge_is_soft') && wpc_purge_is_soft($mode)) {
                 $marked = self::wpc_stale_mark_page($urlKey, $url);
+                $variantsMarked = $marked['variants'];
                 if (function_exists('wpc_cache_first_log')) {
-                    wpc_cache_first_log('purge-soft-url', (string) $urlKey, '', ['renamed' => $marked['renamed'], 'mirror' => $marked['mirror']]);
+                    wpc_cache_first_log('purge-soft-url', (string) $urlKey, '', ['renamed' => $marked['renamed'], 'mirror' => $marked['mirror'], 'variants' => $variantsMarked]);
                 }
             } else {
                 self::removeDirectory(WPS_IC_CACHE . $urlKey);
+                if (class_exists('wps_ic_cache_integrations')) {
+                    wps_ic_cache_integrations::purgeVariantFolders($urlKey);
+                }
                 self::removeDirectory(WP_CONTENT_DIR . '/cache/wp-preload/' . $urlKey);
                 self::removeStaticMirror($url);
             }
@@ -3104,10 +3108,11 @@ class wps_cacheHtml
     public static function wpc_stale_mark_page($urlKey, $url = '')
     {
         $renamed = self::wpc_stale_mark_page_dir(WPS_IC_CACHE . $urlKey);
+        $variants = class_exists('wps_ic_cache_integrations') ? wps_ic_cache_integrations::staleMarkVariantFolders($urlKey) : 0;
         if ($url === '' && class_exists('wps_ic_url_key')) {
             $url = wps_ic_url_key::sanitizeSameHostUrl(wps_ic_url_key::getUrlFromKey((string) $urlKey));
         }
-        return ['renamed' => $renamed, 'mirror' => $url === '' ? 0 : self::retireStaticMirrorCopies($url)];
+        return ['renamed' => $renamed, 'mirror' => $url === '' ? 0 : self::retireStaticMirrorCopies($url), 'variants' => $variants];
     }
 
     /**
@@ -3239,6 +3244,11 @@ class wps_cacheHtml
         return WPS_IC_CACHE . $host . $path;
     }
 
+    public static function staticMirrorFolder($url)
+    {
+        return self::staticMirrorDir($url);
+    }
+
     public static function removeStaticMirror($url)
     {
         $dir = self::staticMirrorDir($url);
@@ -3322,6 +3332,9 @@ class wps_cacheHtml
     {
         $mirrorUrl = class_exists('wps_ic_url_key') ? wps_ic_url_key::sanitizeSameHostUrl(wps_ic_url_key::getUrlFromKey((string) $urlKey)) : '';
         self::removeDirectory(WPS_IC_CACHE . $urlKey);
+        if (class_exists('wps_ic_cache_integrations')) {
+            wps_ic_cache_integrations::purgeVariantFolders($urlKey);
+        }
         self::removeDirectory(WP_CONTENT_DIR . '/cache/wp-preload/' . $urlKey);
         if ($mirrorUrl !== '') {
             self::removeStaticMirror($mirrorUrl);

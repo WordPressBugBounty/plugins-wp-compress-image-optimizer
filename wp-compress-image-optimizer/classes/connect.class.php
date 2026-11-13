@@ -8,6 +8,44 @@ class wps_ic_connect extends wps_ic
     public static $Requests;
     public static $options;
 
+    const REFUSAL_CODES = ['site-address-refused', 'site-already-connected'];
+    const REFUSAL_MSG_MAX = 300;
+
+    public static function refusal($answer)
+    {
+        if (!is_object($answer) || !empty($answer->success) || !isset($answer->data) || !is_object($answer->data)) {
+            return null;
+        }
+        $code = isset($answer->data->code) && is_string($answer->data->code) ? $answer->data->code : '';
+        if (!in_array($code, self::REFUSAL_CODES, true)) {
+            return null;
+        }
+        $msg = '';
+        if (isset($answer->data->msg) && is_string($answer->data->msg)) {
+            $msg = trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $answer->data->msg));
+            if (function_exists('mb_substr')) {
+                $msg = mb_substr($msg, 0, self::REFUSAL_MSG_MAX, 'UTF-8');
+            } else {
+                $msg = substr($msg, 0, self::REFUSAL_MSG_MAX);
+            }
+        }
+        return ['code' => $code, 'msg' => $msg];
+    }
+
+    public static function refusal_copy($refusal)
+    {
+        if (!is_array($refusal) || empty($refusal['code'])) {
+            return '';
+        }
+        if (!empty($refusal['msg']) && is_string($refusal['msg'])) {
+            return $refusal['msg'];
+        }
+        if ($refusal['code'] === 'site-already-connected') {
+            return __('Your site is already connected to a different access key.', WPS_IC_TEXTDOMAIN);
+        }
+        return '';
+    }
+
     public function __construct()
     {
         self::$Requests = new wps_ic_requests();
@@ -33,11 +71,26 @@ class wps_ic_connect extends wps_ic
         $uri = WPS_IC_KEYSURL . '?action=connectLite&domain=' . $siteurl . '&plugin_version=' . self::$version . '&hash=' . md5(time()) . '&time_hash=' . time();
 
         // Verify API Key is our database and user has is confirmed getresponse
-        $call = self::$Requests->GET(WPS_IC_KEYSURL, ['action' => 'connectLite', 'domain' => $siteurl, 'plugin_version' => self::$version, 'hash' => md5(time()), 'time_hash' => time()], ['timeout' => 60, 'sslverify' => true]);
+        $call = false;
+        $proof = '';
+        try {
+            $proof = bin2hex(random_bytes(32));
+            if (update_option('wpc_lite_connect_proof', ['value' => $proof, 'expires' => time() + 120], false)) {
+                $call = self::$Requests->GET(WPS_IC_KEYSURL, ['action' => 'connectLite', 'domain' => $siteurl, 'plugin_version' => self::$version, 'hash' => md5(time()), 'time_hash' => time(), 'proof' => $proof], ['timeout' => 60, 'sslverify' => true]);
+            }
+        } finally {
+            $pendingProof = get_option('wpc_lite_connect_proof');
+            if (is_array($pendingProof) && ($pendingProof['value'] ?? '') === $proof) {
+                delete_option('wpc_lite_connect_proof');
+            }
+        }
 
         if (!empty($call)) {
             if ($call->success && $call->data->apikey != '') {
                 $options = new wps_ic_options();
+                if (class_exists('wps_ic_plan')) {
+                    wps_ic_plan::keep_settled_features();
+                }
                 $options->set_option('api_key', $call->data->apikey);
                 $options->set_option('version', 'lite');
 
@@ -78,6 +131,13 @@ class wps_ic_connect extends wps_ic
 
             } else {
                 // Call Failed
+                $refusal = self::refusal($call);
+                if ($refusal !== null && self::refusal_copy($refusal) !== '') {
+                    if ($return) {
+                        return ['connected' => false, 'code' => $refusal['code'], 'msg' => self::refusal_copy($refusal)];
+                    }
+                    wp_send_json_error(['msg' => $refusal['code'], 'text' => self::refusal_copy($refusal)]);
+                }
                 if ($return) {
                     return 'call-failed';
                 } else {
@@ -96,6 +156,18 @@ class wps_ic_connect extends wps_ic
     }
 
 
+    public static function serveLiteProof()
+    {
+        wpc_send_header('Cache-Control: private, no-store, max-age=0');
+        $proof = get_option('wpc_lite_connect_proof');
+        if (!is_array($proof) || !isset($proof['value'], $proof['expires'])
+            || !is_string($proof['value']) || !preg_match('/^[a-f0-9]{64}$/', $proof['value'])
+            || (int) $proof['expires'] <= time() || !delete_option('wpc_lite_connect_proof')) {
+            wp_send_json(['proof' => ''], 404);
+        }
+        wp_send_json(['proof' => $proof['value']]);
+    }
+
     /**
      * Shared connect routine used by the standard AJAX connect and the
      * MainWP force-connect endpoint. Runs the connectV6 handshake and the
@@ -105,11 +177,15 @@ class wps_ic_connect extends wps_ic
      */
     public function connectWithKey($apikey)
     {
+        if (!is_string($apikey) || trim($apikey) === '') {
+            return ['success' => false, 'code' => 'empty-key', 'url' => '', 'data' => null];
+        }
+
         $siteurl = urlencode(site_url());
         // The site's Lite key rides along so a connect token can keep it (and its history).
         $wpc_prev = get_option(WPS_IC_OPTIONS);
         $wpc_lite_apikey = (is_array($wpc_prev) && !empty($wpc_prev['api_key']) && isset($wpc_prev['version']) && $wpc_prev['version'] === 'lite') ? (string) $wpc_prev['api_key'] : '';
-        $wpc_prev_features = class_exists('wps_ic_plan') ? wps_ic_plan::features() : null;
+        $wpc_prev_features = class_exists('wps_ic_plan') ? wps_ic_plan::settled_features() : null;
 
         // Remove showAdvanced
         delete_option('wpsShowAdvanced');
@@ -131,6 +207,11 @@ class wps_ic_connect extends wps_ic
             } elseif ($call->data->code == 'apikey-in-use') {
                 return ['success' => false, 'code' => 'apikey-in-use', 'url' => $uri, 'data' => $call->data];
             }
+        }
+
+        $refusal = self::refusal($call);
+        if ($refusal !== null && $refusal['code'] === 'site-address-refused' && self::refusal_copy($refusal) !== '') {
+            return ['success' => false, 'code' => 'site-address-refused', 'url' => $uri, 'data' => $call->data, 'msg' => self::refusal_copy($refusal)];
         }
 
         if ($call->success && $call->data->apikey !== '' && $call->data->response_key !== '') {
@@ -217,8 +298,8 @@ class wps_ic_connect extends wps_ic
 
             delete_transient('wps_ic_account_status');
 
-            if (class_exists('wps_ic_plan') && isset($call->data->version)) {
-                wps_ic_plan::apply_payload($call->data, 'key', $wpc_prev_features);
+            if (class_exists('wps_ic_plan') && (!isset($call->data->version) || wps_ic_plan::apply_payload($call->data, 'key', $wpc_prev_features) === false)) {
+                wps_ic_plan::restore_settled_features();
             }
             return ['success' => true, 'code' => 'connected', 'url' => $uri, 'data' => $call->data];
         }
@@ -259,6 +340,10 @@ class wps_ic_connect extends wps_ic
 
         if ($result['success']) {
             wp_send_json_success(['liveMode' => $result['data']->liveMode, 'localMode' => $result['data']->localMode]);
+        }
+
+        if ($result['code'] == 'site-address-refused' && !empty($result['msg'])) {
+            wp_send_json_error(['msg' => 'site-address-refused', 'text' => $result['msg']]);
         }
 
         if ($result['code'] == 'site-already-connected' || $result['code'] == 'apikey-in-use') {

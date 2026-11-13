@@ -322,21 +322,18 @@ class wps_ic_cname
 
 		$cfsdk = new WPC_CloudflareAPI($cf['token']);
 
-		// Retire a hostname we previously managed, so changing cdn.x -> media.x does not orphan the
-		// old record. SAFETY: only ever delete a CNAME whose content is OUR target — a record the
-		// customer created for anything else is never touched.
 		$prev = trim((string) get_option(WPS_IC_CF_CNAME));
-		if ($write && $prev !== '' && strcasecmp($prev, $cname) !== 0) {
-			$old = $cfsdk->findDNSRecord($cf['zone'], $prev, 'CNAME');
-			if (is_array($old) && !empty($old['id']) && isset($old['content'])
-				&& strcasecmp(rtrim((string) $old['content'], '.'), $target) === 0) {
-				$cfsdk->deleteDNSRecord($cf['zone'], $old['id']);
-			}
-		}
 
 		if ($write) {
-			$res = $cfsdk->addCfCname($cf['zone'], $cname);
+			$res = $cfsdk->addCfCname($cf['zone'], $cname, false);
 			if (is_wp_error($res)) {
+				if ($res->get_error_code() === 'dns-name-taken') {
+					$taken        = (array) $res->get_error_data();
+					$takenContent = (string) ($taken['content'] ?? '');
+					return ['ok' => false, 'code' => 'dns-name-taken', 'proxied' => false, 'target' => $target,
+						'msg' => '<strong>' . esc_html($cname) . '</strong> already exists in this Cloudflare zone and points at <strong>'
+							. esc_html($takenContent) . '</strong>. Nothing was changed — choose another hostname or remove that record yourself.'];
+				}
 				return ['ok' => false, 'code' => 'cf-api-error', 'proxied' => false, 'target' => $target,
 					'msg' => 'Cloudflare rejected the change: ' . esc_html($res->get_error_message())
 						. ' Check the API token has DNS:Edit and Zone:Read on this zone. Your CNAME was left in place.'];
@@ -369,6 +366,13 @@ class wps_ic_cname
 			$proxied = is_array($rec) && !empty($rec['proxied']);
 		}
 
+		if ($write) {
+			if ($prev !== '' && strcasecmp($prev, $cname) !== 0) {
+				update_option('wpc_cf_cname_retire', $prev, false);
+			}
+			wpc_cf_cname_persist($cname, 'cf-dns-record');
+		}
+
 		// The API read-back only proves CF stored it. Confirm a public resolver agrees before
 		// calling this linked — otherwise a pending zone reports success on an invisible record.
 		if (function_exists('dns_get_record')) {
@@ -388,6 +392,20 @@ class wps_ic_cname
 		}
 
 		wpc_cf_cname_persist($cname, 'cname-link');
+		$retire = trim((string) get_option('wpc_cf_cname_retire'));
+		if ($write && $retire !== '') {
+			$retired = true;
+			if (strcasecmp($retire, $cname) !== 0) {
+				$old = $cfsdk->findDNSRecord($cf['zone'], $retire, 'CNAME');
+				if (is_array($old) && !empty($old['id']) && isset($old['content'])
+					&& strcasecmp(rtrim((string) $old['content'], '.'), $target) === 0) {
+					$retired = !is_wp_error($cfsdk->deleteDNSRecord($cf['zone'], $old['id']));
+				}
+			}
+			if ($retired) {
+				delete_option('wpc_cf_cname_retire');
+			}
+		}
 		return ['ok' => true, 'code' => 'cf-ok', 'msg' => '', 'proxied' => $proxied, 'target' => $target];
 	}
 
@@ -442,12 +460,13 @@ class wps_ic_cname
 	}
 
 	/** Retire the CF record we manage. Only deletes a CNAME whose content is our target. */
-	private function cf_unlink_cname()
+	private function cf_unlink_cname($keep_record = false)
 	{
+		delete_option('wpc_cf_cname_retire');
 		$target = (string) apply_filters('wpc_cf_cname_target', 'cdn-mc.zapwp.net');
 		$cf = get_option(WPS_IC_CF);
 		$host = trim((string) get_option(WPS_IC_CF_CNAME));
-		if ($host === '' || !is_array($cf) || empty($cf['token']) || empty($cf['zone'])
+		if ($keep_record || $host === '' || !is_array($cf) || empty($cf['token']) || empty($cf['zone'])
 			|| !apply_filters('wpc_cname_cf_autolink', true)) {
 			delete_option(WPS_IC_CF_CNAME);
 			return;
@@ -626,7 +645,7 @@ class wps_ic_cname
 	}
 
 
-	public function remove($respond = true)
+	public function remove($respond = true, $keep_cf_record = false)
 	{
 		$cname = get_option('ic_custom_cname');
 		$zone_name = get_option('ic_cdn_zone_name');
@@ -639,7 +658,7 @@ class wps_ic_cname
 		// v7.10.500 — retire the CF record too. remove() left it live AND left
 		// WPS_IC_CF_CNAME set, which enqueues/combine_css/comms read as the emit host:
 		// the site kept emitting from a hostname the UI reported as removed.
-		$this->cf_unlink_cname();
+		$this->cf_unlink_cname($keep_cf_record);
 
 		$requests = new wps_ic_requests();
 		$requests->GET(WPS_IC_KEYSURL, ['action' => 'cdn_removecname', 'apikey' => $apikey, 'cname' => $cname, 'zone_name' => $zone_name, 'time' => time(), 'no_cache' => md5(time())]);

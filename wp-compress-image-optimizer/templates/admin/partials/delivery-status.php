@@ -224,7 +224,7 @@ ob_start();
       <h4 class="fs-500 text-dark-300 fw-500 p-inline"><?php echo esc_html__('Delivery Status', WPS_IC_TEXTDOMAIN); ?><span class="wpc-ngd-pill<?php echo esc_attr($wpc_io_pill); ?>"><?php echo esc_html($wpc_io_pill_text); ?></span></h4>
       <p class="wpc-ngd-lede">
         <span class="wpc-ngd-line"><?php echo esc_html($wpc_io_line); ?></span>
-        <?php if ($wpc_io_state === 'paused') : ?>
+        <?php if ($wpc_io_state === 'paused' && wpc_sd_writer_allowed()) : ?>
           <a class="wpc-ngd-link" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=wpc_sd_resume'), 'wpc_sd_resume')); ?>"><?php echo esc_html__('Resume Smart Delivery', WPS_IC_TEXTDOMAIN); ?></a>
         <?php elseif ($wpc_io_sd_on) : ?>
           <a class="wpc-ngd-link" href="<?php echo esc_url($wpc_io_bulk_url . '#wpc-sd-activity'); ?>"><?php echo esc_html__('See optimized images', WPS_IC_TEXTDOMAIN); ?></a>

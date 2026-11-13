@@ -83,7 +83,11 @@ if (!function_exists('wpc_origin_reach_act_on_state')) {
                 include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php';
             }
             $converged = class_exists('wps_ic_cf_rules') ? wps_ic_cf_rules::converge($cf['zone'], 'origin-reach') : ['rules' => [], 'why' => 'no-owner'];
-            wpc_log_origin_reach_event('heal-fired', $state, ['skip' => (string) ($converged['rules'][wps_ic_cf_rules::SKIP_KEY] ?? $converged['why'])]);
+            $skipOutcome = (string) ($converged['rules'][wps_ic_cf_rules::SKIP_KEY] ?? '');
+            if ($skipOutcome === '' || strpos($skipOutcome, 'failed') === 0) {
+                update_option($hs_key, ['at' => time() - DAY_IN_SECONDS + HOUR_IN_SECONDS, 'verified' => null, 'state' => $state], false);
+            }
+            wpc_log_origin_reach_event('heal-fired', $state, ['skip' => $skipOutcome !== '' ? $skipOutcome : (string) $converged['why']]);
         }
         // Token propagation + pod cache TTL is <=60s (cdn v2.89.115) — verify after 90s.
         if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')

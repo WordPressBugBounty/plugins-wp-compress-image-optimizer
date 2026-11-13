@@ -137,30 +137,31 @@ class wps_ic_admin_notice {
   }
 
   public static function render_notice_html($title, $message, $type, $tag, $info, $support) {
+    $type = in_array($type, ['error', 'warning', 'success', 'info'], true) ? $type : 'warning';
     ?>
-      <div class="notice notice-<?php echo $type; ?> wpc-ic-notice wps-ic-tag-<?php echo $tag; ?>">
+      <div class="notice notice-<?php echo esc_attr($type); ?> wpc-ic-notice wps-ic-tag-<?php echo esc_attr($tag); ?>">
           <div class="wps-ic-notice-header">
-              <img src="<?php echo WPS_IC_URI; ?>assets/images/logo/blue-icon.svg" class="wps-ic-notice-icon"/>
-              <h4><?php echo $title; ?></h4>
+              <img src="<?php echo esc_url(WPS_IC_URI . 'assets/images/logo/blue-icon.svg'); ?>" class="wps-ic-notice-icon"/>
+              <h4><?php echo esc_html($title); ?></h4>
           </div>
           <div class="wps-ic-notice-content">
-              <p><?php echo $message; ?></p>
+              <p><?php echo wp_kses_post($message); ?></p>
 
               <div style="margin-left:auto">
                 <?php
                 if (!empty($support)) {
 	                $support_url = function_exists('wpc_get_whitelabel_url') ? wpc_get_whitelabel_url('https://www.wpcompress.com/support') : 'https://www.wpcompress.com/support';
-                  echo '<a href="'.$support_url.'" target="_blank" class="button-secondary wpc-notice-link" style="margin-right:5px;">Contact Support</a>';
+                  echo '<a href="'.esc_url($support_url).'" target="_blank" class="button-secondary wpc-notice-link" style="margin-right:5px;">Contact Support</a>';
                 }
                 if (!empty($info)) {
                   echo '<a href="#" class="wps-ic-fix-notice button-secondary" style="margin-right:5px;" data-tag="' .
-                    $tag .
+                    esc_attr($tag) .
                     '" data-plugin="' .
-                    $info['plugin'] . '" data-setting="' . $info['setting'] .
+                    esc_attr($info['plugin']) . '" data-setting="' . esc_attr($info['setting']) .
                     '">Fix</a>';
                 }
                 if ($tag) {
-                  echo '<a href="#" class="wps-ic-dismiss-notice button-secondary" data-tag="' . $tag .
+                  echo '<a href="#" class="wps-ic-dismiss-notice button-secondary" data-tag="' . esc_attr($tag) .
                     '">Dismiss</a>';
                 }
                 ?>

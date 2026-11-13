@@ -127,15 +127,7 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
     $wpc_livecdn_old = (string) (get_option(WPS_IC_SETTINGS)['live-cdn'] ?? '');
 
     if (isset($options['serve'])) {
-        $cdnEnabled = '0';
-        foreach ($options['serve'] as $key => $value) {
-            if ($options['serve'][$key] == '1') {
-                $cdnEnabled = '1';
-                break;
-            }
-        }
-
-        $options['live-cdn'] = $cdnEnabled;
+        $options['live-cdn'] = WPC_Negotiated_Delivery::serve_lane_on($options) ? '1' : '0';
     }
 
     // Get Purge List
@@ -401,39 +393,11 @@ if (!empty($cf)) {
                 }
             }
 
-            // Check for errors in the result
-            if (isset($result['static']) && is_wp_error($result['static'])) {
-                $formatted_error = $cfsdk->formatError($result['static'], 'Static Assets', 'Zone - Cache Rules - Edit');
-                if ($formatted_error) {
-                    $error_messages[] = $formatted_error;
-                }
-            } else {
-                $new_cf_settings['assets'] = $new_assets;
-            }
-
-            if (isset($result['homepage']) && is_wp_error($result['homepage'])) {
-                $formatted_error = $cfsdk->formatError($result['homepage'], 'Homepage Cache', 'Zone - Cache Rules - Edit');
-                if ($formatted_error) {
-                    $error_messages[] = $formatted_error;
-                }
-            } else {
-                $new_cf_settings['edge-cache'] = $new_edge_cache;
-            }
-
-            if (isset($result['fullhtml']) && is_wp_error($result['fullhtml'])) {
-                $formatted_error = $cfsdk->formatError($result['fullhtml'], 'Full HTML Cache', 'Zone - Cache Rules - Edit');
-                if ($formatted_error) {
-                    $error_messages[] = $formatted_error;
-                }
-            } else {
-                $new_cf_settings['edge-cache'] = $new_edge_cache;
-            }
-
-            if (isset($result['tiered_cache']) && is_wp_error($result['tiered_cache'])) {
-                $formatted_error = $cfsdk->formatError($result['tiered_cache'], 'Tiered Cache', 'Zone - Zone Settings - Edit');
-                if ($formatted_error) {
-                    $error_messages[] = $formatted_error;
-                }
+            $panelSaved = wps_ic_cf_rules::apply_panel_result($result, $new_cf_settings, $new_assets, $new_edge_cache, $cfsdk);
+            $new_cf_settings = $panelSaved['settings'];
+            $cf_config_failed = $panelSaved['failed'];
+            foreach ($panelSaved['errors'] as $panelError) {
+                $error_messages[] = $panelError;
             }
 
             // Combine all errors with line breaks
@@ -457,7 +421,7 @@ if (!empty($cf)) {
             $cache::purgeAll(false, true, false, false, true);
 
 
-            if (!empty($cf['token']) && !empty($cf['zone'])) {
+            if (empty($cf_config_failed) && !empty($cf['token']) && !empty($cf['zone'])) {
                 if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) {
                     @include_once WPS_IC_DIR . '/addons/cf-sdk/cf-sdk.php';
                 }
@@ -1305,10 +1269,14 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                     $wpc_plan_link = (is_array($wpc_plan_row) && !empty($wpc_plan_row['checkout_url']))
                                                         ? (string) $wpc_plan_row['checkout_url']
                                                         : (function_exists('wpc_get_whitelabel_url') ? wpc_get_whitelabel_url('https://www.wpcompress.com/pricing') : 'https://www.wpcompress.com/pricing');
-                                                    $wpc_mode_lock_line = function ($label) use ($wpc_plan_name, $wpc_plan_link) {
+                                                    $wpc_plan_bought = class_exists('wps_ic_plan') && wps_ic_plan::bought();
+                                                    $wpc_mode_lock_line = function ($label) use ($wpc_plan_name, $wpc_plan_link, $wpc_plan_bought) {
                                                         $text = $wpc_plan_name !== ''
                                                             ? sprintf(__('%1$s is not included in your %2$s plan.', WPS_IC_TEXTDOMAIN), $label, $wpc_plan_name)
                                                             : sprintf(__('%s is not included in your plan.', WPS_IC_TEXTDOMAIN), $label);
+                                                        if ($wpc_plan_bought) {
+                                                            return '<p class="wpc-opt-mode-lock">' . esc_html($text) . '</p>';
+                                                        }
                                                         return '<p class="wpc-opt-mode-lock">' . esc_html($text) . ' <a href="' . esc_url($wpc_plan_link) . '" target="_blank" rel="noopener">' . esc_html__('See plans', WPS_IC_TEXTDOMAIN) . '</a></p>';
                                                     };
                                                     ?>
@@ -1749,7 +1717,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                             <div class="wpc-other-opt-category-label"><?php echo esc_html__('Scripts & Tracking', WPS_IC_TEXTDOMAIN); ?></div>
                                             <div class="wpc-other-opt-grid">
                                                 <?php
-                                                echo $gui::checkboxDescription_v4(__('Lazy Load Google Tag Manager', WPS_IC_TEXTDOMAIN), '', false, '0', 'gtag-lazy', false, 'right', '');
+                                                echo $gui::checkboxDescription_v4(__('Lazy Load Google Tag Manager', WPS_IC_TEXTDOMAIN), __('Turn this off when Google Tag Manager must load at once, for example during tag verification.', WPS_IC_TEXTDOMAIN), false, '0', 'gtag-lazy', false, 'right', '');
                                                 if ((defined('WPC_LAB_UI') && WPC_LAB_UI) || (function_exists('wpc_legacy_lever_active') && wpc_legacy_lever_active('disable-trigger-dom-event'))) { // active options stay visible
                                                     echo $gui::checkboxDescription_v4(__('Disable onLoad Event', WPS_IC_TEXTDOMAIN), '', false, false, 'disable-trigger-dom-event', false, 'right', false, false, '', true);
                                                 }
@@ -1931,7 +1899,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                     <div class="wpc-cf-loader-refreshing" style="display: none;">
                                                         <span><div class="circle-check active wpc-pulse-dot"></div> <?php echo esc_html__('Refreshing, this can take up to 1-2 minutes...', WPS_IC_TEXTDOMAIN); ?></span>
                                                     </div>
-                                                    <div class="wpc-cf-refresh-report" style="display: none;"></div>
                                                     <div class="wpc-input-holder-no-change wpc-cf-token-connected">
                                                         <div style="display:flex;align-items: center">
                                                             <label for="wpc-cf-token" style="flex:1;max-width:100px;padding:0;">
@@ -1963,6 +1930,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                             </div>
                                                         </div>
                                                     </div>
+                                                    <div class="wpc-cf-refresh-report" style="display: none;"></div>
                                                 <?php } ?>
                                             </div>
                                         </div>
@@ -2247,7 +2215,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                 <div class="accordion-body">
                                                     <div class="iframe-wrap">
                                                         <iframe
-                                                                src="https://help.wpcompress.com/en-us/article/cloudflare-integration-setup-wl-sgtph4/reader/compact/"
+                                                                data-wpc-src="https://help.wpcompress.com/en-us/article/cloudflare-integration-setup-wl-sgtph4/reader/compact/"
                                                                 title="<?php echo esc_attr__('Cloudflare Integration Setup Guide', WPS_IC_TEXTDOMAIN); ?>"
                                                                 loading="lazy"
                                                                 referrerpolicy="no-referrer-when-downgrade"
@@ -2262,7 +2230,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                 <div class="accordion-body">
                                                     <div class="iframe-wrap">
                                                         <iframe
-                                                                src="https://help.wpcompress.com/en-us/article/cloudflare-integration-setup-wl-sgtph4/reader/compact/"
+                                                                data-wpc-src="https://help.wpcompress.com/en-us/article/cloudflare-integration-setup-wl-sgtph4/reader/compact/"
                                                                 title="<?php echo esc_attr__('Cloudflare Integration Setup Guide', WPS_IC_TEXTDOMAIN); ?>"
                                                                 loading="lazy"
                                                                 referrerpolicy="no-referrer-when-downgrade"
@@ -2340,7 +2308,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                             <div class="wpc-perf-grid wpc-perf-grid-single">
                                                 <?php
                                                 echo $gui::checkboxDescription_v4(__('Disable Elementor Triggers', WPS_IC_TEXTDOMAIN), __('Can fix double animations, but may break menus and other Elementor elements.', WPS_IC_TEXTDOMAIN), false, false, 'disable-elementor-triggers', false, 'right', false, false, '', true);
-                                                echo $gui::checkboxDescription_v4(__('Delay Consent Banner Until Interaction', WPS_IC_TEXTDOMAIN), __('Unticked = automatic: on with Complianz, which blocks trackers server-side, so nothing can run before consent whether the banner loads at once or on the first scroll, tap or click. Tick to force it on for any consent plugin; define WPC_CONSENT_AUTO_OFF to keep the banner eager.', WPS_IC_TEXTDOMAIN), false, false, 'force-delay-consent', false, 'right', false, false, '', true); ?>
+                                                echo $gui::checkboxDescription_v4(__('Delay Consent Banner Until Interaction', WPS_IC_TEXTDOMAIN), (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_consent_auto') === 1) ? __('Unticked, the consent banner loads with the page. Tick to hold it until the first scroll, tap or click.', WPS_IC_TEXTDOMAIN) : __('Unticked = automatic: on with Complianz, which blocks trackers server-side, so nothing can run before consent whether the banner loads at once or on the first scroll, tap or click. Tick to force it on for any consent plugin; define WPC_CONSENT_AUTO_OFF to keep the banner eager.', WPS_IC_TEXTDOMAIN), false, false, 'force-delay-consent', false, 'right', false, false, '', true); ?>
                                             </div>
                                         </div>
 

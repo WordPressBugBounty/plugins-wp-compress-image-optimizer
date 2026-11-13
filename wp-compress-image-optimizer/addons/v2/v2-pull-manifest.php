@@ -129,9 +129,9 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
                 // Set a cool-off lock; honor Retry-After if sent (clamped 10-300s).
                 if ($code === 429) {
                     $retry_after = 60;
-                    $hdr = wp_remote_retrieve_header($resp, 'retry-after');
-                    if ($hdr !== '' && is_numeric($hdr)) {
-                        $retry_after = max(10, min(300, (int) $hdr));
+                    $hdr_wait = wpc_v2_retry_after_seconds(wp_remote_retrieve_header($resp, 'retry-after'), 300);
+                    if ($hdr_wait > 0) {
+                        $retry_after = max(10, $hdr_wait);
                     }
                     // Extending the drain-running transient's TTL pauses all
                     // drain dispatches (wpc_v2_pull_drain_fire checks it).

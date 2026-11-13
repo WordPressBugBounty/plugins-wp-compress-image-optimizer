@@ -20,22 +20,17 @@ class wps_ic_upgrader extends wps_ic
                 $wpc_tries_key = 'wpc_legacy_upgrade_tries_' . md5((string) parent::$version);
                 $wpc_tries = (int) get_option($wpc_tries_key, 0);
                 if ($wpc_tries >= 3) {
-                    // v7.10.717 — giving up on the work must not leave the edge serving HTML
-                    // rendered by the old version until TTL: the edge purge is the one piece
-                    // that still matters, is fully try-caught, and passes the admission gate
-                    // via the same version-change exemption the work lane uses.
-                    foreach (['wpc_purge_allow_foreign_ajax', 'wpc_purge_allow_heartbeat', 'wpc_purge_allow_low_value'] as $gate_filter) {
-                        add_filter($gate_filter, '__return_true');
-                    }
-                    try {
+                    // Giving up on the work must not leave the edge serving HTML rendered by the
+                    // old version until its TTL: the edge purge still runs, first-party like
+                    // the work itself.
+                    $edge_purge = function () {
                         if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'cfPurgeAllHtml')) {
                             wps_ic_cache::cfPurgeAllHtml(true, true);
                         }
+                    };
+                    try {
+                        function_exists('wpc_purge_first_party') ? wpc_purge_first_party($edge_purge) : $edge_purge();
                     } catch (\Throwable $e) {
-                    } finally {
-                        foreach (['wpc_purge_allow_foreign_ajax', 'wpc_purge_allow_heartbeat', 'wpc_purge_allow_low_value'] as $gate_filter) {
-                            remove_filter($gate_filter, '__return_true');
-                        }
                     }
                     $this->refresh_after_update();
                     update_option('wpc_version', parent::$version);
@@ -88,24 +83,15 @@ class wps_ic_upgrader extends wps_ic
 
     public function run_upgrade_work()
     {
-        // v7.10.717 — the admission gate refuses purges whose deciding request is foreign
-        // (heartbeat, third-party ajax, low-value). Correct everywhere EXCEPT here: a version
-        // change invalidated every cached page as a first-party fact, and the request that
-        // happens to carry the deferred work is just the messenger. Receipted on the .716
-        // install: the delta tripped on a pys ajax request, the gate refused cfPurgeAllHtml,
-        // and the edge served stale mints until a manual purge. Exemption is scoped to this
-        // lane only — the lane fires once per real upgrade behind the lock and tries cap.
-        $allow_callback = '__return_true';
-        foreach (['wpc_purge_allow_foreign_ajax', 'wpc_purge_allow_heartbeat', 'wpc_purge_allow_low_value'] as $gate_filter) {
-            add_filter($gate_filter, $allow_callback);
-        }
-        try {
+        // A version change invalidates every cached page as our own fact; the request that
+        // carries the deferred work is only the messenger, so the work runs first-party
+        // (wpc_purge_first_party). Seen on the .716 install: the work tripped on a
+        // PixelYourSite ajax request, the request gate refused cfPurgeAllHtml, and the edge
+        // served pages from the old version until a manual purge.
+        $work = function () {
             $this->run_upgrade_work_inner();
-        } finally {
-            foreach (['wpc_purge_allow_foreign_ajax', 'wpc_purge_allow_heartbeat', 'wpc_purge_allow_low_value'] as $gate_filter) {
-                remove_filter($gate_filter, $allow_callback);
-            }
-        }
+        };
+        function_exists('wpc_purge_first_party') ? wpc_purge_first_party($work) : $work();
     }
 
     public function refresh_after_update()

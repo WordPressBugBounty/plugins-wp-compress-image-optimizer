@@ -62,7 +62,7 @@ if (!function_exists('wpc_fs_update')) {
      * null to leave the file untouched. Returns [ok(bool), result(mixed)] where result is
      * $cb's second return value; ok is false when the lock or the write could not be had.
      */
-    function wpc_fs_update($path, $cb, $nonblock = false, &$wouldBlock = null)
+    function wpc_fs_update($path, $cb, $nonblock = false, &$wouldBlock = null, $lockFallback = false)
     {
         $wouldBlock = false;
         $path = (string) $path;
@@ -76,6 +76,12 @@ if (!function_exists('wpc_fs_update')) {
         if (!@flock($fh, $nonblock ? (LOCK_EX | LOCK_NB) : LOCK_EX, $blocked)) {
             $wouldBlock = !empty($blocked);
             @fclose($fh);
+            if (!$wouldBlock && $lockFallback) {
+                $out = $cb((string) @file_get_contents($path));
+                $new = is_array($out) ? (isset($out[0]) ? $out[0] : null) : $out;
+                $res = is_array($out) && array_key_exists(1, $out) ? $out[1] : null;
+                return [$new === null || wpc_fs_put($path, (string) $new) !== false, $res];
+            }
             return [false, null];
         }
         $cur = (string) @stream_get_contents($fh);
@@ -677,7 +683,7 @@ if (!function_exists('wpc_copy_family')) {
     /** The flag files and the marker directory a purge of the cache root keeps. */
     function wpc_flag_entries()
     {
-        $entries = ['wpc-flags', 'wpc-cache-p1.txt'];
+        $entries = ['wpc-flags', 'wpc-cache-p1.txt', 'wpc-views-on-cache-hit.txt'];
         foreach (wpc_off_flag_names() as $name) {
             $entries[] = 'wpc-' . str_replace('_', '-', $name) . '.txt';
         }
@@ -696,6 +702,78 @@ if (!function_exists('wpc_copy_family')) {
         $on = function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('cache_p1') === 1;
         wpc_cache_p1_sync($on);
         return $on;
+    }
+
+    /** The flag file the drop-in reads for the human views it counts on a page-cache hit (cohort views_on_cache_hit). */
+    function wpc_views_on_cache_hit_flag()
+    {
+        if (defined('WPC_VIEWS_ON_CACHE_HIT_KILL') && WPC_VIEWS_ON_CACHE_HIT_KILL) {
+            return false;
+        }
+        return defined('WPS_IC_CACHE') && wpc_flag_fresh(rtrim(WPS_IC_CACHE, '/') . '/wpc-views-on-cache-hit.txt');
+    }
+
+    /** Makes the flag file say what the policies say (wpc_flag_sync). */
+    function wpc_views_on_cache_hit_sync($on)
+    {
+        return wpc_flag_sync('wpc-views-on-cache-hit.txt', $on);
+    }
+
+    /** Whether the drop-in's view count is on for this site: the cohort as last received, the kill constant and the filter wpc_views_on_cache_hit not against it. The flag file follows it. */
+    function wpc_views_on_cache_hit_on()
+    {
+        $cohort = function_exists('wpc_policy_cohort') ? (int) wpc_policy_cohort('views_on_cache_hit') === 1
+            : (function_exists('wpc_policy_cohort_stored') && wpc_policy_cohort_stored('views_on_cache_hit'));
+        $on = $cohort
+            && !(defined('WPC_VIEWS_ON_CACHE_HIT_KILL') && WPC_VIEWS_ON_CACHE_HIT_KILL)
+            && (!function_exists('apply_filters') || apply_filters('wpc_views_on_cache_hit', true) !== false);
+        wpc_views_on_cache_hit_sync($on);
+        return $on;
+    }
+
+    /** The page's human-view stamps: one file per page under the critical folder's .kicklocks (where the kick locks live and the retention sweep reaps them), '' when none can be named. */
+    function wpc_hit_view_file($urlKey)
+    {
+        $urlKey = ltrim((string) $urlKey, '/');
+        if ($urlKey === '' || $urlKey !== basename($urlKey) || $urlKey === '.' || $urlKey === '..') {
+            return '';
+        }
+        $root = defined('WPS_IC_CRITICAL') ? WPS_IC_CRITICAL : (defined('WP_CONTENT_DIR') ? WP_CONTENT_DIR . '/cache/critical/' : '');
+        return $root === '' ? '' : rtrim($root, '/') . '/.kicklocks/v_' . md5($urlKey) . '.txt';
+    }
+
+    /**
+     * Human page-cache views of a page in the last 24 hours, as the drop-in counts them: four bytes
+     * (a time) appended per view, at most eight, the first one opening the window and never
+     * re-extended. $record adds this view; the answer is the count. No database, no lock to wait on.
+     */
+    function wpc_hit_view_count($urlKey, $record = false)
+    {
+        $file = wpc_hit_view_file($urlKey);
+        if ($file === '') {
+            return 0;
+        }
+        $now = time();
+        clearstatcache(true, $file);
+        $size = (int) @filesize($file);
+        if ($size >= 4) {
+            $first = @file_get_contents($file, false, null, 0, 4);
+            $opened = is_string($first) && strlen($first) === 4 ? (int) current(unpack('N', $first)) : 0;
+            if ($opened <= 0 || ($now - $opened) > 86400) {
+                @unlink($file);
+                $size = 0;
+            }
+        }
+        if ($record && $size < 32) {
+            $dir = dirname($file);
+            if (!@is_dir($dir)) {
+                @mkdir($dir, 0777, true);
+            }
+            if (@file_put_contents($file, pack('N', $now), FILE_APPEND | LOCK_EX) !== false) {
+                $size += 4;
+            }
+        }
+        return (int) ($size / 4);
     }
 
     /**
@@ -1405,16 +1483,16 @@ if (!function_exists('wpc_loopback_send')) {
      * a subdirectory install: the drop-in's cron heartbeat asked https://noktaltema.com/wp-cron.php
      * for the install at /tibet/teknikservis/ (found by reading, 2026-09-24).
      *
-     * Rule: a local rung (127.0.0.1, localhost) that answers with a redirect or a 4xx is not the
-     * site, it is the web server's default host for that address, so the request goes on to the
-     * next rung and the receipt names the answer. Observed on noktaltema.com/tibet/teknikservis
+     * Rule: a local rung (127.0.0.1, localhost) that answers with anything but a 2xx (a redirect,
+     * a 4xx, a 5xx, no status line) is not evidence about the site, it is the web server's default
+     * host or an unavailable backend for that address, so the request goes on to the next rung,
+     * the site's own host name answers last and decides, and the receipt names each answer. Observed on noktaltema.com/tibet/teknikservis
      * (cPanel, the site's vhost bound to its public IP), 2026-09-24 08:07 to 09:07 UTC: every
      * stale re-warm connected to 127.0.0.1, sent the right path with the right Host and SNI, got
      * `HTTP/1.1 404 Not Found` from the default vhost and was counted as fired, so the
      * soft-purged homepage was never re-stored by its re-warm (five receipts, `rung:127.0.0.1`,
      * `tries:""`), while the kick and the fixture exporter, which go through wp_remote_get() and
-     * so through DNS to the public address, reached the site. A 5xx is the site itself failing
-     * and is not retried on another address (it would only run the failing render twice).
+     * so through DNS to the public address, reached the site.
      */
 
     /** True for a GET request: the only kind a stored copy's re-warm or hit kick answers for. */
@@ -1550,25 +1628,64 @@ if (!function_exists('wpc_loopback_send')) {
         return $request . "Connection: close\r\n\r\n";
     }
 
+    /** Opens one connection to this site for wpc_loopback_send: the one place its socket is made, so a suite can script the network. */
+    if (!function_exists('wpc_loopback_open')) {
+        function wpc_loopback_open($remote, &$errorNumber, &$errorText, $timeout, $context)
+        {
+            return @stream_socket_client($remote, $errorNumber, $errorText, $timeout, STREAM_CLIENT_CONNECT, $context);
+        }
+    }
+
+    /** The body of a chunked response and whether its last chunk arrived: ['body' => string, 'done' => bool]. */
+    function wpc_loopback_unchunk($raw)
+    {
+        $body = '';
+        $at = 0;
+        $length = strlen($raw);
+        while ($at < $length) {
+            $lineEnd = strpos($raw, "\r\n", $at);
+            if ($lineEnd === false) {
+                break;
+            }
+            $size = hexdec(trim((string) strtok(substr($raw, $at, $lineEnd - $at), ';')));
+            if ($size === 0) {
+                return ['body' => $body, 'done' => true];
+            }
+            $body .= substr($raw, $lineEnd + 2, $size);
+            $at = $lineEnd + 2 + $size + 2;
+        }
+        return ['body' => $body, 'done' => false];
+    }
+
     /**
      * Send one request to this site after the response is out, and forget it: the visitor has
      * the page before any socket opens. Connects to 127.0.0.1, then localhost, then the site's
      * own host name; with the response released it reads the status line (so the receiver has
      * the request before the socket closes) and goes on to the next rung when a local address
-     * answers with a redirect or a 4xx (see the rule above); otherwise it writes and closes at
-     * once. Returns what a receipt carries: {rung, fin, status, tries}; `tries` lists every rung
-     * passed over, `127.0.0.1(111)` for a refused connect, `127.0.0.1(http404)` for an answer
-     * that was not the site.
+     * answers with anything but a 2xx (see the rule above); otherwise it writes and closes at
+     * once. Only the site's own host name is final whatever it answers. Returns what a receipt
+     * carries: {rung, fin, status, tries}; `tries` lists every rung passed over, `127.0.0.1(111)`
+     * for a refused connect, `127.0.0.1(http502)` for an answer that was not the site.
+     *
+     * With $read > 0 it waits for the answer instead (at most 20 s, the first $read bytes) and
+     * adds {code, head, body, complete}: the answer's status, its header block, its body (chunks
+     * joined) and whether the connection closed after all of it. A local rung that answers
+     * nothing HTTP is passed over like one that answers a 4xx or a 5xx. With $confirm true and
+     * nothing released it reads the status line as a released send does, for a caller with no
+     * visitor to keep waiting, and passes over a local rung that answers no status.
+     * The attempt on the site's own host carries wpc_own_edge_request_args()'s headers over a
+     * verified certificate; the local addresses never do.
      */
-    function wpc_loopback_send(array $target, array $headers)
+    function wpc_loopback_send(array $target, array $headers, $read = 0, $release = true, $confirm = false)
     {
+        $read = max(0, (int) $read);
         $released = false;
-        if (function_exists('wpc_finish_request')) {
+        if ($release && function_exists('wpc_finish_request')) {
             $released = (bool) wpc_finish_request();
-        } elseif (function_exists('fastcgi_finish_request')) {
+        } elseif ($release && function_exists('fastcgi_finish_request')) {
             @fastcgi_finish_request();
             $released = true;
-        } else {
+        } elseif ($release) {
             while (ob_get_level() > 0) {
                 @ob_end_flush();
             }
@@ -1589,31 +1706,185 @@ if (!function_exists('wpc_loopback_send')) {
             'peer_name' => $hostName, 'SNI_enabled' => true,
             'verify_peer' => false, 'verify_peer_name' => false, 'allow_self_signed' => true,
         ]]) : stream_context_create();
+        $publicRequest = $request;
+        $publicContext = $context;
+        if ($https && function_exists('wpc_own_edge_request_args')) {
+            $own = wpc_own_edge_request_args('https://' . $target['host'] . $target['path'], ['headers' => $headers]);
+            if (isset($own['headers']['x-origin-auth'])) {
+                $publicRequest = wpc_loopback_request($target, $own['headers']);
+                $publicContext = stream_context_create(['ssl' => ['peer_name' => $hostName, 'SNI_enabled' => true, 'verify_peer' => true, 'verify_peer_name' => true]]);
+            }
+        }
         $tries = [];
+        $answer = ['code' => 0, 'head' => '', 'body' => '', 'complete' => 0];
         foreach (['127.0.0.1', 'localhost', $hostName] as $rung) {
             $errorNumber = 0;
             $errorText = '';
-            $socket = @stream_socket_client(($https ? 'tls://' : 'tcp://') . $rung . ':' . $port, $errorNumber, $errorText, $released ? 1.0 : 0.3, STREAM_CLIENT_CONNECT, $context);
+            $isPublic = $rung === $hostName;
+            $socket = wpc_loopback_open(($https ? 'tls://' : 'tcp://') . $rung . ':' . $port, $errorNumber, $errorText, ($released || $read || $confirm) ? 1.0 : 0.3, $isPublic ? $publicContext : $context);
             if (!$socket) {
                 $tries[] = $rung . '(' . (int) $errorNumber . ')';
                 continue;
             }
             @stream_set_timeout($socket, 0, 200000);
-            @fwrite($socket, $request);
+            @fwrite($socket, $isPublic ? $publicRequest : $request);
             $status = '';
-            if ($released) {
+            if ($read > 0) {
+                $answer = ['code' => 0, 'head' => '', 'body' => '', 'complete' => 0];
+                $raw = '';
+                $eof = false;
+                $deadline = microtime(true) + 20;
+                @stream_set_timeout($socket, 5, 0);
+                while (strlen($raw) < $read && microtime(true) < $deadline) {
+                    $piece = @fread($socket, 65536);
+                    if ($piece === false || $piece === '') {
+                        $eof = @feof($socket);
+                        break;
+                    }
+                    $raw .= $piece;
+                }
+                $split = strpos($raw, "\r\n\r\n");
+                if ($split !== false) {
+                    $answer['head'] = substr($raw, 0, $split);
+                    $answer['body'] = substr($raw, $split + 4);
+                    $status = (string) strtok($answer['head'], "\r\n");
+                    $closed = $eof && strlen($raw) < $read;
+                    if (preg_match('/^Transfer-Encoding:[^\r\n]*chunked/im', $answer['head'])) {
+                        $chunks = wpc_loopback_unchunk($answer['body']);
+                        $answer['body'] = $chunks['body'];
+                        $closed = $closed && $chunks['done'];
+                    } elseif (preg_match('/^Content-Length:\s*(\d+)/im', $answer['head'], $lengthMatch)) {
+                        $closed = $closed && strlen($answer['body']) >= (int) $lengthMatch[1];
+                    }
+                    $answer['complete'] = $closed ? 1 : 0;
+                }
+            } elseif ($released || $confirm) {
                 @stream_set_timeout($socket, 3, 0);
                 $status = trim((string) @fgets($socket));
             }
             @fclose($socket);
             $code = preg_match('#^HTTP/\S+\s+(\d{3})#', $status, $codeMatch) ? (int) $codeMatch[1] : 0;
-            if ($rung !== $hostName && $code >= 300 && $code < 500) {
-                $tries[] = $rung . '(http' . $code . ')';
+            $answer['code'] = $code;
+            if ($rung !== $hostName && ($code === 0 ? ($read > 0 || $confirm) : ($code < 200 || $code >= 300))) {
+                $tries[] = $rung . '(' . ($code === 0 ? 'nohttp' : 'http' . $code) . ')';
                 continue;
             }
-            return ['rung' => $rung, 'fin' => $released ? 1 : 0, 'status' => substr($status, 0, 40), 'tries' => implode(',', $tries)];
+            return ['rung' => $rung, 'fin' => $released ? 1 : 0, 'status' => substr($status, 0, 40), 'tries' => implode(',', $tries)] + ($read > 0 ? $answer : []);
         }
-        return ['rung' => '', 'fin' => $released ? 1 : 0, 'status' => '', 'tries' => implode(',', $tries)];
+        return ['rung' => '', 'fin' => $released ? 1 : 0, 'status' => '', 'tries' => implode(',', $tries)] + ($read > 0 ? ['code' => 0, 'head' => '', 'body' => '', 'complete' => 0] : []);
+    }
+}
+
+if (!function_exists('wpc_own_edge_request_args')) {
+    /** $args for a request that must be answered the way a visitor is answered: carries the service token the zone's skip rule exempts, only to this site's own host over verified TLS. */
+    function wpc_own_edge_request_args($url, array $args = [])
+    {
+        if (!function_exists('get_option') || !function_exists('home_url')) {
+            return $args;
+        }
+        $token = trim((string) get_option('wpc_cf_bypass_tok2114', ''));
+        if ($token === '' || preg_match('/[^\x21-\x7e]/', $token)) {
+            return $args;
+        }
+        $parts = parse_url((string) $url);
+        $home = parse_url((string) home_url('/'));
+        if (!is_array($parts) || !is_array($home) || empty($parts['host']) || empty($home['host'])) {
+            return $args;
+        }
+        if (!isset($parts['scheme']) || strtolower($parts['scheme']) !== 'https' || isset($parts['user']) || isset($parts['pass'])) {
+            return $args;
+        }
+        if (isset($parts['port']) && (int) $parts['port'] !== 443) {
+            return $args;
+        }
+        $bare = function ($host) {
+            $host = strtolower((string) $host);
+            return strpos($host, 'www.') === 0 ? substr($host, 4) : $host;
+        };
+        if ($bare($parts['host']) !== $bare($home['host'])) {
+            return $args;
+        }
+        $headers = [];
+        foreach (isset($args['headers']) && is_array($args['headers']) ? $args['headers'] : [] as $name => $value) {
+            if (strtolower((string) $name) !== 'x-origin-auth') {
+                $headers[$name] = $value;
+            }
+        }
+        $headers['x-origin-auth'] = $token;
+        $args['headers'] = $headers;
+        $args['sslverify'] = true;
+        $args['redirection'] = 0;
+        return $args;
+    }
+}
+
+if (!function_exists('wpc_response_is_challenge')) {
+    /** True when a wp_remote_get() answer is the zone's security check and not the site: cf-mitigated, or a refusal page carrying a challenge marker. */
+    function wpc_response_is_challenge($response)
+    {
+        if (!is_array($response) || !isset($response['response']['code'])) {
+            return false;
+        }
+        $headers = isset($response['headers']) ? $response['headers'] : [];
+        if ((is_array($headers) || $headers instanceof ArrayAccess) && isset($headers['cf-mitigated']) && (string) $headers['cf-mitigated'] !== '') {
+            return true;
+        }
+        $code = (int) $response['response']['code'];
+        if ($code >= 200 && $code < 300) {
+            return false;
+        }
+        $body = isset($response['body']) ? (string) $response['body'] : '';
+        foreach (['Just a moment', 'cf-chl', 'Attention Required', 'Checking your browser'] as $marker) {
+            if (stripos($body, $marker) !== false) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+if (!function_exists('wpc_own_html_get')) {
+    /** GET of this site's own page for a caller that wants the site's HTML and not the visitor's view: straight to the origin with the site's Host and SNI, shaped like wp_remote_get(); the edge only when the origin cannot be reached. */
+    function wpc_own_html_get($url, array $args = [])
+    {
+        $edgeArgs = wpc_own_edge_request_args($url, $args);
+        $target = function_exists('wpc_loopback_target') && function_exists('wpc_loopback_send') ? wpc_loopback_target($url) : [];
+        if ($target) {
+            $headers = [];
+            foreach (isset($args['headers']) && is_array($args['headers']) ? $args['headers'] : [] as $name => $value) {
+                $headers[$name] = $value;
+            }
+            if (isset($args['user-agent']) && (string) $args['user-agent'] !== '') {
+                $headers['User-Agent'] = (string) $args['user-agent'];
+            }
+            $names = array_change_key_case($headers, CASE_LOWER);
+            if (!isset($names['accept-encoding'])) {
+                $headers['Accept-Encoding'] = 'identity';
+            }
+            $sent = wpc_loopback_send($target, $headers, 4194304, false);
+            $code = isset($sent['code']) ? (int) $sent['code'] : 0;
+            if ($code >= 200 && ($code < 300 || $code >= 400)) {
+                $answerHeaders = [];
+                foreach (preg_split('/\r\n/', (string) $sent['head']) as $line) {
+                    $at = strpos($line, ':');
+                    if ($at > 0) {
+                        $name = strtolower(trim(substr($line, 0, $at)));
+                        $value = trim(substr($line, $at + 1));
+                        $answerHeaders[$name] = isset($answerHeaders[$name]) ? $answerHeaders[$name] . ', ' . $value : $value;
+                    }
+                }
+                $body = (string) $sent['body'];
+                if (isset($answerHeaders['content-encoding']) && stripos($answerHeaders['content-encoding'], 'gzip') !== false && function_exists('gzdecode')) {
+                    $plain = @gzdecode($body);
+                    $body = is_string($plain) ? $plain : $body;
+                }
+                $direct = ['headers' => $answerHeaders, 'body' => $body, 'response' => ['code' => $code, 'message' => ''], 'cookies' => [], 'filename' => null, 'http_response' => null, 'wpc_direct' => 1];
+                if (!isset($edgeArgs['headers']['x-origin-auth']) || !wpc_response_is_challenge($direct)) {
+                    return $direct;
+                }
+            }
+        }
+        return wp_remote_get($url, $edgeArgs);
     }
 }
 
@@ -1755,6 +2026,33 @@ if (!function_exists('wpc_warm_request')) {
         }
         wpc_warm_unsigned_note($kind, $why);
         return false;
+    }
+}
+
+if (!function_exists('wpc_ua_is_robot')) {
+    /**
+     * Whether a user agent is a robot: empty, or a crawler, command-line client or headless browser. Read
+     * from the request, never stored. The one list wpc_visitor_kind() and the Delay JS report handler read.
+     */
+    function wpc_ua_is_robot($ua = null)
+    {
+        $ua = $ua === null ? (isset($_SERVER['HTTP_USER_AGENT']) ? (string) $_SERVER['HTTP_USER_AGENT'] : '') : (string) $ua;
+        return $ua === '' || preg_match('/bot|crawl|spider|slurp|facebookexternalhit|headless|curl\/|python-|wget|go-http|java\/|httpclient|libwww|semrush|ahrefs|mj12|bingpreview|wp-compress/i', $ua) === 1;
+    }
+}
+if (!function_exists('wpc_request_is_human')) {
+    /** Whether this request reads as a person's: not a warm fetch, cron, WP-CLI or robot, and carrying a cookie or an Accept-Language. The one reader, from the drop-in too. */
+    function wpc_request_is_human()
+    {
+        if (wpc_warm_request()
+            || (function_exists('wp_doing_cron') && wp_doing_cron())
+            || (defined('WP_CLI') && WP_CLI)) {
+            return false;
+        }
+        if (wpc_ua_is_robot()) {
+            return false;
+        }
+        return !(empty($_COOKIE) && empty($_SERVER['HTTP_ACCEPT_LANGUAGE']));
     }
 }
 
@@ -2185,18 +2483,8 @@ if (!function_exists('wpc_serve_stale_copy')) {
             wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s', time() - 60) . ' GMT');
             wpc_send_header('X-WPC-Cache: stale-rewarm');
             $dir = rtrim((string) $dir, '/') . '/';
-            $rewarmCounterFile = $dir . $prefix . 'wpc-rewarm43.txt';
-            $staleSince = (int) @file_get_contents(rtrim(WPS_IC_CACHE, '/') . '/wpc-stale43.txt');
-            foreach (['stale.html_gzip', 'stale.html'] as $staleCopyName) {
-                $staleCopyTime = (int) @filemtime($dir . $prefix . $staleCopyName);
-                if ($staleCopyTime > $staleSince) {
-                    $staleSince = $staleCopyTime;
-                }
-            }
-            if (@is_file($rewarmCounterFile) && (int) @filemtime($rewarmCounterFile) >= $staleSince) {
-                if (time() - (int) @filemtime($rewarmCounterFile) < 120) {
-                    return false;
-                }
+            if (!wpc_stale_rewarm_due($dir, $prefix)) {
+                return false;
             }
             $target = wpc_loopback_target(wpc_loopback_page_url());
             if ($target === []) {
@@ -2204,19 +2492,7 @@ if (!function_exists('wpc_serve_stale_copy')) {
             }
             $counted = !wpc_rewarm_single_flight();
             if ($counted) {
-                if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
-                    return false;
-                }
-                $claim = wpc_fs_update($rewarmCounterFile, function ($current) use ($rewarmCounterFile, $staleSince) {
-                    clearstatcache(true, $rewarmCounterFile);
-                    $mtime = (int) @filemtime($rewarmCounterFile);
-                    $live = $current !== '' && $mtime >= $staleSince;
-                    if ($live && time() - $mtime < 120) {
-                        return [null, false];
-                    }
-                    return [(string) (($live ? (int) $current : 0) + 1), true];
-                }, true, $wouldBlock);
-                if ($wouldBlock || ($claim[0] && $claim[1] !== true)) {
+                if (wpc_stale_rewarm_pressure() || !wpc_stale_rewarm_claim($dir, $prefix)) {
                     return false;
                 }
             }
@@ -2241,27 +2517,23 @@ if (!function_exists('wpc_serve_stale_copy')) {
         try {
             $token = '';
             try {
-                if (!$counted && function_exists('wpc_under_pressure') && wpc_under_pressure()) { return false; }
+                if (!$counted && wpc_stale_rewarm_pressure()) { return false; }
                 if (!$counted && wpc_rewarm_single_flight() && defined('WPS_IC_CACHE')) {
                     $token = bin2hex(random_bytes(16));
                     $claim = wpc_fs_update(rtrim(WPS_IC_CACHE, '/') . '/wpc-stale-rewarm.claim', function ($current) use ($token) {
                         $now = time();
                         return (int) $current > $now ? [null, false] : [($now + 60) . ' ' . $token, true];
-                    }, true, $wouldBlock);
-                    if ($wouldBlock || ($claim[0] && $claim[1] === false)) { return false; }
-                    if (!$claim[0]) { $token = ''; }
+                    }, true, $wouldBlock, true);
+                    if (!$claim[0] || $claim[1] !== true) { return false; }
                 }
             } catch (\Throwable $e) {
-                $token = '';
+                return false;
             }
             if ($dir !== '' && !$counted) {
-                $counter = rtrim($dir, '/') . '/' . $prefix . 'wpc-rewarm43.txt';
-                $since = defined('WPS_IC_CACHE') ? (int) @file_get_contents(rtrim(WPS_IC_CACHE, '/') . '/wpc-stale43.txt') : 0;
-                foreach (['stale.html_gzip', 'stale.html'] as $copy) {
-                    $since = max($since, (int) @filemtime(rtrim($dir, '/') . '/' . $prefix . $copy));
+                if (!wpc_stale_rewarm_claim($dir, $prefix)) {
+                    if ($token !== '') { wpc_stale_rewarm_release($token); }
+                    return false;
                 }
-                $count = @is_file($counter) && (int) @filemtime($counter) >= $since ? (int) @file_get_contents($counter) : 0;
-                wpc_fs_put($counter, (string) ($count + 1));
             }
             $warm = wpc_warm_header_for_target($target);
             $headers = ['User-Agent' => $userAgent, 'Accept' => $accept, 'X-WPC-Cache-Warm' => $warm];
@@ -2299,7 +2571,8 @@ if (!function_exists('wpc_hit_kick_reason')) {
      * and soft-purged the HTML; every page was re-warmed and served as a hit from then on, and
      * the only page that regenerated was /secret-deal/, which a visitor happened to render.
      *
-     * A crit-less page is not asked for here: its local-only copy carries the arm sentinel, whose
+     * A crit-less page is not asked for here (unless cohort views_on_cache_hit is on and the drop-in has
+     * counted two human views of it in 24 h, reason 'views'): its local-only copy carries the arm sentinel, whose
      * beacon asks from every visitor's browser (3 s after load or on the first interaction), and
      * the rig replay of that beacon on a stranded page landed its crit in 20 s. Only a client that
      * runs no script (curl, most bots) never asks for it, by design (DEVELOPING.md section 4).
@@ -2332,18 +2605,21 @@ if (!function_exists('wpc_hit_kick_reason')) {
             if (function_exists('wpc_lever_test_active') && wpc_lever_test_active()) {
                 return;
             }
+            $inWordPress = function_exists('wpc_repull_kick_now');
+            if (!$inWordPress && wpc_views_on_cache_hit_flag() && wpc_request_is_human()) {
+                wpc_hit_view_count($urlKey, true);
+            }
             $reason = wpc_hit_kick_reason($urlKey);
             if ($reason === '') {
                 return;
             }
-            $inWordPress = function_exists('wpc_repull_kick_now');
             if (!wpc_hit_kick_claim($urlKey, $reason, $inWordPress ? 'reader' : 'dropin')) {
                 return;
             }
             if ($inWordPress) {
-                wpc_repull_kick_now($urlKey, false, 'hit');
+                wpc_repull_kick_now($urlKey, false, $reason === 'pointer' ? 'pointer' : 'hit');
             } else {
-                wpc_hit_kick_after_response($urlKey);
+                wpc_hit_kick_after_response($urlKey, $reason === 'pointer' ? 'pointer' : 'hit');
             }
         } catch (\Throwable $e) {
         }
@@ -2367,7 +2643,16 @@ if (!function_exists('wpc_hit_kick_reason')) {
     function wpc_hit_kick_reason($urlKey)
     {
         $critDir = wpc_hit_kick_crit_dir($urlKey);
-        return ($critDir !== '' && @is_file($critDir . 'stale.txt')) ? 'stale' : '';
+        if ($critDir === '') {
+            return '';
+        }
+        if (@is_file($critDir . 'stale.txt')) {
+            return 'stale';
+        }
+        if (@is_file($critDir . 'land_uuid.txt')) {
+            return (time() - (int) @filemtime($critDir . 'pointer_checked.txt')) >= 3600 ? 'pointer' : '';
+        }
+        return @filesize($critDir . 'critical_desktop.css') <= 5 && wpc_views_on_cache_hit_flag() && wpc_hit_view_count($urlKey) >= 2 ? 'views' : '';
     }
 
     /**
@@ -2400,10 +2685,10 @@ if (!function_exists('wpc_hit_kick_reason')) {
      * folder (wpc_loopback_install_url(), so a subdirectory install keeps its prefix), or nothing
      * when that URL is not one a request line may carry.
      */
-    function wpc_hit_kick_after_response($urlKey)
+    function wpc_hit_kick_after_response($urlKey, $source = 'hit')
     {
         $target = wpc_loopback_target(wpc_loopback_install_url('wp-admin/admin-ajax.php')
-            . '?action=wpc_repull_kick&k=' . rawurlencode((string) $urlKey) . '&src=hit');
+            . '?action=wpc_repull_kick&k=' . rawurlencode((string) $urlKey) . '&src=' . ($source === 'pointer' ? 'pointer' : 'hit'));
         if ($target === []) {
             return;
         }
@@ -2490,7 +2775,7 @@ if (!function_exists('wpc_stale_rewarm_release')) {
         $result = wpc_fs_update(rtrim(WPS_IC_CACHE, '/') . '/wpc-stale-rewarm.claim', function ($current) use ($token) {
             $parts = explode(' ', trim($current), 2);
             return isset($parts[1]) && hash_equals($parts[1], $token) ? ['', true] : [null, false];
-        }, true);
+        }, true, $wouldBlock, true);
         return $result[0] && $result[1] === true;
     }
 
@@ -2509,19 +2794,50 @@ if (!function_exists('wpc_stale_rewarm_release')) {
 }
 
 
-if (!function_exists('wpc_fs_online_cores')) {
-    function wpc_fs_online_cores()
+if (!function_exists('wpc_cpu_capacity')) {
+    function wpc_cpu_capacity()
     {
-        $count = 0;
-        $online = @is_readable('/sys/devices/system/cpu/online') ? trim((string) @file_get_contents('/sys/devices/system/cpu/online')) : '';
-        foreach ($online === '' ? [] : explode(',', $online) as $range) {
-            if (preg_match('/^(\d+)(?:-(\d+))?$/', trim($range), $m)) {
-                $count += isset($m[2]) ? max(0, (int) $m[2] - (int) $m[1]) + 1 : 1;
+        static $capacity = null;
+        if ($capacity === null) {
+            $visible = 0;
+            $online = @is_readable('/sys/devices/system/cpu/online') ? trim((string) @file_get_contents('/sys/devices/system/cpu/online')) : '';
+            foreach ($online === '' ? [] : explode(',', $online) as $range) {
+                if (preg_match('/^(\d+)(?:-(\d+))?$/', trim($range), $m)) {
+                    $visible += isset($m[2]) ? max(0, (int) $m[2] - (int) $m[1]) + 1 : 1;
+                }
             }
+            $quota = wpc_cgroup_cores();
+            $capacity = [
+                'visible' => $visible > 0 ? $visible : ($quota > 0 ? $quota : 2),
+                'effective' => $visible > 0 ? ($quota > 0 ? min($visible, $quota) : $visible) : ($quota > 0 ? $quota : 2),
+                'known' => $visible > 0 || $quota > 0,
+            ];
         }
-        $quota = wpc_cgroup_cores();
-        if ($count === 0) { return $quota > 0 ? $quota : 2; }
-        return $quota > 0 ? min($count, $quota) : $count;
+        return $capacity;
+    }
+}
+
+if (!function_exists('wpc_box_cores')) {
+    function wpc_box_cores()
+    {
+        return wpc_cpu_capacity()['effective'];
+    }
+}
+
+if (!function_exists('wpc_load_average')) {
+    function wpc_load_average()
+    {
+        return function_exists('sys_getloadavg') ? @sys_getloadavg() : false;
+    }
+}
+
+if (!function_exists('wpc_stale_rewarm_pressure')) {
+    function wpc_stale_rewarm_pressure()
+    {
+        if (function_exists('wpc_under_pressure')) { return wpc_under_pressure(); }
+        $capacity = wpc_cpu_capacity();
+        $load = wpc_load_average();
+        return $capacity['known'] && is_array($load) && isset($load[0]) && (float) $load[0] > $capacity['visible'] * 1.5;
     }
 }
 
@@ -2530,7 +2846,45 @@ if (!function_exists('wpc_rewarm_single_flight')) {
     {
         return (function_exists('wpc_is_constrained_host') ? wpc_is_constrained_host()
             : (@file_exists('/etc/cloudlinux-release') || @file_exists('/proc/lve/list') || @is_dir('/usr/local/cpanel')))
-            || (function_exists('wpc_box_cores') ? wpc_box_cores() : wpc_fs_online_cores()) <= 2;
+            || wpc_box_cores() <= 2;
+    }
+}
+
+if (!function_exists('wpc_stale_rewarm_claim')) {
+    function wpc_stale_rewarm_next($dir, $prefix, $counter, $current)
+    {
+        clearstatcache();
+        $since = defined('WPS_IC_CACHE') ? (int) @file_get_contents(rtrim(WPS_IC_CACHE, '/') . '/wpc-stale43.txt') : 0;
+        foreach (['stale.html_gzip', 'stale.html'] as $copy) {
+            $since = max($since, (int) @filemtime($dir . $prefix . $copy));
+        }
+        $maxAge = defined('WPC_STALE_SERVE_MAX') ? (int) WPC_STALE_SERVE_MAX : 86400;
+        $mtime = (int) @filemtime($counter);
+        $live = $current !== '' && $mtime >= $since;
+        if (($maxAge > 0 && $since > 0 && time() - $since > $maxAge)
+            || ($live && ((int) $current >= 4 || time() - $mtime < 120))) {
+            return null;
+        }
+        return ($live ? (int) $current : 0) + 1;
+    }
+
+    function wpc_stale_rewarm_due($dir, $prefix = '')
+    {
+        $dir = rtrim((string) $dir, '/') . '/';
+        $counter = $dir . $prefix . 'wpc-rewarm43.txt';
+        $current = @is_file($counter) ? (string) @file_get_contents($counter) : '';
+        return wpc_stale_rewarm_next($dir, $prefix, $counter, $current) !== null;
+    }
+
+    function wpc_stale_rewarm_claim($dir, $prefix = '')
+    {
+        $dir = rtrim((string) $dir, '/') . '/';
+        $counter = $dir . $prefix . 'wpc-rewarm43.txt';
+        $claim = wpc_fs_update($counter, function ($current) use ($dir, $prefix, $counter) {
+            $next = wpc_stale_rewarm_next($dir, $prefix, $counter, $current);
+            return $next === null ? [null, false] : [(string) $next, true];
+        }, true, $wouldBlock, true);
+        return $claim[0] && $claim[1] === true;
     }
 }
 

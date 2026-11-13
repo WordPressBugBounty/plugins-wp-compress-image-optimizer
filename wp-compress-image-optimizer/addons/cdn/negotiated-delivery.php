@@ -61,6 +61,10 @@ class WPC_Negotiated_Delivery
                 $s = get_option(WPS_IC_SETTINGS);
                 if (is_array($s) && isset($s['wpc_nextgen']) && $s['wpc_nextgen'] !== '') {
                     $ng = strtolower((string) $s['wpc_nextgen']);
+                    if (class_exists('WPC_Delivery_Resolver') && method_exists('WPC_Delivery_Resolver', 'cohort_mode')) {
+                        $cohort_ng = WPC_Delivery_Resolver::cohort_mode($s);
+                        if ($cohort_ng !== '') $ng = $cohort_ng;
+                    }
                     if ($ng === 'off') return false;
                     if ($ng === 'webp' || $ng === 'avif' || $ng === 'auto') return true;
                 }
@@ -93,6 +97,7 @@ class WPC_Negotiated_Delivery
      * serve[jpg] but drives ALL image formats. When OFF, image delivery stands down (served from origin)
      * — matching the model "Images off ⇒ no images on the CDN at all". Next-Gen only decides the FORMAT
      * when images are actually on the CDN. Pass $s to reuse an already-loaded settings copy.
+     * Only a network-admin save that chose formats apart (serve_formats_split) makes any one format enough.
      */
     public static function cdn_images_enabled($s = null)
     {
@@ -101,10 +106,103 @@ class WPC_Negotiated_Delivery
             $s = get_option(WPS_IC_SETTINGS);
         }
         if (!is_array($s) || empty($s['serve']) || !is_array($s['serve'])) return false;
+        if (!self::serve_formats_split($s) && array_key_exists('jpg', $s['serve'])) {
+            return (string) $s['serve']['jpg'] === '1';
+        }
         foreach (['jpg', 'png', 'gif', 'svg'] as $k) {
-            if (!empty($s['serve'][$k]) && (string) $s['serve'][$k] === '1') return true;
+            if (isset($s['serve'][$k]) && (string) $s['serve'][$k] === '1') return true;
         }
         return false;
+    }
+
+    /** Whether images of one extension (jpg, jpeg, png, gif, svg) are delivered through the CDN. */
+    public static function cdn_format_enabled($ext, $s = null)
+    {
+        if ($s === null) {
+            if (!function_exists('get_option') || !defined('WPS_IC_SETTINGS')) return false;
+            $s = get_option(WPS_IC_SETTINGS);
+        }
+        $ext = strtolower((string) $ext);
+        if ($ext === 'jpeg') $ext = 'jpg';
+        if (!in_array($ext, ['jpg', 'png', 'gif', 'svg'], true)) return false;
+        if (!self::cdn_images_enabled($s)) return false;
+        if (!self::serve_formats_split($s)) return true;
+        return isset($s['serve'][$ext]) && (string) $s['serve'][$ext] === '1';
+    }
+
+    public static function images_master_readers_on()
+    {
+        if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('images_master_readers') !== 1) return false;
+        return !function_exists('apply_filters') || apply_filters('wpc_images_master_readers', true) !== false;
+    }
+
+    public static function image_lane_on($s = null)
+    {
+        if ($s === null) {
+            if (!function_exists('get_option') || !defined('WPS_IC_SETTINGS')) return false;
+            $s = get_option(WPS_IC_SETTINGS);
+        }
+        if (self::images_master_readers_on()) return self::cdn_images_enabled($s);
+        if (!is_array($s) || empty($s['serve']) || !is_array($s['serve'])) return false;
+        foreach (['jpg', 'png', 'gif', 'svg'] as $k) {
+            if (!empty($s['serve'][$k])) return true;
+        }
+        return false;
+    }
+
+    public static function serve_lane_on($s)
+    {
+        if (!is_array($s) || empty($s['serve']) || !is_array($s['serve'])) return false;
+        if (!self::images_master_readers_on()) {
+            foreach ($s['serve'] as $v) {
+                if ($v == '1') return true;
+            }
+            return false;
+        }
+        if (self::cdn_images_enabled($s)) return true;
+        foreach ($s['serve'] as $k => $v) {
+            if (in_array($k, ['jpg', 'png', 'gif', 'svg'], true)) continue;
+            if ($v == '1') return true;
+        }
+        return false;
+    }
+
+    public static function mirror_images_master($options)
+    {
+        if (!is_array($options)) return $options;
+        $v = (isset($options['serve']['jpg']) && (string) $options['serve']['jpg'] === '1') ? '1' : '0';
+        foreach (['png', 'gif', 'svg'] as $k) {
+            $options['serve'][$k] = $v;
+        }
+        unset($options['serve_formats_split']);
+        return $options;
+    }
+
+    public static function stamp_formats_split($options)
+    {
+        if (!is_array($options)) return $options;
+        if (self::serve_formats_differ($options)) {
+            $options['serve_formats_split'] = '1';
+        } else {
+            unset($options['serve_formats_split']);
+        }
+        return $options;
+    }
+
+    public static function serve_formats_differ($s)
+    {
+        $values = [];
+        foreach (['jpg', 'png', 'gif', 'svg'] as $k) {
+            $values[] = (is_array($s) && isset($s['serve'][$k]) && (string) $s['serve'][$k] === '1') ? '1' : '0';
+        }
+        return count(array_unique($values)) > 1;
+    }
+
+    public static function serve_formats_split($s)
+    {
+        if (!is_array($s)) return false;
+        if (isset($s['serve_formats_split']) && (string) $s['serve_formats_split'] === '1') return true;
+        return function_exists('is_multisite') && is_multisite() && self::serve_formats_differ($s);
     }
 
     public static function is_active()
@@ -332,6 +430,12 @@ class WPC_Negotiated_Delivery
      */
     private static function rewrite_one_img($tag)
     {
+        if (class_exists('wps_rewriteLogic')) {
+            $extraImage = wps_rewriteLogic::extra_image_tag($tag, $hasExtra);
+            if ($hasExtra) {
+                return $extraImage;
+            }
+        }
         // Already processed by us, or already on the CDN → leave it.
         if (strpos($tag, self::MARK) !== false) return $tag;
 
@@ -821,13 +925,7 @@ class WPC_Negotiated_Delivery
 
     public static function build_probe_url($sub_file, $meta)
     {
-        $prev = self::$plain;
-        self::$plain = false;
-        try {
-            return (string) self::build_natural_url($sub_file, $meta);
-        } finally {
-            self::$plain = $prev;
-        }
+        return (string) self::build_natural_url($sub_file, $meta);
     }
 
     public static function build_natural_url($sub_file, $meta)

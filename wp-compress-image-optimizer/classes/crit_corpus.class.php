@@ -30,6 +30,8 @@ class wps_ic_crit_corpus
     public $zone_name;
     public $hmwpReplace;
     public $hmwp_rewrite;
+    public $hmwp_map_on = false;
+    private $hmwp_prefixes = null;
     public $patterns;
     public $allExcludes;
     public $settings;
@@ -66,7 +68,7 @@ class wps_ic_crit_corpus
         // Print sheets never paint above the fold, so the corpus leaves them out.
         $this->allExcludes = array_merge(['media="print"', 'media=\'print\''], self::$excludes->combineCSSExcludes());
 
-        if (!empty($this->settings['serve']['jpg']) || !empty($this->settings['serve']['png']) || !empty($this->settings['serve']['gif']) || !empty($this->settings['serve']['svg'])) {
+        if (class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::cdn_images_enabled($this->settings)) {
             $this->enabledCDN = true;
             $cf = get_option(WPS_IC_CF);
             if (!empty($cf['settings']['cdn']) && $cf['settings']['cdn'] == '0') {
@@ -82,10 +84,13 @@ class wps_ic_crit_corpus
         $this->hmwpReplace = false;
         if (class_exists('HMWP_Classes_ObjController')) {
             $this->hmwpReplace = true;
-            $plugin_path = WP_PLUGIN_DIR . '/hide-my-wp/';
-            include_once($plugin_path . 'classes/ObjController.php');
-            $hmwp_controller = new HMWP_Classes_ObjController();
-            $this->hmwp_rewrite = $hmwp_controller::getClass('HMWP_Models_Rewrite');
+            $this->hmwp_map_on = (bool) apply_filters('wpc_corpus_hmwp_map', true);
+            if (!$this->hmwp_map_on) {
+                $plugin_path = WP_PLUGIN_DIR . '/hide-my-wp/';
+                include_once($plugin_path . 'classes/ObjController.php');
+                $hmwp_controller = new HMWP_Classes_ObjController();
+                $this->hmwp_rewrite = $hmwp_controller::getClass('HMWP_Models_Rewrite');
+            }
         }
     }
 
@@ -779,6 +784,19 @@ class wps_ic_crit_corpus
         return $body;
     }
 
+    private function hmwp_prefixes()
+    {
+        if ($this->hmwp_prefixes === null) {
+            $this->hmwp_prefixes = wpc_hmwp_prefixes();
+        }
+        return $this->hmwp_prefixes;
+    }
+
+    private function hmwp_real_path($path)
+    {
+        return wpc_hmwp_real_path($path, self::$site_url, $this->hmwp_prefixes());
+    }
+
     /**
      * The path on disk of one of this site's files named by address or by root-relative path: a zone
      * address is unwrapped to the address behind it, the query is dropped, and the plugin, includes,
@@ -787,7 +805,7 @@ class wps_ic_crit_corpus
      */
     public function local_file_path($url)
     {
-        if ($this->hmwpReplace) {
+        if ($this->hmwpReplace && !$this->hmwp_map_on) {
 
             foreach ($this->hmwp_rewrite->_replace['to'] as $key => $value) {
                 $replace = $this->hmwp_rewrite->_replace['from'][$key];
@@ -807,6 +825,9 @@ class wps_ic_crit_corpus
 
         $path = wp_make_link_relative($url);
         $path = ltrim($path, '/');
+        if ($this->hmwpReplace && $this->hmwp_map_on) {
+            $path = ltrim($this->hmwp_real_path($path), '/');
+        }
 
         // Upload Dir Path
         $uploadDir = wp_upload_dir();
@@ -983,11 +1004,9 @@ class wps_ic_crit_corpus
         if ($is_img) {
 
             $serve = false;
-            if (strpos($lower, '.jpg') !== false && !empty($this->settings['serve']['jpg'])) $serve = true;
-            if (strpos($lower, '.jpeg') !== false && !empty($this->settings['serve']['jpg'])) $serve = true;
-            if (strpos($lower, '.png') !== false && !empty($this->settings['serve']['png'])) $serve = true;
-            if (strpos($lower, '.gif') !== false && !empty($this->settings['serve']['gif'])) $serve = true;
-            if (strpos($lower, '.svg') !== false && !empty($this->settings['serve']['svg'])) $serve = true;
+            foreach (['jpg', 'jpeg', 'png', 'gif', 'svg'] as $imageExt) {
+                if (strpos($lower, '.' . $imageExt) !== false && class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::cdn_format_enabled($imageExt, $this->settings)) $serve = true;
+            }
 
             if ($serve) {
 

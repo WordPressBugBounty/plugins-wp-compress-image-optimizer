@@ -64,6 +64,9 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
 
 
                 $bulkProcess = function_exists('wpc_bulk_process_active') ? wpc_bulk_process_active() : get_option('wps_ic_bulk_process');
+                if ($wpc_bulk_smart && ($bulkProcess['status'] ?? '') === 'compressing') {
+                    $bulkProcess = false;
+                }
                 // The same population the Start button queues (wps_ic_image_library).
                 $libraryStatus = wps_ic_image_library::counts();
                 $uncompressedImages = $libraryStatus['population'];
@@ -147,6 +150,13 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                     esc_html_e('All your images have been compressed and there are no compressed images to restore. New uploads are optimized automatically — return here any time.', WPS_IC_TEXTDOMAIN);
                                 }
                             ?></p>
+                            <?php if ($wpc_bulk_mode === 'legacy' && wpc_sd_writer_allowed()) { ?>
+                                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                    <input type="hidden" name="action" value="wpc_sd_resume">
+                                    <?php wp_nonce_field('wpc_sd_resume'); ?>
+                                    <button type="submit" class="wpc-action-btn wpc-action-btn--primary"><?php esc_html_e('Switch to Smart Delivery', WPS_IC_TEXTDOMAIN); ?></button>
+                                </form>
+                            <?php } ?>
                             <a href="<?php echo admin_url('options-general.php?page=' . $wps_ic::$slug); ?>" class="wpc-bulk-splash-empty-cta">
                                 <?php esc_html_e('Return to Dashboard', WPS_IC_TEXTDOMAIN); ?>
                                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -166,7 +176,7 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
                             </div>
                             <div class="wpc-bulk-splash-eyebrow"><span class="wpc-bulk-splash-eyebrow-dot" aria-hidden="true"></span><?php esc_html_e('Recommended', WPS_IC_TEXTDOMAIN); ?></div>
-                            <h2 class="wpc-bulk-splash-title"><?php esc_html_e('Bulk Compress', WPS_IC_TEXTDOMAIN); ?></h2>
+                            <h2 class="wpc-bulk-splash-title"><?php echo $wpc_bulk_mode === 'legacy' ? esc_html__('Smart Delivery', WPS_IC_TEXTDOMAIN) : esc_html__('Bulk Compress', WPS_IC_TEXTDOMAIN); ?></h2>
 
                             <div class="wpc-bulk-splash-count">
                                 <span class="wpc-bulk-splash-count-num" <?php if ($uncompressedImages > 0) echo 'data-count-to="' . (int) $uncompressedImages . '"'; ?>>
@@ -201,12 +211,24 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                     echo $wpc_missing_row((int) $libraryStatus['missing'], 'wpc-bulk-splash-meta-row--missing');
                                 } ?>
                             </div>
+                            <?php if ($wpc_bulk_mode === 'legacy' && wpc_sd_writer_allowed()) { ?>
+                                <p class="wpc-bulk-splash-meta-row"><?php esc_html_e('Optimize images as visitors view them. No bulk run needed.', WPS_IC_TEXTDOMAIN); ?></p>
+                                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                                    <input type="hidden" name="action" value="wpc_sd_resume">
+                                    <?php wp_nonce_field('wpc_sd_resume'); ?>
+                                    <button type="submit" class="wpc-action-btn wpc-action-btn--primary"><?php esc_html_e('Switch to Smart Delivery', WPS_IC_TEXTDOMAIN); ?></button>
+                                </form>
+                            <?php } ?>
                             <?php if ($uncompressedImages > 0) { ?>
+                                <?php if ($wpc_bulk_mode === 'legacy') { ?>
+                                    <details><summary><?php esc_html_e('Run a full bulk compression instead', WPS_IC_TEXTDOMAIN); ?></summary>
+                                <?php } ?>
                                 <a href="<?php echo admin_url('options-general.php?page=' . $wps_ic::$slug . '&view=bulk&action=compress'); ?>"
                                    class="button button-primary button-start-bulk-compress">
                                     <span class="wpc-bulk-splash-btn-text"><?php if ($wpc_bulk_smart) { esc_html_e('Optimize waiting images now', WPS_IC_TEXTDOMAIN); } else { esc_html_e('Start Bulk Compress', WPS_IC_TEXTDOMAIN); } ?></span>
                                     <svg class="wpc-bulk-splash-btn-chevron" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                                 </a>
+                                <?php if ($wpc_bulk_mode === 'legacy') { ?></details><?php } ?>
                             <?php } else { ?>
                                 <div class="wpc-bulk-splash-badge wpc-bulk-splash-badge--complete" aria-disabled="true">
                                     <svg class="wpc-bulk-splash-badge-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg>

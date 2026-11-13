@@ -254,6 +254,12 @@ jQuery(document).ready((function($) {
         };
         var order = [ "rules", "bypass_rule", "vary_images", "whitelist", "keys", "cname", "natural_assets", "v2_sync", "corp_guard" ];
         var rows = "";
+        var counts = {
+            ok: 0,
+            fail: 0,
+            pending: 0,
+            skipped: 0
+        };
         order.forEach((function(k) {
             var c = report[k];
             if (!c) return;
@@ -278,10 +284,24 @@ jQuery(document).ready((function($) {
                 icon = "✕";
                 cls = "wpc-cf-diag-fail";
             }
+            counts[cls.replace("wpc-cf-diag-", "")]++;
             rows += '<li class="' + cls + '">' + '<span class="wpc-cf-diag-icon">' + icon + "</span>" + '<span class="wpc-cf-diag-name">' + wpcEsc(labels[k] || k) + "</span>" + (c.detail ? '<span class="wpc-cf-diag-detail">' + wpcEsc(c.detail) + "</span>" : "") + "</li>";
         }));
-        return rows ? '<ul class="wpc-cf-diag-list">' + rows + "</ul>" : "";
+        if (!rows) return "";
+        var parts = [];
+        if (counts.fail) parts.push('<span class="wpc-cf-diag-fail">' + counts.fail + " failed</span>");
+        if (counts.pending) parts.push('<span class="wpc-cf-diag-pending">' + counts.pending + " in progress</span>");
+        if (counts.ok) parts.push('<span class="wpc-cf-diag-ok">' + counts.ok + " OK</span>");
+        if (counts.skipped) parts.push('<span class="wpc-cf-diag-skipped">' + counts.skipped + " not available</span>");
+        return '<details class="wpc-cf-report"' + (counts.fail ? " open" : "") + ">" + '<summary class="wpc-cf-report-summary"><span class="wpc-cf-report-title">Connection check</span><span class="wpc-cf-report-counts">' + parts.join(" · ") + '</span><span class="wpc-cf-report-toggle">Details</span></summary>' + '<ul class="wpc-cf-diag-list wpc-cf-report-list">' + rows + "</ul></details>";
     }
+    $("details.setup-accordion").on("toggle", (function() {
+        if (!this.open) return;
+        $(this).find("iframe[data-wpc-src]").each((function() {
+            this.src = this.getAttribute("data-wpc-src");
+            this.removeAttribute("data-wpc-src");
+        }));
+    }));
     $(".wpc-cf-token-connect").on("click", (function(e) {
         e.preventDefault();
         $(".wpc-cf-loader-error").html("").hide();

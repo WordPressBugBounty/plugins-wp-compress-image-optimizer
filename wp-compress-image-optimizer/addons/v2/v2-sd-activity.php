@@ -26,6 +26,19 @@ if (!function_exists('wpc_sd_feed')) {
     }
 }
 
+if (!function_exists('wpc_sd_feed_fresh')) {
+    function wpc_sd_feed_fresh()
+    {
+        if (!function_exists('wp_cache_delete')) { return; }
+        wp_cache_delete(WPC_SD_FEED_OPTION, 'options');
+        $missing = function_exists('wp_cache_get') ? wp_cache_get('notoptions', 'options') : false;
+        if (is_array($missing) && isset($missing[WPC_SD_FEED_OPTION]) && function_exists('wp_cache_set')) {
+            unset($missing[WPC_SD_FEED_OPTION]);
+            wp_cache_set('notoptions', $missing, 'options');
+        }
+    }
+}
+
 if (!function_exists('wpc_sd_feed_format')) {
     function wpc_sd_feed_format($key, $url)
     {
@@ -158,6 +171,7 @@ if (!function_exists('wpc_sd_feed_note')) {
         }
         $locked = function_exists('wpc_worker_lock') ? wpc_worker_lock('wpc_sd_feed', 200) : false;
         try {
+            if ($locked) { wpc_sd_feed_fresh(); }
             $feed = wpc_sd_feed();
             $now = time();
             foreach ($built as $row) {
@@ -762,7 +776,7 @@ if (!function_exists('wpc_sd_state')) {
         if ($mode === 'lazy_cdn') {
             return 'smart';
         }
-        if ($mode === 'manual' && (int) get_option(WPC_SD_PAUSED_AT_OPTION, 0) > 0) {
+        if ($mode === 'manual' && (int) get_option(WPC_SD_PAUSED_AT_OPTION, 0) > 0 && wpc_sd_entitled()) {
             return 'paused';
         }
         return 'other';
@@ -848,6 +862,9 @@ if (!function_exists('wpc_sd_mode_changed')) {
         $now = wpc_sd_mode_of($new);
         if ($was === $now) {
             return;
+        }
+        if ($now === 'lazy_cdn' && function_exists('wpc_bulk_stop_for_smart_delivery')) {
+            wpc_bulk_stop_for_smart_delivery();
         }
         $resuming = (int) get_option(WPC_SD_PAUSED_AT_OPTION, 0) > 0;
         if ($now === 'lazy_cdn' && (!$resuming || (int) get_option(WPC_SD_ON_AT_OPTION, 0) <= 0)) {
@@ -950,8 +967,11 @@ if (!function_exists('wpc_sd_admin_post_resume')) {
             wp_die('Forbidden.', '', ['response' => 403]);
         }
         check_admin_referer('wpc_sd_resume');
-        if (wpc_sd_state() === 'paused') {
-            wpc_sd_resume();
+        if (!wpc_sd_writer_allowed()) {
+            wp_die('Forbidden.', '', ['response' => 403]);
+        }
+        if (wpc_sd_state() === 'paused' || wpc_get_optimization_mode() === 'legacy') {
+            wpc_purge_as_human_save('smart-delivery', 'wpc_sd_resume');
         }
         $slug = class_exists('wps_ic') && isset(wps_ic::$slug) ? wps_ic::$slug : 'wpcompress';
         wp_safe_redirect(admin_url('options-general.php?page=' . $slug . '&view=bulk'));
