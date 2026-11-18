@@ -319,14 +319,15 @@ function wpc_v2_journal_abandon_receipts(array $items) {
         if (function_exists('wpc_v2_landed_failure') && wpc_v2_journal_hold_on()) {
             wpc_v2_landed_failure($it['imageID'], $it['size'], $it['format'], $it['dest'], $it['lane'], $it['job'], 'pull_abandoned');
         }
-        if ($it['sha256'] !== '' && function_exists('wpc_v2_ack_landed_only') && wpc_v2_ack_landed_only() && wpc_v2_journal_attachment_exists($it['imageID'])) {
-            $failed[$it['sha256']] = [
+        if ($it['sha256'] !== '' && function_exists('wpc_v2_pull_kept_original_key') && function_exists('wpc_v2_ack_landed_only') && wpc_v2_ack_landed_only() && wpc_v2_journal_attachment_exists($it['imageID'])) {
+            $row = [
                 'imageID'   => (string) $it['imageID'],
                 'sizeLabel' => $it['size'],
                 'format'    => $it['format'],
                 'reason'    => 'pull_abandoned',
                 'sha256'    => $it['sha256'],
             ];
+            $failed[wpc_v2_pull_kept_original_key($row)] = $row;
         }
     }
     return $failed;
@@ -372,8 +373,8 @@ function wpc_v2_journal_reap_stale(&$deferred_receipts = false) {
             continue;
         }
         $abandoned++;
-        foreach (wpc_v2_journal_abandon_receipts($items) as $sha => $row) {
-            $failed_receipts[$sha] = $row;
+        foreach (wpc_v2_journal_abandon_receipts($items) as $receipt_key => $row) {
+            $failed_receipts[$receipt_key] = $row;
         }
         error_log(sprintf(
             '[wpc_v2_journal_drain] abandoned stale file=%s age_s=%d (TTL=%d)%s',

@@ -937,7 +937,9 @@ jQuery(document).ready(function ($) {
                     $(configured).hide();
                     $(step_1).show();
 
-                    if (response.data == 'invalid-dns-prop') {
+                    if (response.data && response.data.msg) {
+                        $('.custom-cdn-error-message', popup).html('<span class="icon-container close-toggle"><i class="icon-cancel"></i></span> ' + response.data.msg);
+                    } else if (response.data == 'invalid-dns-prop') {
                         $('.custom-cdn-error-message', popup).html('<span class="icon-container close-toggle"><i class="icon-cancel"></i></span> Seems like DNS is not set correctly...');
                     } else if (response.data == 'dns-api-not-working') {
                         $('.custom-cdn-error-message', popup).html('<span class="icon-container close-toggle"><i class="icon-cancel"></i></span> Seems like DNS API is not working, please contact support...');

@@ -5,11 +5,14 @@ class wps_ic_htaccess extends wps_ic
 
     /** The insert_with_markers name of the next-gen negotiation block. */
     const WEBP_MARKER = 'WPC Serve WebP';
+    const STATIC_RETIRE_NEXT = 'wpc_static_serve_retire_next';
+    const STATIC_RETIRE_BACKOFF = 3600;
     public $htaccessPath;
     public $configPath;
     public $advancedCachePath;
     public $htaccessContent;
     public $isApache;
+    private $staticServeRetireFailed = false;
 
     public function __construct()
     {
@@ -856,6 +859,63 @@ HTACCESS;
         $this->fileSystem()->put_contents($this->htaccessPath, $content);
     }
 
+    public function retireAutoStaticServe()
+    {
+        $this->staticServeRetireFailed = false;
+        if (get_option('wpc_ttfb_ss_auto') !== '1' || !function_exists('wpc_static_serve_auto_allowed') || wpc_static_serve_auto_allowed()) {
+            return false;
+        }
+        $set = get_option(WPS_IC_SETTINGS);
+        if ((is_array($set) && !empty($set['static-serve']) && $set['static-serve'] == '1') || (defined('WPC_STATIC_SERVE') && WPC_STATIC_SERVE)) {
+            return false;
+        }
+        if (time() < (int) get_option(self::STATIC_RETIRE_NEXT, 0)) {
+            $this->staticServeRetireFailed = true;
+            return false;
+        }
+        $armed = [];
+        foreach (['wpc_ss_p4_armed', 'wpc_static_serve_active', 'wpc_ttfb_ss_auto'] as $name) {
+            $armed[$name] = get_option($name, null);
+        }
+        delete_option('wpc_ss_p4_armed');
+        $this->removeStaticServe();
+        $state = $this->staticServeBlockState();
+        if ($state !== 'absent') {
+            foreach ($armed as $name => $value) {
+                if ($value !== null) {
+                    update_option($name, $value, false);
+                }
+            }
+            update_option(self::STATIC_RETIRE_NEXT, time() + self::STATIC_RETIRE_BACKOFF, false);
+            if (function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('static-serve-retire-failed', '', '', ['block' => $state]);
+            }
+            $this->staticServeRetireFailed = true;
+            return false;
+        }
+        delete_option(self::STATIC_RETIRE_NEXT);
+        if (function_exists('wpc_cache_first_log')) {
+            wpc_cache_first_log('static-serve-auto-retired', '', '', []);
+        }
+        if (function_exists('wpc_static_serve_teardown_purge')) {
+            wpc_static_serve_teardown_purge();
+        }
+        return true;
+    }
+
+    private function staticServeBlockState()
+    {
+        $path = $this->getHtaccessPath();
+        if (empty($path)) {
+            return 'absent';
+        }
+        $content = $this->getContents($path);
+        if (!is_string($content)) {
+            return 'unknown';
+        }
+        return strpos($content, '#StartWPC-StaticServe') !== false ? 'present' : 'absent';
+    }
+
     private function staticServeBlockPresent()
     {
         $path = $this->getHtaccessPath();
@@ -1100,6 +1160,9 @@ HTACCESS;
     public function refreshStaticServeBlock()
     {
         if (self::pageCacheBlocked()) {
+            return false;
+        }
+        if ($this->retireAutoStaticServe() || $this->staticServeRetireFailed) {
             return false;
         }
         if ((int) get_option('wpc_static_serve_active', 0) !== 1) {

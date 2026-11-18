@@ -58,8 +58,20 @@ final class wps_ic_image_sizing
     /** Original-size header reads the crop guard may make per request, apart from MEASURE_LIMIT. */
     const CROP_PROBE_LIMIT = 400;
 
+    const SIZES_MEMORY_OPTION = 'wpc_measured_sizes';
+    const SIZES_MEMORY_PAGES = 64;
+    const SIZES_MEMORY_IMAGES = 128;
+
+    /** @var array Pristine image signatures for the current page, before delivery adds attributes. */
+    private static $measuredDocument = [];
+    /** @var array Written widths awaiting the shutdown option write. */
+    private static $measuredPending = [];
+
     /** Why sizesFor() withheld: the reasons the receipt counts. */
-    const WITHHELD_REASONS = ['multi-use', 'no-observation', 'one-leg', 'aspect'];
+    const WITHHELD_REASONS = ['multi-use', 'no-observation', 'one-leg', 'aspect', 'crop-candidate', 'tiny-measurement'];
+
+    /** A srcset candidate is another picture when its aspect is more than this share off the image's. */
+    const CROP_TOLERANCE_PERCENT = 2;
 
     /** @var string|null  'mobile' or 'desktop', resolved on first use. */
     private $device;
@@ -68,11 +80,13 @@ final class wps_ic_image_sizing
 
     /** @var array  sizesFor() answers per stem|tag-width|tag-height. */
     private $sizesAnswers = [];
+    /** @var array  The answers the receipt has counted: the memo key, plus the srcset's hash for a crop-candidate withhold. */
+    private $sizesCounted = [];
     /** @var array  dimsFor() answers per file key|other-rungs flag. */
     private $dimsAnswers = [];
 
     /** @var array  What this render decided, for the receipt. */
-    private $sizesCounts = ['written' => 0, 'withheld' => ['multi-use' => 0, 'no-observation' => 0, 'one-leg' => 0, 'aspect' => 0]];
+    private $sizesCounts = ['written' => 0, 'withheld' => ['multi-use' => 0, 'no-observation' => 0, 'one-leg' => 0, 'aspect' => 0, 'crop-candidate' => 0, 'tiny-measurement' => 0]];
     private $dimsCounts = ['suffix' => 0, 'meta' => 0, 'observed' => 0, 'measured' => 0, 'withheld' => 0];
     private $pinCount = 0;
     private $pinKinds = ['svg' => 0, 'svg-qw' => 0, 'lazy' => 0];
@@ -88,6 +102,8 @@ final class wps_ic_image_sizing
 
     /** @var int  Header reads made by cropProbe() this request (bounded by CROP_PROBE_LIMIT). */
     private static $cropProbes = 0;
+
+    private static $cropFacts = [];
 
     /**
      * @param string|null $device    'mobile' | 'desktop'; null = the render's device
@@ -143,20 +159,61 @@ final class wps_ic_image_sizing
      * reason>] for the image at $src in a tag whose own width/height are $tagWidth/$tagHeight
      * (0 = none). $pageSizes is the tag's own `sizes` as the page wrote it ('' = it wrote none);
      * null when the caller does not hold the tag, and then a one-leg combined answer withholds.
+     * $srcset is the tag's srcset and data-srcset values (tagSrcsets(); a <picture>'s sources
+     * included) or null when the caller does not hold the tag; a value that offers a candidate
+     * of another picture (srcsetOffersCrop()) withholds with `crop-candidate`, since a narrower
+     * `sizes` only changes which candidate the browser takes.
      */
-    public function sizesFor($src, $tagWidth = 0, $tagHeight = 0, $pageSizes = null)
+    public function sizesFor($src, $tagWidth = 0, $tagHeight = 0, $pageSizes = null, $srcset = null)
     {
         if (self::off()) {
             return ['sizes' => '', 'why' => 'off'];
         }
         $stem = wps_ic_atf_observation::joinKey(html_entity_decode((string) $src, ENT_QUOTES), self::stem($src));
         $key = $stem . '|' . (int) $tagWidth . '|' . (int) $tagHeight;
-        $firstAsk = !isset($this->sizesAnswers[$key]);
-        if ($firstAsk) {
+        if (!isset($this->sizesAnswers[$key])) {
             $this->sizesAnswers[$key] = self::observedSizes($stem, (int) $tagWidth, (int) $tagHeight, $this->device(), $this->combined());
         }
         $answer = self::withPageLeg($this->sizesAnswers[$key], $pageSizes, (int) $tagWidth);
-        if ($firstAsk) {
+        $countKey = $key;
+        if ($answer['sizes'] !== '' && $srcset !== null && self::srcsetOffersCrop($src, $srcset, (int) $tagWidth, (int) $tagHeight)) {
+            $answer = ['sizes' => '', 'why' => 'crop-candidate'];
+            $countKey .= '|' . md5((string) $srcset);
+        }
+        if ($answer['sizes'] !== '' && self::noShrink()) {
+            $raw = $this->sizesAnswers[$key];
+            $legs = [];
+            if ($raw['why'] === 'one-leg' && isset($raw['leg'])) {
+                $legs[$raw['leg'][0]] = (int) $raw['leg'][1];
+            } elseif ($this->combined() && preg_match('/\) (\d+)px, (\d+)px$/', $raw['sizes'], $pair)) {
+                $legs = ['mobile' => (int) $pair[1], 'desktop' => (int) $pair[2]];
+            } elseif (preg_match('/^(\d+)px$/', $raw['sizes'], $single)) {
+                $legs = $this->combined() ? ['mobile' => (int) $single[1], 'desktop' => (int) $single[1]] : [$this->device() => (int) $single[1]];
+            }
+            foreach ($legs as $legDevice => $width) {
+                $guarded = self::measuredWidth($src, $width, $legDevice, $tagWidth, $tagHeight, $srcset, false);
+                if ($guarded === 0) {
+                    $answer = ['sizes' => '', 'why' => 'tiny-measurement'];
+                    break;
+                }
+                $legs[$legDevice] = $guarded;
+            }
+            if ($answer['sizes'] !== '' && $legs) {
+                foreach ($legs as $legDevice => $width) {
+                    $legs[$legDevice] = self::measuredWidth($src, $width, $legDevice, $tagWidth, $tagHeight, $srcset);
+                }
+                if ($raw['why'] === 'one-leg') {
+                    $answer['sizes'] = self::mergeOneLeg(key($legs), reset($legs), $pageSizes, $tagWidth);
+                } elseif (isset($legs['mobile'], $legs['desktop']) && $legs['mobile'] !== $legs['desktop']) {
+                    $answer['sizes'] = self::BREAKPOINT . ' ' . $legs['mobile'] . 'px, ' . $legs['desktop'] . 'px';
+                } else {
+                    $answer['sizes'] = reset($legs) . 'px';
+                }
+            }
+            $countKey .= '|' . md5((string) $srcset);
+        }
+        if (!isset($this->sizesCounted[$countKey])) {
+            $this->sizesCounted[$countKey] = true;
             if ($answer['sizes'] !== '') {
                 $this->sizesCounts['written']++;
             } elseif (isset($this->sizesCounts['withheld'][$answer['why']])) {
@@ -164,6 +221,258 @@ final class wps_ic_image_sizing
             }
         }
         return $answer;
+    }
+
+    public static function measuredOff()
+    {
+        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_measured_sizes') === 1;
+    }
+
+    public static function noShrink()
+    {
+        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('sizes_no_shrink') === 1;
+    }
+
+    /** Page key shared with the critical document's owner, including meaningful query arguments. */
+    private static function measuredPage()
+    {
+        return function_exists('wpc_crit_push_url_key') ? (string) wpc_crit_push_url_key() : '';
+    }
+
+    /** Capture author dimensions and candidate sets before any delivery writer can replace them. */
+    public static function noteRenderDocument($html)
+    {
+        if (!self::noShrink() || self::measuredOff()) {
+            return;
+        }
+        self::$measuredDocument = ['page' => self::measuredPage(), 'images' => []];
+        $html = (string) preg_replace('#<(script|style|template|noscript)\b[^>]*>.*?</\1>#is', '', (string) $html);
+        preg_match_all('#<picture\b[^>]*>.*?</picture>|' . wps_rewriteLogic::IMG_TAG . '#is', $html, $matches);
+        foreach ($matches[0] as $block) {
+            if (!preg_match('/' . wps_rewriteLogic::IMG_TAG . '/i', $block, $image)) {
+                continue;
+            }
+            $attrs = [];
+            foreach (wps_rewriteLogic::tagAttributes($image[0]) as $attr) {
+                $attrs[strtolower($attr['name'])] = wps_rewriteLogic::attributeText($attr['raw']);
+            }
+            $src = $attrs['src'] ?? '';
+            if ($src === '' || stripos($src, 'data:') === 0) {
+                $src = $attrs['data-src'] ?? $attrs['data-lazy-src'] ?? $src;
+            }
+            $stem = wps_ic_atf_observation::joinKey($src, self::stem($src));
+            if ($stem === '') {
+                continue;
+            }
+            $sets = self::tagSrcsets($image[0]);
+            if (preg_match_all('/' . wps_rewriteLogic::openTag('source') . '/i', $block, $sources)) {
+                foreach ($sources[0] as $source) {
+                    $sets = trim($sets . ', ' . self::tagSrcsets($source), ', ');
+                }
+            }
+            self::$measuredDocument['images'][$stem] = [
+                'sig' => md5(serialize([$attrs['width'] ?? null, $attrs['height'] ?? null, $sets])),
+                'width' => self::pixelValue($attrs['width'] ?? ''), 'srcset' => $sets,
+            ];
+        }
+    }
+
+    /** A measured slot, shared by img, source and preload writers; zero withholds the measurement. */
+    public static function measuredWidth($image, $width, $device, $tagWidth = 0, $tagHeight = 0, $srcset = null, $remember = true)
+    {
+        if (self::measuredOff()) {
+            return 0;
+        }
+        $width = (int) $width;
+        $measured = $width;
+        if (!self::noShrink() || $width <= 0) {
+            return $width;
+        }
+        if ($device === 'both') {
+            $mobile = self::measuredWidth($image, $width, 'mobile', $tagWidth, $tagHeight, $srcset, false);
+            $desktop = self::measuredWidth($image, $width, 'desktop', $tagWidth, $tagHeight, $srcset, false);
+            if ($mobile === 0 || $desktop === 0) {
+                return 0;
+            }
+            $width = max($mobile, $desktop);
+            if ($remember) {
+                self::measuredWidth($image, $width, 'mobile', $tagWidth, $tagHeight, $srcset);
+                self::measuredWidth($image, $width, 'desktop', $tagWidth, $tagHeight, $srcset);
+            }
+            return $width;
+        }
+        $stem = wps_ic_atf_observation::joinKey((string) $image, self::stem($image));
+        $page = self::measuredPage();
+        $fact = self::$measuredDocument['page'] ?? '';
+        $fact = $fact === $page ? (self::$measuredDocument['images'][$stem] ?? null) : null;
+        if ($fact === null) {
+            $fact = ['sig' => md5(serialize([(int) $tagWidth, (int) $tagHeight, (string) $srcset])), 'width' => (int) $tagWidth, 'srcset' => (string) $srcset];
+        }
+        $entry = $device . '|' . $stem;
+        $store = get_option(self::SIZES_MEMORY_OPTION, []);
+        $old = self::$measuredPending[$page]['images'][$entry] ?? (is_array($store) ? ($store[$page]['images'][$entry] ?? []) : []);
+        if (($old['sig'] ?? '') === $fact['sig']) {
+            $width = max($width, (int) ($old['width'] ?? 0));
+        }
+        $smallest = 0;
+        foreach (wpc_srcset_parse($fact['srcset']) as $candidate) {
+            if (preg_match('/^(\d+)w$/', (string) ($candidate[1] ?? ''), $m) && (int) $m[1] > 0) {
+                $smallest = $smallest > 0 ? min($smallest, (int) $m[1]) : (int) $m[1];
+            }
+        }
+        if ($smallest > 0 && $width * 3 < $smallest && !($fact['width'] > 0 && $fact['width'] <= $width)) {
+            if (function_exists('wpc_belt_receipt')) {
+                wpc_belt_receipt('sizes-no-shrink', ['why' => 'tiny-measurement', 'in' => $measured, 'min' => $smallest, 'dev' => $device], false, $page);
+            }
+            return 0;
+        }
+        if ($width > $measured && function_exists('wpc_belt_receipt')) {
+            wpc_belt_receipt('sizes-no-shrink', ['why' => 'retained', 'in' => $measured, 'out' => $width, 'dev' => $device], false, $page);
+        }
+        if ($remember && $page !== '' && $stem !== '' && (($old['sig'] ?? '') !== $fact['sig'] || $width > (int) ($old['width'] ?? 0))) {
+            $time = microtime(true);
+            self::$measuredPending[$page]['t'] = $time;
+            self::$measuredPending[$page]['images'][$entry] = ['sig' => $fact['sig'], 'width' => $width, 't' => $time];
+            add_action('shutdown', [__CLASS__, 'flushMeasuredSizes'], PHP_INT_MAX);
+        }
+        return $width;
+    }
+
+    /** Service-provided sizes for one device; an empty result asks the caller for its unmeasured fallback. */
+    public static function measuredSizes($image, $value, $device, $tagWidth = 0, $tagHeight = 0, $srcset = null)
+    {
+        if (self::measuredOff()) {
+            return '';
+        }
+        if (!self::noShrink()) {
+            return (string) $value;
+        }
+        $parts = explode(',', (string) $value);
+        $widths = [];
+        foreach ($parts as &$part) {
+            if (preg_match('/(?:^|\s)(\d+)px\s*$/', $part, $match, PREG_OFFSET_CAPTURE)) {
+                $width = self::measuredWidth($image, (int) $match[1][0], $device, $tagWidth, $tagHeight, $srcset, false);
+                if ($width <= 0) {
+                    return '';
+                }
+                $widths[] = $width;
+                $part = substr_replace($part, (string) $width, $match[1][1], strlen($match[1][0]));
+            }
+        }
+        unset($part);
+        foreach ($widths as $width) {
+            self::measuredWidth($image, $width, $device, $tagWidth, $tagHeight, $srcset);
+        }
+        return implode(',', $parts);
+    }
+
+    /** Persist written maxima in one non-autoloaded site option at shutdown, outside every purge tree. */
+    public static function flushMeasuredSizes()
+    {
+        $pending = self::$measuredPending;
+        self::$measuredPending = [];
+        if (!$pending) {
+            return;
+        }
+        $store = get_option(self::SIZES_MEMORY_OPTION, []);
+        $store = is_array($store) ? $store : [];
+        foreach ($pending as $page => $changes) {
+            foreach ($changes['images'] as $key => $value) {
+                $old = $store[$page]['images'][$key] ?? [];
+                if (($old['sig'] ?? '') === $value['sig']) {
+                    $value['width'] = max($value['width'], (int) ($old['width'] ?? 0));
+                } elseif (($old['t'] ?? 0) > $value['t']) {
+                    continue;
+                }
+                $store[$page]['images'][$key] = $value;
+            }
+            $store[$page]['t'] = max($store[$page]['t'] ?? 0, $changes['t']);
+            uasort($store[$page]['images'], static function ($a, $b) { return $a['t'] <=> $b['t']; });
+            $store[$page]['images'] = array_slice($store[$page]['images'], -self::SIZES_MEMORY_IMAGES, null, true);
+        }
+        uasort($store, static function ($a, $b) { return $a['t'] <=> $b['t']; });
+        $store = array_slice($store, -self::SIZES_MEMORY_PAGES, null, true);
+        update_option(self::SIZES_MEMORY_OPTION, $store, false);
+    }
+
+    /** The srcset and data-srcset values of one <img> or <source> tag, joined, '' when it has neither. */
+    public static function tagSrcsets($tag)
+    {
+        $tag = (string) $tag;
+        if (stripos($tag, 'srcset') === false || !class_exists('wps_rewriteLogic') || !method_exists('wps_rewriteLogic', 'tagAttributes')) {
+            return '';
+        }
+        $values = [];
+        foreach (wps_rewriteLogic::tagAttributes($tag) as $attribute) {
+            $name = strtolower($attribute['name']);
+            if (($name === 'srcset' || $name === 'data-srcset') && $attribute['raw'] !== null && trim($attribute['raw']) !== '') {
+                $values[] = wps_rewriteLogic::attributeText($attribute['raw']);
+            }
+        }
+        return implode(', ', $values);
+    }
+
+    /**
+     * Does this srcset offer a candidate that is another picture than the image at $src? A
+     * candidate's aspect is its file name's `-WxH` suffix; it is another picture when that is more
+     * than CROP_TOLERANCE_PERCENT off the image's, which is the tag's width/height when both are
+     * set, else the suffix of $src, else the one bounded read of the file (fileDims()). A candidate
+     * naming the same file as $src is the image's own; any other candidate with no suffix has an
+     * unknown aspect and never decides alone. When the image's own aspect is unknown, candidates
+     * that disagree with each other decide. Fewer than two distinct candidate files offer no choice.
+     */
+    public static function srcsetOffersCrop($src, $srcset, $tagWidth = 0, $tagHeight = 0)
+    {
+        if (!function_exists('wpc_srcset_parse') || trim((string) $srcset) === '') {
+            return false;
+        }
+        $srcId = self::candidateId($src);
+        $files = [];
+        $ratios = [];
+        foreach (wpc_srcset_parse((string) $srcset) as $row) {
+            $id = self::candidateId($row[0]);
+            $files[$id] = true;
+            if ($id !== $srcId && preg_match('/-(\d{1,5})x(\d{1,5})$/', self::candidateName($row[0]), $suffix)
+                && (int) $suffix[1] > 0 && (int) $suffix[2] > 0) {
+                $ratios[] = [(int) $suffix[1], (int) $suffix[2]];
+            }
+        }
+        if (count($files) < 2 || empty($ratios)) {
+            return false;
+        }
+        $image = null;
+        if ((int) $tagWidth > 0 && (int) $tagHeight > 0) {
+            $image = [(int) $tagWidth, (int) $tagHeight];
+        } else {
+            $dims = self::fileDims($src, '', true);
+            if (is_array($dims) && $dims['w'] > 0 && $dims['h'] > 0) {
+                $image = [(int) round($dims['w']), (int) round($dims['h'])];
+            }
+        }
+        if ($image === null) {
+            $image = array_shift($ratios);
+        }
+        foreach ($ratios as $ratio) {
+            if (100 * abs($ratio[0] * $image[1] - $image[0] * $ratio[1]) > self::CROP_TOLERANCE_PERCENT * $image[0] * $ratio[1]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A candidate URL's file name without query, extension(s), and nothing else. */
+    private static function candidateName($url)
+    {
+        $path = (string) preg_replace('/[?#].*$/', '', html_entity_decode((string) $url, ENT_QUOTES));
+        return (string) preg_replace('/(\.(?:jpe?g|png|gif|webp|avif|svg|bmp|tiff?))+$/i', '', basename($path));
+    }
+
+    /** What one file is called across the rungs of a delivery: its folder and file name, without extension or query. */
+    private static function candidateId($url)
+    {
+        $path = (string) preg_replace('/[?#].*$/', '', html_entity_decode((string) $url, ENT_QUOTES));
+        $folder = basename(dirname($path));
+        return strtolower($folder . '/' . self::candidateName($path));
     }
 
     /** A one-leg withhold turned into the merged value when the caller holds the page's value. */
@@ -179,6 +488,9 @@ final class wps_ic_image_sizing
     public static function observedSizes($stem, $tagWidth, $tagHeight, $device, $combined, $pageSizes = null)
     {
         $withheld = function ($why) { return ['sizes' => '', 'why' => $why]; };
+        if (self::measuredOff()) {
+            return $withheld('measured-off');
+        }
         if ($stem === '' || strlen($stem) < 3 || !preg_match('/^[a-z0-9._@-]+$/', $stem)) {
             return $withheld('no-observation');
         }
@@ -302,24 +614,9 @@ final class wps_ic_image_sizing
         }
 
         // 2. The attachment meta entry for exactly this file.
-        if (preg_match('/\bwp-image-(\d+)\b/', (string) $classAttr, $id) && function_exists('wp_get_attachment_metadata')) {
-            $meta = wp_get_attachment_metadata((int) $id[1]);
-            if (is_array($meta)) {
-                $candidates = [];
-                if (!empty($meta['file'])) {
-                    $candidates[] = [basename((string) $meta['file']), isset($meta['width']) ? $meta['width'] : 0, isset($meta['height']) ? $meta['height'] : 0];
-                }
-                foreach ((isset($meta['sizes']) && is_array($meta['sizes'])) ? $meta['sizes'] : [] as $size) {
-                    if (is_array($size) && !empty($size['file'])) {
-                        $candidates[] = [basename((string) $size['file']), isset($size['width']) ? $size['width'] : 0, isset($size['height']) ? $size['height'] : 0];
-                    }
-                }
-                foreach ($candidates as $candidate) {
-                    if ($candidate[0] === $file && (int) $candidate[1] > 0 && (int) $candidate[2] > 0) {
-                        return ['w' => (int) $candidate[1], 'h' => (int) $candidate[2], 'source' => 'meta'];
-                    }
-                }
-            }
+        $metadata = self::metadataDims($file, $classAttr);
+        if ($metadata !== null) {
+            return $metadata;
         }
 
         // 3. The service's natural size, when the tag offered the browser no other rung and every
@@ -341,6 +638,42 @@ final class wps_ic_image_sizing
 
         // 4. One bounded read of the file itself, when it is this site's.
         return self::measure($src);
+    }
+
+    /** The exact file's attachment dimensions, or null when metadata does not name it. */
+    private static function metadataDims($file, $classAttr)
+    {
+        if (preg_match('/\bwp-image-(\d+)\b/', (string) $classAttr, $id) && function_exists('wp_get_attachment_metadata')) {
+            $meta = wp_get_attachment_metadata((int) $id[1]);
+            if (is_array($meta)) {
+                $candidates = [];
+                if (!empty($meta['file'])) {
+                    $candidates[] = [basename((string) $meta['file']), isset($meta['width']) ? $meta['width'] : 0, isset($meta['height']) ? $meta['height'] : 0];
+                }
+                foreach ((isset($meta['sizes']) && is_array($meta['sizes'])) ? $meta['sizes'] : [] as $size) {
+                    if (is_array($size) && !empty($size['file'])) {
+                        $candidates[] = [basename((string) $size['file']), isset($size['width']) ? $size['width'] : 0, isset($size['height']) ? $size['height'] : 0];
+                    }
+                }
+                foreach ($candidates as $candidate) {
+                    if ($candidate[0] === $file && (int) $candidate[1] > 0 && (int) $candidate[2] > 0) {
+                        return ['w' => (int) $candidate[1], 'h' => (int) $candidate[2], 'source' => 'meta'];
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The source file's pixel width from its own metadata or the bounded disk reader. */
+    public static function sourcePixelWidth($src, $classAttr = '')
+    {
+        $file = basename((string) parse_url(self::fileKey($src), PHP_URL_PATH));
+        $dims = self::metadataDims($file, $classAttr);
+        if ($dims === null) {
+            $dims = self::measure($src);
+        }
+        return is_array($dims) ? (int) $dims['w'] : 0;
     }
 
     public static function isPlaceholderSize($width, $height)
@@ -517,13 +850,17 @@ final class wps_ic_image_sizing
         if ($path === '') {
             return null;
         }
+        if (array_key_exists($path, self::$cropFacts)) {
+            return self::$cropFacts[$path];
+        }
         if (self::$cropProbes >= self::CROP_PROBE_LIMIT) {
             return false;
         }
         self::$cropProbes++;
         $dims = wpc_image_file_dims($path);
-        return (is_array($dims) && isset($dims[0], $dims[1]) && $dims[0] > 0 && $dims[1] > 0)
+        self::$cropFacts[$path] = (is_array($dims) && isset($dims[0], $dims[1]) && $dims[0] > 0 && $dims[1] > 0)
             ? ['width' => (int) $dims[0], 'height' => (int) $dims[1]] : null;
+        return self::$cropFacts[$path];
     }
 
     // ── (c) the aspect pin and the receipt ───────────────────────────────────────────────────

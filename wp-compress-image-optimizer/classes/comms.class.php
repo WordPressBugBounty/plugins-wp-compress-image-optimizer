@@ -1269,10 +1269,15 @@ class wps_ic_comms extends wps_ic
         }
         $delivery_summary = (is_array($delivery_summary) ? $delivery_summary : []) + ['local_trigger' => wpc_local_trigger_state()];
 
+        if (!function_exists('wpc_dv_summary')) {
+            require_once WPS_IC_DIR . 'addons/v2/v2-delivery-verify.php';
+        }
         wp_send_json_success([
             'settings'       => $options,
             'settings_chosen' => (object) (is_array($settings_chosen) ? $settings_chosen : []),
+            'jq_defer_home'  => (object) (function_exists('wpc_jq_defer_home_read') ? wpc_jq_defer_home_read() : []),
             'delivery_state' => (object) $delivery_summary,
+            'delivery_check' => (object) wpc_dv_summary(),
             'excludes'       => $excludes,
             'inline'         => $inlines,
             'wpc-url-excludes' => $url_excludes,

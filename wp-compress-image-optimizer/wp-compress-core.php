@@ -624,6 +624,37 @@ if (!function_exists('wpc_service_sslverify')) {
     }
 }
 
+if (!function_exists('wpc_report_effect_held')) {
+    function wpc_report_effect_held($kind, $key = '')
+    {
+        return true;
+    }
+}
+if (!function_exists('wpc_report_effect_hold')) {
+    function wpc_report_effect_hold($kind, $key = '')
+    {
+        return false;
+    }
+}
+if (!function_exists('wpc_report_effect_release')) {
+    function wpc_report_effect_release($kind, $key = '')
+    {
+        return false;
+    }
+}
+if (!function_exists('wpc_delay_manifest_off_clear')) {
+    function wpc_delay_manifest_off_clear()
+    {
+        return false;
+    }
+}
+if (!function_exists('wpc_report_effects_release_kind')) {
+    function wpc_report_effects_release_kind($kind)
+    {
+        return false;
+    }
+}
+
 if (!function_exists('wpc_crit_meta_write')) {
     // Mixed-tree belt: canonical writer lives in defines.php — a stale/truncated
     // defines.php degrades to a plain write here, never a fatal (law 10).
@@ -797,6 +828,47 @@ function wpc_get_whitelabel_url($fallback = 'https://www.wpcompress.com/') {
 
     $cached = '';
     return $fallback;
+}
+
+if (!function_exists('wpc_upgrade_url')) {
+    /**
+     * A vendor pricing, plans, optimize or register address with the four campaign tags that say where in the
+     * plugin the visit started: utm_source=plugin, utm_medium=plugin, utm_campaign=<plugin version>,
+     * utm_content=<spot>. Nothing else is added: no host, key, token, email or id. An address that already has a
+     * utm_source, one that is not the vendor's, a white-labelled install and the wpc_upgrade_link_tags filter
+     * returning false all get the address back exactly as it came.
+     */
+    function wpc_upgrade_url($url, $spot)
+    {
+        $url = (string) $url;
+        $spot = preg_replace('/[^a-z0-9_:.\-]/', '', strtolower((string) $spot));
+        if ($url === '' || $spot === '' || class_exists('whtlbl_whitelabel_plugin') || !apply_filters('wpc_upgrade_link_tags', true)) {
+            return $url;
+        }
+        $host = parse_url($url, PHP_URL_HOST);
+        if (!is_string($host) || !preg_match('/(^|\.)wpcompress\.com$/i', $host)) {
+            return $url;
+        }
+        $fragment = '';
+        $hash = strpos($url, '#');
+        if ($hash !== false) {
+            $fragment = substr($url, $hash);
+            $url = substr($url, 0, $hash);
+        }
+        $mark = strpos($url, '?');
+        if ($mark !== false && preg_match('/(^|&)utm_source(=|&|$)/i', substr($url, $mark + 1))) {
+            return $url . $fragment;
+        }
+        $version = defined('WPC_PLUGIN_VERSION') ? (string) WPC_PLUGIN_VERSION : (class_exists('wps_ic') && !empty(wps_ic::$version) ? (string) wps_ic::$version : 'unknown');
+        $tags = 'utm_source=plugin&utm_medium=plugin&utm_campaign=' . rawurlencode($version) . '&utm_content=' . rawurlencode($spot);
+        if ($mark === false) {
+            $joiner = '?';
+        } else {
+            $last = substr($url, -1);
+            $joiner = ($last === '?' || $last === '&') ? '' : '&';
+        }
+        return $url . $joiner . $tags . $fragment;
+    }
 }
 
 /**
@@ -1336,11 +1408,17 @@ function wpc_inject_picture_tags($content) {
     // Stash existing <picture> blocks (restored after) so we don't nest ours
     // inside a third-party one (Performance Lab, ShortPixel, etc.)
     $picture_placeholders = [];
+    $wpc_picture_original = $content;
+    $slider_images = [];
+    $content = wps_ic_lazy_verdict::parkSliderImages($content, $slider_images);
     $content = preg_replace_callback('/<picture\b[^>]*>.*?<\/picture>/is', function ($m) use (&$picture_placeholders) {
         $key = '<!--WPC_PICTURE_' . count($picture_placeholders) . '-->';
         $picture_placeholders[$key] = $m[0];
         return $key;
     }, $content);
+    if (!is_string($content)) {
+        return $wpc_picture_original;
+    }
 
     // Pre-resolve disk roots once; reused in the callback.
     $upload_dir_for_rewrite = wp_get_upload_dir();
@@ -1350,13 +1428,19 @@ function wpc_inject_picture_tags($content) {
     $cdn_zone = '';
 
     // Match <img> tags with wp-image-{ID} class (WordPress standard)
-    $content = preg_replace_callback(
-        '/<img\b[^>]*class="[^"]*wp-image-(\d+)[^"]*"[^>]*>/i',
+    $wpc_picture_tag_pattern = class_exists('wps_rewriteLogic')
+        ? '/' . wps_rewriteLogic::IMG_TAG . '/i'
+        : '/<img\b[^>]*class="[^"]*wp-image-(\d+)[^"]*"[^>]*>/i';
+    $wpc_picture_content = preg_replace_callback(
+        $wpc_picture_tag_pattern,
         function ($matches) use ($optimized, $cdn_zone, $upload_basedir_for_rewrite, $upload_baseurl_for_rewrite, $site_url_for_rewrite, $settings, $wpc_avif_ok, $wpc_webp_ok) {
             $img_tag = $matches[0];
-            $attachment_id = (int) $matches[1];
+            $attachment_id = isset($matches[1]) ? (int) $matches[1]
+                : (preg_match('/^.*wp-image-(\d+)/s', (string) (wps_rewriteLogic::tagAttribute($img_tag, 'class')['raw'] ?? ''), $wpc_image_class) ? (int) $wpc_image_class[1] : 0);
 
             if (!isset($optimized[$attachment_id])) return $img_tag;
+
+            if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_picture_skip_img($img_tag)) return $img_tag;
 
             // Skip SVG, GIF, ICO — matches CDN behavior
             if (preg_match('/\.(svg|gif|ico)[\s"\'?]/i', $img_tag)) return $img_tag;
@@ -1395,6 +1479,11 @@ function wpc_inject_picture_tags($content) {
 
             if (!empty($pa_url) && class_exists('wps_ic_image_sizing') && wps_ic_image_sizing::hardCropSrc($pa_url, wp_get_attachment_metadata($attachment_id))) return $img_tag;
 
+            if (!empty($pa_url) && class_exists('wps_ic_image_sizing') && class_exists('wps_rewriteLogic')
+                && wps_ic_image_sizing::srcsetOffersCrop($pa_url, wps_ic_image_sizing::tagSrcsets($img_tag),
+                    wps_ic_image_sizing::pixelValue(wps_rewriteLogic::ownAttribute($img_tag, 'width')),
+                    wps_ic_image_sizing::pixelValue(wps_rewriteLogic::ownAttribute($img_tag, 'height')))) return $img_tag;
+
             // Use data-srcset for lazy-loaded imgs (matches CDN behavior)
             $srcsetAttr = (strpos($img_tag, 'data-srcset=') !== false) ? 'data-srcset' : 'srcset';
 
@@ -1419,6 +1508,7 @@ function wpc_inject_picture_tags($content) {
                 $width = wps_ic_image_variants::width($attachment_id, $label, $filename);
                 if ($width <= 0) continue;
                 if ($pa_flat_w > 0 && $width < $pa_flat_w) continue;
+                if (class_exists('wps_ic_image_sizing') && wps_ic_image_sizing::hardCropSrc($filename, $pa_meta_flat)) continue;
 
 
                 $disk_path = $upload_basedir . '/' . $upload_subdir . '/' . $filename;
@@ -1589,6 +1679,9 @@ function wpc_inject_picture_tags($content) {
                 }
             }
 
+            if (!empty($avif_srcset) && !$cdn_zone && function_exists('wpc_origin_avif_mime_ok') && !wpc_origin_avif_mime_ok()) {
+                $avif_srcset = [];
+            }
             if (empty($webp_srcset) && empty($avif_srcset)) return $img_tag;
 
             if (function_exists('wpc_encode_on_view_on') && wpc_encode_on_view_on()
@@ -1694,14 +1787,14 @@ function wpc_inject_picture_tags($content) {
                 wpc_picture_should_inject_lazy($img_tag, $settings));
             if ($img_tag !== $pictureTagBefore && stripos($img_tag, 'loading="lazy"') !== false && function_exists('wpc_diagnostic_log')) {
                 wpc_diagnostic_log('PICTURE_LAZY',
-                    'injected loading=lazy on non-LCP IMG id=' . (int) $matches[1]);
+                    'injected loading=lazy on non-LCP IMG id=' . $attachment_id);
             }
             $smart_lcp_sizes = wpc_picture_compute_lcp_sizes($img_tag);
             if ($smart_lcp_sizes !== '') {
                 $img_tag = wpc_picture_apply_sizes_to_img($img_tag, $smart_lcp_sizes);
                 if (function_exists('wpc_diagnostic_log')) {
                     wpc_diagnostic_log('PICTURE_LCP_SIZES',
-                        'override id=' . (int) $matches[1] . ' sizes="' . $smart_lcp_sizes . '"');
+                        'override id=' . $attachment_id . ' sizes="' . $smart_lcp_sizes . '"');
                 }
             }
 
@@ -1755,13 +1848,16 @@ function wpc_inject_picture_tags($content) {
         },
         $content
     );
+    if (is_string($wpc_picture_content)) {
+        $content = $wpc_picture_content;
+    }
 
     // Restore protected <picture> blocks
     if (!empty($picture_placeholders)) {
         $content = str_replace(array_keys($picture_placeholders), array_values($picture_placeholders), $content);
     }
 
-    return $content;
+    return $slider_images === [] ? $content : strtr($content, $slider_images);
 }
 add_filter('the_content', 'wpc_inject_picture_tags', 999);
 
@@ -1842,7 +1938,18 @@ function wpc_early_404_for_missing_upload_images()
     echo 'Not Found';
     exit;
 }
+/** Run a due stored-font URL repair without loading the fonts class for completed or deferred work. */
+function wpc_fonts_url_repair_init()
+{
+    $state = get_option('wpc_fonts_url_repair');
+    if ($state === 'done' || (is_array($state) && !empty($state['wait']) && time() < (int) $state['wait'])) {
+        return;
+    }
+    wps_ic_fonts::repairStoredUrls();
+}
+
 add_action('init', 'wpc_early_404_for_missing_upload_images', 0);
+add_action('init', 'wpc_fonts_url_repair_init', 99);
 add_action('wpc_upgrade_remote_lane', ['wps_ic', 'wpc_upgrade_remote_lane']);
 add_action('admin_init', ['wps_ic_plan', 'admin_requests'], 5);
 add_action('admin_init', ['wps_ic_plan', 'poll_if_due'], 6);
@@ -2041,7 +2148,7 @@ class wps_ic
 
         // Basic plugin info
         self::$slug = 'wpcompress';
-        self::$version = '7.30.70';
+        self::$version = '7.30.95';
 
         $development = get_option('wps_ic_development');
         if (!empty($development) && $development == 'true') {
@@ -4614,7 +4721,7 @@ class wps_ic
                                 $wpc_delay_inline_json = wp_json_encode($wpc_cb_body['delay']);
                                 if (is_string($wpc_delay_inline_json) && $wpc_delay_inline_json !== '' && strlen($wpc_delay_inline_json) <= 524288) {
                                     wpc_crit_meta_write($wpc_cbdir . 'delay.json', $wpc_delay_inline_json);
-                                    delete_option('wpc_delay_v3_manifest_off');
+                                    wpc_delay_manifest_off_clear();
                                     delete_option('wpc_delay_v3_promoted');
                                     if (function_exists('wpc_delay_aggr_rearm')) { wpc_delay_aggr_rearm(); }
                                     if (function_exists('wpc_cache_first_log')) { wpc_cache_first_log('delay-inline-landed', (string) $urlKey, '', ['via' => 'criticalDone', 'bytes' => strlen($wpc_delay_inline_json)]); }
@@ -6827,57 +6934,12 @@ add_filter('wpc_static_serve', function ($v) {
     return is_array($s) && !empty($s['static-serve']) && $s['static-serve'] == '1';
 });
 add_action('update_option_' . WPS_IC_SETTINGS, function ($old, $new) {
-    static $reentry = false;
-    if ($reentry) {
-        return;
+    if (function_exists('wpc_static_serve_settings_changed')) {
+        wpc_static_serve_settings_changed($old, $new);
     }
-    $wasOn = is_array($old) && !empty($old['static-serve']) && $old['static-serve'] == '1';
-    $isOn  = is_array($new) && !empty($new['static-serve']) && $new['static-serve'] == '1';
-    if ($wasOn === $isOn) {
-        return;
-    }
-    if (!class_exists('wps_ic_htaccess')) {
-        @include_once WPS_IC_DIR . 'classes/htaccess.class.php';
-    }
-    if (!class_exists('wps_ic_htaccess')) {
-        return;
-    }
-    try {
-        $h = new wps_ic_htaccess();
-        if ($isOn) {
-            $res = $h->applyStaticServe();
-            if (empty($res['ok'])) {
-                // Couldn't enable → record why + flip the toggle back off so it reflects reality.
-                update_option('wpc_static_serve_failed', isset($res['reason']) ? $res['reason'] : 'failed', false);
-                if (strpos((string) ($res['reason'] ?? ''), 'litespeed-family') !== false) {
-                    update_option('wpc_ss_retry921', time(), false);
-                }
-                if (is_array($new)) {
-                    $new['static-serve'] = '0';
-                    $reentry = true;
-                    update_option(WPS_IC_SETTINGS, $new);
-                    $reentry = false;
-                }
-            }
-        } else {
-            // A user deliberately turning static-serve OFF ($wasOn, this else branch) opts
-            // out of the TTFB auto-arm too — else the actuator would silently re-arm it ~an
-            // hour later. (Keying off wpc_ttfb_ss_auto was wrong: a manually-enabled serve
-            // never sets that flag, so the opt-out never recorded.) (v7.10.357)
-            $staticServeWasLive = ($wasOn || get_option('wpc_ttfb_ss_auto') === '1' || get_option('wpc_static_serve_active') == 1);
-            if ($wasOn) {
-                update_option('wpc_ttfb_ss_optout', 1, false);
-            }
-            $h->removeStaticServe();
-            // Tearing down a live zero-PHP static serve leaves untagged mirror HTML pinned
-            // at the CF edge (no Cache-Tag header). Force the host-purge widening NOW —
-            // after teardown cfUntaggedServesPossible() reads false, so a later tag-purge
-            // would skip it. forceHosts=true bypasses that gate; no-op when CF isn't set.
-            if ($staticServeWasLive && class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'cfPurgeAllHtml')) {
-                try { wps_ic_cache::cfPurgeAllHtml(false, true); } catch (\Throwable $e) {}
-            }
-        }
-    } catch (\Throwable $e) {}
+}, 10, 2);
+add_filter('pre_update_option_' . WPS_IC_SETTINGS, function ($new, $old) {
+    return function_exists('wpc_static_serve_form_settings') ? wpc_static_serve_form_settings($new, $old) : $new;
 }, 10, 2);
 
 // v7.10.921 — OLS SELF-HEAL. OpenLiteSpeed applies freshly-written rewrite rules only at
@@ -7174,7 +7236,7 @@ function wpc_delay_autotune_slots_release()
  */
 function wpc_report_effect_superseded(array $row)
 {
-    if (($row['kind'] ?? '') !== 'manifest' || !class_exists('wps_ic_js_delay_v3')) {
+    if (($row['kind'] ?? '') !== 'manifest' || !class_exists('wps_ic_js_delay_v3') || wpc_report_effect_held('manifest')) {
         return false;
     }
     try {
@@ -7252,6 +7314,8 @@ function wpc_report_effects_live()
         }
         if ($on) {
             $live[$key] = $row;
+        } else {
+            wpc_report_effect_release($kind, (string) substr((string) $key, strlen($kind) + 1));
         }
     }
     wpc_delay_autotune_slots_release();
@@ -7273,6 +7337,12 @@ function wpc_report_effects_live()
 function wpc_report_effect_revert($key, $reason)
 {
     $key = (string) $key;
+    $release = function () use ($key, $reason) {
+        if ($reason === 'undone') {
+            $kindOfKey = (string) strtok($key, ':');
+            wpc_report_effect_release($kindOfKey, (string) substr($key, strlen($kindOfKey) + 1));
+        }
+    };
     if (strpos($key, 'presc:') === 0) {
         $id = substr($key, 6);
         $rows = function_exists('wpc_presc_notuniq_rows') ? wpc_presc_notuniq_rows() : [];
@@ -7280,6 +7350,7 @@ function wpc_report_effect_revert($key, $reason)
             return false;
         }
         wpc_presc_notuniq_clear([$id]);
+        $release();
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('report-effect-reverted', '', '', ['kind' => 'presc', 'reason' => $reason, 'n' => 1]);
         }
@@ -7287,6 +7358,7 @@ function wpc_report_effect_revert($key, $reason)
     }
     $effects = wpc_report_effects_raw();
     if (!isset($effects[$key]) || !is_array($effects[$key])) {
+        $release();
         return false;
     }
     $row = $effects[$key];
@@ -7350,6 +7422,7 @@ function wpc_report_effect_revert($key, $reason)
     }
     unset($effects[$key]);
     update_option('wpc_report_effects', $effects, false);
+    $release();
     if (function_exists('wpc_cache_first_log')) {
         wpc_cache_first_log('report-effect-reverted', '', '', ['kind' => $kind, 'reason' => $reason]);
     }
@@ -7454,31 +7527,257 @@ function wpc_delay_report_unweighted_note($why, $path)
     }
 }
 
-/**
- * The Delay JS report beacon (admin-ajax `wpc_delay_v3_report`, open to visitors): what the delay
- * loader and the LCP tracer saw in a real browser. It tunes this site's delay lane (manifest off,
- * Delay JS excludes, the timer demote) and keeps the LCP and replay-duration telemetry.
- *
- * Every exit and its receipt:
- *   Origin/Referer host is not the site    delay-report-refused {why: bad-origin}
- *   no payload, over 2048 bytes, not JSON  delay-report-refused {why: bad-payload}
- *   stamp missing or not the path's        delay-report-refused {why: bad-stamp}    403
- *   no report kind in the payload          delay-report-refused {why: bad-payload}
- *   over 200 reports this hour of its kind delay-report-refused {why: rate}         429
- *   accepted                               delay-report-rx {why: bootfail|bootretr|lcp|errors|stats},
- *                                          one in 20 (the first of every hour always)
- *   a report whose agent is a robot, or whose flags say no real input reached the page (policy.delay_trusted):
- *   delay-report-unweighted {why: robot|no-input|bad-render|webdriver|same-render}, once an hour for each reason; its errors,
- *   boot strikes and retractions are not counted and change nothing, and the rest of the report is taken as above.
- * The budget of 200 an hour is spent only by a report that passed the four checks above it, and the
- * error-free completion report ({u, d}) has a budget of its own. Whatever an accepted report changes
- * site-wide (the timer demote, the manifest switched off, a Delay JS exclude) is recorded with its time
- * and reason in wpc_report_effects and is undone from wp-admin by an administrator; the timer demote also
- * lapses after seven days unless reports renew it (wpc_report_effect_note, wpc_report_effects_sweep,
- * wpc_report_effect_undo_request).
- * An accepted report then answers from its branch (retracted, lcptrace, lcpok, lcpmx) or with the plain
- * success at the end.
- */
+function wpc_delay_report_capable()
+{
+    return function_exists('is_user_logged_in') && is_user_logged_in()
+        && function_exists('current_user_can') && current_user_can('manage_wpc_settings');
+}
+
+function wpc_delay_report_trusted(array $data)
+{
+    if (!wpc_delay_report_capable() || !function_exists('wp_verify_nonce')) {
+        return false;
+    }
+    $nonce = isset($data['rn']) && is_string($data['rn']) ? $data['rn'] : '';
+    return $nonce !== '' && (bool) wp_verify_nonce($nonce, 'wpc_delay_report');
+}
+
+function wpc_delay_report_nonce()
+{
+    if (!wpc_delay_report_capable() || !function_exists('wp_create_nonce')) {
+        return '';
+    }
+    $settings = defined('WPS_IC_SETTINGS') && function_exists('get_option') ? get_option(WPS_IC_SETTINGS) : [];
+    if (is_array($settings) && isset($settings['cache']['cache-logged-in']) && (string) $settings['cache']['cache-logged-in'] === '1') {
+        return '';
+    }
+    return (string) wp_create_nonce('wpc_delay_report');
+}
+
+function wpc_report_proposal_rows()
+{
+    $rows = get_option('wpc_report_proposals', []);
+    return is_array($rows) ? $rows : [];
+}
+
+function wpc_report_proposal_key($kind, array $effect)
+{
+    if ($kind === 'presc') {
+        return 'presc:' . substr((string) ($effect['id'] ?? ''), 0, 40);
+    }
+    return $kind === 'exclude' ? 'exclude:' . substr((string) ($effect['target'] ?? ''), 0, 160) : (string) $kind;
+}
+
+function wpc_report_proposal_record($kind, array $effect, $trusted = false)
+{
+    if (!in_array($kind, ['aggr', 'manifest', 'exclude', 'presc'], true)) {
+        return;
+    }
+    $trusted = (bool) $trusted;
+    $key = wpc_report_proposal_key($kind, $effect);
+    $rows = wpc_report_proposal_rows();
+    if (isset($rows[$key]) && is_array($rows[$key])) {
+        $heldByTrusted = !empty($rows[$key]['o']);
+        if ($heldByTrusted && !$trusted) {
+            return;
+        }
+        if ($heldByTrusted === $trusted && time() - (int) ($rows[$key]['t'] ?? 0) < HOUR_IN_SECONDS) {
+            return;
+        }
+    }
+    $clean = [];
+    foreach ($effect as $field => $value) {
+        if (is_array($value)) {
+            $clean[$field] = array_slice(array_map(function ($item) { return substr((string) $item, 0, 120); }, array_values(array_filter($value, 'is_scalar'))), 0, 3);
+        } elseif (is_scalar($value)) {
+            $clean[$field] = substr((string) $value, 0, 200);
+        }
+    }
+    unset($rows[$key]);
+    $rows[$key] = ['kind' => $kind, 'why' => substr((string) ($effect['why'] ?? ''), 0, 200), 't' => time(), 'o' => $trusted ? 1 : 0, 'effect' => $clean];
+    $order = array_flip(array_keys($rows));
+    uksort($rows, function ($a, $b) use ($rows, $order) {
+        return ((int) ($rows[$a]['t'] ?? 0) <=> (int) ($rows[$b]['t'] ?? 0)) ?: ($order[$a] <=> $order[$b]);
+    });
+    $evict = function (array $rows, $onlyKind) use ($key, $trusted) {
+        $oldestUntrusted = null;
+        $oldestOther = null;
+        foreach ($rows as $rowKey => $row) {
+            if (!is_array($row) || ($onlyKind !== null && ($row['kind'] ?? '') !== $onlyKind)) {
+                continue;
+            }
+            if (empty($row['o']) && $oldestUntrusted === null) {
+                $oldestUntrusted = $rowKey;
+            }
+            if ($rowKey !== $key && $oldestOther === null) {
+                $oldestOther = $rowKey;
+            }
+        }
+        return $oldestUntrusted !== null ? $oldestUntrusted : ($trusted ? $oldestOther : $key);
+    };
+    $kindRows = function (array $rows) use ($kind) {
+        return count(array_filter($rows, function ($row) use ($kind) { return is_array($row) && ($row['kind'] ?? '') === $kind; }));
+    };
+    while ($kindRows($rows) > 8) {
+        $victim = $evict($rows, $kind);
+        if ($victim === null) {
+            break;
+        }
+        unset($rows[$victim]);
+    }
+    while (count($rows) > 20) {
+        $victim = $evict($rows, null);
+        if ($victim === null) {
+            break;
+        }
+        unset($rows[$victim]);
+    }
+    update_option('wpc_report_proposals', $rows, false);
+    if (isset($rows[$key]) && function_exists('wpc_cache_first_log')) {
+        wpc_cache_first_log('report-effect-proposed', '', '', ['kind' => $kind, 'why' => substr((string) ($effect['why'] ?? ''), 0, 120)]);
+    }
+}
+
+function wpc_report_proposal_remove($key)
+{
+    $key = (string) $key;
+    $rows = wpc_report_proposal_rows();
+    if (!isset($rows[$key])) {
+        return false;
+    }
+    unset($rows[$key]);
+    update_option('wpc_report_proposals', $rows, false);
+    return true;
+}
+
+function wpc_report_effect_apply($kind, array $effect)
+{
+    if ($kind === 'aggr') {
+        if (get_option('wpc_delay_aggr_off')) {
+            return false;
+        }
+        $paths = array_values(array_filter((array) ($effect['paths'] ?? []), 'is_string'));
+        $demotions = (int) get_option('wpc_delay_aggr_fails', 0);
+        update_option('wpc_delay_aggr_off', time(), false);
+        update_option('wpc_delay_aggr_fails', $demotions + 1, false);
+        wpc_report_effect_note('aggr', [
+            'why' => 'boot-failure reports from three pages within 24 hours: delayed scripts did not finish booting',
+            'paths' => $paths, 'fails_before' => $demotions,
+        ]);
+        foreach ($paths as $path) {
+            wpc_delay_report_purge_page($path, 'aggr-demote');
+        }
+        delete_option('wpc_delay_v3_bootfails');
+        wpc_report_proposal_remove('aggr');
+        return true;
+    }
+    if ($kind === 'manifest') {
+        $script = (string) ($effect['script'] ?? '');
+        if ($script === '' || !in_array($script, wpc_delay_v3_promoted_names(), true)) {
+            return false;
+        }
+        $path = (string) ($effect['path'] ?? '');
+        $prior = get_option('wpc_delay_v3_promoted', false);
+        update_option('wpc_delay_v3_manifest_off', time(), false);
+        if (class_exists('wps_ic_js_delay_v3')) {
+            wps_ic_js_delay_v3::wpc_promotion_clear();
+        } else {
+            delete_option('wpc_delay_v3_promoted');
+        }
+        $log = wpc_delay_v3_errors_live(get_option('wpc_delay_v3_errors', []));
+        foreach ($log as $rowKey => $row) {
+            if (basename((string) parse_url((string) ($row['f'] ?? ''), PHP_URL_PATH)) === $script) {
+                unset($log[$rowKey]);
+            }
+        }
+        update_option('wpc_delay_v3_errors', array_slice($log, -30, null, true), false);
+        set_transient('wpc_delay_v3_manifest_notice', $script, WEEK_IN_SECONDS);
+        wpc_delay_report_purge_page($path, 'delay-manifest-off');
+        wpc_report_effect_note('manifest', [
+            'why' => (string) ($effect['why'] ?? ''),
+            'script' => $script, 'promoted' => $prior, 'path' => $path,
+        ]);
+        wpc_report_proposal_remove('manifest');
+        return true;
+    }
+    if ($kind === 'exclude') {
+        $target = (string) ($effect['target'] ?? '');
+        $tuned = get_option('wpc_delay_v3_autotuned', []);
+        if (!is_array($tuned)) {
+            $tuned = [];
+        }
+        if ($target === '' || count($tuned) >= 5) {
+            return false;
+        }
+        $ex = get_option('wpc-excludes', []);
+        if (!is_array($ex)) {
+            $ex = [];
+        }
+        $ex = wpc_delay_excludes_fold($ex);
+        if (empty($ex['delay_js_v3']) || !is_array($ex['delay_js_v3'])) {
+            $ex['delay_js_v3'] = [];
+        }
+        if (in_array($target, $ex['delay_js_v3'], true)) {
+            return false;
+        }
+        $path = (string) ($effect['path'] ?? '');
+        $sig_before = wpc_delay_exclude_sig($ex);
+        $ex['delay_js_v3'][] = $target;
+        update_option('wpc-excludes', $ex);
+        set_transient('wpc_delay_v3_autotune_notice', $target, WEEK_IN_SECONDS);
+        wpc_delay_report_purge_page($path, 'delay-autotune');
+        wpc_report_effect_note('exclude:' . $target, [
+            'why' => (string) ($effect['why'] ?? ''),
+            'target' => $target, 'path' => $path, 'sig_before' => $sig_before, 'sig' => wpc_delay_exclude_sig($ex),
+            'log_key' => (string) ($effect['log_key'] ?? ''),
+        ]);
+        $tuned[$target] = time();
+        update_option('wpc_delay_v3_autotuned', $tuned, false);
+        wpc_report_proposal_remove('exclude:' . substr($target, 0, 160));
+        return true;
+    }
+    if ($kind === 'presc') {
+        $id = strtolower((string) ($effect['id'] ?? ''));
+        $av = strtolower((string) ($effect['av'] ?? ''));
+        $key = (string) ($effect['k'] ?? '');
+        if (!function_exists('wpc_presc_seen_valid') || !function_exists('wpc_presc_seen_apply') || !preg_match('/^[a-f0-9]{6,40}$/', $id)
+            || !preg_match('/^[a-f0-9]{6,32}$/', $av) || !wpc_presc_seen_valid($key, $av, [$id])) {
+            return false;
+        }
+        wpc_presc_seen_apply([$id => $av]);
+        wpc_report_proposal_remove('presc:' . substr($id, 0, 40));
+        return true;
+    }
+    return false;
+}
+
+function wpc_report_proposal_request(array $request, $verb)
+{
+    $key = (isset($request['proposal']) && is_string($request['proposal'])) ? $request['proposal'] : '';
+    if ($key === '' || !in_array($verb, ['apply', 'dismiss'], true) || !function_exists('current_user_can') || !current_user_can('manage_options')
+        || (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY)
+        || empty($request['_wpnonce']) || !is_string($request['_wpnonce'])
+        || !wp_verify_nonce($request['_wpnonce'], 'wpc_report_effect_' . $verb . '_' . md5($key))) {
+        return 'refused';
+    }
+    $rows = wpc_report_proposal_rows();
+    if (!isset($rows[$key]) || !is_array($rows[$key])) {
+        return 'gone';
+    }
+    if ($verb === 'dismiss') {
+        wpc_report_proposal_remove($key);
+        return 'dismissed';
+    }
+    $kind = (string) ($rows[$key]['kind'] ?? '');
+    $applied = wpc_report_effect_apply($kind, (array) ($rows[$key]['effect'] ?? []));
+    wpc_report_proposal_remove($key);
+    if ($applied) {
+        wpc_report_effect_hold($kind, (string) substr($key, strlen($kind) + 1));
+    }
+    return $applied ? 'applied' : 'gone';
+}
+
+/** The Delay JS report beacon (admin-ajax `wpc_delay_v3_report`, open to visitors); the refusals and receipts are at each exit below. */
 function wpc_delay_v3_report_handler()
 {
     // Rule: every refusal is receipted where it is decided and is never sampled. A run of
@@ -7531,16 +7830,7 @@ function wpc_delay_v3_report_handler()
         }
     }
 
-    // Rule: a report purges the cached copy of the page it reported from; the exclude it writes
-    // also fires wpc_delivery_config_version_flip. Observed failure: the manifest-off and
-    // excludes branches called removeHtmlCacheFiles('all'), so one unauthenticated report emptied
-    // the whole page cache. The boot watchdog's purge of its striking paths goes through the same helper.
-    // The path is location.pathname, which already carries a subdirectory install's prefix, so the
-    // URL is the home URL's scheme, host and port plus the path; home_url($path) purged
-    // /blog/blog/page/ on a site at example.com/blog and missed the page.
-    $wpc_purge_page = function ($path, $context) {
-        wpc_delay_report_purge_page($path, $context);
-    };
+    $wpc_trusted = wpc_delay_report_trusted($data);
 
     $wpc_text = function ($value, $limit) {
         return is_string($value) ? sanitize_text_field(substr($value, 0, $limit)) : '';
@@ -7571,7 +7861,7 @@ function wpc_delay_v3_report_handler()
         $refuse('rate', $wpc_report_path_logged, 429);
     }
     set_transient($wpc_budget, $rate + 1, HOUR_IN_SECONDS);
-    if (!$wpc_completion) {
+    if (!$wpc_completion && $wpc_trusted) {
         wpc_report_effects_sweep();
     }
     // The accepted receipt names the branch the report takes. The handler admits up to 200
@@ -7605,57 +7895,81 @@ function wpc_delay_v3_report_handler()
         if (empty($boot_fails)) {
             $boot_fails = ['t' => time(), 'u' => [], 'p' => []];
         }
-        if (!isset($boot_fails['p']) || !is_array($boot_fails['p'])) {
-            $boot_fails['p'] = [];
+        foreach (['p', 'k', 'pk'] as $wpc_tally_field) {
+            if (!isset($boot_fails[$wpc_tally_field]) || !is_array($boot_fails[$wpc_tally_field])) {
+                $boot_fails[$wpc_tally_field] = [];
+            }
         }
         $boot_path = $wpc_text($data['u'] ?? '', 120);
         $boot_path_hash = substr(md5($boot_path), 0, 8);
         if ($boot_retracted) {
             $strike_index = array_search($boot_path_hash, (array) $boot_fails['u'], true);
+            $strike_voided = false;
             if ($strike_index !== false) {
                 array_splice($boot_fails['u'], (int) $strike_index, 1);
                 unset($boot_fails['p'][$boot_path_hash]);
+                $strike_voided = true;
+            }
+            $trusted_index = $wpc_trusted ? array_search($boot_path_hash, $boot_fails['k'], true) : false;
+            if ($trusted_index !== false) {
+                array_splice($boot_fails['k'], (int) $trusted_index, 1);
+                unset($boot_fails['pk'][$boot_path_hash]);
+                $strike_voided = true;
+            }
+            if ($strike_voided) {
                 update_option('wpc_delay_v3_bootfails', $boot_fails, false);
                 // A late boot voids its strike (slow network, not a broken replay).
                 if (function_exists('wpc_cache_first_log')) {
                     wpc_cache_first_log('delay-bootfail-retracted', '', $wpc_report_path_logged, ['strikes' => count((array) $boot_fails['u'])]);
                 }
             }
-        } elseif (count((array) $boot_fails['u']) < 10 && !in_array($boot_path_hash, (array) $boot_fails['u'], true)) {
-            $boot_fails['u'][] = $boot_path_hash;
-            if (count($boot_fails['p']) < 3 && $boot_path !== '' && strpos($boot_path, '/') === 0) {
-                $boot_fails['p'][$boot_path_hash] = $boot_path;
+        } else {
+            $strike_added = false;
+            if (count((array) $boot_fails['u']) < 10 && !in_array($boot_path_hash, (array) $boot_fails['u'], true)) {
+                $boot_fails['u'][] = $boot_path_hash;
+                if (count($boot_fails['p']) < 3 && $boot_path !== '' && strpos($boot_path, '/') === 0) {
+                    $boot_fails['p'][$boot_path_hash] = $boot_path;
+                }
+                $strike_added = true;
             }
-            update_option('wpc_delay_v3_bootfails', $boot_fails, false);
-            // A delayed boot that a gesture started never completed on an aggressive page; three
-            // distinct paths in 24 h demote the site to the timer. One line per new path.
-            if (function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('delay-bootfail-strike', '', $wpc_report_path_logged, ['strikes' => count((array) $boot_fails['u'])]);
+            if ($wpc_trusted && count($boot_fails['k']) < 10 && !in_array($boot_path_hash, $boot_fails['k'], true)) {
+                $boot_fails['k'][] = $boot_path_hash;
+                if (count($boot_fails['pk']) < 3 && $boot_path !== '' && strpos($boot_path, '/') === 0) {
+                    $boot_fails['pk'][$boot_path_hash] = $boot_path;
+                }
+                $strike_added = true;
+            }
+            if ($strike_added) {
+                update_option('wpc_delay_v3_bootfails', $boot_fails, false);
+                if (function_exists('wpc_cache_first_log')) {
+                    wpc_cache_first_log('delay-bootfail-strike', '', $wpc_report_path_logged, ['strikes' => count((array) $boot_fails['u'])]);
+                }
             }
         }
-        if ($boot_failed && count((array) $boot_fails['u']) >= 3 && !get_option('wpc_delay_aggr_off')) {
-            $demotions = (int) get_option('wpc_delay_aggr_fails', 0);
-            update_option('wpc_delay_aggr_off', time(), false);
-            update_option('wpc_delay_aggr_fails', $demotions + 1, false);
-            wpc_report_effect_note('aggr', [
-                'why' => 'boot-failure reports from three pages within 24 hours: delayed scripts did not finish booting',
-                'paths' => array_values((array) $boot_fails['p']), 'fails_before' => $demotions,
-            ]);
-            foreach ((array) $boot_fails['p'] as $strike_path) {
-                $wpc_purge_page($strike_path, 'aggr-demote');
+        $boot_struck = count(array_unique(array_merge((array) $boot_fails['u'], $boot_fails['k'])));
+        $boot_struck_trusted = count($boot_fails['k']);
+        if ($boot_failed && !get_option('wpc_delay_aggr_off') && ($boot_struck_trusted >= 3 || $boot_struck >= 3)) {
+            if ($wpc_trusted && $boot_struck_trusted >= 3) {
+                $wpc_aggr_effect = ['paths' => array_values($boot_fails['pk']), 'why' => 'boot-failure reports from three pages within 24 hours: delayed scripts did not finish booting'];
+                if (wpc_report_effect_apply('aggr', $wpc_aggr_effect)) {
+                    if (function_exists('wpc_cache_first_log')) {
+                        wpc_cache_first_log('delay-aggr-demoted', '', $wpc_report_path_logged, [
+                            'strikes' => $boot_struck_trusted,
+                            'purged' => count($boot_fails['pk']),
+                            'demotions' => (int) get_option('wpc_delay_aggr_fails', 0),
+                        ]);
+                    }
+                    if (function_exists('wpc_diagnostic_log')) {
+                        wpc_diagnostic_log('DELAY_AGGR_DEMOTED', 'boot watchdog: 3 distinct aggr paths failed to boot — demoted to timer (targeted purge)');
+                    }
+                }
+            } else {
+                wpc_report_proposal_record('aggr', [
+                    'paths' => array_slice(array_values(array_unique(array_merge(array_values((array) $boot_fails['p']), array_values($boot_fails['pk'])))), 0, 3),
+                    'why' => 'boot-failure reports from three pages within 24 hours: delayed scripts did not finish booting',
+                ], $wpc_trusted);
             }
-            delete_option('wpc_delay_v3_bootfails');
-            if (function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('delay-aggr-demoted', '', $wpc_report_path_logged, [
-                    'strikes' => count((array) $boot_fails['u']),
-                    'purged' => count((array) $boot_fails['p']),
-                    'demotions' => $demotions + 1,
-                ]);
-            }
-            if (function_exists('wpc_diagnostic_log')) {
-                wpc_diagnostic_log('DELAY_AGGR_DEMOTED', 'boot watchdog: 3 distinct aggr paths failed to boot — demoted to timer (targeted purge)');
-            }
-        } elseif ($boot_failed) {
+        } elseif ($boot_failed && $wpc_trusted) {
             wpc_report_effect_renew('aggr');
         }
     }
@@ -7767,6 +8081,7 @@ function wpc_delay_v3_report_handler()
         $previous_why = isset($log[$key]['why']) ? $log[$key]['why'] : '';
         $previous_gone = (isset($log[$key]['gone']) && is_array($log[$key]['gone'])) ? $log[$key]['gone'] : [];
         $previous_renders = (isset($log[$key]['rd']) && is_array($log[$key]['rd'])) ? $log[$key]['rd'] : [];
+        $previous_trusted = isset($log[$key]['nt']) ? (int) $log[$key]['nt'] : 0;
         $counted = true;
         if ($wpc_render_tag !== '') {
             if (in_array($wpc_render_tag, $previous_renders, true)) {
@@ -7777,8 +8092,9 @@ function wpc_delay_v3_report_handler()
             }
         }
         $log[$key] = ['t' => time(), 'm' => $msg, 'f' => $file, 'u' => $url, 'n' => isset($log[$key]['n']) ? (int) $log[$key]['n'] + ($counted ? 1 : 0) : 1,
+            'nt' => $previous_trusted + (($counted && $wpc_trusted) ? 1 : 0),
             'v' => defined('WPC_PLUGIN_VERSION') ? (string) WPC_PLUGIN_VERSION : ''];
-        if ($counted) {
+        if ($counted && $wpc_trusted) {
             wpc_report_effect_renew_for_error($key, $file);
         }
         if ($previous_why !== '') {
@@ -7824,26 +8140,19 @@ function wpc_delay_v3_report_handler()
             if ($wpc_pb === '' || !in_array($wpc_pb, $wpc_promoted, true)) {
                 continue;
             }
-            $wpc_prior_promoted = get_option('wpc_delay_v3_promoted', false);
-            update_option('wpc_delay_v3_manifest_off', time(), false);
-            if (class_exists('wps_ic_js_delay_v3')) {
-                wps_ic_js_delay_v3::wpc_promotion_clear();
-            } else {
-                delete_option('wpc_delay_v3_promoted');
+            $wpc_manifest_effect = [
+                'why' => 'two reports of "' . substr($wpc_m, 0, 80) . '" from ' . substr($wpc_pb, 0, 80) . ', a script the measured manifest ran at load',
+                'script' => $wpc_pb, 'path' => $wpc_report_path,
+            ];
+            if (!$wpc_trusted || (int) ($entry['nt'] ?? 0) < 2) {
+                wpc_report_proposal_record('manifest', $wpc_manifest_effect, $wpc_trusted);
+                continue;
+            }
+            if (!wpc_report_effect_apply('manifest', $wpc_manifest_effect)) {
+                continue;
             }
             $wpc_promoted = [];
-            foreach ($log as $wpc_row_key => $wpc_row) {
-                if (basename((string) parse_url((string) ($wpc_row['f'] ?? ''), PHP_URL_PATH)) === $wpc_pb) {
-                    unset($log[$wpc_row_key]);
-                }
-            }
-            update_option('wpc_delay_v3_errors', array_slice($log, -30, null, true), false);
-            set_transient('wpc_delay_v3_manifest_notice', $wpc_pb, WEEK_IN_SECONDS);
-            $wpc_purge_page($wpc_report_path, 'delay-manifest-off');
-            wpc_report_effect_note('manifest', [
-                'why' => 'two reports of "' . substr($wpc_m, 0, 80) . '" from ' . substr($wpc_pb, 0, 80) . ', a script the measured manifest ran at load',
-                'script' => $wpc_pb, 'promoted' => $wpc_prior_promoted, 'path' => $wpc_report_path,
-            ]);
+            $log = wpc_delay_v3_errors_live(get_option('wpc_delay_v3_errors', []));
             // A script the manifest promoted to eager throws "is not defined" twice: its keep list
             // missed a dependency, so the measured manifest goes off site-wide.
             if (function_exists('wpc_cache_first_log')) {
@@ -7934,25 +8243,27 @@ function wpc_delay_v3_report_handler()
                     if (!is_array($ex)) {
                         $ex = [];
                     }
-                    // Into the one Delay JS exclude list (`delay_js_v3`), where both boxes show it and
-                    // a removal from either box removes it. It wrote `delay_js_v2`, which only the old
-                    // union reader served and the site's own box never showed.
                     $ex = wpc_delay_excludes_fold($ex);
                     if (empty($ex['delay_js_v3']) || !is_array($ex['delay_js_v3'])) {
                         $ex['delay_js_v3'] = [];
                     }
                     $autotuneAdded = !in_array($target, $ex['delay_js_v3'], true);
+                    $wpc_exclude_effect = [
+                        'why' => $entry['n'] . ' reports of an error from ' . substr(basename((string) parse_url((string) $entry['f'], PHP_URL_PATH)), 0, 80) . ' while it was delayed',
+                        'target' => $target, 'path' => $wpc_report_path, 'log_key' => (string) $log_key,
+                    ];
+                    $wpc_exclude_trusted = $wpc_trusted && (int) ($entry['nt'] ?? 0) >= 3;
+                    if ($autotuneAdded && !$wpc_exclude_trusted) {
+                        wpc_report_proposal_record('exclude', $wpc_exclude_effect, $wpc_trusted);
+                        continue;
+                    }
                     if ($autotuneAdded) {
-                        $sig_before = wpc_delay_exclude_sig($ex);
-                        $ex['delay_js_v3'][] = $target;
-                        update_option('wpc-excludes', $ex);
-                        set_transient('wpc_delay_v3_autotune_notice', $target, WEEK_IN_SECONDS);
-                        $wpc_purge_page($wpc_report_path, 'delay-autotune');
-                        wpc_report_effect_note('exclude:' . $target, [
-                            'why' => $entry['n'] . ' reports of an error from ' . substr(basename((string) parse_url((string) $entry['f'], PHP_URL_PATH)), 0, 80) . ' while it was delayed',
-                            'target' => $target, 'path' => $wpc_report_path, 'sig_before' => $sig_before, 'sig' => wpc_delay_exclude_sig($ex),
-                            'log_key' => (string) $log_key,
-                        ]);
+                        wpc_report_effect_apply('exclude', $wpc_exclude_effect);
+                    } elseif ($wpc_exclude_trusted) {
+                        $tuned[$target] = time();
+                        update_option('wpc_delay_v3_autotuned', $tuned, false);
+                    } else {
+                        continue;
                     }
                     // A same-site script that errors three times under replay joins the Delay JS
                     // excludes (at most five); the replay breaks it and nothing predicts which. When
@@ -7968,7 +8279,6 @@ function wpc_delay_v3_report_handler()
                         ]);
                     }
                     $tuned[$target] = time();
-                    update_option('wpc_delay_v3_autotuned', $tuned, false);
                     $tuned_now = true;
                 }
                 if ($tuned_now) {
@@ -7990,6 +8300,24 @@ function wpc_report_effect_undo_handler()
     exit;
 }
 add_action('admin_post_wpc_report_effect_undo', 'wpc_report_effect_undo_handler');
+function wpc_report_effect_apply_handler()
+{
+    if (wpc_report_proposal_request($_GET, 'apply') === 'refused') {
+        wp_die(esc_html__('You do not have permission to perform this action.', 'wp-compress-image-optimizer'), 403);
+    }
+    wp_safe_redirect(wp_get_referer() ?: wpc_settings_page_url());
+    exit;
+}
+add_action('admin_post_wpc_report_effect_apply', 'wpc_report_effect_apply_handler');
+function wpc_report_effect_dismiss_handler()
+{
+    if (wpc_report_proposal_request($_GET, 'dismiss') === 'refused') {
+        wp_die(esc_html__('You do not have permission to perform this action.', 'wp-compress-image-optimizer'), 403);
+    }
+    wp_safe_redirect(wp_get_referer() ?: wpc_settings_page_url());
+    exit;
+}
+add_action('admin_post_wpc_report_effect_dismiss', 'wpc_report_effect_dismiss_handler');
 // What visitors' reports changed site-wide, on the plugin's own page, for an administrator: when,
 // why, when it lapses (the timer demote and the reserved-space marks; the rest stay until undone), and the undo.
 function wpc_report_effects_notice()
@@ -8012,10 +8340,11 @@ function wpc_report_effects_notice()
         if ($kind === 'devmix' && function_exists('wpc_device_mix_state')) {
             $lapse = (int) (wpc_device_mix_state()['last'] ?? 0) + (int) apply_filters('wpc_device_mix_hold_s', 30 * DAY_IN_SECONDS);
         }
-        if (in_array($kind, wpc_report_effect_lapse_kinds(), true)) {
+        $applied = wpc_report_effect_held($kind, (string) substr((string) $key, strlen($kind) + 1));
+        if (in_array($kind, wpc_report_effect_lapse_kinds(), true) && !$applied) {
             $lapse = (int) ($row['seen'] ?? 0) + $ttl;
         }
-        if ($kind === 'aggr') {
+        if ($kind === 'aggr' && !$applied) {
             if (function_exists('wpc_delay_aggr_cooldown_end')) {
                 $coolEnd = wpc_delay_aggr_cooldown_end();
                 $held = $coolEnd > $lapse ? $coolEnd : 0;
@@ -8025,13 +8354,31 @@ function wpc_report_effects_notice()
     }
     if (function_exists('wpc_presc_notuniq_rows')) {
         foreach (wpc_presc_notuniq_rows() as $id => $row) {
-            $items[] = ['presc:' . $id, 'Reserved space dropped for rule ' . $id, $row['why'], $row['at'], $row['t'] + wpc_presc_notuniq_ttl()];
+            $items[] = ['presc:' . $id, 'Reserved space dropped for rule ' . $id, $row['why'], $row['at'], wpc_report_effect_held('presc', (string) $id) ? 0 : $row['t'] + wpc_presc_notuniq_ttl()];
         }
+    }
+    $proposals = wpc_report_proposal_rows();
+    if ($proposals !== []) {
+        echo '<div class="notice notice-info"><p><strong>' . esc_html(wpc_get_plugin_name()) . ' — changes suggested by visitors\' reports:</strong> nothing has been changed. Apply a change to make it for the whole site, or dismiss it.</p><ul style="list-style:disc;margin-left:20px">';
+        foreach ($proposals as $proposalKey => $proposal) {
+            if (!is_array($proposal)) {
+                continue;
+            }
+            $proposalKind = (string) ($proposal['kind'] ?? '');
+            $proposalLabel = $proposalKind === 'aggr' ? 'Pause the instant-boot delay for the whole site'
+                : ($proposalKind === 'manifest' ? 'Switch off the measured delay manifest for the whole site'
+                : ($proposalKind === 'presc' ? 'Drop the reserved space of rule ' . (string) ($proposal['effect']['id'] ?? '')
+                : 'Keep a script out of the delay: ' . (string) ($proposal['effect']['target'] ?? '')));
+            $applyUrl = wp_nonce_url(admin_url('admin-post.php?action=wpc_report_effect_apply&proposal=' . rawurlencode((string) $proposalKey)), 'wpc_report_effect_apply_' . md5((string) $proposalKey));
+            $dismissUrl = wp_nonce_url(admin_url('admin-post.php?action=wpc_report_effect_dismiss&proposal=' . rawurlencode((string) $proposalKey)), 'wpc_report_effect_dismiss_' . md5((string) $proposalKey));
+            echo '<li>' . esc_html($proposalLabel) . ' — ' . esc_html((string) ($proposal['why'] ?? '')) . '; reported ' . esc_html(gmdate('Y-m-d H:i', (int) ($proposal['t'] ?? 0))) . ' UTC. <a href="' . esc_url($applyUrl) . '">Apply</a> | <a href="' . esc_url($dismissUrl) . '">Dismiss</a></li>';
+        }
+        echo '</ul></div>';
     }
     if ($items === []) {
         return;
     }
-    echo '<div class="notice notice-warning"><p><strong>' . esc_html(wpc_get_plugin_name()) . ' — changes made from visitors\' reports:</strong> they apply to the whole site and can be undone here. A script kept out of the delay and a switched-off manifest stay until they are undone; the pause of the instant-boot delay and a dropped reserved space lapse on their own unless visitors report the same again; page copies kept on this server only end after 30 days. Visitors who report the same error again after an Undo make the change again, and a page copy hold is made again only when this site\'s own request is again handed the wrong device\'s page.</p><ul style="list-style:disc;margin-left:20px">';
+    echo '<div class="notice notice-warning"><p><strong>' . esc_html(wpc_get_plugin_name()) . ' — changes made from visitors\' reports:</strong> they apply to the whole site and can be undone here. Changes you apply stay until you undo them. Visitors\' reports never change the site on their own; they appear above for you to apply or dismiss. A pause of the instant-boot delay or a dropped reserved space made on its own by an earlier version lapses after seven days; page copies kept on this server only end after 30 days, and a page copy hold is made again only when this site\'s own request is again handed the wrong device\'s page.</p><ul style="list-style:disc;margin-left:20px">';
     foreach ($items as $item) {
         $undo = wp_nonce_url(admin_url('admin-post.php?action=wpc_report_effect_undo&effect=' . rawurlencode($item[0])), 'wpc_report_effect_undo_' . md5($item[0]));
         $ends = !empty($item[5])
@@ -8089,7 +8436,7 @@ add_action('admin_notices', function () {
     delete_transient('wpc_delay_v3_manifest_notice');
 });
 add_action('admin_notices', function () {
-    if (!get_option('wpc_delay_aggr_off') || !current_user_can('manage_options')) {
+    if (!get_option('wpc_delay_aggr_off') || wpc_report_effect_held('aggr') || !current_user_can('manage_options')) {
         return;
     }
     if (!apply_filters('wpc_delay_admin_notices', false)) {

@@ -19,6 +19,39 @@ function checkMobile() {
 
 checkMobile();
 
+function wpcSrcsetOffersOtherPicture(img) {
+    try {
+        var s = String(img.srcset), n = s.length, i = 0, ratios = [], u, d, ch, st, m, w, h;
+        while (i < n) {
+            while (i < n && /[\s,]/.test(s.charAt(i))) i++;
+            if (i >= n) break;
+            st = i;
+            while (i < n && !/\s/.test(s.charAt(i))) i++;
+            u = s.slice(st, i);
+            if (/,$/.test(u)) {
+                u = u.replace(/,+$/, "");
+            } else {
+                d = 0;
+                while (i < n) {
+                    ch = s.charAt(i);
+                    if (ch === "(") d++; else if (ch === ")") d = d > 0 ? d - 1 : 0; else if (ch === "," && !d) break;
+                    i++;
+                }
+            }
+            m = /-(\d+)x(\d+)(?:\.[a-z0-9]+){1,2}$/i.exec(u.replace(/[?#].*$/, ""));
+            if (m && (w = +m[1]) > 0 && (h = +m[2]) > 0) ratios.push(w / h);
+        }
+        var aw = +img.getAttribute("width"), ah = +img.getAttribute("height");
+        var base = aw > 0 && ah > 0 ? aw / ah : ratios[0];
+        for (i = 0; i < ratios.length; i++) {
+            if (!(Math.abs(ratios[i] / base - 1) <= 0.02)) return true;
+        }
+        return false;
+    } catch (e) {
+        return true;
+    }
+}
+
 /**
  * v7.21.197 — RE-ARM FOR DOM-INJECTED MARKUP.
  * Every lane in these bundles snapshots its images at DOMContentLoaded (and at best once
@@ -329,7 +362,7 @@ function runAdaptive() {
             }
         }
         var wpcBoxW = measuredWidths[imageIndex];
-        if (wpcBoxW > 1 && !adaptiveImage.classList.contains("wpc-excluded-adaptive") && typeof adaptiveImage.srcset === "string" && /\d+w(\s|,|$)/.test(adaptiveImage.srcset)) {
+        if (wpcBoxW > 1 && !adaptiveImage.classList.contains("wpc-excluded-adaptive") && typeof adaptiveImage.srcset === "string" && /\d+w(\s|,|$)/.test(adaptiveImage.srcset) && !wpcSrcsetOffersOtherPicture(adaptiveImage)) {
             adaptiveImage.sizes = wpcBoxW + "px";
         }
         adaptiveImage.classList.add("ic-fade-in");

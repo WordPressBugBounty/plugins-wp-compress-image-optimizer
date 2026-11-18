@@ -58,6 +58,19 @@ if (!function_exists('wpc_v2_pull_set_cursor')) {
 }
 
 
+if (!function_exists('wpc_v2_pull_walk_pages')) {
+    /** Pages one manifest walk fetches at most. */
+    function wpc_v2_pull_walk_pages()
+    {
+        return 20;
+    }
+    /** Entries one manifest page carries at most. */
+    function wpc_v2_pull_walk_limit()
+    {
+        return 500;
+    }
+}
+
 if (!function_exists('wpc_v2_pull_manifest_fetch')) {
     function wpc_v2_pull_manifest_fetch($since_ms = 0, $limit = 100, $wait_ms = 0)
     {
@@ -69,7 +82,7 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
         }
 
         $since_ms = max(0, (int) $since_ms);
-        $limit    = max(1, min(500, (int) $limit));
+        $limit    = max(1, min(wpc_v2_pull_walk_limit(), (int) $limit));
 
         // 0 = short-poll. Capped at 25s to stay under the shared-host 30s
         // max_execution_time default.
@@ -83,7 +96,7 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
         $next_since    = $since_ms;
         // Safety cap on the paginated walk (20 pages × 500 = 10K/tick). More
         // than one tick should ever drain; the rest waits for next tick.
-        $max_pages     = 20;
+        $max_pages     = wpc_v2_pull_walk_pages();
 
         while ($pages_fetched < $max_pages) {
             // Only the first page long-polls; later pages drain immediately
@@ -190,6 +203,23 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
 }
 
 
+if (!function_exists('wpc_v2_pull_ingest_fail_why')) {
+    /** The cause the lazy ingest noted for the entry just ingested, for a failed[] element: ['why' => cause name] and, for a non-200 fetch, ['code' => status]; [] when no cause was noted. The note's detail is never sent. */
+    function wpc_v2_pull_ingest_fail_why()
+    {
+        $note = isset($GLOBALS['wpc_v2_lif_mem']) && is_array($GLOBALS['wpc_v2_lif_mem']) ? $GLOBALS['wpc_v2_lif_mem'] : [];
+        $why = isset($note['reason']) ? (string) $note['reason'] : '';
+        if (preg_match('/^[a-z0-9_]{1,48}$/', $why) !== 1) {
+            return [];
+        }
+        $code = [];
+        if ($why === 'bytes_fetch_non_200' && isset($note['detail']) && preg_match('/^code=(\d{3})$/', (string) $note['detail'], $m) === 1) {
+            $code = ['code' => (int) $m[1]];
+        }
+        return ['why' => $why] + $code;
+    }
+}
+
 if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
     function wpc_v2_pull_manifest_queue_for_drain(array $variants)
     {
@@ -212,17 +242,18 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
 
         $min_failed_ms   = 0;
         $failed_entries = [];
-        $record_failure = function ($v, $reason) use (&$failed_entries) {
+        $record_failure = function ($v, $reason, array $more = []) use (&$failed_entries) {
             if (count($failed_entries) >= 50) return;
             $failed_entries[] = [
                 'imageID'   => isset($v['imageID'])   ? (string) $v['imageID']   : '',
                 'sizeLabel' => isset($v['sizeLabel']) ? (string) $v['sizeLabel'] : '',
                 'format'    => isset($v['format'])    ? (string) $v['format']    : '',
                 'reason'    => (string) $reason,
-            ] + (!empty($v['sha256']) ? ['sha256' => (string) $v['sha256']] : []);
+            ] + (!empty($v['sha256']) ? ['sha256' => (string) $v['sha256']] : []) + $more;
         };
-        $refused_sha256s = [];
+        $refused_keys = [];
 
+        try {
         foreach ($variants as $v) {
 
 
@@ -258,14 +289,16 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                 }
                 if (function_exists('wpc_v2_lazy_cdn_ingest')) {
                     $sha_for_ack = isset($v['sha256']) ? (string) $v['sha256'] : '';
+                    $key_for_ack = $sha_for_ack !== '' ? wpc_v2_pull_kept_original_key($v) : '';
 
 
                     $t_i0 = microtime(true);
+                    $GLOBALS['wpc_v2_lif_mem'] = null;
                     $lazy_state = wpc_v2_lazy_cdn_ingest_state($v);
                     if ($lazy_state === 'refused') {
                         $lazycdn_failed++;
                         $record_failure($v, isset($GLOBALS['wpc_v2_lazy_last_outcome']) ? (string) $GLOBALS['wpc_v2_lazy_last_outcome'] : 'refused');
-                        if ($sha_for_ack !== '') $refused_sha256s[$sha_for_ack] = true;
+                        if ($key_for_ack !== '') $refused_keys[$key_for_ack] = true;
                     } elseif ($lazy_state === 'landed') {
                         $t_i_ms = (int) round((microtime(true) - $t_i0) * 1000);
                         if ($t_i_ms > 1500) {
@@ -273,14 +306,14 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                                 isset($v['sizeLabel']) ? (string) $v['sizeLabel'] : '?',
                                 isset($v['format']) ? (string) $v['format'] : '?', $t_i_ms));
                         }
-                        if ($sha_for_ack !== '') $lazycdn_acked[] = $sha_for_ack;
+                        if ($key_for_ack !== '') $lazycdn_acked[] = $key_for_ack;
                         $lazycdn_ingested++;
-                        if (function_exists('wpc_v2_pull_failcount') && $sha_for_ack !== '') { wpc_v2_pull_failcount($sha_for_ack, 0); }
+                        if (function_exists('wpc_v2_pull_failcount') && $key_for_ack !== '') { wpc_v2_pull_failcount($key_for_ack, 0); }
 
 
                     } else {
                         $lazycdn_failed++;
-                        $record_failure($v, 'lazycdn_ingest_failed');
+                        $record_failure($v, 'lazycdn_ingest_failed', wpc_v2_pull_ingest_fail_why());
 
                         $f_ms = isset($v['completed_at_ms']) ? (int) $v['completed_at_ms'] : 0;
 
@@ -304,8 +337,8 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                         }
 
 
-                        if ($wpc_clamp && $sha_for_ack !== '' && function_exists('wpc_v2_pull_failcount')) {
-                            $wpc_fc = wpc_v2_pull_failcount($sha_for_ack, 1);
+                        if ($wpc_clamp && $key_for_ack !== '' && function_exists('wpc_v2_pull_failcount')) {
+                            $wpc_fc = wpc_v2_pull_failcount($key_for_ack, 1);
                             if ($wpc_fc >= (int) apply_filters('wpc_v2_pull_failcap', 10)) {
                                 $wpc_clamp = false;
                                 error_log('[WPC PullManifest] cursor-advance past PARKED entry sha=' . substr((string) $sha_for_ack, 0, 12) . ' fails=' . $wpc_fc);
@@ -356,7 +389,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                 error_log('[WPC PullManifest] foreign_fetch_host host=' . substr((string) parse_url($url, PHP_URL_HOST), 0, 80));
                 $skipped_invalid++;
                 $record_failure($v, 'foreign_fetch_host');
-                if ($sha256 !== '') $refused_sha256s[$sha256] = true;
+                if ($sha256 !== '') $refused_keys[wpc_v2_pull_kept_original_key($v)] = true;
                 continue;
             }
 
@@ -378,7 +411,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
             if (!$abs_parent) {
                 $skipped_invalid++;
                 $record_failure($v, 'no_attached_file');
-                if ($sha256 !== '') $refused_sha256s[$sha256] = true;
+                if ($sha256 !== '') $refused_keys[wpc_v2_pull_kept_original_key($v)] = true;
                 continue;
             }
             $dest_dir = dirname($abs_parent);
@@ -387,6 +420,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                 $by_image[$imageID] = [
                     'jobId'   => isset($v['jobId']) ? (string) $v['jobId'] : '',
                     'entries' => [],
+                    'keys'    => [],
                 ];
             }
 
@@ -408,6 +442,10 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
             ] + wpc_v2_variant_claim_wire($v);
 
             $by_image[$imageID]['entries'][] = $entry;
+            $by_image[$imageID]['keys'][]    = wpc_v2_pull_kept_original_key($v);
+        }
+        } finally {
+            if (function_exists('wpc_v2_pull_failcount_flush')) { wpc_v2_pull_failcount_flush(); }
         }
 
         $queued    = 0;
@@ -415,7 +453,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
         // Track sha256s whose journal write failed so the caller can EXCLUDE
 
 
-        $journal_failed_sha256s = [];
+        $journal_failed_keys = [];
         foreach ($by_image as $imageID => $group) {
             if (empty($group['entries'])) {
                 continue;
@@ -425,11 +463,11 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                 $imageIDs[]  = $imageID;
             } else {
                 // Journal write failed — mark all entries' sha256s do-not-ack.
-                foreach ($group['entries'] as $entry) {
+                foreach ($group['entries'] as $entry_at => $entry) {
 
                     $record_failure(['imageID' => $imageID, 'sizeLabel' => $entry['sizeLabel'] ?? '', 'format' => $entry['format'] ?? ''], 'journal_write_failed');
-                    if (!empty($entry['bytes_sha256'])) {
-                        $journal_failed_sha256s[(string) $entry['bytes_sha256']] = true;
+                    if (!empty($entry['bytes_sha256']) && isset($group['keys'][$entry_at])) {
+                        $journal_failed_keys[(string) $group['keys'][$entry_at]] = true;
                     }
                     // Retry-eligible failure: keep the cursor below it.
                     $f_ms = isset($entry['ms']) ? (int) $entry['ms'] : 0;
@@ -458,7 +496,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                 'dedup'   => $skipped_dedup,
                 'invalid' => $skipped_invalid,
                 'lazycdn' => (int) $lazycdn_ingested,
-                'jfailed' => count($journal_failed_sha256s),
+                'jfailed' => count($journal_failed_keys),
             ]);
         }
 
@@ -468,14 +506,14 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
             'skipped_invalid' => $skipped_invalid,
             'imageIDs'        => $imageIDs,
             // Lazy-CDN ack-allowlist: caller acks ONLY entries whose sha256 is
-            // in lazycdn_acked_sha256s (ingest succeeded). Failed ones stay
+            // in lazycdn_acked_keys (ingest succeeded). Failed ones stay
 
             'lazycdn_ingested'      => $lazycdn_ingested,
             'lazycdn_failed'        => $lazycdn_failed,
-            'lazycdn_acked_sha256s' => array_values(array_unique($lazycdn_acked)),
+            'lazycdn_acked_keys'    => array_values(array_unique($lazycdn_acked)),
             // Journal-write failures (same pattern) — caller excludes from ack.
-            'journal_failed_sha256s' => array_keys($journal_failed_sha256s),
-            'refused_sha256s'        => array_keys($refused_sha256s),
+            'journal_failed_keys'   => array_keys($journal_failed_keys),
+            'refused_keys'          => array_keys($refused_keys),
             // Oldest retry-eligible failure ms (0 = none); caller clamps cursor below.
             'min_failed_completed_ms' => $min_failed_ms,
             'failed_entries197'       => $failed_entries,
@@ -529,6 +567,22 @@ if (!function_exists('wpc_v2_pull_manifest_disk_file')) {
 }
 
 
+if (!function_exists('wpc_v2_pull_manifest_ack_refused_note')) {
+    /** Journals once per request that the service did not take an ack that carried elements (http code, 0 for a transport error; the element count; the receipt's failed count); a receipt-only post is not journalled. */
+    function wpc_v2_pull_manifest_ack_refused_note($http, array $acks, array $receipt)
+    {
+        if (empty($acks) || !empty($GLOBALS['wpc_v2_ack_refused_noted']) || !function_exists('wpc_cache_first_log')) {
+            return;
+        }
+        $GLOBALS['wpc_v2_ack_refused_noted'] = true;
+        wpc_cache_first_log('manifest-ack-refused', '', '', [
+            'http'   => (int) $http,
+            'acks'   => count($acks),
+            'failed' => isset($receipt['failed']) && is_array($receipt['failed']) ? count($receipt['failed']) : 0,
+        ]);
+    }
+}
+
 if (!function_exists('wpc_v2_pull_manifest_ack')) {
     function wpc_v2_pull_manifest_ack(array $acks, array $receipt = [])
     {
@@ -560,10 +614,15 @@ if (!function_exists('wpc_v2_pull_manifest_ack')) {
         ]);
         if (is_wp_error($resp)) {
             error_log('[WPC PullManifest] ack_http_error: ' . preg_replace('~apikey=[^&\s]*~i', 'apikey=*', (string) $resp->get_error_message()));
+            wpc_v2_pull_manifest_ack_refused_note(0, $acks, $receipt);
             return false;
         }
         $code = (int) wp_remote_retrieve_response_code($resp);
-        return ($code >= 200 && $code < 300);
+        if ($code >= 200 && $code < 300) {
+            return true;
+        }
+        wpc_v2_pull_manifest_ack_refused_note($code, $acks, $receipt);
+        return false;
     }
 }
 
@@ -910,25 +969,92 @@ if (!function_exists('wpc_v2_pull_failcount')) {
         $dir = wpc_v2_journal_root(true);
         return $dir !== '' ? $dir . '/.pull_failcounts' : '';
     }
-    // $delta: +1 = record a failure (returns new count); 0 = clear on success (returns 0).
-    function wpc_v2_pull_failcount($sha, $delta) {
-        $f = wpc_v2_pull_failcount_file();
-        if ($f === '' || (string) $sha === '') { return 0; }
-        $m = @is_file($f) ? json_decode((string) @file_get_contents($f), true) : [];
-        if (!is_array($m)) { $m = []; }
-        $k = substr((string) $sha, 0, 16);
+    /** Entries the count file holds before it drops any: one full walk. */
+    function wpc_v2_pull_failcount_bound() {
+        return wpc_v2_pull_walk_pages() * wpc_v2_pull_walk_limit();
+    }
+    /** Maximum age in seconds of buffered failure-count operations between calls. */
+    function wpc_v2_pull_failcount_flush_after() {
+        return max(0, (float) apply_filters('wpc_v2_pull_failcount_flush_after', 3));
+    }
+    /** The count file as it is now, read under a shared lock; [] when it is missing or unreadable. */
+    function wpc_v2_pull_failcount_read($f) {
+        if (!@is_file($f)) { return []; }
+        $fh = @fopen($f, 'rb');
+        if (!$fh) { return []; }
+        @flock($fh, LOCK_SH);
+        $raw = (string) @stream_get_contents($fh);
+        @flock($fh, LOCK_UN);
+        @fclose($fh);
+        $m = json_decode($raw, true);
+        return is_array($m) ? $m : [];
+    }
+    /** Records a failure or clears a successful entry and flushes aged operations. */
+    function wpc_v2_pull_failcount($entry_key, $delta) {
+        static $shutdown_registered = false;
+        if ((string) $entry_key === '') { return 0; }
+        if (!isset($GLOBALS['wpc_v2_pull_failcount_buf'])) {
+            $f = wpc_v2_pull_failcount_file();
+            if ($f === '') { return 0; }
+            $GLOBALS['wpc_v2_pull_failcount_buf'] = ['file' => $f, 'base' => wpc_v2_pull_failcount_read($f), 'ops' => [], 'since' => null];
+        }
+        if (!$shutdown_registered) {
+            register_shutdown_function('wpc_v2_pull_failcount_flush');
+            $shutdown_registered = true;
+        }
+        $b =& $GLOBALS['wpc_v2_pull_failcount_buf'];
+        $k = substr(hash('sha256', (string) $entry_key), 0, 16);
+        $op = isset($b['ops'][$k]) ? $b['ops'][$k] : ['clear' => false, 'add' => 0, 'ts' => 0];
+        $held = !$op['clear'] && isset($b['base'][$k]) && is_array($b['base'][$k]);
+        $base = $held ? (int) $b['base'][$k][0] : 0;
         if ((int) $delta === 0) {
-            unset($m[$k]);
+            if ($held || $op['add'] !== 0) { $b['ops'][$k] = ['clear' => true, 'add' => 0, 'ts' => 0]; }
+            $count = 0;
         } else {
-            $c = (isset($m[$k]) && is_array($m[$k])) ? (int) $m[$k][0] : 0;
-            $m[$k] = [$c + (int) $delta, time()];
+            $op['add'] += (int) $delta;
+            $op['ts'] = time();
+            $b['ops'][$k] = $op;
+            $count = $base + $op['add'];
         }
-        if (count($m) > 64) {
-            uasort($m, function ($a, $b) { return (int) (isset($b[1]) ? $b[1] : 0) <=> (int) (isset($a[1]) ? $a[1] : 0); });
-            $m = array_slice($m, 0, 64, true);
+        if (!empty($b['ops'])) {
+            $now = microtime(true);
+            if ($b['since'] === null) { $b['since'] = $now; }
+            if ($now - $b['since'] >= wpc_v2_pull_failcount_flush_after()) { wpc_v2_pull_failcount_flush(); }
         }
-        wpc_fs_put($f, json_encode($m));
-        return (isset($m[$k]) && is_array($m[$k])) ? (int) $m[$k][0] : 0;
+        return $count;
+    }
+    /** Writes this tick's failures and clears into the count file under one exclusive lock, onto the file's current content; entries this tick touched are kept, the rest go oldest last failure first once the file passes its bound. */
+    function wpc_v2_pull_failcount_flush() {
+        if (!isset($GLOBALS['wpc_v2_pull_failcount_buf'])) { return false; }
+        $b = $GLOBALS['wpc_v2_pull_failcount_buf'];
+        unset($GLOBALS['wpc_v2_pull_failcount_buf']);
+        if (empty($b['ops'])) { return false; }
+        $bound = wpc_v2_pull_failcount_bound();
+        $blocked = false;
+        $res = wpc_fs_update($b['file'], function ($cur) use ($b, $bound) {
+            $m = json_decode((string) $cur, true);
+            if (!is_array($m)) { $m = []; }
+            $changed = false;
+            foreach ($b['ops'] as $k => $op) {
+                if ($op['clear'] && isset($m[$k])) { unset($m[$k]); $changed = true; }
+                if ($op['add'] !== 0) {
+                    $c = (isset($m[$k]) && is_array($m[$k])) ? (int) $m[$k][0] : 0;
+                    $m[$k] = [$c + $op['add'], $op['ts']];
+                    $changed = true;
+                }
+            }
+            if (!$changed) { return null; }
+            if (count($m) > $bound) {
+                $old = [];
+                foreach ($m as $k => $e) {
+                    if (!isset($b['ops'][$k])) { $old[$k] = [(int) (isset($e[1]) ? $e[1] : 0), (int) (isset($e[0]) ? $e[0] : 0)]; }
+                }
+                uasort($old, function ($x, $y) { return $x[0] !== $y[0] ? $x[0] <=> $y[0] : $x[1] <=> $y[1]; });
+                foreach (array_slice(array_keys($old), 0, count($m) - $bound) as $k) { unset($m[$k]); }
+            }
+            return json_encode($m);
+        }, false, $blocked, true);
+        return !empty($res[0]);
     }
 }
 
@@ -1274,9 +1400,36 @@ if (!function_exists('wpc_v2_pull_drain_pending_anywhere')) {
 }
 
 
+if (!function_exists('wpc_v2_pull_kept_original_key')) {
+    /** The identity one manifest entry is kept and acked under: its sha256, its image id as the service keys it, its size label and its lower-cased format. */
+    function wpc_v2_pull_kept_original_key($entry)
+    {
+        $entry = is_array($entry) ? $entry : [];
+        return (isset($entry['sha256']) ? (string) $entry['sha256'] : '')
+            . '|' . (isset($entry['imageID']) ? wpc_v2_service_image_id($entry['imageID']) : 0)
+            . '|' . (isset($entry['sizeLabel']) ? (string) $entry['sizeLabel'] : '')
+            . '|' . (isset($entry['format']) ? strtolower((string) $entry['format']) : '');
+    }
+}
+
+if (!function_exists('wpc_v2_pull_kept_original_ack')) {
+    /** The fields a manifest ack element adds when this entry was kept as the site's own original: the reason and the levels it was stored with in this request; [] when it was not kept. */
+    function wpc_v2_pull_kept_original_ack($entry)
+    {
+        $key = wpc_v2_pull_kept_original_key($entry);
+        if (empty($GLOBALS['wpc_kept_original_by_entry'][$key]['ref'])) {
+            return [];
+        }
+        $levels = $GLOBALS['wpc_kept_original_by_entry'][$key];
+        unset($levels['ref']);
+        return ['reason' => 'kept_original'] + $levels;
+    }
+}
+
 if (!function_exists('wpc_v2_pull_manifest_tick')) {
     function wpc_v2_pull_manifest_tick($limit = 100, $wait_ms = 0)
     {
+        $GLOBALS['wpc_kept_original_by_entry'] = [];
         if (!wpc_v2_pull_enabled()) {
             wpc_v2_pull_state_note('tick', ['reason' => 'flag_off']);
             return ['ok' => false, 'reason' => 'flag_off'];
@@ -1353,8 +1506,8 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
 
 
         $lazycdn_ack_set = [];
-        if (isset($queue['lazycdn_acked_sha256s']) && is_array($queue['lazycdn_acked_sha256s'])) {
-            foreach ($queue['lazycdn_acked_sha256s'] as $s) {
+        if (isset($queue['lazycdn_acked_keys']) && is_array($queue['lazycdn_acked_keys'])) {
+            foreach ($queue['lazycdn_acked_keys'] as $s) {
                 $lazycdn_ack_set[(string) $s] = true;
             }
         }
@@ -1362,14 +1515,14 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
 
 
         $journal_failed_set = [];
-        if (isset($queue['journal_failed_sha256s']) && is_array($queue['journal_failed_sha256s'])) {
-            foreach ($queue['journal_failed_sha256s'] as $s) {
+        if (isset($queue['journal_failed_keys']) && is_array($queue['journal_failed_keys'])) {
+            foreach ($queue['journal_failed_keys'] as $s) {
                 $journal_failed_set[(string) $s] = true;
             }
         }
         $refused_set = [];
-        if (function_exists('wpc_v2_ack_landed_only') && wpc_v2_ack_landed_only() && isset($queue['refused_sha256s']) && is_array($queue['refused_sha256s'])) {
-            foreach ($queue['refused_sha256s'] as $s) {
+        if (function_exists('wpc_v2_ack_landed_only') && wpc_v2_ack_landed_only() && isset($queue['refused_keys']) && is_array($queue['refused_keys'])) {
+            foreach ($queue['refused_keys'] as $s) {
                 $refused_set[(string) $s] = true;
             }
         }
@@ -1377,14 +1530,15 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
         foreach ($variants as $v) {
             if (!is_array($v) || empty($v['sha256'])) continue;
             $sha = (string) $v['sha256'];
-            if (isset($refused_set[$sha])) continue;
+            $ack_key = wpc_v2_pull_kept_original_key($v);
+            if (isset($refused_set[$ack_key])) continue;
             // Check three shapes (see queue_for_drain comment for details).
             $is_lazycdn_entry = (isset($v['source']) && $v['source'] === 'lazycdn')
                              || (isset($v['tags']['source']) && $v['tags']['source'] === 'lazycdn')
                              || (isset($v['imageID']) && is_string($v['imageID']) && strpos($v['imageID'], 'lazycdn') === 0);
             if ($is_lazycdn_entry) {
                 // Only ack if ingest succeeded
-                if (!isset($lazycdn_ack_set[$sha])) continue;
+                if (!isset($lazycdn_ack_set[$ack_key])) continue;
 
 
                 $acks[] = [
@@ -1392,20 +1546,20 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
                     'sizeLabel' => isset($v['sizeLabel']) ? (string) $v['sizeLabel'] : '',
                     'format'    => isset($v['format'])    ? (string) $v['format']    : '',
                     'sha256'    => $sha,
-                ] + (!empty($GLOBALS['wpc_kept_original_by_sha256'][$sha]) ? ['reason' => 'kept_original'] : []);
+                ] + wpc_v2_pull_kept_original_ack($v);
                 continue;
             }
             // Standard (non-lazy_cdn) ack path
             if (empty($v['imageID'])) continue;
 
             // 8d manifest TTL gives plenty of retry window.
-            if (isset($journal_failed_set[$sha])) continue;
+            if (isset($journal_failed_set[$ack_key])) continue;
             $acks[] = [
                 'imageID'   => wpc_v2_service_image_id($v['imageID']),
                 'sizeLabel' => isset($v['sizeLabel']) ? (string) $v['sizeLabel'] : '',
                 'format'    => isset($v['format'])    ? (string) $v['format']    : '',
                 'sha256'    => $sha,
-            ] + (!empty($GLOBALS['wpc_kept_original_by_sha256'][$sha]) ? ['reason' => 'kept_original'] : []);
+            ] + wpc_v2_pull_kept_original_ack($v);
         }
         $failed_entries = isset($queue['failed_entries197']) && is_array($queue['failed_entries197'])
             ? $queue['failed_entries197'] : [];

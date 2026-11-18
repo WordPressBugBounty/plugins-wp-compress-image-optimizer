@@ -155,7 +155,7 @@ global $wps_ic;
                         <input type="submit" class="hvr-grow" name="submit" value="<?php esc_attr_e('Start', WPS_IC_TEXTDOMAIN); ?>"/>
                     </div>
                     <div class="wps-ic-form-other-options">
-                        <a href="https://app.wpcompress.com/register" class="fadeIn noline" target="_blank"><?php esc_html_e('Create an Account', WPS_IC_TEXTDOMAIN); ?></a>
+                        <a href="<?php echo esc_url(wpc_upgrade_url('https://app.wpcompress.com/register', 'connect:api')); ?>" class="fadeIn noline" target="_blank"><?php esc_html_e('Create an Account', WPS_IC_TEXTDOMAIN); ?></a>
                         </br>
                         <a href="https://app.wpcompress.com/" class="fadeIn noline" target="_blank"
                            style="text-decoration: none;margin-top: 5px;display: inline-block;"><?php esc_html_e('Go to Portal', WPS_IC_TEXTDOMAIN); ?></a>

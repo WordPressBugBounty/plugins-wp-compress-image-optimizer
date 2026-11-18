@@ -1911,28 +1911,55 @@ class wps_ic_cache
                 // Clear archive pages if enabled
                 $cacheHtml = new wps_cacheHtml();
 
+                $listingStale = function_exists('wpc_listing_stale_on') && wpc_listing_stale_on() && function_exists('wpc_purge_is_soft') && wpc_purge_is_soft() && self::postIsPublic($post);
+                $listingMarked = ['archive' => 0, 'recent' => 0];
+
                 if (!empty(self::$purge_rules['post-publish']['archive-pages']) && self::$purge_rules['post-publish']['archive-pages'] == '1') {
                     if (!empty(self::$purge_rules['type-lists']['archive-pages'])) {
-                        foreach (self::$purge_rules['type-lists']['archive-pages'] as $urlKey) {
-                            $cacheHtml->removeCacheFilesByKey($urlKey);
-                            self::$purge_rules['type-lists']['archive-pages'] = [];
-                        }
+                        self::$purge_rules['type-lists']['archive-pages'] = self::purgeListingList($cacheHtml, self::$purge_rules['type-lists']['archive-pages'], $listingStale, $listingMarked['archive']);
                     }
                 }
 
                 // Clear archive pages if enabled
                 if (!empty(self::$purge_rules['post-publish']['recent-posts-widget']) && self::$purge_rules['post-publish']['recent-posts-widget'] == '1') {
                     if (!empty(self::$purge_rules['type-lists']['recent-posts-widget'])) {
-                        foreach (self::$purge_rules['type-lists']['recent-posts-widget'] as $urlKey) {
-                            $cacheHtml->removeCacheFilesByKey($urlKey);
-                            self::$purge_rules['type-lists']['recent-posts-widget'] = [];
-                        }
+                        self::$purge_rules['type-lists']['recent-posts-widget'] = self::purgeListingList($cacheHtml, self::$purge_rules['type-lists']['recent-posts-widget'], $listingStale, $listingMarked['recent']);
                     }
+                }
+                if ($listingStale && array_sum($listingMarked) > 0 && function_exists('wpc_cache_first_log')) {
+                    wpc_cache_first_log('purge-soft-listing', '', '', ['n' => array_sum($listingMarked), 'list' => implode(',', array_keys(array_filter($listingMarked))), 'archive' => $listingMarked['archive'], 'recent' => $listingMarked['recent']]);
                 }
                 update_option('wps_ic_purge_rules', self::$purge_rules, false);
             }
         }
 
+    }
+
+    /** Purges every key of one listing list and answers the keys that stay listed: with the switch on, those still holding a stored copy (now stale) once; with it off, none. */
+    private static function purgeListingList($cacheHtml, $urlKeys, $stale, &$marked)
+    {
+        $kept = [];
+        foreach ((array) $urlKeys as $urlKey) {
+            $holds = false;
+            $marked += self::purgeListingKey($cacheHtml, $urlKey, $stale, $holds);
+            if ($stale && $holds && is_string($urlKey) && $urlKey !== '' && !in_array($urlKey, $kept, true)) {
+                $kept[] = $urlKey;
+            }
+        }
+        return $kept;
+    }
+
+    /** A listing page's stored copy goes stale when the site's listing_stale switch is on and the page has a name, else it is deleted; 1 when a stored copy was marked stale. */
+    private static function purgeListingKey($cacheHtml, $urlKey, $stale, &$holds)
+    {
+        $holds = false;
+        if (!$stale || !is_string($urlKey) || $urlKey === '') {
+            $cacheHtml->removeCacheFilesByKey($urlKey);
+            return 0;
+        }
+        $marked = wps_cacheHtml::wpc_stale_mark_page($urlKey);
+        $holds = !empty($marked['holds']);
+        return ($marked['renamed'] + $marked['variants']) > 0 ? 1 : 0;
     }
 
     public function cronPurgeAll()

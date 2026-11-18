@@ -108,7 +108,7 @@ global $wps_ic;
                             </div>
 
                             <div class="wps-ic-lite-connect-footer" <?php if (get_option('hide_wpcompress_plugin')) {echo 'style="display:none;"';} ?>>
-                                <p><?php echo wp_kses_post(__("Don't have an access key? You may <a href=\"https://app.wpcompress.com/register/\" target=\"_blank\">create a free account</a> to unlock bonus performance features and portal access.", WPS_IC_TEXTDOMAIN)); ?></p>
+                                <p><?php echo wp_kses_post(str_replace('https://app.wpcompress.com/register/', esc_url(wpc_upgrade_url('https://app.wpcompress.com/register/', 'connect:locked')), __("Don't have an access key? You may <a href=\"https://app.wpcompress.com/register/\" target=\"_blank\">create a free account</a> to unlock bonus performance features and portal access.", WPS_IC_TEXTDOMAIN))); ?></p>
                             </div>
 
                         </div>

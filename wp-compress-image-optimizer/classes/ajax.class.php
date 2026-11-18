@@ -1559,7 +1559,7 @@ class wps_ic_ajax extends wps_ic
         $criticalCSS = new wps_criticalCss();
 
         $realUrl = urldecode($_POST['realUrl']);
-        $realUrl = sanitize_text_field($realUrl);
+        $realUrl = esc_url_raw($realUrl);
         $postID = sanitize_text_field($_POST['postID']);
 
         /**
@@ -1648,7 +1648,7 @@ class wps_ic_ajax extends wps_ic
         $criticalCSS = new wps_criticalCss();
 
         $realUrl = urldecode($_POST['realUrl']);
-        $realUrl = sanitize_text_field($realUrl);
+        $realUrl = esc_url_raw($realUrl);
         $postID = sanitize_text_field($_POST['postID']);
 
         /**

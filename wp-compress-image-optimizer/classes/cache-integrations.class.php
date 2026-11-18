@@ -7,6 +7,7 @@ class wps_ic_cache_integrations
 {
     // Tracks what has been purged in the current request to avoid duplicate purges.
     private static $purged = ['all' => false, 'keys' => []];
+    private static $variantIndex = null;
 
     public function __construct()
     {
@@ -222,11 +223,11 @@ class wps_ic_cache_integrations
         }
         // Deduplicate: skip if this url_key (or full site) was already purged in this request
         if ($url_key === false) {
-            if (self::$purged['all']) {
+            if (self::$purged['all'] && $purge_mode !== 'render-flip') {
                 return;
             }
         } else {
-            if (self::$purged['all'] || isset(self::$purged['keys'][$url_key])) {
+            if ($purge_mode !== 'render-flip' && (self::$purged['all'] || isset(self::$purged['keys'][$url_key]))) {
                 return;
             }
         }
@@ -476,7 +477,7 @@ class wps_ic_cache_integrations
             $is_soft = function_exists('wpc_purge_is_soft') && wpc_purge_is_soft($purge_mode);
             // Ask the coalescer before logging, so a purge folded into another one's window is
             // receipted once, as purge-local-all-coalesced, not also as a hard purge-local-all.
-            if (!$is_soft && function_exists('wpc_purge_all_should_coalesce') && wpc_purge_all_should_coalesce()) {
+            if (!$is_soft && $purge_mode !== 'render-flip' && function_exists('wpc_purge_all_should_coalesce') && wpc_purge_all_should_coalesce()) {
                 return true;
             }
             if (function_exists('wpc_cache_first_log')) {
@@ -512,27 +513,93 @@ class wps_ic_cache_integrations
     }
 
     /**
-     * The page's logged-in variants (<md5>/<key>) and cookie variants (<key>, the separator, the
-     * segments); the separator is in no page key, so a sibling page is never matched.
+     * The page's logged-in variants (<32 hex>/<key>, <32 hex>/<key><separator>...) and cookie
+     * variants (<key><separator>...); the separator is in no page key, so a sibling page is never
+     * matched. One walk of the cache root and of each signed-in folder keeps the names that hold
+     * the separator and the list of signed-in folders, for a second after the walk ends plus the
+     * time the walk took, five seconds at most (variantIndexForget() drops it); <32 hex>/<key> is
+     * asked of the disk per call, so what is kept does not grow with the pages each visitor has.
      */
     public static function variantFolders($url_key)
     {
+        $url_key = (string) $url_key;
+        if ($url_key === '' || $url_key === '.' || $url_key === '..' || strpos($url_key, '/') !== false || strpos($url_key, "\0") !== false) {
+            return [];
+        }
         $cache_dir = WPS_IC_CACHE;
-        $variant_separator = wps_ic_url_key::variantSeparator();
+        $index = self::variantIndex($cache_dir);
         $variant_dirs = [];
-        foreach ([
-            $cache_dir . $url_key . $variant_separator . '*',
-            $cache_dir . '*/' . $url_key,
-            $cache_dir . '*/' . $url_key . $variant_separator . '*',
-        ] as $pattern) {
-            foreach ((array) @glob($pattern, GLOB_ONLYDIR) as $variant_dir) {
-                if (wpc_fs_link_below($cache_dir, $variant_dir)) {
-                    continue;
-                }
-                $variant_dirs[] = $variant_dir;
+        foreach ((isset($index['root'][$url_key]) ? $index['root'][$url_key] : []) as $name) {
+            $variant_dirs[] = $cache_dir . $name;
+        }
+        foreach ($index['users'] as $user_folder) {
+            if (@is_dir($cache_dir . $user_folder . '/' . $url_key)) {
+                $variant_dirs[] = $cache_dir . $user_folder . '/' . $url_key;
             }
         }
-        return $variant_dirs;
+        foreach ((isset($index['nested'][$url_key]) ? $index['nested'][$url_key] : []) as $name) {
+            $variant_dirs[] = $cache_dir . $name;
+        }
+        return array_values(array_filter($variant_dirs, function ($variant_dir) use ($cache_dir) {
+            return @is_dir($variant_dir) && !wpc_fs_link_below($cache_dir, $variant_dir);
+        }));
+    }
+
+    /**
+     * Drops the kept listing of the cache root and the signed-in folders (variantFolders()).
+     */
+    public static function variantIndexForget()
+    {
+        self::$variantIndex = null;
+    }
+
+    private static function variantIndex($cache_dir)
+    {
+        $now = microtime(true);
+        if (self::$variantIndex !== null && self::$variantIndex['dir'] === $cache_dir && $now >= self::$variantIndex['at'] && $now - self::$variantIndex['at'] < self::$variantIndex['life']) {
+            return self::$variantIndex;
+        }
+        $separator = wps_ic_url_key::variantSeparator();
+        $root = [];
+        $users = [];
+        $nested = [];
+        foreach (self::variantNames($cache_dir) as $name) {
+            $at = strpos($name, $separator);
+            if ($at !== false && $at > 0) {
+                $root[substr($name, 0, $at)][] = $name;
+            } elseif (strlen($name) === 32 && preg_match('/^[a-f0-9]{32}$/', $name) === 1 && @is_dir($cache_dir . $name) && !@is_link($cache_dir . $name)) {
+                $users[] = $name;
+            }
+        }
+        foreach ($users as $user_folder) {
+            foreach (self::variantNames($cache_dir . $user_folder, $separator) as $name) {
+                $at = strpos($name, $separator);
+                if ($at > 0) {
+                    $nested[substr($name, 0, $at)][] = $user_folder . '/' . $name;
+                }
+            }
+        }
+        $done = microtime(true);
+        self::$variantIndex = ['dir' => $cache_dir, 'at' => $done, 'life' => min(5.0, 1.0 + max(0.0, $done - $now)), 'root' => $root, 'users' => $users, 'nested' => $nested];
+        return self::$variantIndex;
+    }
+
+    private static function variantNames($dir, $holding = '')
+    {
+        $names = [];
+        $handle = @opendir($dir);
+        if (!$handle) {
+            return $names;
+        }
+        while (($name = readdir($handle)) !== false) {
+            $name = (string) $name;
+            if ($name === '' || $name[0] === '.' || ($holding !== '' && strpos($name, $holding) === false)) {
+                continue;
+            }
+            $names[] = $name;
+        }
+        closedir($handle);
+        return $names;
     }
 
     public static function purgeVariantFolders($url_key)

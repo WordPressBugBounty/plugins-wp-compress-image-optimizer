@@ -974,6 +974,10 @@ function wpc_v2_remove_pending($imageID, $size_label, $format)
     unset($payload['pending'][$key]);
 
     if (empty($payload['pending'])) {
+        if (!empty($payload['async_only'])) {
+            wpc_v2_ic_compressing_set_status($imageID, 'compressed');
+            delete_transient('wps_ic_compress_' . $imageID);
+        }
         // Drain complete. Discard the whole transient (including jobId) — no
 
         delete_transient('wpc_v2_pending_' . $imageID);

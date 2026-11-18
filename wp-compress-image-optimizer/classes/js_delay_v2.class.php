@@ -622,6 +622,12 @@ class wps_ic_js_delay_v2
         }
 
 
+        return $this->register_script($attributes, $script_content);
+    }
+
+    /** Add a classic script to the ordered delay registry and return its inert position. */
+    protected function register_script($attributes, $script_content)
+    {
         $do_nat = class_exists('wps_rewriteLogic')
             && method_exists('wps_rewriteLogic', 'naturalize_asset_urls')
             && (
@@ -696,24 +702,29 @@ class wps_ic_js_delay_v2
         return $attributes;
     }
 
+    protected function wpc_keep_reason($reason, $attributes = [])
+    {
+        return true;
+    }
+
     protected function should_exclude_script($attributes, $content = '')
     {
         if (!empty($attributes['data-priority']) && $attributes['data-priority'] === 'high') {
-            return true;
+            return $this->wpc_keep_reason('priority', $attributes);
         }
 
         if (wpc_script_opted_out($attributes)) {
-            return true;
+            return $this->wpc_keep_reason('nodefer', $attributes);
         }
 
         if (!empty($attributes['type']) && in_array($attributes['type'], ['text/mf', 'application/ld+json', 'application/json', 'speculationrules', 'importmap', 'text/template', 'wpc-delay-placeholder'])) {
-            return true;
+            return $this->wpc_keep_reason('type', $attributes);
         }
 
         if ($content !== ''
             && (strpos($content, 'jqueryParams') !== false || strpos($content, 'customHeadScripts') !== false)
             && apply_filters('wpc_keep_jquery_stub', true)) {
-            return true;
+            return $this->wpc_keep_reason('jquery-stub', $attributes);
         }
 
         if (!empty($this->userForceDelay)) {
@@ -742,12 +753,12 @@ class wps_ic_js_delay_v2
                         wpc_diagnostic_log('DELAY_EXCLUDE_JQ', basename($src));
                     }
                 }
-                return true;
+                return $this->wpc_keep_reason('exclude', $attributes);
             }
 
             // User excludes
             if ($this->wpc_user_delay_excluded($attributes['src'])) {
-                return true;
+                return $this->wpc_keep_reason('user-exclude', $attributes);
             }
         }
 
@@ -760,12 +771,12 @@ class wps_ic_js_delay_v2
                     wpc_diagnostic_log('VARS_PRESERVED', 'n489D_var (js_delay config)');
                 }
             }
-            return true;
+            return $this->wpc_keep_reason('exclude-inline', $attributes);
         }
 
         // User excludes
         if ($this->wpc_user_delay_excluded($content)) {
-            return true;
+            return $this->wpc_keep_reason('user-inline', $attributes);
         }
 
         return false;

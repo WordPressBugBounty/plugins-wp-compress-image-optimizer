@@ -788,7 +788,7 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                                             <span><?php echo __('Unlock even more power with <strong>PRO</strong> Access!', WPS_IC_TEXTDOMAIN); ?></span>
                                         </div>
                                         <div class="wpc-ps-f-right">
-                                            <a href="https://wpcompress.com/go/plans/" target="_blank"
+                                            <a href="<?php echo esc_url(wpc_upgrade_url('https://wpcompress.com/go/plans/', 'lite_settings')); ?>" target="_blank"
                                                class="wpc-custom-btn">
                                                 <div>
                                                     <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 512 512" style="vertical-align:-1px;fill:currentColor"><path d="M256 512a256 256 0 1 1 0-512 256 256 0 1 1 0 512zM374 145.7c-10.7-7.8-25.7-5.4-33.5 5.3L221.1 315.2 169 263.1c-9.4-9.4-24.6-9.4-33.9 0s-9.4 24.6 0 33.9l72 72c5 5 11.8 7.5 18.8 7s13.4-4.1 17.5-9.8L379.3 179.2c7.8-10.7 5.4-25.7-5.3-33.5z"/></svg>

@@ -4,7 +4,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         var cfg = window.wpcDelayV3Cfg, flags = cfg && cfg.v6;
         if (!flags || typeof flags !== "object") return;
         var on = function(key) { return +flags[key] === 1; };
-        if (!on("nativeDetails") && !on("foldForm")/* tier2 */ && !on("menuOutcome")/* end tier2 */) return;
+        if (!on("foldForm")/* tier2 */ && !on("menuOutcome")/* end tier2 */) return;
         var nativeAdd = EventTarget.prototype.addEventListener;
         var api = window.wpcV6 = { flags: flags, promoted: [] };
         // Decisions the helper took, for the lab and for support (window.wpcV6Evidence). Bounded.
@@ -31,20 +31,6 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         api.inFold = function(el) {
             var r = el.getBoundingClientRect();
             return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
-        };
-    
-        /* ---- M7 nativeDetails -------------------------------------------------------------------------------------------------
-         * A tap on the <summary> of a <details> is serviced by the browser, with no script. The stock loader stored it as a pending
-         * non-toggle tap and replayed it at wpc-scripts-loaded, which toggled the <details> a second time (menu closed again).
-         * The hook in wpcHoldClick asks here first; true means "not ours to hold or replay".                                      */
-        api.nativeSummary = function(t) {
-            if (!on("nativeDetails") || !t || !t.closest) return false;
-            var s = t.closest("summary"), d = s && s.parentNode;
-            if (!d || d.nodeName !== "DETAILS") return false;
-            // A summary that carries aria-expanded / aria-controls is a disclosure a script manages: the stock hold-and-verify path stays in charge of it.
-            if (s.hasAttribute("aria-expanded") || s.hasAttribute("aria-controls")) return false;
-            for (var n = d.firstElementChild; n; n = n.nextElementSibling) if (n.nodeName === "SUMMARY") return n === s;
-            return false;
         };
     
         /* ---- G foldForm ------------------------------------------------------------------------------------------------------
@@ -466,6 +452,20 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         } catch (z) {}
         return start;
     }();
+    function wpcHeavyEmbedHeld(v) {
+        try {
+            if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.embedGate === 0) return false;
+            if (window.__wpcEngaged || window.__wpcHeavyEmbedsReleased) return false;
+            var s = String(v || "");
+            if (!s || s.indexOf("about:") === 0 || s.indexOf("data:") === 0 || s.indexOf("javascript:") === 0) return false;
+            var cfg = window.wpcDelayV3Cfg || {}, list = Array.isArray(cfg.heavyEmbeds) ? cfg.heavyEmbeds.slice() : [];
+            list.push("youtube.com/iframe_api", "youtube.com/player_api", "player.vimeo.com/api/player.js", "fast.wistia.com/assets/external/", "fast.wistia.net/assets/external/");
+            for (var j = 0; j < list.length; j++) {
+                if (list[j] === "connect.facebook.net/" ? /^(?:https?:)?\/\/connect[.]facebook[.]net\/(?:[^/?#]+\/)?sdk[.]js(?:[?#]|$)/i.test(s) : s.indexOf(list[j]) !== -1) return true;
+            }
+        } catch (z) {}
+        return false;
+    }
     // A keyless Maps loader (key=&) can never initialize — 365KB of dead weight some
     // form plugins inject at runtime. Refuse the src at set-time; keyed Maps untouched.
     !function() {
@@ -525,22 +525,6 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 return false;
             };
             var fd = (typeof HTMLIFrameElement !== "undefined") ? Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "src") : null;
-            var hvL = function() {
-                var c = window.wpcDelayV3Cfg || {}, l = Array.isArray(c.heavyEmbeds) ? c.heavyEmbeds.slice() : [];
-                l.push("youtube.com/iframe_api", "youtube.com/player_api", "player.vimeo.com/api/player.js", "fast.wistia.com/assets/external/", "fast.wistia.net/assets/external/");
-                return l;
-            };
-            var hv = function(v) {
-                try {
-                    if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.embedGate === 0) return false;
-                    if (window.__wpcEngaged || window.__wpcHeavyEmbedsReleased) return false;
-                    var s = String(v || "");
-                    if (!s || s.indexOf("about:") === 0 || s.indexOf("data:") === 0 || s.indexOf("javascript:") === 0) return false;
-                    var l = hvL();
-                    for (var i = 0; i < l.length; i++) if (l[i] === "connect.facebook.net/" ? /^(?:https?:)?\/\/connect[.]facebook[.]net\/(?:[^/?#]+\/)?sdk[.]js(?:[?#]|$)/i.test(s) : s.indexOf(l[i]) !== -1) return true;
-                } catch (z) {}
-                return false;
-            };
             window.__wpcHeavyEmbedQueue = window.__wpcHeavyEmbedQueue || [];
             window.wpcFlushHeavyEmbeds = function() {
                 window.__wpcHeavyEmbedsReleased = 1;
@@ -552,7 +536,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 try { window.wpcRestoreAllParkedBackgrounds && window.wpcRestoreAllParkedBackgrounds(); } catch (z4) {}
             };
             var eg = function(el, v, setter) {
-                if (!hv(v)) return false;
+                if (!wpcHeavyEmbedHeld(v)) return false;
                 window.__wpcHeavyEmbedQueue.push([setter, el, v]);
                 try { el.setAttribute("data-wpc-embed-held", "1"); } catch (z) {}
                 return true;
@@ -753,7 +737,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                     writable: !1
                 });
             } catch (e) {}
-            "function" == typeof t.listener ? t.listener.call(t.target, r) : t.listener && "function" == typeof t.listener.handleEvent && t.listener.handleEvent(r);
+            "function" == typeof t.listener ? wpcKeepInvoke(t.listener, t.target, [ r ]) : t.listener && "function" == typeof t.listener.handleEvent && wpcKeepInvoke(t.listener.handleEvent, t.listener, [ r ]);
         } catch (t) {
             e("load listener error:", t);
         }
@@ -997,6 +981,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         }
     }
     function wpcFreshWrite() {
+        if ((wpcScriptQueue || wpcReleaseAfterQueue) && !wpcRegistryOpen) return;
         if (!wpcTrustedCohort() || window.wpcHardSeen === 1) {
             try {
                 localStorage.setItem("fresh", String(Date.now()));
@@ -1104,7 +1089,238 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         } catch (z) {}
         gone();
     }
-    var o = 0, c = !1, i = !1, l = "loading", d = !1, s = !1, eventsReplayed = !1, u = [], p = {
+    var wpcScriptQueue = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.scriptQueue > 0), wpcQueueOpen = false, wpcQueueDcl = false;
+    var wpcQueueLoadSeen = wpcScriptQueue && typeof WeakSet === "function" ? new WeakSet : null;
+    var wpcReleaseAfterQueue = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.releaseAfterQueue > 0), wpcRegistryOpen = false, wpcQueueContinue = null;
+    var wpcKeepReplay = null, wpcKeepDisabled = false, wpcKeepPhases = 0, wpcKeepClosed = false, wpcKeepSubmittedForms = [];
+    function wpcKeepEligible(el) {
+        return el && el.ownerDocument === document && el.isConnected && document.documentElement.contains(el)
+            && (!el.getRootNode || el.getRootNode() === document) && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)
+            && !/^(password|file|hidden|submit|button|reset|image)$/i.test(el.type || "") && !el.disabled && !el.readOnly && !Element.prototype.hasAttribute.call(el, "readonly")
+            && !(el.matches && el.matches(":disabled")) && !el.isContentEditable && (!el.form || wpcKeepSubmittedForms.indexOf(el.form) < 0)
+            && !(el.closest && el.closest("[data-wpc-no-keep]")) && !(el.form && Element.prototype.hasAttribute.call(el.form, "data-wpc-no-keep"));
+    }
+    function wpcKeepState(el, defaults) {
+        if (el.tagName === "SELECT") {
+            var options = el.options || [], state = [], selected = -1;
+            if (defaults && !el.multiple) {
+                for (var j = 0; j < options.length; j++) {
+                    if (options[j].defaultSelected) selected = j;
+                }
+                if (selected < 0 && el.size <= 1) {
+                    for (var j = 0; j < options.length; j++) {
+                        if (!options[j].disabled && !(options[j].parentNode && options[j].parentNode.tagName === "OPTGROUP" && options[j].parentNode.disabled)) { selected = j; break; }
+                    }
+                }
+            }
+            for (var j = 0; j < options.length; j++) state.push(defaults ? el.multiple ? options[j].defaultSelected : j === selected : options[j].selected);
+            return state.join(",");
+        }
+        if (/^(checkbox|radio)$/i.test(el.type || "")) return defaults ? el.defaultChecked : el.checked;
+        if (defaults && el.tagName === "INPUT" && el.value !== el.defaultValue && (/^(number|range|color|date|datetime-local|month|week|time|url|email)$/i.test(el.type || "") || /[\r\n]/.test(el.defaultValue || ""))) {
+            var copy = el.cloneNode(false);
+            copy.value = copy.defaultValue;
+            return copy.value;
+        }
+        return defaults ? el.defaultValue : el.value;
+    }
+    function wpcKeepDrop() {
+        if (wpcKeepClosed || wpcKeepDisabled) wpcKeepSubmittedForms = [];
+        var replay = wpcKeepReplay;
+        if (!replay) return;
+        wpcKeepReplay = null;
+        clearTimeout(replay.cap);
+        clearTimeout(replay.soon);
+        clearTimeout(replay.tail);
+        f.call(document, "input", wpcKeepChanged, true);
+        f.call(document, "change", wpcKeepChanged, true);
+        f.call(document, "submit", wpcKeepSubmitted, true);
+        replay.controls = [];
+    }
+    function wpcKeepSave(saved, el, trusted) {
+        var state = wpcKeepState(el, false), at = -1;
+        for (var k = 0; k < saved.length; k++) {
+            var prior = saved[k];
+            if (prior.el === el || (!prior.el.isConnected && el.form && prior.form === el.form && prior.name && prior.name === el.name
+                && prior.tag === el.tagName && prior.type === el.type && (!/^(checkbox|radio)$/i.test(el.type || "") || prior.value === el.value))) { at = k; break; }
+        }
+        if (state === wpcKeepState(el, true)) {
+            if (trusted && at >= 0) saved.splice(at, 1);
+            return;
+        }
+        if (at >= 0) { saved[at].el = el; saved[at].state = state; }
+        else if (saved.length < 500) saved.push({ el: el, state: state, tag: el.tagName, type: el.type, name: el.name || "", form: el.form, value: el.value });
+    }
+    function wpcKeepChanged(ev) {
+        try {
+            var replay = wpcKeepReplay, el = ev.target;
+            if (!replay || ev.isTrusted !== true || !wpcKeepEligible(el)) return;
+            if (el.type === "radio" && el.name) {
+                replay.controls.slice().forEach(function(rec) {
+                    if (rec.type === "radio" && rec.name === el.name && rec.form === el.form && wpcKeepEligible(rec.el)) wpcKeepSave(replay.controls, rec.el, true);
+                });
+            }
+            wpcKeepSave(replay.controls, el, true);
+            if (!replay.controls.length) wpcKeepDrop();
+        } catch (x) { wpcKeepDisabled = true; wpcKeepDrop(); }
+    }
+    function wpcKeepDropForm(form) {
+        if (!wpcKeepClosed && wpcKeepSubmittedForms.indexOf(form) < 0) wpcKeepSubmittedForms.push(form);
+        var replay = wpcKeepReplay;
+        if (!replay) return;
+        replay.controls = replay.controls.filter(function(rec) { return rec.form !== form; });
+        if (!replay.controls.length) wpcKeepDrop();
+    }
+    function wpcKeepSubmitted(ev) {
+        if (ev.isTrusted === true) wpcKeepDropForm(ev.target);
+    }
+    function wpcKeepReplayStart(phase) {
+        try {
+            if (!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.replayKeepTyped === 1) || wpcKeepDisabled || wpcKeepClosed
+                || (wpcKeepPhases & phase) || (wpcKeepReplay && wpcKeepReplay.ending)) return;
+            wpcKeepPhases |= phase;
+            if (!document.forms || !document.forms.length) return;
+            var walker = document.createTreeWalker ? document.createTreeWalker(document.documentElement, 1, {
+                acceptNode: function(el) { return /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) ? 1 : 3; }
+            }) : null;
+            var controls = walker ? null : document.querySelectorAll("input,textarea,select"), saved = wpcKeepReplay ? wpcKeepReplay.controls : [];
+            for (var j = 0; j < 500; j++) {
+                var el = walker ? walker.nextNode() : controls[j];
+                if (!el) break;
+                if (wpcKeepEligible(el)) wpcKeepSave(saved, el, false);
+            }
+            if (saved.length && !wpcKeepReplay) {
+                var replay = wpcKeepReplay = { controls: saved, ending: false, cap: 0, soon: 0, tail: 0 };
+                replay.cap = wpcNativeTimeout.call(window, function() { if (wpcKeepReplay === replay) { wpcKeepClosed = true; wpcKeepDrop(); } }, 3000);
+                y.call(document, "input", wpcKeepChanged, true);
+                y.call(document, "change", wpcKeepChanged, true);
+                y.call(document, "submit", wpcKeepSubmitted, true);
+            }
+        } catch (x) { wpcKeepDisabled = true; wpcKeepDrop(); }
+    }
+    function wpcKeepInvoke(fn, target, args) {
+        return fn.apply(target, args || []);
+    }
+    function wpcKeepSet(el, key, value) {
+        var proto = el.tagName === "SELECT" ? HTMLSelectElement.prototype : el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, key).set.call(el, value);
+    }
+    function wpcKeepRestore(replay) {
+        try {
+            if (!replay || wpcKeepReplay !== replay || wpcKeepDisabled) return;
+            var pending = [];
+            replay.controls.forEach(function(rec) {
+                var el = rec.el;
+                if (!el.isConnected || !document.documentElement.contains(el)) {
+                    el = null;
+                    if (rec.name && rec.form && rec.form.isConnected && document.documentElement.contains(rec.form)) {
+                        var controls = rec.form.elements;
+                        for (var j = 0; j < controls.length && j < 500; j++) {
+                            var candidate = controls[j];
+                            if (wpcKeepEligible(candidate) && candidate.form === rec.form && candidate.name === rec.name && candidate.tagName === rec.tag && candidate.type === rec.type
+                                && (!/^(checkbox|radio)$/i.test(rec.type) || candidate.value === rec.value)
+                                && wpcKeepState(candidate, false) === wpcKeepState(candidate, true)
+                                && !replay.controls.some(function(other) { return other !== rec && other.el === candidate; })
+                                && !pending.some(function(p) { return p.el === candidate; })) { el = candidate; break; }
+                        }
+                    }
+                }
+                if (!wpcKeepEligible(el) || !el.isConnected || !document.documentElement.contains(el) || el.tagName !== rec.tag || el.type !== rec.type || (el.name || "") !== rec.name) return;
+                var before = wpcKeepState(el, false);
+                if (before !== wpcKeepState(el, true) || before === rec.state) return;
+                if (el.type === "radio" && el.name) {
+                    var group = el.form ? el.form.elements : document.querySelectorAll('input[type="radio"]');
+                    for (var j = 0; j < group.length && j < 500; j++) {
+                        if (group[j].type === "radio" && group[j].name === el.name && group[j].form === el.form && group[j].checked !== group[j].defaultChecked) return;
+                    }
+                }
+                pending.push({ el: el, state: rec.state, before: before, rec: rec });
+            });
+            pending.forEach(function(rec) {
+                var el = rec.el;
+                if (el.tagName === "SELECT") {
+                    var selected = rec.state.split(",");
+                    if (el.multiple) {
+                        var setter = Object.getOwnPropertyDescriptor(HTMLOptionElement.prototype, "selected").set;
+                        for (var j = 0; j < el.options.length; j++) setter.call(el.options[j], selected[j] === "true");
+                    } else {
+                        var at = selected.indexOf("true");
+                        wpcKeepSet(el, "value", at < 0 ? "" : el.options[at].value);
+                        if (el.selectedIndex !== at) wpcKeepSet(el, "selectedIndex", at);
+                    }
+                } else wpcKeepSet(el, /^(checkbox|radio)$/i.test(el.type || "") ? "checked" : "value", rec.state);
+                rec.rec.el = el;
+            });
+            pending.forEach(function(rec) {
+                if (rec.el.isConnected && wpcKeepState(rec.el, false) !== rec.before) {
+                    rec.el.dispatchEvent(new Event("input", { bubbles: true }));
+                    rec.el.dispatchEvent(new Event("change", { bubbles: true }));
+                }
+            });
+        } catch (x) { wpcKeepDisabled = true; wpcKeepDrop(); }
+    }
+    function wpcKeepReplayEnd() {
+        try {
+            wpcKeepClosed = true;
+            wpcKeepSubmittedForms = [];
+            var replay = wpcKeepReplay;
+            if (!replay || replay.ending) return;
+            replay.ending = true;
+            wpcKeepRestore(replay);
+            if (wpcKeepReplay !== replay) return;
+            replay.soon = wpcNativeTimeout.call(window, function() { replay.soon = 0; wpcKeepRestore(replay); }, 0);
+            replay.tail = wpcNativeTimeout.call(window, function() {
+                replay.tail = 0;
+                try { wpcKeepRestore(replay); }
+                finally { if (wpcKeepReplay === replay) wpcKeepDrop(); }
+            }, 250);
+        } catch (x) { wpcKeepDisabled = true; wpcKeepDrop(); }
+    }
+    var wpcQueueTrigger = "";
+    function wpcQueueRelease(registry, gestureAccepted, trigger) {
+        if (registry === true && wpcTrustedCohort() && !gestureAccepted && !wpcHardStart() && !wpcRegistryOpen && !(trigger === "content-hidden" && wpcContentHiddenReason())) return;
+        if (!wpcQueueOpen) wpcQueueTrigger = trigger || (registry === true ? "registry" : "explicit");
+        wpcQueueOpen = true;
+        if (registry === true) {
+            wpcRegistryOpen = true;
+            try {
+                if (typeof window.wpcOwnRootClass === "function") {
+                    window.__wpcEngaged = 1;
+                    window.wpcOwnRootClass("wpc-bgl255");
+                }
+            } catch (x) {}
+            try { window.wpcFlushHeavyEmbeds && window.wpcFlushHeavyEmbeds(); } catch (x) {}
+            if (window.wpcScriptsLoadedAt) wpcFreshWrite();
+            if (wpcQueueContinue) { var resume = wpcQueueContinue; wpcQueueContinue = null; resume(); }
+        }
+        if (wpcQueueDcl) D();
+    }
+    function wpcContentHiddenReason() {
+        var cfg = window.wpcDelayV3Cfg, reason = cfg && cfg.pageHiddenStart;
+        return /^(body|content)$/.test(reason) && document.visibilityState === "visible" && window.innerWidth > 0 && window.innerHeight > 0 ? reason : "";
+    }
+    function wpcStartContentHidden() {
+        var reason = wpcContentHiddenReason(), cfg = window.wpcDelayV3Cfg;
+        if (!cfg || !/^(body|content)$/.test(cfg.pageHiddenStart) || reason && window.wpcContentHiddenStart === reason) return;
+        var why = !reason ? "visibility" : c && (wpcRegistryOpen || !wpcScriptQueue || wpcReleaseAfterQueue || !Array.isArray(wpcScriptRegistry) || !wpcScriptRegistry.some(function(entry) {
+            return !(entry.attributes && entry.attributes["data-wpc-queue"] === "1");
+        })) ? "already-started" : window.wpcJqueryDeferMarker && !window.wpcJqueryDeferMarker.r ? "jquery-defer"
+            : wpcRealRS() === "loading" || (wpcScriptQueue || wpcReleaseAfterQueue) && !wpcQueueDcl ? "dom-ready" : +cfg.afterFirstPaint === 1 ? "paint-gate" : "";
+        if (why) {
+            cfg.pageHiddenStart = 1;
+            window.wpcContentHiddenStart = "refused:" + why;
+            return;
+        }
+        if (+cfg.pageHiddenReplay === 1) cfg.replayLoadOnce = 1;
+        if (wpcScriptQueue || wpcReleaseAfterQueue) wpcQueueRelease(true, false, "content-hidden");
+        else D();
+        window.wpcContentHiddenStart = reason;
+    }
+    function wpcQueueNativeScript() {
+        var s = document.currentScript;
+        return !!(s && /^(?:wpc-(?:body-js|body-instruments|rum-beacon|vitals|vitals-config|dev-check|font-rt|embed-gate)$|wpc-cfg-)/.test(s.id || "") || s && !s.src && /^\s*(?:window\.wpcVitals\s*=\s*\{|function\s+wpcVSend\s*\()/.test(s.text || s.textContent || ""));
+    }
+    var o = 0, c = !1, i = !1, l = "loading", d = !1, s = !1, eventsReplayed = !1, wpcContentLoadedSent = false, u = [], p = {
         load: [],
         DOMContentLoaded: [],
         readystatechange: [],
@@ -1147,6 +1363,18 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             return wpcRealRS();
         }
     });
+    if (wpcScriptQueue || wpcReleaseAfterQueue) {
+        wpcQueueDcl = !!window.wpcDelayV3Cfg.scriptQueueDcl || wpcRealRS() === "complete";
+        try {
+            var queueNavigation = performance.getEntriesByType("navigation")[0];
+            wpcQueueDcl = wpcQueueDcl || !!(queueNavigation && queueNavigation.domContentLoadedEventStart > 0)
+                || !!(performance.timing && performance.timing.domContentLoadedEventStart > 0);
+        } catch (x) {}
+        y.call(document, "DOMContentLoaded", function() {
+            wpcQueueDcl = true;
+            if (wpcQueueOpen) D();
+        }, { once: true });
+    }
     var g = window.jQuery, m = [], v = !1;
     // v7.22.62 — jQuery ready flushes at the DCL stage of the replay, BEFORE the load stage:
     // native order is DCL -> ready -> load. Flushing after the load hop meant a window "load"
@@ -1163,11 +1391,12 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             done && done();
             return;
         }
+        wpcKeepReplayStart(2);
         v = !0;
         var q = m.splice(0, m.length), fin = function() {
             if (g.Deferred && g.ready && g.ready.promise) try {
                 var a = g.ready.promise();
-                a && "function" == typeof a.resolveWith && a.resolveWith(document, [ g ]);
+                a && "function" == typeof a.resolveWith && wpcKeepInvoke(a.resolveWith, a, [ document, [ g ] ]);
             } catch (t) {
                 e("jQuery ready promise resolve error:", t);
             }
@@ -1177,7 +1406,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         if (!wpcReleaseOn("releaseYield")) {
             q.forEach((function(t) {
                 try {
-                    t(g);
+                    wpcKeepInvoke(t, undefined, [ g ]);
                 } catch (t) {
                     e("jQuery ready cb error:", t);
                 }
@@ -1196,7 +1425,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             var cb = q[at++];
             wpcReadyIn++;
             try {
-                cb(g);
+                wpcKeepInvoke(cb, undefined, [ g ]);
             } catch (t) {
                 e("jQuery ready cb error:", t);
             }
@@ -1242,7 +1471,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 var h = evt && evt.handleObj;
                 if (!h || h.wpcReadyRan || (h.handler && h.handler.wpcIsReadySentinel)) { return; }
                 h.wpcReadyRan = 1;
-                return h.handler.apply(this, arguments);
+                return wpcKeepInvoke(h.handler, this, arguments);
             };
             try {
                 g(document).triggerHandler("ready");
@@ -1262,6 +1491,64 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             try { wpcClickEls.add(el); } catch (z) {}
         }
     }
+    function wpcQueueProperty(target, name, type) {
+        var descriptor = Object.getOwnPropertyDescriptor(target, name), proto = target;
+        while (!descriptor && (proto = Object.getPrototypeOf(proto))) descriptor = Object.getOwnPropertyDescriptor(proto, name);
+        var current = target[name], held = false, entry = null, revision = 0, delivered = "";
+        try {
+            Object.defineProperty(target, name, {
+                configurable: true,
+                enumerable: true,
+                get: function() { return current; },
+                set: function(fn) {
+                    current = fn;
+                    revision++;
+                    if (!c || wpcQueueNativeScript() || wpcRealRS() !== "complete") {
+                        descriptor && descriptor.set && descriptor.set.call(target, fn);
+                        return;
+                    }
+                    descriptor && descriptor.set && descriptor.set.call(target, null);
+                    if (!held) {
+                        held = true;
+                        entry = { target: target, listener: function(ev) {
+                            var key = revision + ":" + (type === "readystatechange" ? wpcRealRS() : "load");
+                            if (delivered === key) return;
+                            delivered = key;
+                            if (typeof current === "function") current.call(target, ev);
+                        } };
+                        p[type].push(entry);
+                    }
+                    if (type === "load" && s || type === "readystatechange" && l === "complete") {
+                        setTimeout(function() { entry.listener(new Event(type)); }, 0);
+                    }
+                }
+            });
+        } catch (x) {}
+    }
+    /** Deliver only missed jQuery load handler records through their captured dispatcher. */
+    function wpcQueueJqueryLoad(target, listener, ev) {
+        var jq = window.jQuery, handlers;
+        try {
+            if (!wpcQueueLoadSeen || !jq || !jq._data || !jq.event || !jq.event.special || jq._data(target, "handle") !== listener) return false;
+            handlers = jq._data(target, "events");
+            if (!handlers || !handlers.load) return false;
+            if (!handlers.load.some(function(rec) { return !wpcQueueLoadSeen.has(rec); })) return true;
+        } catch (x) { return false; }
+        var special = jq.event.special.load || (jq.event.special.load = {}), had = Object.prototype.hasOwnProperty.call(special, "handle"), previous = special.handle;
+        special.handle = function(event) {
+            var rec = event && event.handleObj;
+            if (!rec || wpcQueueLoadSeen.has(rec)) return;
+            wpcQueueLoadSeen.add(rec);
+            return (previous || rec.handler).apply(this, arguments);
+        };
+        try { listener.call(target, ev); }
+        finally { if (had) special.handle = previous; else delete special.handle; }
+        return true;
+    }
+    if (wpcScriptQueue) {
+        wpcQueueProperty(window, "onload", "load");
+        wpcQueueProperty(document, "onreadystatechange", "readystatechange");
+    }
     if (window.WPC_STRICT_ORDER = !!window.WPC_STRICT_ORDER, function() {
         try {
             var e = document.write.bind(document);
@@ -1270,6 +1557,33 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             };
         } catch (e) {}
     }(), EventTarget.prototype.addEventListener = function(t, r, n) {
+        if (wpcScriptQueue && wpcQueueNativeScript()) return y.call(this, t, r, n);
+        if (wpcScriptQueue && ((t === "DOMContentLoaded" && (this === document || this === window)) || this === document && t === "readystatechange" || this === window && t === "load")) {
+            var target = this, cap = typeof n === "boolean" ? n : !!(n && n.capture), list = p[t];
+            if (!r || n && n.signal && n.signal.aborted) return;
+            if (list.some(function(x) { return !x.removed && x.target === target && x.original === r && x.cap === cap; })) return;
+            var entry = { target: target, original: r, cap: cap, removed: false, ran: false, listener: function(ev) {
+                if (entry.removed) return;
+                if (entry.ran && (t !== "readystatechange" || n && n.once)) {
+                    if (t === "load") wpcQueueJqueryLoad(target, r, ev);
+                    return;
+                }
+                if (t === "readystatechange") {
+                    var state = wpcRealRS();
+                    if (entry.state === state) return;
+                    entry.state = state;
+                }
+                entry.ran = true;
+                if (t === "load" && wpcQueueJqueryLoad(target, r, ev)) return;
+                if (typeof r === "function") r.call(target, ev);
+                else if (r && typeof r.handleEvent === "function") r.handleEvent(ev);
+            } };
+            list.push(entry);
+            if (t === "DOMContentLoaded" && d || t === "load" && s || t === "readystatechange" && l === "complete") {
+                setTimeout(function() { entry.listener(new Event(t)); }, 0);
+            }
+            return;
+        }
         wpcEarlyStep && wpcEarlyNote("listener");
         if ("click" === t && wpcEarlyLane && !wpcEv.jqAdd && this && 1 === this.nodeType && wpcEarlyLaneBinds()) try { wpcEarlyBoundEls.add(this); } catch (z) {}
         if (("load" === t || "error" === t) && a(this)) return y.call(this, t, r, n);
@@ -1282,6 +1596,10 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             options: n
         })) : (y.call(this, t, r, n), "click" === t && wpcClickNote(this), void ((wpcEv.on || wpcEv.re) && wpcEvOnAdd(this, t, r)));
     }, EventTarget.prototype.removeEventListener = function(t, r, n) {
+        if (wpcScriptQueue && p[t]) {
+            var cap = typeof n === "boolean" ? n : !!(n && n.capture);
+            p[t].forEach(function(x) { if (x.target === this && x.original === r && x.cap === cap) x.removed = true; }, this);
+        }
         if ("load" === t && null != this && this !== window && this !== document) {
             var wpcW = wpcImgDrop(this, r, wpcImgCap(n));
             if (wpcW) try {
@@ -1331,7 +1649,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }
             if (c && v) {
                 try {
-                    t(jq);
+                    wpcKeepInvoke(t, undefined, [ jq ]);
                 } catch (x) {
                     e("Error in jQuery ready callback:", x);
                 }
@@ -1342,7 +1660,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 if (wpcCs && wpcCs.getAttribute && wpcCs.getAttribute("data-wpc-jump") && "function" == typeof t) {
                     wpcNativeTimeout.call(window, (function() {
                         try {
-                            t(jq);
+                            wpcKeepInvoke(t, undefined, [ jq ]);
                         } catch (x) {
                             e("Error in jQuery ready callback:", x);
                         }
@@ -1373,9 +1691,10 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     function wpcRunJqueryReadyAtReplayStart() {
         if (!g || !m.length) return;
         wpcMediaPull();
+        wpcKeepReplayStart(2);
         var pre = m.splice(0, m.length), again = [];
         for (var i = 0; i < pre.length; i++) {
-            try { pre[i](g); } catch (x) { again.push(pre[i]); e("ready cb deferred to replay end:", x); }
+            try { wpcKeepInvoke(pre[i], pre, [ g ]); } catch (x) { again.push(pre[i]); e("ready cb deferred to replay end:", x); }
         }
         if (again.length) m = again.concat(m);
     }
@@ -1400,9 +1719,10 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 return;
             }
             wpcMediaPull();
+            wpcKeepReplayStart(1);
             var pre = p.DOMContentLoaded.splice(0, p.DOMContentLoaded.length), again = [];
             for (var i = 0; i < pre.length; i++) {
-                try { pre[i].listener.call(pre[i].target, new Event("DOMContentLoaded")); } catch (x) { again.push(pre[i]); e("DCL listener deferred to replay end:", x); }
+                try { wpcKeepInvoke(pre[i].listener, pre[i].target, [ new Event("DOMContentLoaded") ]); } catch (x) { again.push(pre[i]); e("DCL listener deferred to replay end:", x); }
             }
             if (again.length) { p.DOMContentLoaded = again.concat(p.DOMContentLoaded); }
         } catch (z) {}
@@ -1427,8 +1747,10 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         if (!wpcPlQ.length && !wpcPlIn) { wpcPlOn = false; }
     }
     function w(e, t, r) {
+        if (wpcScriptQueue && !c) return;
         if (e) {
             e = wpcJsSrc(e);
+            if ((wpcScriptQueue || wpcReleaseAfterQueue) && wpcHeavyEmbedHeld(e)) return;
             // Preload would warm a src the set-time gate refuses — skip keyless Maps here too.
             if (/maps\.googleapis\.com\/maps\/api\/js/.test(String(e)) && /[?&]key=(?:&|$)/.test(String(e))) return;
             wpcPlQ.push(function(done, gap) {
@@ -1540,6 +1862,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                             C(s, a.id, early), p();
                         }));
                     }
+                    if ((wpcScriptQueue || wpcReleaseAfterQueue) && s.hasAttribute("data-wpc-embed-held")) { C(s, a.id, early); p(); return; }
                     return early && (s.setAttribute("fetchpriority", "low"), s.setAttribute("data-wpc-early", "1")), y.call(s, "load", p, {
                         once: !0
                     }), y.call(s, "error", wpcFbErr(s, p), {
@@ -1576,7 +1899,11 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             moduleChain: o
         };
     }
-    function L() {
+    function wpcReplayRestart() {
+        d = s = v = eventsReplayed = false;
+        l = "loading";
+    }
+    function L(done) {
         // addEventListener stays patched until the pageshow stage: restoring it here opened a
         // window where a script landed BY the replay (readyState still "interactive") bound
         // window "load" natively — after the real load, outside p.load — and waited forever.
@@ -1592,7 +1919,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         // resource loading it follows is untouched.
         if (wpcRealRS() === "loading") {
             e("Native DCL pending - parking event replay until it fires");
-            y.call(document, "DOMContentLoaded", function() { setTimeout(L, 0); }, { once: !0 });
+            y.call(document, "DOMContentLoaded", function() { setTimeout(function() { L(done); }, 0); }, { once: !0 });
             return;
         }
         var wpcStages = function() {
@@ -1602,18 +1929,19 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                         setTimeout((function() {
                             l = "complete";
                             var r = new Event("readystatechange");
-                            h.call(document, r);
+                            if (!wpcScriptQueue) wpcKeepInvoke(h, document, [ r ]);
                             wpcEach(p.readystatechange, (function(t) {
                                 try {
-                                    t.listener.call(t.target, r);
+                                    wpcKeepInvoke(t.listener, t.target, [ r ]);
                                 } catch (t) {
                                     e("readystatechange (complete) error:", t);
                                 }
                             }), (function() {
                                 setTimeout((function() {
                                     if (s) { return; }
+                                    wpcKeepReplayStart(4);
                                     s = !0;
-                                    wpcEach(u.filter((function(e) {
+                                    wpcEach((wpcScriptQueue ? [] : u).filter((function(e) {
                                         return "load" === e.type;
                                     })), (function(e) {
                                         var t = new Event("load", {
@@ -1626,7 +1954,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                                                 writable: !1
                                             });
                                         } catch (e) {}
-                                        e.target.dispatchEvent(t);
+                                        wpcKeepInvoke(e.target.dispatchEvent, e.target, [ t ]);
                                     }), (function() {
                                         // v7.10.648 — POST-PAINT YIELD between the element load-event dispatches
                                         // (whose handlers write DOM) and the window load-listener replay (whose
@@ -1642,14 +1970,15 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                                                     e("load listener error:", x);
                                                 }
                                             }), (function() {
+                                                wpcKeepReplayEnd();
                                                 setTimeout((function() {
-                                                    EventTarget.prototype.addEventListener = y, EventTarget.prototype.removeEventListener = f;
+                                                    if (!wpcScriptQueue) { EventTarget.prototype.addEventListener = y; EventTarget.prototype.removeEventListener = f; }
                                                     wpcEvClose();
                                                     var r = new Event("pageshow");
                                                     h.call(window, r);
                                                     wpcEach(p.pageshow, (function(t) {
                                                         try {
-                                                            t.listener.call(t.target, r);
+                                                            wpcKeepInvoke(t.listener, t.target, [ r ]);
                                                         } catch (t) {
                                                             e("pageshow listener error:", t);
                                                         }
@@ -1658,16 +1987,17 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                                                         h.call(document, n);
                                                         wpcEach(p.visibilitychange, (function(t) {
                                                             try {
-                                                                t.listener.call(t.target, n);
+                                                                wpcKeepInvoke(t.listener, t.target, [ n ]);
                                                             } catch (t) {
                                                                 e("visibilitychange listener error:", t);
                                                             }
                                                         }), (function() {
                                                             wpcFlushJqueryReadyQueue((function() {
                                                                 try {
-                                                                    if ((Array.isArray(wpcScriptRegistry) ? wpcScriptRegistry : []).some((function(e) {
+                                                                    if (!wpcContentLoadedSent && (Array.isArray(wpcScriptRegistry) ? wpcScriptRegistry : []).some((function(e) {
                                                                         return e.src && -1 !== t(e.src, !!e.encoded).indexOf("wp-compress-image-optimizer");
                                                                     }))) {
+                                                                        wpcContentLoadedSent = true;
                                                                         var o = new Event("WPCContentLoaded");
                                                                         window.dispatchEvent(o), e("WPCContentLoaded dispatched");
                                                                     }
@@ -1680,6 +2010,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                                                                         totalScripts: Array.isArray(wpcScriptRegistry) ? wpcScriptRegistry.length : 0
                                                                     }
                                                                 });
+                                                                try {
                                                                 if (window.dispatchEvent(c), e("Dispatched wpc-scripts-loaded"), "undefined" != typeof elementorFrontend && elementorFrontend.elements && elementorFrontend.elements.$window) {
                                                                     window.wpcResizeWithMenusIsolated(function() { elementorFrontend.elements.$window.trigger("resize"); });
                                                                     var wpcLoopMo = new MutationObserver((function(e) {
@@ -1703,6 +2034,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                                                                     }));
                                                                 }
                                                                 wpcNoTransitionEnd();
+                                                                } finally { done && done(); }
                                                             }));
                                                         }));
                                                     }));
@@ -1727,8 +2059,9 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                     afterDcl();
                     return;
                 }
+                wpcKeepReplayStart(1);
                 d = !0;
-                wpcEach(u.filter((function(e) {
+                wpcEach((wpcScriptQueue ? [] : u).filter((function(e) {
                     return "DOMContentLoaded" === e.type;
                 })), (function(e) {
                     var t = new Event("DOMContentLoaded", {
@@ -1741,11 +2074,11 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                             writable: !1
                         });
                     } catch (e) {}
-                    e.target.dispatchEvent(t);
+                    wpcKeepInvoke(e.target.dispatchEvent, e.target, [ t ]);
                 }), (function() {
                     wpcEach(p.DOMContentLoaded, (function(t) {
                         try {
-                            t.listener.call(t.target, new Event("DOMContentLoaded"));
+                            wpcKeepInvoke(t.listener, t.target, [ new Event("DOMContentLoaded") ]);
                         } catch (t) {
                             e("DOMContentLoaded listener error:", t);
                         }
@@ -1758,10 +2091,10 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         "loading" === l) {
             l = "interactive";
             var r = new Event("readystatechange");
-            h.call(document, r);
+            if (!wpcScriptQueue) wpcKeepInvoke(h, document, [ r ]);
             wpcEach(p.readystatechange, (function(t) {
                 try {
-                    t.listener.call(t.target, r);
+                    wpcKeepInvoke(t.listener, t.target, [ r ]);
                 } catch (t) {
                     e("readystatechange (interactive) error:", t);
                 }
@@ -2640,7 +2973,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     function wpcMediaRelease() {
         wpcMediaHeld = function() {
             try {
-                window.wpcFlushHeavyEmbeds && window.wpcFlushHeavyEmbeds();
+                !((wpcScriptQueue || wpcReleaseAfterQueue) && !wpcRegistryOpen) && window.wpcFlushHeavyEmbeds && window.wpcFlushHeavyEmbeds();
             } catch (z) {}
             try {
                 window.wpcRestoreHeldVideoSources && window.wpcRestoreHeldVideoSources();
@@ -2722,9 +3055,16 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         }));
     }
     function D() {
+        if ((wpcScriptQueue || wpcReleaseAfterQueue) && !wpcQueueOpen) return;
+        if (wpcScriptQueue && !wpcQueueDcl) return;
+        if (wpcReleaseAfterQueue && !wpcQueueDcl) { wpcQueueOpen = true; return; }
         if (window.wpcJqueryDeferMarker && !window.wpcJqueryDeferMarker.r) {
             window.wpcJqueryDeferMarker.cb = D;
             return;
+        }
+        if (!c && wpcScriptQueue) {
+            window.wpcScriptQueueReleasedAt = performance.now();
+            window.wpcScriptQueueReleaseTrigger = wpcQueueTrigger;
         }
         // Held video sources go back BEFORE the first delayed script is appended, whichever
         // trigger got here (gesture, timer, scroll, wpcStartDelayed): a builder script that sizes
@@ -2733,40 +3073,66 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         // desktop kept the grey preload box forever and mobile sized the video from an empty
         // 300x150 box (half-covered hero), and the first video frame came ~6 s late.
         c ? e("Loading already started, ignoring duplicate call") : (O && (clearTimeout(O),
-        O = null), c = !0, wpcEv.on && (wpcEv.re = 1), window.__wpcParkedSrcReleased = 1, wpcMediaRelease(), window.__wpcParkedSrcQueue && window.__wpcParkedSrcQueue.length && wpcMediaPull(), window.wpcFlushParkedScriptSrcs && window.wpcFlushParkedScriptSrcs(),
+        O = null), c = !0, wpcKeepReplayStart(1), wpcEv.on && (wpcEv.re = 1), window.__wpcParkedSrcReleased = 1, wpcMediaRelease(), window.__wpcParkedSrcQueue && window.__wpcParkedSrcQueue.length && wpcMediaPull(), window.wpcFlushParkedScriptSrcs && window.wpcFlushParkedScriptSrcs(),
         e("Triggered resource loading"), wpcMenusSnapshot(), wpcNoTransitionRelease(), wpcSnapshotElementorInitHandlers(), wpcArmElementorInitCapture(), wpcArmJqueryReadyEventOnInstance(window.jQuery), wpcMarkJqueryReadyHandlersRan(window.jQuery), wpcInstallJqueryReadyTrap(), wpcFlushDomContentLoadedQueue(), wpcRunJqueryReadyAtReplayStart(), async function() {
             if (i) e("Already loading resources, ignoring duplicate call"); else {
                 i = !0;
                 try {
                     await wpcRegistryBodies();
+                    var pendingRegistry = wpcScriptRegistry;
+                    if (wpcScriptQueue) {
+                        var queue = pendingRegistry.filter(function(x) { return x.attributes && x.attributes["data-wpc-queue"] === "1"; });
+                        var held = pendingRegistry.filter(function(x) { return !(x.attributes && x.attributes["data-wpc-queue"] === "1"); });
+                        for (var qi = 0; qi < queue.length; qi++) {
+                            var qe = queue[qi];
+                            if (qe.attributes && "nomodule" in qe.attributes && "noModule" in HTMLScriptElement.prototype) {
+                                var qn = E(qe);
+                                C(qn.el, qe.id);
+                                o++;
+                            } else await S(qe);
+                        }
+                        if (held.length) {
+                            if (!wpcReleaseAfterQueue && !wpcRegistryOpen) {
+                                await new Promise(function(resume) {
+                                    L(function() {
+                                        if (wpcRegistryOpen) resume();
+                                        else wpcQueueContinue = resume;
+                                    });
+                                });
+                                wpcReplayRestart();
+                            }
+                            pendingRegistry = held;
+                        } else { L(); return; }
+                    }
                     wpcEarlyBusy && await Promise.race([ wpcEarlyBusy, wpcEarlyPause(4e3) ]);
+                    if (!wpcScriptQueue) pendingRegistry = wpcScriptRegistry;
                     wpcEv.on = 0;
-                    var wpcAoMs = window.wpcDelayV3Cfg ? +window.wpcDelayV3Cfg.asyncOrderMs : 0, wpcAoOrd = wpcAoMs > 0 && Array.isArray(wpcScriptRegistry) && wpcScriptRegistry.some((function(x) {
+                    var wpcAoMs = window.wpcDelayV3Cfg ? +window.wpcDelayV3Cfg.asyncOrderMs : 0, wpcAoOrd = wpcAoMs > 0 && Array.isArray(pendingRegistry) && pendingRegistry.some((function(x) {
                         return !!(x && x.ao);
-                    })) ? wpcScriptRegistry.slice() : null, wpcAoProm = [], wpcAoBudget = null, wpcAoTimer = 0;
-                    if (Array.isArray(wpcScriptRegistry) && wpcScriptRegistry.length && wpcScriptRegistry.sort((function(e, t) {
-                        var r = !0 === e.defer || e.attributes && e.attributes.defer, n = !0 === t.defer || t.attributes && t.attributes.defer, a = "module" === e.type, o = "module" === t.type, c = r || a, i = n || o;
+                    })) ? pendingRegistry.slice() : null, wpcAoProm = [], wpcAoBudget = null, wpcAoTimer = 0;
+                    if (Array.isArray(pendingRegistry) && pendingRegistry.length && pendingRegistry.sort((function(e, t) {
+                        var r = !0 === e.defer || e.attributes && e.attributes.defer, n = !0 === t.defer || t.attributes && t.attributes.defer, a = "module" === e.type, o = "module" === t.type, c = r && !e.fo || a, i = n && !t.fo || o;
                         return c && !i ? 1 : !c && i ? -1 : 0;
                     })), window.WPC_STRICT_ORDER) {
                         e("STRICT mode enabled (document.write detected or forced). Loading sequentially.");
-                        for (var t = 0; t < wpcScriptRegistry.length; t++) await S(wpcScriptRegistry[t]);
+                        for (var t = 0; t < pendingRegistry.length; t++) await S(pendingRegistry[t]);
                         return L(), void (i = !1);
                     }
                     // Zoned registries replay classic batches one-at-a-time: async=false append
                     // order cannot hold across an origin retry (the failed slot has already been
                     // released when error fires), so ordering must come from the await, not the DOM.
                     // wpcJsDecode, NOT t: a later `var t` loop counter hoists over the decoder here.
-                    var wpcZs = !!wpcCdnH && wpcScriptRegistry.some((function(x) {
+                    var wpcZs = !!wpcCdnH && pendingRegistry.some((function(x) {
                         return !!(x && x.src) && wpcJsDecode(x.src, !!x.encoded).indexOf("//" + wpcCdnH) > -1;
                     }));
                     var wpcPoMs = window.wpcDelayV3Cfg ? +window.wpcDelayV3Cfg.providerOrderMs : 0;
-                    if (wpcPoMs > 0 && Array.isArray(wpcScriptRegistry) && wpcScriptRegistry.some((function(x) {
+                    if (wpcPoMs > 0 && Array.isArray(pendingRegistry) && pendingRegistry.some((function(x) {
                         return !!(x && x.after);
                     }))) {
                         wpcProvKnown = Object.create(null);
-                        for (var wpcPk = 0; wpcPk < wpcScriptRegistry.length; wpcPk++) wpcScriptRegistry[wpcPk] && wpcScriptRegistry[wpcPk].id && (wpcProvKnown[wpcScriptRegistry[wpcPk].id] = 1);
+                        for (var wpcPk = 0; wpcPk < pendingRegistry.length; wpcPk++) pendingRegistry[wpcPk] && pendingRegistry[wpcPk].id && (wpcProvKnown[pendingRegistry[wpcPk].id] = 1);
                     }
-                    for (var r = R(wpcScriptRegistry), n = 0; n < r.asyncFire.length; n++) wpcSidOf && (r.asyncFire[n].__wpcRan = 1), wpcAoOrd && r.asyncFire[n].ao ? wpcAoProm.push({
+                    for (var r = R(pendingRegistry), n = 0; n < r.asyncFire.length; n++) wpcSidOf && (r.asyncFire[n].__wpcRan = 1), wpcAoOrd && r.asyncFire[n].ao ? wpcAoProm.push({
                         e: r.asyncFire[n],
                         p: wpcProvRun(r.asyncFire[n], wpcPoMs)
                     }) : wpcProvRun(r.asyncFire[n], wpcPoMs);
@@ -2829,9 +3195,10 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                                         once: !0
                                     });
                                 }(p, d[u].id);
-                                C(p, d[u].id), s.push(p);
+                                C(p, d[u].id);
+                                if (!(wpcReleaseAfterQueue && p.hasAttribute("data-wpc-embed-held"))) s.push(p);
                             }
-                            await new Promise((function(e) {
+                            if (s.length) await new Promise((function(e) {
                                 var t = s[s.length - 1], r = !1, n = function() {
                                     r || (r = !0, e());
                                 };
@@ -2840,7 +3207,8 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                                 }), y.call(t, "error", n, {
                                     once: !0
                                 });
-                            })), o += d.length, wpcProvKnown && d.forEach((function(x) {
+                            }));
+                            o += d.length, wpcProvKnown && d.forEach((function(x) {
                                 wpcProvMark(x.id);
                             }));
                         } else await S(d[0]);
@@ -3969,6 +4337,15 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             if (!again && wpcTapDefer(t, "c", (function() {
                 c(t, 1);
             }))) return;
+            if (wpcScriptQueue || wpcReleaseAfterQueue) {
+                if (t && t.__wpcOwn) return;
+                if (!T) {
+                    T = true;
+                    o.forEach(function(e) { document.removeEventListener(e, c, { passive: true }); });
+                }
+                wpcQueueRelease(true, true, t && t.type || "event");
+                return;
+            }
             T || (T = !0, o.forEach((function(e) {
                 document.removeEventListener(e, c, {
                     passive: !0
@@ -3993,7 +4370,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                     "loading" === document.readyState ? document.addEventListener("DOMContentLoaded", b) : b();
                 }
             } catch (x) {}
-        }(), window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.startOnLoad === 1 && function() {
+        }(), !wpcScriptQueue && !wpcReleaseAfterQueue && window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.startOnLoad === 1 && function() {
             var go = function() {
                 setTimeout((function() {
                     T || I();
@@ -4010,7 +4387,32 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         }), +window.wpcDelayV3Cfg.timeout * 1e3));
     }();
     try {
+        if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.replayKeepTyped === 1) {
+            D.wpcKeepTypedRestore = function() { wpcKeepRestore(wpcKeepReplay); };
+            D.wpcKeepTypedSubmit = wpcKeepDropForm;
+        }
         window.wpcStartDelayed = D;
+        if (window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.pageHiddenStart) {
+            window.wpcStartContentHidden = wpcStartContentHidden;
+            if (wpcContentHiddenReason()) wpcStartContentHidden();
+        }
+        if (wpcScriptQueue || wpcReleaseAfterQueue) {
+            window.wpcReleaseScriptQueue = wpcQueueRelease;
+            var queueCap = +window.wpcDelayV3Cfg.scriptQueue || +window.wpcDelayV3Cfg.releaseAfterQueue;
+            var queueLoad = function() {
+                wpcQueueDcl = true;
+                if (window.requestIdleCallback) window.requestIdleCallback(function() { wpcQueueRelease(false, false, "load-idle"); }, { timeout: queueCap });
+                else setTimeout(function() { wpcQueueRelease(false, false, "load-task"); }, 0);
+            };
+            if (wpcRealRS() === "complete") queueLoad();
+            else y.call(window, "load", queueLoad, { once: true });
+            if (wpcScriptQueue) y.call(document, "readystatechange", function(ev) {
+                if (!c || !d) return;
+                wpcEach(p.readystatechange, function(t) { try { wpcKeepInvoke(t.listener, t.target, [ ev ]); } catch (x) { e("readystatechange error:", x); } }, function() {});
+            });
+            setTimeout(function() { wpcQueueRelease(false, false, "cap"); }, queueCap);
+            if (wpcHardStart()) wpcQueueRelease(true, false, "preboot-gesture");
+        }
         wpcSidOf && [ "pointerdown", "touchstart" ].forEach((function(k) {
             y.call(document, k, wpcJumpTap, {
                 capture: !0,
@@ -4099,6 +4501,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 rf.append("payload", JSON.stringify(flagged({
                     u: location.pathname.slice(0, 120),
                     s: cfg.rs || "",
+                    rn: cfg.rn,
                     b: 1
                 })));
                 if (navigator.sendBeacon) {
@@ -4132,6 +4535,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             fd.append("payload", JSON.stringify(flagged({
                 u: location.pathname.slice(0, 120),
                 s: cfg.rs || "",
+                rn: cfg.rn,
                 e: errs.slice(0, 3),
                 b: 0,
                 atf: atf,
@@ -4188,6 +4592,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 fd.append("payload", JSON.stringify(flagged({
                     u: location.pathname.slice(0, 120),
                     s: cfg.rs || "",
+                    rn: cfg.rn,
                     e: errs,
                     d: t0 ? Date.now() - t0 : 0,
                     n: (window.wpcScriptRegistry || []).length
@@ -4383,6 +4788,16 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     var wpcMenuLiveTap = function(t) {
         return "function" == typeof window.wpcMenuLiveTap && window.wpcMenuLiveTap(t);
     };
+    // The browser toggles a <details> by itself on a tap of its first <summary>: never held, never fired again (a summary with aria-expanded or aria-controls is a disclosure a script manages; a tap on a link or control inside it is that element's own).
+    var wpcNativeSummary = function(t) {
+        try {
+            var s = t.closest("summary"), d = s && s.parentNode;
+            if (!d || d.tagName !== "DETAILS" || s.hasAttribute("aria-expanded") || s.hasAttribute("aria-controls")) { return false; }
+            for (var n = t; n && n !== s; n = n.parentNode) { if (n.matches && n.matches("a[href], button, input, select, textarea, label")) { return false; } }
+            for (var i = 0; i < d.children.length; i++) { if (d.children[i].tagName === "SUMMARY") { return d.children[i] === s; } }
+        } catch (e) {}
+        return false;
+    };
     var wpcHoldClick = (function(ev) {
         if (typeof WPC_V7 !== "undefined" && WPC_V7) {
             try { if (window.wpcV7DOM && window.wpcV7DOM.tap) { window.wpcV7DOM.tap(ev); } } catch (e) {}
@@ -4402,10 +4817,8 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         if (!t || !t.closest) {
             return;
         }
-        if (typeof WPC_V6 !== "undefined" && WPC_V6) {
-            var wpcV6Skip = false;
-            try { wpcV6Skip = !!(window.wpcV6 && window.wpcV6.nativeSummary(t)); } catch (e) {}
-            if (wpcV6Skip) { return; }
+        if (wpcNativeSummary(t)) {
+            return;
         }
         var tog = null;
         try { tog = t.closest(menuToggleSelector); } catch (e) {}
@@ -4494,6 +4907,10 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             j: scriptsLoadedDone,
             href: tog ? tog.getAttribute("href") : ""
         };
+        if (tog && ariaExpandedAtClick === null) {
+            // answered-at-tap: a live handler runs inside this click's dispatch, so aria-expanded "true" one task later is its answer, not a bind stamp
+            (function(held) { setTimeout(function() { held.ans = held.t.getAttribute("aria-expanded") === "true" ? 1 : 0; }, 0); })(pending);
+        }
         if (typeof WPC_V6 !== "undefined" && WPC_V6) {
             pending.v6 = (function() { try { return window.wpcV6 ? window.wpcV6.menuNote(tog || act || t) : null; } catch (e) { return null; } })();
         }
@@ -4503,12 +4920,14 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.submitHold === 1) {
         var wpcSubmitHeld = [], wpcSubmitTimer = 0;
         var wpcSubmitRelease = function() {
+            try { window.wpcStartDelayed && window.wpcStartDelayed.wpcKeepTypedRestore && window.wpcStartDelayed.wpcKeepTypedRestore(); } catch (x) {}
             clearTimeout(wpcSubmitTimer);
             wpcSubmitTimer = 0;
             var list = wpcSubmitHeld.splice(0);
             for (var i = 0; i < list.length; i++) {
                 var form = list[i].form, submitter = list[i].submitter;
                 if (!form || !form.isConnected) { continue; }
+                try { window.wpcStartDelayed && window.wpcStartDelayed.wpcKeepTypedSubmit && window.wpcStartDelayed.wpcKeepTypedSubmit(form); } catch (x) {}
                 form.__wpcResubmit = 1;
                 try {
                     var proto = typeof HTMLFormElement !== "undefined" ? HTMLFormElement.prototype : null;
@@ -4778,7 +5197,13 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 // must not run: the bind itself writes aria and stamps panel classes, which
                 // would read as serviced and swallow the click. Appearance of the attribute
                 // is the bind signal, unchanged from .565 — the replay is now verified.
-                if (pending.t.getAttribute("aria-expanded") !== null) {
+                var ariaExpandedAppeared = pending.t.getAttribute("aria-expanded");
+                if (ariaExpandedAppeared === "true" && pending.ans === 1) {
+                    done = true;
+                    wpcEndReplay();
+                    return;
+                }
+                if (ariaExpandedAppeared !== null) {
                     done = true;
                     wpcVerifyReplayedToggle(0);
                     return;
@@ -5144,7 +5569,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 || navigationEntry.type === "back_forward"
                 || /(^#|[#&])wpch\b/.test(location.hash || "");
         } catch (e) {}
-        if ((wpcEng && Date.now() - wpcEng < 6048e5) || visitEvidenced) {
+        if (((wpcEng && Date.now() - wpcEng < 6048e5) || visitEvidenced) && !(window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.scriptQueue > 0 || +window.wpcDelayV3Cfg.releaseAfterQueue > 0))) {
             var kick = function() {
                 setTimeout((function() {
                     try {
@@ -5358,7 +5783,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         // Eager: replay completion IS engagement evidence (gesture or 60s timeout triggered it) —
         // a lazy listener inside attempt() can register after the event already fired.
         window.addEventListener("wpc-scripts-loaded", (function() {
-            window.__wpcEngaged = 1;
+            if (!(window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.scriptQueue > 0 || +window.wpcDelayV3Cfg.releaseAfterQueue > 0)) || window.__wpcHeavyEmbedsReleased) window.__wpcEngaged = 1;
             try {
                 window.wpcIconFaces && window.wpcIconFaces();
             } catch (e) {}
@@ -6150,6 +6575,16 @@ if (!window.__wpcEngaged) {
         var gestureEvents = [ "pointerdown", "keydown", "touchstart", "scroll", "mousemove", "wheel", "click" ];
         var fireGestureQueue = function(ev, again) {
             if (gestureSeen || gesturePending) { return; }
+            if (!ev && window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.scriptQueue > 0 || +window.wpcDelayV3Cfg.releaseAfterQueue > 0)) {
+                var marked = document.documentElement.classList && document.documentElement.classList.contains("wpc-bgl255");
+                var seen = +window.wpcDelayV3Cfg.trusted === 1 ? window.wpcHardSeen === 1 : window.wpcGestureSeen === 1 || window.wpcAfterHeroGesture === 1 || marked;
+                if (!seen) {
+                    if (marked) wpcOwnRootClass("wpc-bgl255");
+                    try { window.wpcReleaseScriptQueue && window.wpcReleaseScriptQueue(); } catch (e) {}
+                    return;
+                }
+            }
+            if (ev && ev.__wpcOwn && window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.scriptQueue > 0 || +window.wpcDelayV3Cfg.releaseAfterQueue > 0)) return;
             if (ev && ev.isTrusted === false && !ev.__wpcOwn && window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.trusted === 1) { return; }
             if (ev && typeof window.wpcMenusSnapshot === "function") { window.wpcMenusSnapshot(); }
             if (ev && window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.trusted === 1 && /^(?:pointerdown|touchstart|keydown|click|wheel)$/.test(ev.type) && ev.isTrusted !== false && typeof window.wpcHardNote === "function") { window.wpcHardNote(); }
@@ -6181,6 +6616,7 @@ if (!window.__wpcEngaged) {
                 gesturePending = false;
                 if (gestureSeen) { return; }
                 gestureSeen = true;
+                if (!ev || !ev.__wpcOwn) try { window.wpcReleaseScriptQueue && window.wpcReleaseScriptQueue(true); } catch (e) {}
                 wpcOwnRootClass("wpc-bgl255");
                 gestureQueue.splice(0).forEach(function(f) { try { f(); } catch (e) {} });
                 setTimeout(function() { wpcRestoreParkedImages(true); }, 400);
@@ -6379,7 +6815,7 @@ if (!window.__wpcEngaged) {
         if (usedCssPresent) { return; }
         noUsedCssFlushed = true;
         gestureSeen = true;
-        wpcOwnRootClass("wpc-bgl255");
+        if (!(window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.scriptQueue > 0 || +window.wpcDelayV3Cfg.releaseAfterQueue > 0))) wpcOwnRootClass("wpc-bgl255");
         gestureQueue.splice(0).forEach(function(f) { try { f(); } catch (e) {} });
         setTimeout(function() { wpcRestoreParkedImages(true); }, 400);
     }
@@ -6401,7 +6837,7 @@ if (!window.__wpcEngaged) {
     function wpcReleaseCssAtIdle() {
         if (cssIdleReleased || gestureSeen || !(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.cssReleaseIdle === 1)) { return; }
         cssIdleReleased = true;
-        wpcOwnRootClass("wpc-bgl255");
+        if (!(window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.scriptQueue > 0 || +window.wpcDelayV3Cfg.releaseAfterQueue > 0))) wpcOwnRootClass("wpc-bgl255");
         gestureQueue.splice(0).forEach(function(f) { try { f(); } catch (e) {} });
     }
     window.wpcReleaseCssAtIdle = wpcReleaseCssAtIdle;
@@ -7353,7 +7789,13 @@ if (!window.__wpcEngaged) {
         var u = el.getAttribute("data-wpc-bg");
         if (!u) return;
         el.removeAttribute("data-wpc-bg");
-        try { el.style.backgroundImage = 'url("' + u.replace(/"/g, "%22") + '")'; } catch (e) {}
+        try {
+            if (u.indexOf("background-image:") === 0) {
+                el.style.cssText += ";" + u;
+            } else {
+                el.style.backgroundImage = 'url("' + u.replace(/"/g, "%22") + '")';
+            }
+        } catch (e) {}
     }
     function wpcIsPainted(e) {
         try { return e.getClientRects().length > 0 && getComputedStyle(e).visibility !== "hidden"; } catch (x) { return true; }
@@ -7579,9 +8021,9 @@ if (!window.__wpcEngaged) {
             ic.media = "all";
         } catch (e) {}
     };
-    function wpcFaceRanges(text) {
+    function wpcFaceRanges(text, limit) {
         var out = [], parts = String(text || "").split(",");
-        for (var i = 0; i < parts.length && i < 64; i++) {
+        for (var i = 0; i < parts.length && (limit == null || i < limit); i++) {
             var m = parts[i].match(/U\+([0-9A-Fa-f?]+)(?:-([0-9A-Fa-f]+))?/i);
             if (!m) { continue; }
             if (m[1].indexOf("?") >= 0) {
@@ -7591,7 +8033,21 @@ if (!window.__wpcEngaged) {
                 out.push([lo, m[2] ? parseInt(m[2], 16) : lo]);
             }
         }
-        return out.length ? out : [[0, 1114111]];
+        return out;
+    }
+    function wpcFaceCodepoint(ranges, glyphs, limit) {
+        for (var i = 0; i < ranges.length && (limit == null || i < limit); i++) {
+            for (var glyph in glyphs) {
+                var cp = +glyph;
+                if (cp >= ranges[i][0] && cp <= ranges[i][1]) { return cp; }
+            }
+        }
+        return -1;
+    }
+    function wpcHasPrivateUseRange(ranges) {
+        return ranges.some(function(range) {
+            return (range[0] >= 0xe000 && range[1] <= 0xf8ff) || range[0] >= 0xf0000;
+        });
     }
     function wpcFaceWeights(text) {
         var parts = String(text || "400").toLowerCase().trim().split(/\s+/), num = function(w) {
@@ -7602,19 +8058,109 @@ if (!window.__wpcEngaged) {
     function wpcFamilyName(raw) {
         return String(raw || "").split(String.fromCharCode(34)).join("").split(String.fromCharCode(39)).join("").trim();
     }
+    function wpcPrimaryFontFamily(stack) {
+        return wpcFamilyName((stack || "").match(/^\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,]*)/)[0]).toLowerCase();
+    }
+    function wpcIconFaceUsed(candidate) {
+        return wpcFaceCodepoint(candidate.ranges, candidate.glyphs) !== -1;
+    }
+    function wpcFontUsageScan() {
+        var glyphsByFamily = Object.create(null), icons = false, readText, waiters = [];
+        function recordGlyphs(text, glyphs, puaOnly) {
+            var chars = text.match(puaOnly
+                ? /[\ue000-\uf8ff]|[\udb80-\udbff][\udc00-\udfff]/g
+                : /[\ud800-\udbff][\udc00-\udfff]|[\s\S]/g);
+            for (var i = 0; chars && i < chars.length; i++) {
+                var ch = chars[i], cp = ch.charCodeAt(0);
+                if (ch.length === 2) { cp = 0x10000 + (cp - 0xd800) * 0x400 + ch.charCodeAt(1) - 0xdc00; }
+                glyphs[cp] = 1;
+            }
+        }
+        function decodeContent(text) {
+            return text.replace(/\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\s\S]))/gi, function(_, hex, literal) {
+                if (!hex) { return /[\r\n\f]/.test(literal) ? "" : literal; }
+                var cp = parseInt(hex, 16);
+                if (!cp || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) { return "\ufffd"; }
+                if (cp <= 0xffff) { return String.fromCharCode(cp); }
+                cp -= 0x10000;
+                return String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+            });
+        }
+        function readPseudo(el, pseudo) {
+            var style = getComputedStyle(el, pseudo), content = style.content;
+            if (!content || content === "none" || content === "normal" || style.display === "none"
+                || style.visibility === "hidden" || style.visibility === "collapse") { return; }
+            var glyphs = glyphsByFamily[wpcPrimaryFontFamily(style.fontFamily)];
+            if (!glyphs) { return; }
+            var tokens = /"((?:[^"\\]|\\[\s\S])*)"|'((?:[^'\\]|\\[\s\S])*)'|[()/]/g;
+            var token, depth = 0;
+            while ((token = tokens.exec(content))) {
+                if (token[0] === "(") { depth++; }
+                else if (token[0] === ")") { depth--; }
+                else if (!depth) {
+                    if (token[0] === "/") { break; }
+                    recordGlyphs(decodeContent(token[1] || token[2] || ""), glyphs);
+                }
+            }
+        }
+        function scan() {
+            var body = document.body, elements = [], index = icons && body ? -1 : 0, hidden = null;
+            try { elements = document.querySelectorAll("body *"); } catch (e) {}
+            var limit = Math.min(elements.length, icons ? 2000 + index : 600);
+            function step() {
+                try {
+                    var end = Math.min(index + 120, limit);
+                    for (; index < end; index++) {
+                        var el = index < 0 ? body : elements[index];
+                        var style = getComputedStyle(el), stack = (style.fontFamily || "").toLowerCase();
+                        var family = wpcPrimaryFontFamily(stack);
+                        if (readText && index >= 0 && index < 600 && family) { readText(style, stack, family); }
+                        if (!icons || (hidden && hidden.contains(el))) { continue; }
+                        hidden = style.display === "none" || style.contentVisibility === "hidden" ? el : null;
+                        if (hidden) { continue; }
+                        var glyphs = glyphsByFamily[family];
+                        if (glyphs && style.visibility !== "hidden" && style.visibility !== "collapse") {
+                            for (var node = el.firstChild; node; node = node.nextSibling) {
+                                if (node.nodeType === 3) { recordGlyphs(node.nodeValue, glyphs, true); }
+                            }
+                        }
+                        readPseudo(el, "::before");
+                        readPseudo(el, "::after");
+                    }
+                } catch (e) { index = limit; }
+                if (index < limit) { setTimeout(step, 0); return; }
+                waiters.forEach(function(ready) { try { ready(); } catch (e) {} });
+            }
+            step();
+        }
+        return {
+            watchIcon: function(face, ranges) {
+                icons = true;
+                var family = wpcFamilyName(face.family).toLowerCase();
+                var glyphs = glyphsByFamily[family] || (glyphsByFamily[family] = Object.create(null));
+                return { face: face, ranges: ranges, glyphs: glyphs };
+            },
+            after: function(ready, text) {
+                if (text) { readText = text; }
+                waiters.push(ready);
+                if (waiters.length === 1) { setTimeout(scan, 0); }
+            }
+        };
+    }
     function wpcFaceInfo(rule) {
         var st = rule.style;
         return {
             family: wpcFamilyName(st.getPropertyValue("font-family")).toLowerCase(),
             style: String(st.getPropertyValue("font-style") || "normal").toLowerCase().trim(),
             weights: wpcFaceWeights(st.getPropertyValue("font-weight")),
-            ranges: wpcFaceRanges(st.getPropertyValue("unicode-range"))
+            ranges: wpcFaceRanges(st.getPropertyValue("unicode-range"), 64)
         };
     }
     function wpcFaceNear(a, b) {
         return a.family === b.family && a.style === b.style && a.weights[0] <= b.weights[1] && b.weights[0] <= a.weights[1];
     }
     function wpcFaceMeet(a, b) {
+        if (!a.ranges.length || !b.ranges.length) { return true; }
         for (var i = 0; i < a.ranges.length; i++) {
             for (var j = 0; j < b.ranges.length; j++) {
                 if (a.ranges[i][0] <= b.ranges[j][1] && b.ranges[j][0] <= a.ranges[i][1]) { return true; }
@@ -7670,11 +8216,24 @@ if (!window.__wpcEngaged) {
         drop.sort(function(x, y) { return y - x; }).forEach(function(at) { el.sheet.deleteRule(at); });
         return held;
     }
-    function wpcLateFacesLoad(held) {
+    function wpcLateFacesLoad(held, scan) {
+        function loadFace(face) {
+            try { return face.load(); } catch (x) { return Promise.reject(x); }
+        }
         held.forEach(function(grp) {
-            var loads = grp.required.map(function(face) {
-                try { return face.load(); } catch (x) { return Promise.reject(x); }
+            var loads = [], icons = [];
+            grp.required.forEach(function(face) {
+                var ranges = wpcFaceRanges(face.unicodeRange);
+                if (wpcHasPrivateUseRange(ranges)) {
+                    scan = scan || wpcFontUsageScan();
+                    icons.push(scan.watchIcon(face, ranges));
+                } else { loads.push(loadFace(face)); }
             });
+            if (icons.length) {
+                loads.push(new Promise(function(resolve) { scan.after(resolve); }).then(function() {
+                    return Promise.all(icons.filter(wpcIconFaceUsed).map(function(icon) { return loadFace(icon.face); }));
+                }));
+            }
             Promise.all(loads).then(function() {
                 grp.required.concat(grp.lazy).forEach(function(face) {
                     document.fonts.add(face);
@@ -7682,8 +8241,8 @@ if (!window.__wpcEngaged) {
             }, function() {});
         });
     }
-    function wpcLateFacesOn(lf) {
-        if (window.wpcPaintFirst && window.wpcPaintFirst(function() { wpcLateFacesOn(lf); })) return;
+    function wpcLateFacesOn(lf, nudge) {
+        if (window.wpcPaintFirst && window.wpcPaintFirst(function() { wpcLateFacesOn(lf, nudge); })) return;
         var faces = [], typed = false;
         if (wpcLateFacesHandover() && lf.getAttribute("type") !== "text/css") {
             try {
@@ -7695,7 +8254,9 @@ if (!window.__wpcEngaged) {
         }
         typed || lf.setAttribute("type", "text/css");
         lf.media = "all";
-        wpcLateFacesLoad(faces);
+        var scan = nudge ? wpcFontUsageScan() : null;
+        wpcLateFacesLoad(faces, scan);
+        if (nudge) { wpcLateFacesNudge(scan); }
     }
     function wpcLateLinkOn(l) {
         var fresh = !l.getAttribute("href") && l.getAttribute("data-wpc-lf-href");
@@ -7726,17 +8287,160 @@ if (!window.__wpcEngaged) {
         } catch (e) {}
         return set;
     }
+    function wpcLateFacesNudge(scan) {
+        try {
+            if (!document.fonts || !document.fonts.forEach) { return; }
+            var lfTxt = null;
+            var lfUsed = {};
+            var lfWNum = function(w) {
+                w = String(w || "400").toLowerCase();
+                if (w === "bold") { return 700; }
+                if (w === "normal") { return 400; }
+                return parseInt(w, 10) || 400;
+            };
+            var lfMatchUse = function(f) {
+                var lfFam = wpcFamilyName(f.family).toLowerCase();
+                var lfSp = String(f.weight || "400").toLowerCase().split(/\s+/);
+                var lfLoW = lfWNum(lfSp[0]);
+                var lfHiW = lfWNum(lfSp[lfSp.length - 1]);
+                for (var lfK in lfUsed) {
+                    var lfP = lfK.split("|");
+                    if (lfP[0] !== lfFam) { continue; }
+                    if (lfP[2] !== (f.style || "normal")) { continue; }
+                    var lfW = lfWNum(lfP[1]);
+                    if (lfW >= lfLoW - 100 && lfW <= lfHiW + 100 && lfUsed[lfK] === 2) { return true; }
+                }
+                return false;
+            };
+            var lfSrcMap = null;
+            var lfNorm = function(v) {
+                return String(v || "").split(String.fromCharCode(34)).join("").split(String.fromCharCode(39)).join("").replace(/\s+/g, " ").trim().toLowerCase();
+            };
+            var lfFaceKey = function(fam, wt, st, ur, sr) {
+                var lfWt = lfNorm(wt);
+                var lfSt = lfNorm(sr);
+                return lfNorm(fam) + "|" + (lfWt === "" || lfWt === "normal" ? "400" : lfWt) + "|" + (lfNorm(st) || "normal") + "|" + (lfNorm(ur) || "u+0-10ffff").split(" ").join("") + "|" + (lfSt === "" || lfSt === "normal" ? "100%" : lfSt);
+            };
+            var lfKeyOf = function(f) {
+                return lfFaceKey(f.family, f.weight, f.style, f.unicodeRange, f.stretch);
+            };
+            var lfSrcUrls = function(f) {
+                if (!lfSrcMap) {
+                    lfSrcMap = {};
+                    try {
+                        var lfSheets = document.styleSheets;
+                        for (var lfSi = 0; lfSheets && lfSi < lfSheets.length; lfSi++) {
+                            var lfRules = null;
+                            try { lfRules = lfSheets[lfSi].cssRules; } catch (e) { continue; }
+                            for (var lfRi = 0; lfRules && lfRi < lfRules.length; lfRi++) {
+                                var lfR = lfRules[lfRi];
+                                if (!lfR || lfR.type !== 5 || !lfR.style) { continue; }
+                                var lfUm = String(lfR.style.getPropertyValue("src") || "").match(/url\(\s*(["']?)([^"')]+)\1\s*\)/i);
+                                if (!lfUm) { continue; }
+                                var lfUrl = lfUm[2];
+                                try { lfUrl = new URL(lfUrl, lfSheets[lfSi].href || document.baseURI).href; } catch (e) {}
+                                var lfKey = lfFaceKey(lfR.style.getPropertyValue("font-family"), lfR.style.getPropertyValue("font-weight"), lfR.style.getPropertyValue("font-style"), lfR.style.getPropertyValue("unicode-range"), lfR.style.getPropertyValue("font-stretch"));
+                                if (!lfSrcMap.hasOwnProperty(lfKey)) { lfSrcMap[lfKey] = []; }
+                                if (lfSrcMap[lfKey].indexOf(lfUrl) === -1) { lfSrcMap[lfKey].push(lfUrl); }
+                            }
+                        }
+                    } catch (e) { lfSrcMap = {}; }
+                }
+                var lfFk = lfKeyOf(f);
+                return lfSrcMap.hasOwnProperty(lfFk) ? lfSrcMap[lfFk] : null;
+            };
+            var lfOncePerFile = function(list) {
+                var lfSeen = {};
+                var lfOut = [];
+                var lfAll = [];
+                var lfWin = {};
+                var lfKeys = [];
+                try {
+                    document.fonts.forEach(function(g) {
+                        lfAll.push(g);
+                        try {
+                            if (g.status === "loaded" || g.status === "loading") {
+                                var lfGu = lfSrcUrls(g);
+                                for (var lfGi = 0; lfGu && lfGi < lfGu.length; lfGi++) { lfSeen[lfGu[lfGi]] = 1; }
+                            }
+                        } catch (e) {}
+                    });
+                } catch (e) {}
+                for (var lfLi = 0; lfLi < list.length; lfLi++) {
+                    lfKeys[lfLi] = null;
+                    try {
+                        if (lfSrcUrls(list[lfLi])) {
+                            lfKeys[lfLi] = lfKeyOf(list[lfLi]);
+                            var lfAt = lfAll.indexOf(list[lfLi]);
+                            if (!lfWin.hasOwnProperty(lfKeys[lfLi]) || lfAt >= lfWin[lfKeys[lfLi]][1]) { lfWin[lfKeys[lfLi]] = [lfLi, lfAt]; }
+                        }
+                    } catch (e) {}
+                }
+                for (var lfMi = 0; lfMi < list.length; lfMi++) {
+                    if (lfKeys[lfMi] !== null) {
+                        if (lfWin[lfKeys[lfMi]][0] !== lfMi) { continue; }
+                        var lfUs = lfSrcMap[lfKeys[lfMi]];
+                        var lfHit = false;
+                        for (var lfUi = 0; lfUi < lfUs.length; lfUi++) { if (lfSeen[lfUs[lfUi]]) { lfHit = true; break; } }
+                        if (lfHit) { continue; }
+                        for (var lfUj = 0; lfUj < lfUs.length; lfUj++) { lfSeen[lfUs[lfUj]] = 1; }
+                    }
+                    lfOut.push(list[lfMi]);
+                }
+                return lfOut;
+            };
+            var lfQ = [], lfCandidates = [], lfPuaFaces = [];
+            document.fonts.forEach(function(f) {
+                try {
+                    if (f.status !== "unloaded" || f.display === "optional") { return; }
+                    var lfRange = f.unicodeRange;
+                    if (!lfRange || lfRange === "U+0-10FFFF") { lfCandidates.push(f); return; }
+                    var ranges = wpcFaceRanges(lfRange);
+                    if (wpcHasPrivateUseRange(ranges)) {
+                        lfPuaFaces.push(scan.watchIcon(f, ranges));
+                        return;
+                    }
+                    if (!lfTxt) { lfTxt = wpcPageCodepoints(); }
+                    var lfCp = wpcFaceCodepoint(ranges, lfTxt, 32);
+                    if (lfCp === -1) { return; }
+                    if (lfCp < 57344) { lfCandidates.push(f); return; }
+                    lfQ.push(f);
+                } catch (e) {}
+            });
+            var loadQueuedLateFonts = function() {
+                if (lfQ.length) {
+                    lfQ = lfOncePerFile(lfQ);
+                    var lfJ = 0;
+                    var lfStep = function() {
+                        var lfE = Math.min(lfJ + 8, lfQ.length);
+                        for (; lfJ < lfE; lfJ++) {
+                            try { lfQ[lfJ].load().catch(function() {}); } catch (e) {}
+                        }
+                        if (lfJ < lfQ.length) { setTimeout(lfStep, 0); }
+                    };
+                    if (wpcRestoreNeedsGesture()) { wpcOnFirstGesture(function() { setTimeout(lfStep, 0); }); } else { setTimeout(lfStep, 0); }
+                }
+            };
+            if (!lfCandidates.length && !lfPuaFaces.length) { loadQueuedLateFonts(); return; }
+            scan.after(function() {
+                lfPuaFaces.forEach(function(candidate) {
+                    if (wpcIconFaceUsed(candidate)) { lfQ.push(candidate.face); }
+                });
+                lfCandidates.forEach(function(face) {
+                    if (lfMatchUse(face)) { lfQ.push(face); }
+                });
+                loadQueuedLateFonts();
+            }, lfCandidates.length ? function(style, stack, family) {
+                lfUsed[family + "|" + style.fontWeight + "|" + style.fontStyle] = stack.indexOf(family + " fallback") !== -1 ? 2 : 1;
+            } : null);
+        } catch (e) {}
+    }
     function wpcLateFacesBelowFold() {
         return !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.lateFacesBelowFold === 1);
     }
     function wpcRangeHasText(range, text) {
-        var ranges = wpcFaceRanges(range);
-        for (var cp in text) {
-            for (var i = 0; i < ranges.length; i++) {
-                if (+cp >= ranges[i][0] && +cp <= ranges[i][1]) { return true; }
-            }
-        }
-        return false;
+        var ranges = wpcFaceRanges(range, 64);
+        return ranges.length ? wpcFaceCodepoint(ranges, text) !== -1 : Object.keys(text).length > 0;
     }
     function wpcBelowFacesAsCss(entries) {
         var css = "";
@@ -7975,235 +8679,7 @@ if (!window.__wpcEngaged) {
                 });
                 lf = null;
             }
-            if (lf) {
-                wpcLateFacesOn(lf);
-                // v7.20.03 — the flip alone is not service: the engine does not initiate loads
-                // for faces already-painted text needs (dalton: w800 sat unloaded forever,
-                // headline held the metric fallback). Nudge every declared face, sampling a
-                // codepoint from its own unicode-range so ranged subsets match.
-                // v7.21.205 — SCHEDULER PASS: the reveal's flips and the face activations
-                // must never share a task (beucomply 876ms document task, Style&Layout
-                // 673ms; harmonytree TBT 1217ms — the burst re-serialized as the lane
-                // grew to 60+ faces). Reads are collected here (cheap, own sheet), the
-                // queue is DEDUPED by spec+codepoint (one load per identical face spec —
-                // the same-URL multi-fetch half), and loads fire 8 per task on setTimeout
-                // yields, starting one tick AFTER the flip's recalc.
-                // v7.21.207 — COVERAGE-DRIVEN nudge. Sampling a codepoint from each
-                // face's OWN range commanded every slice of a Google-sliced family
-                // (bestexteriorsinc: ~60 Poppins files, ~1MB — devanagari and latin-ext
-                // the page never renders). A ranged face is nudged only when its range
-                // intersects the document's actual text; PUA (icon) ranges keep the
-                // old behavior (their glyphs live in CSS content:, never in text).
-                // v7.21.210 — FONT-FACE-PRECISE nudge. fonts.load(shorthand, text) in
-                // Chrome loads EVERY face matching the family/weight — the text argument
-                // does not range-filter — so one spec pulled latin+devanagari+latin-ext
-                // siblings together (bestexteriorsinc: 56/56 faces loaded for a page that
-                // renders ONE Poppins combo). Walk document.fonts instead and call .load()
-                // on exact FontFace objects: status unloaded, range intersects the page's
-                // letters, style/weight actually rendered (sampled computed styles), PUA
-                // exempt. The engine natively loads anything else it truly needs.
-                try {
-                    if (document.fonts && document.fonts.forEach) {
-                        var lfTxt = null;
-                        var lfTextSet = function() {
-                            if (lfTxt) { return lfTxt; }
-                            lfTxt = wpcPageCodepoints();
-                            return lfTxt;
-                        };
-                        var lfPick = function(range) {
-                            if (!range || range === "U+0-10FFFF") { return 77; }
-                            var lfSegs = range.split(",");
-                            var lfSet = null;
-                            for (var lfSi = 0; lfSi < lfSegs.length && lfSi < 32; lfSi++) {
-                                var lfSm = lfSegs[lfSi].match(/U\+([0-9A-Fa-f?]+)(?:-([0-9A-Fa-f]+))?/i);
-                                if (!lfSm) { continue; }
-                                var lfLo, lfHi;
-                                if (lfSm[1].indexOf("?") >= 0) {
-                                    lfLo = parseInt(lfSm[1].replace(/\?/g, "0"), 16);
-                                    lfHi = parseInt(lfSm[1].replace(/\?/g, "F"), 16);
-                                } else {
-                                    lfLo = parseInt(lfSm[1], 16);
-                                    lfHi = lfSm[2] ? parseInt(lfSm[2], 16) : lfLo;
-                                }
-                                if (lfLo >= 57344 && (lfHi <= 63743 || lfLo >= 983040)) { return lfLo; }
-                                lfSet = lfSet || lfTextSet();
-                                for (var lfCk in lfSet) {
-                                    lfCk = +lfCk;
-                                    if (lfCk >= lfLo && lfCk <= lfHi) { return lfCk; }
-                                }
-                            }
-                            return -1;
-                        };
-                        var lfUsed = null;
-                        var lfUsedSet = function() {
-                            if (lfUsed) { return lfUsed; }
-                            lfUsed = {};
-                            try {
-                                var lfEls = document.querySelectorAll("body *");
-                                for (var lfUi = 0; lfUi < lfEls.length && lfUi < 600; lfUi++) {
-                                    var lfCs = getComputedStyle(lfEls[lfUi]);
-                                    var lfStk = (lfCs.fontFamily || "").toLowerCase();
-                                    var lfFam = lfStk.split(",")[0].split(String.fromCharCode(34)).join("").split(String.fromCharCode(39)).join("").trim();
-                                    if (lfFam) { lfUsed[lfFam + "|" + lfCs.fontWeight + "|" + lfCs.fontStyle] = lfStk.indexOf(lfFam + " fallback") !== -1 ? 2 : 1; }
-                                }
-                            } catch (e) {}
-                            return lfUsed;
-                        };
-                        var lfWNum = function(w) {
-                            w = String(w || "400").toLowerCase();
-                            if (w === "bold") { return 700; }
-                            if (w === "normal") { return 400; }
-                            return parseInt(w, 10) || 400;
-                        };
-                        var lfMatchUse = function(f) {
-                            var lfU = lfUsedSet();
-                            var lfFam = String(f.family || "").split(String.fromCharCode(34)).join("").split(String.fromCharCode(39)).join("").trim().toLowerCase();
-                            var lfSp = String(f.weight || "400").toLowerCase().split(/\s+/);
-                            var lfLoW = lfWNum(lfSp[0]);
-                            var lfHiW = lfWNum(lfSp[lfSp.length - 1]);
-                            for (var lfK in lfU) {
-                                var lfP = lfK.split("|");
-                                if (lfP[0] !== lfFam) { continue; }
-                                if (lfP[2] !== (f.style || "normal")) { continue; }
-                                var lfW = lfWNum(lfP[1]);
-                                if (lfW >= lfLoW - 100 && lfW <= lfHiW + 100 && lfU[lfK] === 2) { return true; }
-                            }
-                            return false;
-                        };
-                        var lfSrcMap = null;
-                        var lfNorm = function(v) {
-                            return String(v || "").split(String.fromCharCode(34)).join("").split(String.fromCharCode(39)).join("").replace(/\s+/g, " ").trim().toLowerCase();
-                        };
-                        var lfFaceKey = function(fam, wt, st, ur, sr) {
-                            var lfWt = lfNorm(wt);
-                            var lfSt = lfNorm(sr);
-                            return lfNorm(fam) + "|" + (lfWt === "" || lfWt === "normal" ? "400" : lfWt) + "|" + (lfNorm(st) || "normal") + "|" + (lfNorm(ur) || "u+0-10ffff").split(" ").join("") + "|" + (lfSt === "" || lfSt === "normal" ? "100%" : lfSt);
-                        };
-                        var lfKeyOf = function(f) {
-                            return lfFaceKey(f.family, f.weight, f.style, f.unicodeRange, f.stretch);
-                        };
-                        var lfSrcUrls = function(f) {
-                            if (!lfSrcMap) {
-                                lfSrcMap = {};
-                                try {
-                                    var lfSheets = document.styleSheets;
-                                    for (var lfSi = 0; lfSheets && lfSi < lfSheets.length; lfSi++) {
-                                        var lfRules = null;
-                                        try { lfRules = lfSheets[lfSi].cssRules; } catch (e) { continue; }
-                                        for (var lfRi = 0; lfRules && lfRi < lfRules.length; lfRi++) {
-                                            var lfR = lfRules[lfRi];
-                                            if (!lfR || lfR.type !== 5 || !lfR.style) { continue; }
-                                            var lfUm = String(lfR.style.getPropertyValue("src") || "").match(/url\(\s*(["']?)([^"')]+)\1\s*\)/i);
-                                            if (!lfUm) { continue; }
-                                            var lfUrl = lfUm[2];
-                                            try { lfUrl = new URL(lfUrl, lfSheets[lfSi].href || document.baseURI).href; } catch (e) {}
-                                            var lfKey = lfFaceKey(lfR.style.getPropertyValue("font-family"), lfR.style.getPropertyValue("font-weight"), lfR.style.getPropertyValue("font-style"), lfR.style.getPropertyValue("unicode-range"), lfR.style.getPropertyValue("font-stretch"));
-                                            if (!lfSrcMap.hasOwnProperty(lfKey)) { lfSrcMap[lfKey] = []; }
-                                            if (lfSrcMap[lfKey].indexOf(lfUrl) === -1) { lfSrcMap[lfKey].push(lfUrl); }
-                                        }
-                                    }
-                                } catch (e) { lfSrcMap = {}; }
-                            }
-                            var lfFk = lfKeyOf(f);
-                            return lfSrcMap.hasOwnProperty(lfFk) ? lfSrcMap[lfFk] : null;
-                        };
-                        var lfOncePerFile = function(list) {
-                            var lfSeen = {};
-                            var lfOut = [];
-                            var lfAll = [];
-                            var lfWin = {};
-                            var lfKeys = [];
-                            try {
-                                document.fonts.forEach(function(g) {
-                                    lfAll.push(g);
-                                    try {
-                                        if (g.status === "loaded" || g.status === "loading") {
-                                            var lfGu = lfSrcUrls(g);
-                                            for (var lfGi = 0; lfGu && lfGi < lfGu.length; lfGi++) { lfSeen[lfGu[lfGi]] = 1; }
-                                        }
-                                    } catch (e) {}
-                                });
-                            } catch (e) {}
-                            for (var lfLi = 0; lfLi < list.length; lfLi++) {
-                                lfKeys[lfLi] = null;
-                                try {
-                                    if (lfSrcUrls(list[lfLi])) {
-                                        lfKeys[lfLi] = lfKeyOf(list[lfLi]);
-                                        var lfAt = lfAll.indexOf(list[lfLi]);
-                                        if (!lfWin.hasOwnProperty(lfKeys[lfLi]) || lfAt >= lfWin[lfKeys[lfLi]][1]) { lfWin[lfKeys[lfLi]] = [lfLi, lfAt]; }
-                                    }
-                                } catch (e) {}
-                            }
-                            for (var lfMi = 0; lfMi < list.length; lfMi++) {
-                                if (lfKeys[lfMi] !== null) {
-                                    if (lfWin[lfKeys[lfMi]][0] !== lfMi) { continue; }
-                                    var lfUs = lfSrcMap[lfKeys[lfMi]];
-                                    var lfHit = false;
-                                    for (var lfUi = 0; lfUi < lfUs.length; lfUi++) { if (lfSeen[lfUs[lfUi]]) { lfHit = true; break; } }
-                                    if (lfHit) { continue; }
-                                    for (var lfUj = 0; lfUj < lfUs.length; lfUj++) { lfSeen[lfUs[lfUj]] = 1; }
-                                }
-                                lfOut.push(list[lfMi]);
-                            }
-                            return lfOut;
-                        };
-                        var lfQ = [];
-                        var lfCandidates = [];
-                        document.fonts.forEach(function(f) {
-                            try {
-                                if (f.status !== "unloaded") { return; }
-                                if ((f.display || "") === "optional") { return; }
-                                var lfCp = lfPick(f.unicodeRange || "");
-                                if (lfCp === -1) { return; }
-                                if (lfCp < 57344) { lfCandidates.push(f); return; }
-                                lfQ.push(f);
-                            } catch (e) {}
-                        });
-                        var loadQueuedLateFonts = function() {
-                            if (lfQ.length) {
-                                lfQ = lfOncePerFile(lfQ);
-                                var lfJ = 0;
-                                var lfStep = function() {
-                                    var lfE = Math.min(lfJ + 8, lfQ.length);
-                                    for (; lfJ < lfE; lfJ++) {
-                                        try { lfQ[lfJ].load().catch(function() {}); } catch (e) {}
-                                    }
-                                    if (lfJ < lfQ.length) { setTimeout(lfStep, 0); }
-                                };
-                                if (wpcRestoreNeedsGesture()) { wpcOnFirstGesture(function() { setTimeout(lfStep, 0); }); } else { setTimeout(lfStep, 0); }
-                            }
-                        };
-                        if (lfCandidates.length) {
-                            var lfBodyEls = document.querySelectorAll("body *");
-                            var lfScanLimit = Math.min(lfBodyEls.length, 600);
-                            var lfScanIndex = 0;
-                            lfUsed = {};
-                            var scanComputedFontUsage = function() {
-                                try {
-                                    var lfBatchEnd = Math.min(lfScanIndex + 120, lfScanLimit);
-                                    for (; lfScanIndex < lfBatchEnd; lfScanIndex++) {
-                                        var lfCs = getComputedStyle(lfBodyEls[lfScanIndex]);
-                                        var lfStk = (lfCs.fontFamily || "").toLowerCase();
-                                        var lfFam = lfStk.split(",")[0].split(String.fromCharCode(34)).join("").split(String.fromCharCode(39)).join("").trim();
-                                        if (lfFam) { lfUsed[lfFam + "|" + lfCs.fontWeight + "|" + lfCs.fontStyle] = lfStk.indexOf(lfFam + " fallback") !== -1 ? 2 : 1; }
-                                    }
-                                } catch (e) { lfScanIndex = lfScanLimit; }
-                                if (lfScanIndex < lfScanLimit) { setTimeout(scanComputedFontUsage, 0); return; }
-                                for (var lfCandIndex = 0; lfCandIndex < lfCandidates.length; lfCandIndex++) {
-                                    if (lfMatchUse(lfCandidates[lfCandIndex])) { lfQ.push(lfCandidates[lfCandIndex]); }
-                                }
-                                loadQueuedLateFonts();
-                            };
-                            setTimeout(scanComputedFontUsage, 0);
-                        } else { loadQueuedLateFonts(); }
-                    }
-                } catch (e) {}
-                // No subset re-declaration here: a subset's unicode-range can exceed its
-                // cmap (measured live: 1.6KB faces declaring U+20-7A), and re-declaring it
-                // after the lane makes every missing glyph fall to the stack fallback
-                // PERMANENTLY. Shadow-during-fetch heals at load; a lying range must not
-                // be made authoritative.
-            }
+            if (lf) { wpcLateFacesOn(lf, true); }
             // A gesture before this style parsed would have found no element to flip;
             // the durable flag is the only record of it.
             if (window.__wpcEngaged) {
@@ -8359,7 +8835,7 @@ if (!window.__wpcEngaged) {
         whenLateCss((function() {
             tick();
             try {
-                frames(true);
+                if (!(window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.scriptQueue > 0 || +window.wpcDelayV3Cfg.releaseAfterQueue > 0)) || window.__wpcEngaged) frames(true);
             } catch (e) {}
             animBooted = true;
         }));
@@ -8482,8 +8958,14 @@ if (!window.__wpcEngaged) {
             setTimeout(un1, 3e4);
         } catch (e) {}
     }
-    function engaged(soft) {
+    function engaged(soft, ev) {
+        if (+cfg.scriptQueue > 0 || +cfg.releaseAfterQueue > 0) {
+            if (soft || (+cfg.trusted === 1 && (!ev || ev.isTrusted === false))) return;
+            try { window.wpcReleaseScriptQueue && window.wpcReleaseScriptQueue(); } catch (e) {}
+            return;
+        }
         window.__wpcEngaged = 1;
+        if (!soft) try { window.wpcReleaseScriptQueue && window.wpcReleaseScriptQueue(true); } catch (e) {}
         try {
             window.wpcFlushHeavyEmbeds && window.wpcFlushHeavyEmbeds();
         } catch (e) {}
@@ -8549,10 +9031,10 @@ if (!window.__wpcEngaged) {
     }), {
         once: true
     });
-    window.addEventListener("blur", (function() {
+    window.addEventListener("blur", (function(ev) {
         try {
             if (document.activeElement && document.activeElement.tagName === "IFRAME") {
-                engaged();
+                engaged(false, ev);
             }
         } catch (e) {}
     }));
@@ -8584,7 +9066,7 @@ if (!window.__wpcEngaged) {
             m0 = [ m0[0] + (v[0] - m0[0]) * .02, m0[1] + (v[1] - m0[1]) * .02, m0[2] + (v[2] - m0[2]) * .02 ];
             if (d > .5) {
                 sensorsOff();
-                engaged();
+                engaged(false, e);
             }
         } catch (x) {}
     };
@@ -8602,7 +9084,7 @@ if (!window.__wpcEngaged) {
             o0 = [ o0[0] + (v[0] - o0[0]) * .02, o0[1] + (v[1] - o0[1]) * .02, o0[2] + (v[2] - o0[2]) * .02 ];
             if (d > 2.5) {
                 sensorsOff();
-                engaged();
+                engaged(false, e);
             }
         } catch (x) {}
     };
@@ -8632,22 +9114,22 @@ if (!window.__wpcEngaged) {
         }
     } catch (e) {}
     try {
-        window.addEventListener("orientationchange", (function() {
-            engaged();
+        window.addEventListener("orientationchange", (function(ev) {
+            engaged(false, ev);
         }), {
             passive: true
         });
     } catch (e) {}
     try {
         var wasAway = false;
-        window.addEventListener("blur", (function() {
+        window.addEventListener("blur", (function(ev) {
             wasAway = true;
         }), {
             passive: true
         });
-        window.addEventListener("focus", (function() {
+        window.addEventListener("focus", (function(ev) {
             if (wasAway) {
-                engaged();
+                engaged(false, ev);
             }
         }), {
             passive: true
@@ -9182,6 +9664,7 @@ addEventListener("wpc-scripts-loaded", (function() {
                     okd.append("payload", JSON.stringify({
                         u: location.pathname.slice(0, 120),
                         s: cfg.rs || "",
+                        rn: cfg.rn,
                         lcpok: 1
                     }));
                     if (navigator.sendBeacon) {
@@ -9206,6 +9689,7 @@ addEventListener("wpc-scripts-loaded", (function() {
             fd.append("payload", JSON.stringify({
                 u: location.pathname.slice(0, 120),
                 s: cfg.rs || "",
+                rn: cfg.rn,
                 lcpmx: 1,
                 got: got.slice(0, 80),
                 want: want.slice(0, 80)

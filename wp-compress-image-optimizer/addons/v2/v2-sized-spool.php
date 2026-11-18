@@ -2,6 +2,7 @@
 if (!defined('ABSPATH')) exit;
 
 require_once __DIR__ . '/v2-report-stamp.php';
+require_once __DIR__ . '/v2-level.php';
 require_once __DIR__ . '/../cdn/delivery-resolver.php';
 
 if (!defined('WPC_SIZED_SPOOL_LIMIT')) {
@@ -21,6 +22,12 @@ if (!defined('WPC_SIZED_TOMB_DAYS')) {
 }
 if (!defined('WPC_SIZED_TOMB_CAP')) {
     define('WPC_SIZED_TOMB_CAP', 500);
+}
+if (!defined('WPC_SIZED_KEPT_DAYS')) {
+    define('WPC_SIZED_KEPT_DAYS', 30);
+}
+if (!defined('WPC_SIZED_KEPT_CAP')) {
+    define('WPC_SIZED_KEPT_CAP', 500);
 }
 if (!defined('WPC_SIZED_NOOP_OPTION')) {
     define('WPC_SIZED_NOOP_OPTION', 'wpc_szt_noop');
@@ -99,7 +106,7 @@ if (!function_exists('wpc_sized_trigger_tombstone_version')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones_raw')) {
-    /** The unexpired stored tombstones: md5 of an origin_url => ['u' => lapse time, 'v' => policy version seen or null, 'r' => reason]. */
+    /** The unexpired stored tombstones: md5 of an origin_url => ['u' => lapse time, 'v' => policy version seen or null, 'r' => reason], and for a kept-original entry 'q' => the synced quality level it was recorded under ('' when unrecorded) and, when stored, 'e' => the level the service reported encoding at. */
     function wpc_sized_trigger_tombstones_raw($now = 0)
     {
         $now = (int) $now > 0 ? (int) $now : time();
@@ -112,7 +119,9 @@ if (!function_exists('wpc_sized_trigger_tombstones_raw')) {
                     'u' => $until,
                     'v' => is_array($e) && isset($e['v']) ? (int) $e['v'] : null,
                     'r' => is_array($e) && isset($e['r']) && is_string($e['r']) ? $e['r'] : '',
-                ];
+                ] + (is_array($e) && isset($e['p'], $e['f']) && is_string($e['p']) && is_string($e['f']) ? ['p' => $e['p'], 'f' => $e['f'], 'a' => isset($e['a']) ? (int) $e['a'] : 0] : [])
+                  + (is_array($e) && isset($e['r']) && $e['r'] === 'kept_original' ? ['q' => isset($e['q']) && is_string($e['q']) ? $e['q'] : ''] : [])
+                  + (is_array($e) && isset($e['r']) && $e['r'] === 'kept_original' && isset($e['e']) && is_string($e['e']) && $e['e'] !== '' ? ['e' => $e['e']] : []);
             }
         }
         return $live;
@@ -120,15 +129,29 @@ if (!function_exists('wpc_sized_trigger_tombstones_raw')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones')) {
-    /** The tombstones in force: md5 of an origin_url => the time it lapses. One stored under another policy version than the current is void. */
+    /** The tombstones in force: md5 of an origin_url => the time it lapses. One stored under another policy version than the current is void, and so is a kept-original entry judged at another quality level than the one the service last acknowledged. */
     function wpc_sized_trigger_tombstones($now = 0)
     {
+        static $memo = null;
         $current = wpc_sized_trigger_tombstone_version();
+        $quality = wpc_v2_service_quality();
+        $held = get_option(WPC_SIZED_TOMB_OPTION, []);
+        $at = (int) $now > 0 ? (int) $now : time();
+        if ((int) $now <= 0 && $memo !== null && $memo[0] === $held && $memo[1] === $at && $memo[2] === $current && $memo[3] === $quality) {
+            return $memo[4];
+        }
         $live = [];
-        foreach (wpc_sized_trigger_tombstones_raw($now) as $k => $e) {
-            if ($e['v'] === null || $current === null || $e['v'] === $current) {
-                $live[$k] = $e['u'];
+        foreach (wpc_sized_trigger_tombstones_raw($at) as $k => $e) {
+            if ($e['v'] !== null && $current !== null && $e['v'] !== $current) {
+                continue;
             }
+            if ($e['r'] === 'kept_original' && $e['q'] !== $quality) {
+                continue;
+            }
+            $live[$k] = $e['u'];
+        }
+        if ((int) $now <= 0) {
+            $memo = [$held, $at, $current, $quality, $live];
         }
         return $live;
     }
@@ -157,11 +180,184 @@ if (!function_exists('wpc_sized_trigger_tombstone_add')) {
                 $tombs[md5($url)] = ['u' => $now + WPC_SIZED_TOMB_DAYS * DAY_IN_SECONDS, 'v' => $version, 'r' => $reason];
             }
         }
-        if (count($tombs) > WPC_SIZED_TOMB_CAP) {
-            uasort($tombs, function ($a, $b) { return $a['u'] <=> $b['u']; });
-            $tombs = array_slice($tombs, -WPC_SIZED_TOMB_CAP, null, true);
+        update_option(WPC_SIZED_TOMB_OPTION, wpc_sized_trigger_tombstones_trim($tombs), false);
+    }
+}
+
+if (!function_exists('wpc_sized_trigger_tombstones_trim')) {
+    /** Keeps the newest WPC_SIZED_TOMB_CAP origin_url tombstones and, apart from them, the newest WPC_SIZED_KEPT_CAP kept-original entries. */
+    function wpc_sized_trigger_tombstones_trim(array $tombs)
+    {
+        $kept = [];
+        $rest = [];
+        foreach ($tombs as $k => $e) {
+            if ($e['r'] === 'kept_original') {
+                $kept[$k] = $e;
+            } else {
+                $rest[$k] = $e;
+            }
         }
-        update_option(WPC_SIZED_TOMB_OPTION, $tombs, false);
+        $newest = function (array $rows, $cap) {
+            if (count($rows) > $cap) {
+                uasort($rows, function ($a, $b) { return $a['u'] <=> $b['u']; });
+                $rows = array_slice($rows, -$cap, null, true);
+            }
+            return $rows;
+        };
+        return $newest($rest, WPC_SIZED_TOMB_CAP) + $newest($kept, WPC_SIZED_KEPT_CAP);
+    }
+}
+
+if (!function_exists('wpc_sized_kept_original_rel')) {
+    /** The upload-relative path without its extension of a variant file or its origin_url ('2026/10/logo-1164x700'); '' when it has none. */
+    function wpc_sized_kept_original_rel($location)
+    {
+        $path = (string) preg_replace('/[?#].*$/', '', (string) $location);
+        $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : [];
+        $base = '';
+        if (preg_match('~^[a-z][a-z0-9+.-]*://~i', $path)) {
+            $path = rawurldecode((string) parse_url($path, PHP_URL_PATH));
+            $base = !empty($up['baseurl']) ? (string) parse_url((string) $up['baseurl'], PHP_URL_PATH) : '';
+        } elseif (!empty($up['basedir'])) {
+            $base = (string) $up['basedir'];
+        }
+        $base = rtrim($base, '/') . '/';
+        if ($base !== '/' && strpos($path, $base) === 0) {
+            $path = substr($path, strlen($base));
+        }
+        return ltrim((string) preg_replace('~\.[^./]+$~', '', $path), '/');
+    }
+}
+
+if (!function_exists('wpc_sized_kept_original_key')) {
+    /** The tombstone key of one file at one size in one format: md5 of its upload-relative path and the format ('webp', anything else avif). */
+    function wpc_sized_kept_original_key($location, $format)
+    {
+        $rel = wpc_sized_kept_original_rel($location);
+        return $rel === '' ? '' : md5('ko|' . ($format === 'webp' ? 'webp' : 'avif') . '|' . $rel);
+    }
+}
+
+if (!function_exists('wpc_sized_kept_original_add')) {
+    /** Remembers for WPC_SIZED_KEPT_DAYS that the service's variant at $absPath lost to the smaller file the site already holds, so that file at that size in that format is not asked for again; true only when the entry reads back as written. The entry is stamped with the level the service last acknowledged; $encQuality, when it is a name of the service's shape, is stored trimmed and lower-cased beside it as the level the service reported encoding at and takes no part in holding or voiding it. */
+    function wpc_sized_kept_original_add($absPath, $attachmentId = 0, $encQuality = '')
+    {
+        $format = strtolower((string) pathinfo((string) $absPath, PATHINFO_EXTENSION));
+        $rel = wpc_sized_kept_original_rel($absPath);
+        if (($format !== 'avif' && $format !== 'webp') || $rel === '') {
+            return false;
+        }
+        $now = time();
+        $encoded = is_string($encQuality) ? strtolower(trim($encQuality)) : '';
+        $encoded = preg_match('/^[a-z][a-z0-9_+\-]{1,23}$/', $encoded) === 1 ? $encoded : '';
+        $key = wpc_sized_kept_original_key($absPath, $format);
+        $entry = [
+            'u' => $now + WPC_SIZED_KEPT_DAYS * DAY_IN_SECONDS,
+            'v' => wpc_sized_trigger_tombstone_version(),
+            'r' => 'kept_original',
+            'p' => $rel,
+            'f' => $format,
+            'a' => (int) $attachmentId,
+            'q' => wpc_v2_service_quality(),
+        ] + ($encoded !== '' ? ['e' => $encoded] : []);
+        $tombs = wpc_sized_trigger_tombstones_raw($now);
+        $tombs[$key] = $entry;
+        update_option(WPC_SIZED_TOMB_OPTION, wpc_sized_trigger_tombstones_trim($tombs), false);
+        $back = wpc_sized_trigger_tombstones_raw($now);
+        $back = isset($back[$key]) ? $back[$key] : [];
+        return isset($back['u'], $back['r'], $back['q']) && $back['u'] === $entry['u'] && $back['r'] === $entry['r'] && $back['q'] === $entry['q']
+            && (isset($back['e']) ? $back['e'] : null) === (isset($entry['e']) ? $entry['e'] : null);
+    }
+}
+
+if (!function_exists('wpc_sized_kept_original_levels')) {
+    /** The levels the kept-original entry for $absPath was stored with: ['q' => name] and, when it has one, ['e' => name]; [] when no entry is held for it. */
+    function wpc_sized_kept_original_levels($absPath)
+    {
+        $format = strtolower((string) pathinfo((string) $absPath, PATHINFO_EXTENSION));
+        $key = wpc_sized_kept_original_key($absPath, $format);
+        $tombs = $key !== '' ? wpc_sized_trigger_tombstones_raw() : [];
+        $entry = isset($tombs[$key]) ? $tombs[$key] : [];
+        return (!empty($entry['q']) ? ['q' => $entry['q']] : []) + (!empty($entry['e']) ? ['e' => $entry['e']] : []);
+    }
+}
+
+if (!function_exists('wpc_sized_kept_original_held')) {
+    /** True when this file at this size in this format was kept as the original within the last WPC_SIZED_KEPT_DAYS, under the current policy version and at the level the service last acknowledged. $tombs comes from wpc_sized_trigger_tombstones(), which drops the entries either has voided. */
+    function wpc_sized_kept_original_held($originUrl, $format, $tombs = null)
+    {
+        $tombs = is_array($tombs) ? $tombs : wpc_sized_trigger_tombstones();
+        $key = $tombs ? wpc_sized_kept_original_key($originUrl, $format) : '';
+        return $key !== '' && isset($tombs[$key]);
+    }
+}
+
+if (!function_exists('wpc_sized_kept_skip_note')) {
+    /** Counts an ask left unsent because its variant was kept as the original and journals the count once when the request ends. */
+    function wpc_sized_kept_skip_note($n = 1)
+    {
+        static $count = 0;
+        static $armed = false;
+        $count += max(0, (int) $n);
+        if ($armed) {
+            return;
+        }
+        $armed = true;
+        $flush = function () use (&$count, &$armed) {
+            if ($count > 0 && function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('sized-trigger', 'skip-kept-original', '', ['n' => $count]);
+            }
+            $count = 0;
+            $armed = false;
+        };
+        if (function_exists('did_action') && did_action('shutdown')) {
+            register_shutdown_function($flush);
+        } else {
+            add_action('shutdown', $flush, 99);
+        }
+    }
+}
+
+if (!function_exists('wpc_sized_kept_original_clear_attachment')) {
+    /** Lifts the kept-original entries of an attachment: those recorded for its id and those on a file under the stem of its file or its original. Returns how many were lifted. */
+    function wpc_sized_kept_original_clear_attachment($attachmentId, $meta = null)
+    {
+        $held = get_option(WPC_SIZED_TOMB_OPTION, []);
+        if (!is_array($held) || empty($held)) {
+            return 0;
+        }
+        $id = (int) $attachmentId;
+        if (!is_array($meta) && $id > 0 && function_exists('wp_get_attachment_metadata')) {
+            $meta = wp_get_attachment_metadata($id);
+        }
+        $stems = [];
+        if (is_array($meta) && !empty($meta['file']) && is_string($meta['file'])) {
+            $dir = strpos($meta['file'], '/') !== false ? substr($meta['file'], 0, strrpos($meta['file'], '/') + 1) : '';
+            $stems[] = (string) preg_replace('/(-scaled)?\.[^.\/]+$/', '', $meta['file']);
+            if (!empty($meta['original_image']) && is_string($meta['original_image'])) {
+                $stems[] = $dir . (string) preg_replace('/\.[^.\/]+$/', '', $meta['original_image']);
+            }
+        }
+        $lifted = 0;
+        foreach ($held as $k => $e) {
+            if (!is_array($e) || !isset($e['r']) || $e['r'] !== 'kept_original') {
+                continue;
+            }
+            $hit = $id > 0 && isset($e['a']) && (int) $e['a'] === $id;
+            foreach ($stems as $stem) {
+                if (!$hit && $stem !== '' && isset($e['p']) && is_string($e['p']) && ($e['p'] === $stem || strpos($e['p'], $stem . '-') === 0)) {
+                    $hit = true;
+                }
+            }
+            if ($hit) {
+                unset($held[$k]);
+                $lifted++;
+            }
+        }
+        if ($lifted > 0) {
+            update_option(WPC_SIZED_TOMB_OPTION, $held, false);
+        }
+        return $lifted;
     }
 }
 
@@ -197,12 +393,13 @@ if (!function_exists('wpc_sized_trigger_tombstones_clear_attachment')) {
             return 0;
         }
         $meta = is_array($meta) ? $meta : (function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata((int) $attachmentId) : []);
+        $lifted = wpc_sized_kept_original_clear_attachment($attachmentId, $meta);
         if (!is_array($meta) || empty($meta['file']) || !is_string($meta['file'])) {
-            return 0;
+            return $lifted;
         }
         $up = wp_get_upload_dir();
         if (empty($up['baseurl'])) {
-            return 0;
+            return $lifted;
         }
         $base = rtrim((string) $up['baseurl'], '/') . '/';
         $dir = strpos($meta['file'], '/') !== false ? substr($meta['file'], 0, strrpos($meta['file'], '/') + 1) : '';
@@ -215,7 +412,7 @@ if (!function_exists('wpc_sized_trigger_tombstones_clear_attachment')) {
                 $urls[] = $base . $dir . $size['file'];
             }
         }
-        return wpc_sized_trigger_tombstones_clear($urls);
+        return $lifted + wpc_sized_trigger_tombstones_clear($urls);
     }
 }
 
@@ -226,6 +423,7 @@ if (!function_exists('wpc_sized_trigger_spool_add')) {
         $taken = [];
         $spool = wpc_sized_trigger_spool_live(get_option('wpc_szt_spool79', []), $now);
         $tombs = wpc_sized_trigger_tombstones($now);
+        $keptSkips = 0;
         foreach ((array) $items as $it) {
             if (!is_array($it) || empty($it['origin_url'])) {
                 continue;
@@ -238,6 +436,10 @@ if (!function_exists('wpc_sized_trigger_spool_add')) {
                 continue;
             }
             if (isset($tombs[$k])) {
+                continue;
+            }
+            if (wpc_sized_kept_original_held($it['origin_url'], $webp ? 'webp' : 'avif', $tombs)) {
+                $keptSkips++;
                 continue;
             }
             if (count($spool) >= WPC_SIZED_SPOOL_LIMIT) {
@@ -263,6 +465,9 @@ if (!function_exists('wpc_sized_trigger_spool_add')) {
             $taken[] = (string) $it['origin_url'];
         }
         update_option('wpc_szt_spool79', $spool, false);
+        if ($keptSkips > 0) {
+            wpc_sized_kept_skip_note($keptSkips);
+        }
         return count($spool);
     }
 }
@@ -913,6 +1118,11 @@ if (!function_exists('wpc_sized_report_process')) {
                 $verdict = 'refused:no-op';
                 continue;
             }
+            if (wpc_sized_kept_original_held($origin_url, $format)) {
+                wpc_sized_kept_skip_note();
+                $verdict = 'refused:kept';
+                continue;
+            }
             set_transient($guard, 1, 15 * MINUTE_IN_SECONDS);
             $taken = [];
             wpc_sized_trigger_spool_add([[
@@ -1338,6 +1548,7 @@ if (!function_exists('wpc_sized_health_echo')) {
 }
 
 if (function_exists('add_action')) {
+    add_action('delete_attachment', 'wpc_sized_kept_original_clear_attachment', 10, 1);
     add_action('wp_ajax_nopriv_wpc_sized_report', 'wpc_sized_report_ajax');
     add_action('wp_ajax_wpc_sized_report', 'wpc_sized_report_ajax');
     add_action('wpc_v2_pull_cron', 'wpc_sized_ledger_tick', 15);

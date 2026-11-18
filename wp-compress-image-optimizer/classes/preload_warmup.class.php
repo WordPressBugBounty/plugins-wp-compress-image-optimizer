@@ -1039,6 +1039,25 @@ class wps_ic_preload_warmup
         return preg_match('/(?:^|,)\s*wpc-coh;desc="?([0-9a-f]{12})"?\s*(?:,|$)/', $timing, $m) ? $m[1] : '';
     }
 
+    private static function markWarmCopy($body, $final)
+    {
+        $stored = is_file($final) && function_exists('gzdecode') ? @gzdecode((string) @file_get_contents($final)) : false;
+        $pattern = '/<!-- wpc-copy built=[0-9a-f]{12} cfg=([0-9a-f]{12}|unknown) sw=([a-z0-9_,]*) lqip=((?:served|none:[a-z0-9-]{1,40}))(?: jq=((?:deferred|foreign|none:[a-z0-9-]{1,40})))? -->/';
+        $strip = '/<!-- wpc-copy [^>]*-->/';
+        if (!is_string($stored) || !preg_match($pattern, $stored, $kept) || preg_replace($strip, '', $stored) !== preg_replace($strip, '', $body)) {
+            return wpc_copy_mark($body);
+        }
+        $before = [array_key_exists('wpc_copy_inputs', $GLOBALS), isset($GLOBALS['wpc_copy_inputs']) ? $GLOBALS['wpc_copy_inputs'] : null, array_key_exists('wpc_copy_lqip', $GLOBALS), isset($GLOBALS['wpc_copy_lqip']) ? $GLOBALS['wpc_copy_lqip'] : null, array_key_exists('wpc_copy_jq', $GLOBALS), isset($GLOBALS['wpc_copy_jq']) ? $GLOBALS['wpc_copy_jq'] : null];
+        $GLOBALS['wpc_copy_inputs'] = ['cfg' => $kept[1], 'sw' => $kept[2]];
+        $GLOBALS['wpc_copy_lqip'] = $kept[3];
+        if (isset($kept[4]) && $kept[4] !== '') { $GLOBALS['wpc_copy_jq'] = $kept[4]; }
+        $marked = wpc_copy_mark($body);
+        if ($before[0]) { $GLOBALS['wpc_copy_inputs'] = $before[1]; } else { unset($GLOBALS['wpc_copy_inputs']); }
+        if ($before[2]) { $GLOBALS['wpc_copy_lqip'] = $before[3]; } else { unset($GLOBALS['wpc_copy_lqip']); }
+        if ($before[4]) { $GLOBALS['wpc_copy_jq'] = $before[5]; } else { unset($GLOBALS['wpc_copy_jq']); }
+        return $marked;
+    }
+
     public function saveGzCacheLocal($cachePath, $body, $cohort = '')
     {
         if (function_exists('wpc_page_cache_blocked') && wpc_page_cache_blocked()) {
@@ -1052,6 +1071,9 @@ class wps_ic_preload_warmup
         }
 
         $final = $cachePath . 'index.html' . '_gzip';
+        if (function_exists('wpc_copy_mark')) {
+            $body = self::markWarmCopy($body, $final);
+        }
         $names = function_exists('wpc_copy_names') ? wpc_copy_names($cachePath, '', '') : null;
         if ($names !== null && @is_file($names['br'])) {
             @unlink($names['br']);

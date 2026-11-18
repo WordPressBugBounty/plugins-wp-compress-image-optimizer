@@ -109,13 +109,13 @@ if (!empty($wps_ic::$settings['optimization'])) {
                                   $requests_left = '';
                                   $requests_left = 'display:none;';
                                   ?>
-                                    <a href="https://wpcompress.com/pricing" target="_blank"
+                                    <a href="<?php echo esc_url(wpc_upgrade_url('https://wpcompress.com/pricing', 'pageview_stats')); ?>" target="_blank"
                                        class="button button-primary local-requests-left" style="<?php
                                     echo $local_requests_left; ?>">
                                         <h5><?php
                                           echo self::$accountQuota['local']; ?></h5>
                                     </a>
-                                    <a href="https://wpcompress.com/pricing" target="_blank"
+                                    <a href="<?php echo esc_url(wpc_upgrade_url('https://wpcompress.com/pricing', 'pageview_stats')); ?>" target="_blank"
                                        class="button button-primary requests-left" style="<?php
                                     echo $requests_left; ?>">
                                         <h5><?php
@@ -228,12 +228,12 @@ if (!empty($wps_ic::$settings['optimization'])) {
                           <div class="youve-saved">
                               <h3 style="margin: 0 0 10px 0;text-align: center;color:#3c434a;font-weight: 400;"><?php esc_html_e('Remaining', WPS_IC_TEXTDOMAIN); ?></h3>
                               <div class="image-credits-remaining" style="margin-top: 0px;width: 100%;text-align: center">
-                                    <a href="https://wpcompress.com/pricing" target="_blank"
+                                    <a href="<?php echo esc_url(wpc_upgrade_url('https://wpcompress.com/pricing', 'pageview_stats')); ?>" target="_blank"
                                        class="button button-primary local-requests-left" style="display: none;">
                                         <h5><?php
                                           echo $user_credits->formatted->leftover; ?></h5>
                                     </a>
-                                    <a href="https://wpcompress.com/pricing" target="_blank"
+                                    <a href="<?php echo esc_url(wpc_upgrade_url('https://wpcompress.com/pricing', 'pageview_stats')); ?>" target="_blank"
                                        class="button button-primary requests-left" style="width: 100%;text-align: center">
                                         <h5><?php
                                           echo $user_credits->formatted->leftover; ?> <?php esc_html_e('Pageviews', WPS_IC_TEXTDOMAIN); ?></h5>

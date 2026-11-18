@@ -43,7 +43,7 @@ if (!function_exists('wpc_land_html_brotli_copy')) {
             if (function_exists('wpc_cmd_census')) {
                 wpc_cmd_census('ajax:wpc_html_br_land', 'key-body');
             }
-            $url_key = isset($_POST['url_key']) ? basename((string) $_POST['url_key']) : '';
+            $url_key = isset($_POST['url_key']) ? wpc_request_page_key($_POST['url_key']) : '';
             $html_md5 = isset($_POST['html_md5']) ? strtolower(trim((string) $_POST['html_md5'])) : '';
             $brotli_base64 = isset($_POST['br_b64']) ? (string) $_POST['br_b64'] : '';
             $device_prefix = wpc_copy_device_prefix(isset($_POST['device']) ? $_POST['device'] : 'desktop');

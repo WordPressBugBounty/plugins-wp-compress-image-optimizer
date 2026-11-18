@@ -15,8 +15,8 @@ include_once WPS_IC_DIR . 'traits/url_key.php';
  *   wps_combined.css (wps_mobile_combined.css for the handset) and links it in place of the first
  *   sheet it absorbed, as #wpc-critical-combined-css.
  *
- * Both read the same sheets the same way, so the text is byte for byte the same. No visitor
- * setting decides what goes in.
+ * The dispatch collects eligible styles across the document. The push render keeps styles
+ * after an interleaved opt-out in the document.
  *
  * Left out: the sheets on the site's combine exclusion list (wpc-excludes css_combine), print
  * sheets, consent-platform CSS, anything wpc-owned, and IE9 sheets.
@@ -44,11 +44,12 @@ class wps_ic_crit_corpus
     public $logger;
     public $current_file;
     public $asset_url;
-    public $enabledCDN;
     public $collect_only = false;
     public $remote_deadline = null;
     public $corpus_sheets = [];
     public $wpc_written_files = [];
+    private $fontDelivery;
+    private $pastOptOut = false;
 
     public function __construct()
     {
@@ -56,7 +57,6 @@ class wps_ic_crit_corpus
         $this->urlKey = $this->url_key_class->setup();
         $this->combined_dir = WPS_IC_COMBINE . $this->urlKey . '/css/';
         $this->combined_url_base = WPS_IC_COMBINE_URL . $this->urlKey . '/css/';
-        $this->enabledCDN = false;
 
         $this::$isMobile = $this->isMobile();
 
@@ -68,15 +68,9 @@ class wps_ic_crit_corpus
         // Print sheets never paint above the fold, so the corpus leaves them out.
         $this->allExcludes = array_merge(['media="print"', 'media=\'print\''], self::$excludes->combineCSSExcludes());
 
-        if (class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::cdn_images_enabled($this->settings)) {
-            $this->enabledCDN = true;
-            $cf = get_option(WPS_IC_CF);
-            if (!empty($cf['settings']['cdn']) && $cf['settings']['cdn'] == '0') {
-                $this->enabledCDN = false;
-            }
-        }
-
-        $this->patterns = '/(<link[^>]*rel=["\']stylesheet["\'][^>]*>)|((?<!<noscript>)<style\b[^>]*>(.*?)<\/style>)|(<link\b[^>]*?onload=["\']this.rel=["\']stylesheet["\']["\'][^>]*>)/si';
+        $this->patterns = '~<link\b(?=[^>]*(?:rel=["\']stylesheet["\']|onload=["\']this.rel=["\']stylesheet["\']["\']))'
+            . WPC_CSS_TAG_ATTRIBUTES . '>|(?<!<noscript>)<style\b' . WPC_CSS_TAG_ATTRIBUTES . '>.*?</style\s*>|(?<other_link><link\b'
+            . WPC_CSS_TAG_ATTRIBUTES . '>)~si';
 
         $this->zone_name = wpc_cdn_host();
 
@@ -96,9 +90,8 @@ class wps_ic_crit_corpus
 
     /**
      * The CSS corpus the crit generator reads for a page, built from the page's own HTML: the
-     * sheets it links and its inline styles, in document order, exactly as the
-     * ?criticalCombine=true render combines them into wps_combined.css. A sheet on one of the
-     * site's own hosts, the CDN zone included, is read from disk (corpus_own_path); one on
+     * sheets it links and its inline styles, in document order. A sheet on one of the site's
+     * own hosts, the CDN zone included, is read from disk (corpus_own_path); one on
      * another host is fetched within $remoteBudget seconds for all of them together. Nothing is
      * written.
      *
@@ -107,7 +100,7 @@ class wps_ic_crit_corpus
      * 'missing', or 'left-out' (a sheet the combine never takes: the site's exclusions, print,
      * consent platforms, our own).
      */
-    public function corpus_from_html($html, $remoteBudget = 4.0)
+    public function corpus_from_html($html, $remoteBudget = 4.0, $pageUrl = '')
     {
         $this->corpus_sheets = [];
         if (!is_string($html) || $html === '') {
@@ -118,16 +111,21 @@ class wps_ic_crit_corpus
         // a render (cron, admin-ajax, the kick receiver), where nothing else has set them.
         // push_render() does not build it: inside a render the statics are the render's own.
         new wps_cdn_rewrite();
+        if (!isset(wps_rewriteLogic::$zoneName)) {
+            new wps_rewriteLogic();
+        }
         $this->collect_only = true;
         $this->remote_deadline = microtime(true) + max(0.0, (float) $remoteBudget);
         $this->current_file = '';
         $this->firstFoundStyle = false;
+        $optOutParents = wpc_css_opt_out_parents($html);
+        $documentBase = wps_cdn_rewrite::font_document_base($html, $pageUrl);
         try {
             if (preg_match('/<head(.*?)<\/head>/si', $html, $head)) {
-                $this->combine($head);
+                $this->combine($head, $optOutParents, $documentBase);
             }
             if (preg_match('/<\/head>(.*?)<\/body>/si', $html, $body)) {
-                $this->combine($body);
+                $this->combine($body, $optOutParents, $documentBase);
             }
             $css = $this->naturalize_asset_urls((string) $this->current_file);
         } finally {
@@ -231,8 +229,8 @@ class wps_ic_crit_corpus
     }
 
     /**
-     * The ?criticalCombine=true render: the page with its sheets and inline styles replaced by one
-     * link to the corpus, written to wps_combined.css (desktop) or wps_mobile_combined.css
+     * The ?criticalCombine=true render: one link to the combined sheets and inline styles before
+     * an interleaved opt-out, written to wps_combined.css (desktop) or wps_mobile_combined.css
      * (handset). A sheet that cannot be read stays in the page as it was. Receipt:
      * critcombine-receipt (page bytes, whether the link is in it, the combined files' sizes).
      */
@@ -244,13 +242,20 @@ class wps_ic_crit_corpus
         }
 
         $this->current_file = '';
+        $this->firstFoundStyle = false;
+        $this->pastOptOut = false;
 
         $this->setup_dirs();
 
         // No single-flight lock: the generator's render must produce the corpus within its own
         // request, so it always builds.
-        $html = preg_replace_callback('/<head(.*?)<\/head>/si', [$this, 'combine'], $html);
-        $html = preg_replace_callback('/<\/head>(.*?)<\/body>/si', [$this, 'combine'], $html);
+        $optOutParents = wpc_css_opt_out_parents($html);
+        $documentBase = wps_cdn_rewrite::font_document_base($GLOBALS['wpc_pristine_buffer_html'] ?? $html);
+        $combine = function ($match) use ($optOutParents, $documentBase) {
+            return $this->combine($match, $optOutParents, $documentBase);
+        };
+        $html = preg_replace_callback('/<head(.*?)<\/head>/si', $combine, $html);
+        $html = preg_replace_callback('/<\/head>(.*?)<\/body>/si', $combine, $html);
 
         $this->write_file_and_next();
         $this->wpc_sweep_unwritten_combined_files();
@@ -518,7 +523,7 @@ class wps_ic_crit_corpus
         }
     }
 
-    public function script_combine_and_replace($tag)
+    public function script_combine_and_replace($tag, $documentBase = null)
     {
         if ($this->log_criticalCombine) {
             $this->logger->log('Starting new script.');
@@ -614,41 +619,21 @@ class wps_ic_crit_corpus
 
             $this->asset_url = $src;
 
-            if (!empty($_GET['dbgCombine']) && $_GET['dbgCombine'] == 'oldrewrite') {
-                $content = preg_replace_callback("/url(\(((?:[^()])+)\))/i", [$this, 'rewrite_relative_url'], $content);
-            } else {
-                    $re = '~url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)\s]+))\s*\)~i';
-
-                    $content = preg_replace_callback($re, function ($m) {
-                        $url = '';
-                        foreach ([1, 2, 3] as $i) {
-                            if (isset($m[$i]) && $m[$i] !== '') {
-                                $url = $m[$i];
-                                break;
-                            }
-                        }
-
-                        if ($url === '') return $m[0];
-
-                        $new = $this->rewrite_relative_url($url);
-                        if ($new === '' || $new === null) return $m[0];
-
-                        // Unwrap if rewrite_relative_url mistakenly returned url(...)
-                        if (is_string($new) && preg_match('~^\s*url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)\s]+))\s*\)\s*$~i', $new, $mm)) {
-                            foreach ([1, 2, 3] as $i) {
-                                if (isset($mm[$i]) && $mm[$i] !== '') {
-                                    $new = $mm[$i];
-                                    break;
-                                }
-                            }
-                        }
-
-                        if (!empty($m[1])) return 'url("' . $new . '")';
-                        if (!empty($m[2])) return "url('" . $new . "')";
-                        return 'url(' . $new . ')';
-                    }, $content);
-
-            }
+            $bare = ($_GET['dbgCombine'] ?? '') === 'oldrewrite' ? '[^()]+' : '[^)\s]+';
+            $re = '~(@font-face\s*\{[^{}]*\})|url\(\s*(?:"([^"]*)"|\'([^\']*)\'|(' . $bare . '))\s*\)~i';
+            $content = preg_replace_callback($re, function ($m) use ($src) {
+                if (!empty($m[1])) {
+                    $this->fontDelivery = $this->fontDelivery ?? wps_cdn_rewrite::font_delivery_policy(true);
+                    return wps_cdn_rewrite::rewrite_font_urls($m[1], html_entity_decode($src, ENT_QUOTES), $this->fontDelivery);
+                }
+                foreach ([2 => '"', 3 => "'", 4 => ''] as $slot => $quote) {
+                    if (isset($m[$slot]) && $m[$slot] !== '') {
+                        $url = $this->rewrite_relative_url($m[$slot]);
+                        return $url === '' ? $m[0] : 'url(' . $quote . $url . $quote . ')';
+                    }
+                }
+                return $m[0];
+            }, $content) ?? $content;
 
 
         } else {
@@ -707,8 +692,12 @@ class wps_ic_crit_corpus
         }, $content);
         }
 
-        if ($this->enabledCDN) {
-            $content = preg_replace_callback('/src:\s*url\("([^"]+\.woff2)"\)\s*format\(\s*\'woff2\'\s*\);/is', [$this, 'changeFontToCDN'], $content);
+        if ($src === 'Inline Script' && stripos($content, '@font-face') !== false) {
+            $this->fontDelivery = $this->fontDelivery ?? wps_cdn_rewrite::font_delivery_policy(true);
+            $delivery = $this->fontDelivery;
+            $delivery['documentBase'] = $documentBase
+                ?? wps_cdn_rewrite::font_document_base($GLOBALS['wpc_pristine_buffer_html'] ?? '');
+            $content = wps_cdn_rewrite::rewrite_fontface_css($content, '', $delivery);
         }
 
         $this->current_file .= "/* SCRIPT : $src */" . PHP_EOL;
@@ -935,6 +924,11 @@ class wps_ic_crit_corpus
         if ($matched_url === '') return '';
         if (stripos($matched_url, 'data:') === 0) return $matched_url;
 
+        if (wps_cdn_rewrite::is_font_file_url($matched_url)) {
+            $this->fontDelivery = $this->fontDelivery ?? wps_cdn_rewrite::font_delivery_policy(true);
+            return wps_cdn_rewrite::font_delivery_url($matched_url, (string) $this->asset_url, $this->fontDelivery);
+        }
+
 
         if (stripos($matched_url, '/cache/wp-cio-fonts/') !== false) return $matched_url;
 
@@ -979,27 +973,7 @@ class wps_ic_crit_corpus
         // Apply your "serve" logic BUT return plain URL (no url("..."))
         $lower = strtolower($matched_url);
 
-        $is_font = (strpos($lower, '.eot') !== false || strpos($lower, '.woff') !== false || strpos($lower, '.woff2') !== false || strpos($lower, '.ttf') !== false);
         $is_img = (strpos($lower, '.jpg') !== false || strpos($lower, '.jpeg') !== false || strpos($lower, '.png') !== false || strpos($lower, '.gif') !== false || strpos($lower, '.svg') !== false || strpos($lower, '.webp') !== false);
-
-        if ($is_font && !empty($this->settings['serve']['fonts'])) {
-
-
-            $rru_fhost = function_exists('wp_parse_url') ? wp_parse_url($absolute, PHP_URL_HOST) : '';
-            $rru_shost = function_exists('home_url') ? wp_parse_url(home_url(), PHP_URL_HOST) : '';
-            if (!empty($rru_fhost) && !empty($rru_shost) && strcasecmp((string) $rru_fhost, (string) $rru_shost) === 0
-                && stripos((string) wp_parse_url($absolute, PHP_URL_PATH), '/wp-content/') === false) {
-                return $absolute;
-            }
-            $font_path = (string) wp_parse_url($absolute, PHP_URL_PATH);
-            if (!empty($rru_fhost) && !empty($rru_shost) && strcasecmp((string) $rru_fhost, (string) $rru_shost) === 0
-                && stripos($font_path, '/wp-content/') !== false
-                && strcasecmp((string) $this->zone_name, (string) $rru_shost) !== 0
-                && apply_filters('wpc_combine_css_natural_fonts', true)) {
-                return 'https://' . $this->zone_name . $font_path;
-            }
-            return wpc_asset_zone_url($this->zone_name, 'm:0', $absolute, $absolute);
-        }
 
         if ($is_img) {
 
@@ -1051,43 +1025,13 @@ class wps_ic_crit_corpus
 
     public function changeFontToCDN($html)
     {
-        // Local-Fonts cache (wp-cio-fonts): NEVER zoneify — keep natural origin so it matches the inline
-        // @font-face + preload + deferred .css (one URL, fetched once). $html[1] is the captured woff2 URL.
-        if (stripos($html[1], '/cache/wp-cio-fonts/') !== false) {
-            return 'src:url("' . $html[1] . '");';
-        }
-
-
-        if (!empty($this->zone_name) && strpos($html[1], $this->zone_name) !== false) {
-            return 'src:url("' . $html[1] . '");';
-        }
-
-
-        $cf2_host = function_exists('wp_parse_url') ? wp_parse_url($html[1], PHP_URL_HOST) : '';
-        $cf2_site = function_exists('home_url') ? wp_parse_url(home_url(), PHP_URL_HOST) : '';
-        if (!empty($cf2_host) && !empty($cf2_site) && strcasecmp((string) $cf2_host, (string) $cf2_site) === 0
-            && stripos((string) wp_parse_url($html[1], PHP_URL_PATH), '/wp-content/') === false) {
-            return 'src:url("' . $html[1] . '");';
-        }
-        if (!empty($this->settings['font-subsetting']) && $this->settings['font-subsetting'] == '1') {
-            if (strpos($html[1], 'icon') === false && strpos($html[1], 'awesome') === false && strpos($html[1], 'lightgallery') === false && strpos($html[1], 'gallery') === false && strpos($html[1], 'side-cart-woocommerce') === false) {
-                return 'src:url("' . wpc_asset_zone_url($this->zone_name, 'font:true', $html[1], $html[1]) . '");';
-            }
-        }
-
-        $font_path = (string) wp_parse_url($html[1], PHP_URL_PATH);
-        if (!empty($cf2_host) && !empty($cf2_site) && strcasecmp((string) $cf2_host, (string) $cf2_site) === 0
-            && stripos($font_path, '/wp-content/') !== false
-            && strcasecmp((string) $this->zone_name, (string) $cf2_site) !== 0
-            && apply_filters('wpc_combine_css_natural_fonts', true)) {
-            return 'src:url("https://' . $this->zone_name . $font_path . '");';
-        }
-        return 'src:url("' . wpc_asset_zone_url($this->zone_name, 'm:0', $html[1], $html[1]) . '");';
+        return 'src:url("' . $this->rewrite_relative_url($html[1]) . '");';
     }
 
-    public function combine($html)
+    public function combine($html, ?array $optOutParents = null, $documentBase = null)
     {
         $html = $html[0];
+        $optOutParents = $optOutParents ?? wpc_css_opt_out_parents($html);
 
         // Run for Cookie Compliant CSS
         if (!empty($_GET['testCompliant'])) {
@@ -1115,7 +1059,27 @@ class wps_ic_crit_corpus
         }
 
         // STEP 2: Now process CSS (scripts are temporarily removed)
-        $html = preg_replace_callback($this->patterns, [$this, 'script_combine_and_replace'], $html);
+        $html = preg_replace_callback($this->patterns, function ($match) use ($optOutParents, $documentBase) {
+            $tag = $match[0];
+            $otherLink = isset($match['other_link']);
+            if ($this->collect_only ? $otherLink : $this->pastOptOut) {
+                return $tag;
+            }
+            if (!wpc_css_opt_out($tag, $optOutParents)) {
+                return $otherLink ? $tag : $this->script_combine_and_replace($match, $documentBase);
+            }
+            if ($this->collect_only) {
+                if (strncasecmp($tag, '<link', 5) === 0) {
+                    $href = wpc_css_tag_attributes($tag)['href'] ?? '';
+                    if ($href !== '') {
+                        $this->corpus_sheets[$href] = 'left-out';
+                    }
+                }
+            } elseif ($this->firstFoundStyle && (!$otherLink || wpc_css_link_is_stylesheet(wpc_css_tag_attributes($tag)))) {
+                $this->pastOptOut = true;
+            }
+            return $tag;
+        }, $html);
 
         foreach ($noscript_placeholders as $placeholder => $original_noscript) {
             $html = str_replace($placeholder, $original_noscript, $html);

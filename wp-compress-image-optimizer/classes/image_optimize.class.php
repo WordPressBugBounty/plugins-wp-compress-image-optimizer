@@ -760,7 +760,8 @@ class wps_ic_image_optimize
                     'lane'      => 'bulk',
                 ]);
             }
-            $handles[$id] = ['ch' => $ch, 'client' => $p['client'], 't0' => $p['t0']];
+            $handles[$id] = ['ch' => $ch, 'client' => $p['client'], 't0' => $p['t0'],
+                'request' => ['formats' => $env['body_assoc']['formats'] ?? [], 'variants' => $env['body_assoc']['variants'] ?? []]];
         }
         $running = null;
         do {
@@ -782,7 +783,7 @@ class wps_ic_image_optimize
                     'ms' => $wall_ms, 'curl' => (string) curl_error($h['ch']), 'lane' => 'bulk',
                 ]);
             }
-            $result = $h['client']->process_response($id, $http_code, $body_raw, $retry_after_headers[$id] ?? '', $reason);
+            $result = $h['client']->process_response($id, $http_code, $body_raw, $retry_after_headers[$id] ?? '', $reason, $h['request']);
             if (empty($result['ok']) && $http_code !== 0) {
                 $result = self::resend_scaled($id, $reason, $preps[$id], $result);
             }

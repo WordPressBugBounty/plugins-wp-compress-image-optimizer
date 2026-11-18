@@ -195,13 +195,14 @@ final class wps_ic_font_face_set
     private $belowTuples = [];
     /** @var array  [family, weight, style] tuples the first screen paints with, for the faces tagged TAG_RESCAN_SHEET (lateUnlessFirstScreen). */
     private $rescanTuples = [];
+    private $iconFontPaths = [];
 
     /** Take every @font-face block in $css into the set. $origin names the pass for the receipt;
      *  $eager is that pass's intent — false means "this face was never a first-paint declaration".
      *  Returns the number of blocks taken. Anything that is not a face block is ignored. $first
      *  puts the faces ahead of every face registered so far and every one registered later, in the order given.
      *  $tag marks the faces of this call for lateUnlessFirstScreen(). */
-    public function add($css, $origin, $eager = true, $first = false, $tag = '')
+    public function add($css, $origin, $eager = true, $first = false, $tag = '', $sheetUrl = '')
     {
         $css = (string) $css;
         if ($css === '' || stripos($css, '@font-face') === false) { return 0; }
@@ -216,9 +217,18 @@ final class wps_ic_font_face_set
         }
         if (!preg_match_all('/@font-face\s*\{[^{}]*\}/is', $css, $blocks)) { return 0; }
         $taken = 0;
+        $delivery = null;
         foreach ($blocks[0] as $block) {
+            if (class_exists('wps_ic_fonts')) {
+                $block = wps_ic_fonts::checkedFaceSources($block, $origin);
+                if ($block === '') { continue; }
+            }
             $family = self::familyOf($block);
             if ($family === '') { continue; }
+            if (stripos($block, 'url(') !== false && class_exists('wps_cdn_rewrite')) {
+                $delivery = $delivery ?? wps_cdn_rewrite::font_delivery_policy();
+                $block = wps_cdn_rewrite::rewrite_font_urls($block, $sheetUrl, $delivery, $family, $this->iconFontPaths);
+            }
             $pieces = $this->cutFallbackSpan($block, $family, $origin, $eager);
             if ($pieces !== null) {
                 foreach ($pieces as $piece) { $taken += $this->add($piece, $origin, $eager, $first, $tag); }
@@ -608,9 +618,9 @@ final class wps_ic_font_face_set
      * The held faces that fetch their bytes, as the entries the hand-over script reads
      * (family, weight, style, src, unicodeRange, stretch), split by whether they serve an inline
      * face: $inline is [['family','low','high','style','range'], …] for the faces the document
-     * declares inline. For each inline face, the held faces of its key whose unicode-range is the
-     * same descriptor are its full faces; with none of those, the ones whose range meets its
-     * range. Every other held face of a held key is a later one ('late').
+     * declares inline. Private-use-only ranges always go to 'late'. Among the remaining held
+     * faces of each key, the same unicode-range serves first, then any overlapping range when
+     * there is no exact match. Every other held face of a held key also goes to 'late'.
      * 'unserved' lists the indexes of the inline faces no full face serves, 'refused' the reasons
      * a held face cannot be handed over (a descriptor the hand-over does not carry, a source
      * that is not a url()). Each entry also carries 'urls', the file URLs of its src.
@@ -625,7 +635,12 @@ final class wps_ic_font_face_set
             if (!$this->isHeld($face) || self::hasEmbeddedSource($face['css'])) { continue; }
             $entry = self::handoverEntry($face['css']);
             if (!is_array($entry)) { $refused[] = (string) $entry; continue; }
-            $held[] = ['entry' => $entry, 'key' => self::keyOf($face['css']), 'range' => $face['range']];
+            $held[] = [
+                'entry' => $entry,
+                'key' => self::keyOf($face['css']),
+                'range' => $face['range'],
+                'privateUse' => self::isPrivateUseRange($face['range']),
+            ];
         }
         $full = [];
         $served = [];
@@ -633,7 +648,7 @@ final class wps_ic_font_face_set
             $same = [];
             $meets = [];
             foreach ($held as $at => $one) {
-                if ($declared['family'] !== $one['key']['family'] || $declared['low'] !== $one['key']['low']
+                if ($one['privateUse'] || $declared['family'] !== $one['key']['family'] || $declared['low'] !== $one['key']['low']
                     || $declared['high'] !== $one['key']['high'] || $declared['style'] !== $one['key']['style']) { continue; }
                 if (self::rangeId($declared['range']) === self::rangeId($one['range'])) { $same[] = $at; }
                 elseif (self::rangesMeet($declared['range'], $one['range'])) { $meets[] = $at; }
@@ -654,6 +669,19 @@ final class wps_ic_font_face_set
         }
 
         return ['full' => array_values($fulls), 'late' => array_values(array_diff_key($lates, $fulls)), 'unserved' => $unserved, 'refused' => $refused];
+    }
+
+    private static function isPrivateUseRange($range)
+    {
+        $spans = self::rangeSpans($range);
+        if (!$spans) { return false; }
+        foreach ($spans as [$low, $high]) {
+            $inBmp = $low >= 0xE000 && $high <= 0xF8FF;
+            $inSupplementary = $low >= 0xF0000 && $high <= 0x10FFFF;
+            if ($low > $high || (!$inBmp && !$inSupplementary)) { return false; }
+        }
+
+        return true;
     }
 
     /** A unicode-range descriptor by what it names, whatever its case, spacing and order. */
@@ -1403,7 +1431,16 @@ final class wps_ic_font_face_set
 
     private static function hasNetworkSource($css)
     {
-        return preg_match('/url\(\s*["\']?(?:https?:)?\/\//i', $css) === 1;
+        if (preg_match('/url\(\s*["\']?(?:https?:)?\/\//i', $css) === 1) { return true; }
+        if (class_exists('wps_ic_fonts')) {
+            $path = wps_ic_fonts::cachePath();
+            if ($path !== '') {
+                foreach (self::faceUrls($css) as $url) {
+                    if (strpos($url, $path) === 0) { return true; }
+                }
+            }
+        }
+        return false;
     }
 
     /** One display policy, decided by which block the face lands in and where the face came from. */
@@ -1458,7 +1495,12 @@ final class wps_ic_font_face_set
             && strtolower((string) $settings['font-display']) === 'off');
     }
 
-    private static function familyOf($css)
+    public function iconFontPaths()
+    {
+        return $this->iconFontPaths;
+    }
+
+    public static function familyOf($css)
     {
         return preg_match('/font-family\s*:\s*["\']?([^;"\'}]+)/i', $css, $m)
             ? self::normaliseFamily($m[1]) : '';
@@ -1583,10 +1625,26 @@ final class wps_ic_image_preload_set
     private $sequence = 0;
     /** @var int  Candidates taken by add(). */
     private $registeredCount = 0;
+    /** @var wps_ic_lazy_verdict|null Document reader for images parked by the render. */
+    private $imageReader = null;
+
+    /** Keep parked images visible to preload resolution and priority accounting. */
+    public function setImageReader($reader)
+    {
+        $this->imageReader = $reader;
+    }
+
+    /** Read parked images without exposing them to markup writers. */
+    public function imageReadDocument($html)
+    {
+        return $this->imageReader === null ? $html : $this->imageReader->imageReadDocument($html);
+    }
     /** @var array  why => count, for the receipt. */
     private $droppedCounts = [];
     /** @var array  device => the lcp-slot candidate that was written for it, as resolved. */
     private $written = [];
+    /** @var array Owned LCP winners retained for readers while their tag and Link writers are withheld. */
+    private $sliderLcp = [];
     const MARK_OPEN = '<!--wpc-img-preloads-->';
     const MARK_CLOSE = '<!--/wpc-img-preloads-->';
     /** @var array|null  [offset, length] of the tags the last emit() wrote, null when it wrote none. */
@@ -1650,7 +1708,7 @@ final class wps_ic_image_preload_set
             $named = ($href !== '') ? $href : (string) (wpc_srcset_urls($imagesrcset)[0] ?? '');
             $key = self::imageKey($named);
         }
-        if ($this->vetoes($key)) {
+        if ($this->vetoes($key) && $this->vetoed[$key] !== 'slider_img') {
             $this->dropped($this->vetoed[$key]);
             return false;
         }
@@ -1907,6 +1965,24 @@ final class wps_ic_image_preload_set
         return false;
     }
 
+    /** True when any preload candidate or responsive arm names a rendition of this image. */
+    public function namesImage($url)
+    {
+        $key = self::imageKey($url);
+        if (trim((string) $url) === '') return false;
+        foreach ($this->candidates as $candidate) {
+            if ($key !== '' && $candidate['key'] === $key) return true;
+            foreach (array_merge([$candidate], $candidate['arms']) as $offer) {
+                $urls = array_merge([(string) ($offer['href'] ?? '')], wpc_srcset_urls((string) ($offer['imagesrcset'] ?? '')));
+                foreach ($urls as $address) {
+                    if (($key !== '' && self::imageKey($address) === $key)
+                        || html_entity_decode($address, ENT_QUOTES) === html_entity_decode((string) $url, ENT_QUOTES)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     /** The file-name stem hasKey() compares: basename, no query, no -WxH, no extension. */
     public static function fileStem($url)
     {
@@ -1933,6 +2009,33 @@ final class wps_ic_image_preload_set
             }
         }
         return false;
+    }
+
+    /** The image identities painted by the document's markup and CSS, excluding inert blocks. */
+    public static function documentImageKeys($html)
+    {
+        $live = preg_replace_callback('#<picture\b[^>]*>.*?</picture>#is', function ($picture) {
+            return preg_match('~' . wps_rewriteLogic::IMG_TAG . '~i', $picture[0]) ? $picture[0] : '';
+        }, $html);
+        if (is_string($live)) { $html = $live; }
+        $keys = [];
+        foreach (self::paintedUrls($html) as $url) {
+            $key = self::imageKey($url);
+            if ($key !== '') { $keys[$key] = true; }
+        }
+        $live = preg_replace('#<!--.*?-->|<(script|noscript|template|textarea)\b[^>]*>.*?</\1\s*>#is', '', $html);
+        if (is_string($live) && preg_match_all('~' . wps_rewriteLogic::IMG_TAG . '~i', $live, $tags)) {
+            foreach ($tags[0] as $tag) {
+                $attrs = self::hintAttributes($tag);
+                foreach (['src', 'srcset', 'data-src', 'data-srcset', 'data-cp-src', 'data-wpc-fb', 'data-lazy-src', 'data-original'] as $name) {
+                    foreach (wpc_srcset_urls($attrs[$name] ?? '') as $url) {
+                        $key = self::imageKey($url);
+                        if ($key !== '') { $keys[$key] = true; }
+                    }
+                }
+            }
+        }
+        return $keys;
     }
 
     /** True when the document paints exactly this address (see documentNames(), which reads two spellings of one rendition as one). */
@@ -1964,7 +2067,7 @@ final class wps_ic_image_preload_set
                 $cssUrls($css);
             }
         }
-        if (preg_match_all('/<(img|source)\b[^>]*>/i', $html, $tags, PREG_SET_ORDER)) {
+        if (preg_match_all('/<(img|source)\b' . wps_rewriteLogic::TAG_TAIL . '/i', $html, $tags, PREG_SET_ORDER)) {
             foreach ($tags as $tag) {
                 $attributes = strtolower($tag[1]) === 'img' ? ['src', 'srcset'] : ['srcset'];
                 foreach ($attributes as $attribute) {
@@ -2097,13 +2200,15 @@ final class wps_ic_image_preload_set
         $renderDevice = ($renderDevice === 'mobile') ? 'mobile' : 'desktop';
         $combined = (bool) $combined;
         $devices = $combined ? ['mobile', 'desktop'] : [$renderDevice];
-        $images = self::documentImages($html);
+        $document = $this->imageReadDocument($html);
+        $images = self::documentImages($document);
         $documentUrls = null;
 
         // The page's own image preloads first: they are resolved in place and own their slot.
         $pageCounts = ['seen' => 0, 'rewritten' => 0, 'dropped' => 0];
         $pageCandidates = [];
         $html = $this->adoptPageTags($html, $renderDevice, $images, $pageCandidates, $pageCounts, $combined);
+        $document = $this->imageReadDocument($html);
 
         // A device whose LCP the service identified (a measured or derived LCP candidate, or the
         // service's own hero hint, registered for it) keeps fetchpriority=high for the LCP alone,
@@ -2125,7 +2230,7 @@ final class wps_ic_image_preload_set
         // used never holds a slot a usable one could have had.
         $usable = [];
         foreach ($this->candidates as $seq => $candidate) {
-            if ($this->vetoes($candidate['key'])) {
+            if ($this->vetoes($candidate['key']) && $this->vetoed[$candidate['key']] !== 'slider_img') {
                 $this->dropped($this->vetoed[$candidate['key']]);
                 continue;
             }
@@ -2157,11 +2262,15 @@ final class wps_ic_image_preload_set
                 continue;
             }
             if ($this->heroForm !== null) {
-                $candidate = $this->heroOwned($candidate, $renderDevice, $combined, $html);
+                $candidate = $this->heroOwned($candidate, $renderDevice, $combined, $document);
             }
-            $resolved = $this->resolve($candidate, $html, $images, $documentUrls, $renderDevice, $devices);
+            $resolved = $this->resolve($candidate, $document, $images, $documentUrls, $renderDevice, $devices);
             if ($resolved !== null && self::carriesFilesystemPath($resolved)) {
                 $this->dropped('fs-path');
+                $resolved = null;
+            }
+            if ($resolved !== null && self::missingFile($resolved)) {
+                $this->dropped('missing-file');
                 $resolved = null;
             }
             if ($resolved !== null) {
@@ -2207,7 +2316,7 @@ final class wps_ic_image_preload_set
                 if ($usable[$seq]['device'] !== 'both' || count($wonDevices) !== 1) {
                     continue;
                 }
-                $followed = $this->followed($usable[$seq], $html, $wonDevices);
+                $followed = $this->followed($usable[$seq], $document, $wonDevices);
                 if ($followed === null) {
                     continue;
                 }
@@ -2233,7 +2342,7 @@ final class wps_ic_image_preload_set
 
         if ($this->backgroundHigh !== null) {
             $documentHigh = false;
-            if (preg_match_all('/<img\b[^>]*\sfetchpriority\s*=\s*(["\']?)high\1[^>]*>/i', $html, $highTags)) {
+            if (preg_match_all(wps_rewriteLogic::tagPattern('/<img\b[^>]*\sfetchpriority\s*=\s*(["\']?)high\1[^>]*>/i'), $document, $highTags)) {
                 foreach ($highTags[0] as $highTag) {
                     $documentHigh = $documentHigh || $this->documentHighKept === null || call_user_func($this->documentHighKept, $highTag);
                 }
@@ -2286,6 +2395,10 @@ final class wps_ic_image_preload_set
         }
         foreach ($bySlot as $entries) {
             foreach ($entries as $entry) {
+                if ($this->vetoes($entry[0]['key'])) {
+                    $this->dropped($this->vetoed[$entry[0]['key']]);
+                    continue;
+                }
                 if ($entry[0]['slot'] !== self::SLOT_LCP && array_intersect($entry[1], array_keys($hintDevices)) !== []) {
                     $entry[0]['fetchpriority'] = '';
                 }
@@ -2302,7 +2415,7 @@ final class wps_ic_image_preload_set
         }
         // A buffer with no <head> (a fragment) has nowhere a preload can work.
         if ($hintDevices !== [] && $tags !== '' && self::insertPosition($html) >= 0) {
-            $html = preg_replace_callback('#<(?:img|link)\b[^>]*>#i', function ($match) use ($hintDevices) {
+            $demoted = preg_replace_callback('#' . wps_rewriteLogic::openTag('img|link') . '#i', function ($match) use ($hintDevices) {
                 $attrs = self::hintAttributes($match[0]);
                 $isLink = stripos($match[0], '<link') === 0;
                 if ($isLink && (strtolower($attrs['rel'] ?? '') !== 'preload' || strtolower($attrs['as'] ?? '') !== 'image')) {
@@ -2323,8 +2436,11 @@ final class wps_ic_image_preload_set
                         }
                     }
                 }
-                return $overlaps ? preg_replace('/\sfetchpriority\s*=\s*(["\']?)high\1(?=\s|\/?>)/i', '', $match[0]) : $match[0];
+                return $overlaps ? wps_rewriteLogic::editMasked($match[0], function ($t) {
+                    return preg_replace('/\sfetchpriority\s*=\s*(["\']?)high\1(?=\s|\/?>)/i', '', $t);
+                }) : $match[0];
             }, $html);
+            $html = is_string($demoted) ? $demoted : $html;
         }
         $at = ($tags === '') ? -1 : self::insertPosition($html);
         if ($tags !== '' && $at < 0) {
@@ -2333,7 +2449,15 @@ final class wps_ic_image_preload_set
             }
             $emitted = 0;
         }
-        $this->written = $at < 0 ? [] : $lcpWinners;
+        $written = []; $this->sliderLcp = [];
+        foreach ($lcpWinners as $device => $winner) {
+            if (isset($this->vetoed[$winner['key']]) && $this->vetoed[$winner['key']] === 'slider_img') {
+                if (self::insertPosition($html) >= 0) { $this->sliderLcp[$device] = $winner; }
+            } else {
+                $written[$device] = $winner;
+            }
+        }
+        $this->written = $at < 0 ? [] : $written;
         $this->span = $at < 0 ? null : [$at, strlen($tags)];
 
         if (function_exists('wpc_cache_first_log')) {
@@ -2356,8 +2480,9 @@ final class wps_ic_image_preload_set
     /**
      * The lcp-slot candidates emit() wrote take the address $swap answers with ('' keeps one), href and single-address imagesrcset alike: for a pass that
      * changed the document after the set wrote it (a phone's background source) and whose readers ask what the set wrote (writtenLcp).
+     * $mapList may retarget a responsive list as a whole when a typed source proves all of its candidates.
      */
-    public function retargetWritten($swap)
+    public function retargetWritten($swap, $mapList = null)
     {
         if (!is_callable($swap)) {
             return;
@@ -2370,8 +2495,8 @@ final class wps_ic_image_preload_set
             if ($named !== '') {
                 $this->written[$device]['href'] = $escape($named);
             }
-            if ($candidate['imagesrcset'] !== '' && !preg_match('/[\s,]/', $candidate['imagesrcset'])) {
-                $named = (string) call_user_func($swap, $candidate['imagesrcset']);
+            if ($candidate['imagesrcset'] !== '' && (is_callable($mapList) || !preg_match('/[\s,]/', $candidate['imagesrcset']))) {
+                $named = (string) call_user_func(is_callable($mapList) ? $mapList : $swap, $candidate['imagesrcset']);
                 if ($named !== '') {
                     $this->written[$device]['imagesrcset'] = $escape($named);
                 }
@@ -2382,7 +2507,7 @@ final class wps_ic_image_preload_set
     /**
      * Marks the one preload tag of the lcp slot the set wrote for the device this copy serves with data-wpc-lh, "zone" when the picture is on $zoneHost
      * and "1" otherwise, so a stored copy says which tag the Link header repeats. Only a tag still in the document under the id the set gave it, still
-     * a high-priority image preload, is marked; a combined render, a candidate written as arms and a document with no such tag stay as they are.
+     * a high-priority image preload, is marked. Combined renders and candidates written as arms carry no image header. Zone references independently mark a zone preconnect and at most one existing font preconnect at the front of the head.
      */
     public function markLinkHeader($html, $device, $combined, $zoneHost = '')
     {
@@ -2401,6 +2526,9 @@ final class wps_ic_image_preload_set
             if ($foreign > 0 && function_exists('wpc_belt_receipt')) {
                 wpc_belt_receipt('lh-foreign-mark-stripped', ['n' => $foreign, 'device' => (string) $device], true);
             }
+        }
+        if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('link_header_preconnects') === 1) {
+            $html = $this->markLinkPreconnects($html, $zoneHost);
         }
         if ($combined || !isset($this->written[$device])) {
             return $html;
@@ -2432,6 +2560,55 @@ final class wps_ic_image_preload_set
         return substr($html, 0, (int) $found[0][1]) . $marked . substr($html, (int) $found[0][1] + strlen($tag));
     }
 
+    /** Marks the zone connection and one existing font connection independently of the LCP candidate. */
+    private function markLinkPreconnects($html, $zoneHost)
+    {
+        $zoneHost = strtolower(trim((string) $zoneHost));
+        if ($zoneHost === '' || !preg_match('/<head\b[^>]*>/i', $html)) {
+            return $html;
+        }
+        $live = preg_replace('#<!--.*?(?:-->|$)|<(noscript|template)\b[^>]*>.*?</\1\s*>#is', '', $html);
+        $references = preg_replace_callback('/<link\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/i', function ($link) {
+            $attrs = self::hintAttributes($link[0]);
+            return in_array(strtolower(trim($attrs['rel'] ?? '')), ['preconnect', 'dns-prefetch'], true) ? '' : $link[0];
+        }, (string) $live);
+        if (!preg_match('~(?:(?:https?:)?//)' . preg_quote($zoneHost, '~') . '(?=[/:?\#\s"\'<>)]|$)~i', (string) $references)) {
+            return $html;
+        }
+        $zoneHint = '';
+        $fontHint = '';
+        $out = preg_replace_callback('/<head\b[^>]*>.*?<\/head\s*>/is', function ($head) use ($zoneHost, &$zoneHint, &$fontHint) {
+            $out = preg_replace_callback('/<!--.*?-->|<(script|style|noscript|template)\b[^>]*>.*?<\/\1\s*>|<link\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is', function ($link) use ($zoneHost, &$zoneHint, &$fontHint) {
+                if (stripos($link[0], '<link') !== 0) return $link[0];
+                $attrs = self::hintAttributes($link[0]);
+                if (strtolower(trim($attrs['rel'] ?? '')) !== 'preconnect') {
+                    return $link[0];
+                }
+                $href = $attrs['href'] ?? '';
+                $host = strtolower((string) parse_url($href, PHP_URL_HOST));
+                $kind = '';
+                if ($zoneHint === '' && $host === $zoneHost) {
+                    $kind = 'zone-preconnect';
+                } elseif ($fontHint === '' && $host !== $zoneHost && preg_match('/^(?:fonts\.(?:gstatic|googleapis)\.com|fonts\.bunny\.net|use\.typekit\.net)$/', $host)) {
+                    $kind = 'font-preconnect';
+                }
+                if ($kind === '') {
+                    return $link[0];
+                }
+                $end = strlen($link[0]) - (substr($link[0], -2) === '/>' ? 2 : 1);
+                $hint = substr($link[0], 0, $end) . ' data-wpc-lh="' . $kind . '"' . substr($link[0], $end);
+                if ($kind === 'zone-preconnect') $zoneHint = $hint;
+                else $fontHint = $hint;
+                return '';
+            }, $head[0]);
+            if ($zoneHint === '') {
+                $zoneHint = '<link rel="preconnect" href="https://' . htmlspecialchars($zoneHost, ENT_QUOTES) . '" data-wpc-lh="zone-preconnect">';
+            }
+            return preg_replace_callback('/<head\b[^>]*>/i', function ($open) use ($zoneHint, $fontHint) { return $open[0] . $zoneHint . $fontHint; }, $out, 1);
+        }, $html, 1);
+        return is_string($out) ? $out : $html;
+    }
+
     /** Receipt counts, for the debug views and scratch checks. */
     public function counts()
     {
@@ -2442,11 +2619,12 @@ final class wps_ic_image_preload_set
      * What emit() wrote in the lcp slot, per device: ['mobile' => [...], 'desktop' => [...]] with the
      * href, imagesrcset, imagesizes and picture identity (key) of the preload that is in the document.
      * A device with no preload written is absent. Empty before emit() and when it wrote nothing.
+     * With $readOwned, include owned winners whose markup and Link output were withheld.
      */
-    public function writtenLcp()
+    public function writtenLcp($readOwned = false)
     {
         $out = [];
-        foreach ($this->written as $device => $candidate) {
+        foreach ($readOwned ? $this->written + $this->sliderLcp : $this->written as $device => $candidate) {
             $out[$device] = [
                 'href'        => (string) $candidate['href'],
                 'imagesrcset' => (string) $candidate['imagesrcset'],
@@ -2531,11 +2709,13 @@ final class wps_ic_image_preload_set
         foreach (array_reverse($page) as $link) {
             $rest = substr_replace($rest, '', $link[1], strlen($link[0]));
         }
+        $rest = $this->imageReadDocument($rest);
         $restUrls = null;
         $replacements = [];
         foreach ($page as $link) {
             $tag = $link[0];
             $pageCounts['seen']++;
+            $pluginTag = (bool) preg_match('/\bid\s*=\s*["\']wpc-img-lqip-wide["\']|\sdata-wpc-(?:cp|wf)\s*=/i', $tag);
             $href = preg_match('/\bhref\s*=\s*(["\'])(.*?)\1/i', $tag, $hrefMatch) ? trim($hrefMatch[2]) : '';
             $srcset = preg_match('/\bimagesrcset\s*=\s*(["\'])(.*?)\1/i', $tag, $srcsetMatch) ? trim($srcsetMatch[2]) : '';
             $named = ($href !== '') ? $href : (string) (wpc_srcset_urls($srcset)[0] ?? '');
@@ -2544,27 +2724,49 @@ final class wps_ic_image_preload_set
             $maxWidth = strpos($media, 'max-width') !== false;
             $minWidth = strpos($media, 'min-width') !== false;
             $device = ($maxWidth && !$minWidth) ? 'mobile' : (($minWidth && !$maxWidth) ? 'desktop' : 'both');
+            if ($pluginTag && (($device !== 'both' && $device !== $renderDevice)
+                || (isset($this->vetoed[$key]) && $this->vetoed[$key] === 'slider_img'))) {
+                $tag = self::checkedTag($tag, $device);
+                if ($tag === '') {
+                    $pageCounts['dropped']++;
+                    $this->dropped('missing-file');
+                    $replacements[] = [$link[1], strlen($link[0]), ''];
+                    continue;
+                }
+            }
+            if (isset($this->vetoed[$key]) && $this->vetoed[$key] === 'slider_img') {
+                $pageCandidates[] = ['key' => $key, 'device' => $device];
+                if ($tag !== $link[0]) {
+                    $pageCounts['rewritten']++;
+                    $replacements[] = [$link[1], strlen($link[0]), $tag];
+                }
+                continue;
+            }
             if ($device !== 'both' && $device !== $renderDevice) {
                 if ($combined && $this->vetoOnScope($key, $device) === '') {
                     $pageCounts['dropped']++;
                     $this->dropped($this->vetoOnWhy($key, $device));
-                    $replacements[] = [$link[1], strlen($tag), ''];
+                    $replacements[] = [$link[1], strlen($link[0]), ''];
                     continue;
                 }
                 $pageCandidates[] = ['key' => $key, 'device' => $device];
+                if ($tag !== $link[0]) {
+                    $pageCounts['rewritten']++;
+                    $replacements[] = [$link[1], strlen($link[0]), $tag];
+                }
                 continue;
             }
             if ($this->vetoes($key)) {
                 $pageCounts['dropped']++;
                 $this->dropped($this->vetoed[$key]);
-                $replacements[] = [$link[1], strlen($tag), ''];
+                $replacements[] = [$link[1], strlen($link[0]), ''];
                 continue;
             }
             $scoped = $this->vetoOnScope($key, $device);
             if ($scoped === '') {
                 $pageCounts['dropped']++;
                 $this->dropped($this->vetoOnWhy($key, $device === 'both' ? 'mobile' : $device));
-                $replacements[] = [$link[1], strlen($tag), ''];
+                $replacements[] = [$link[1], strlen($link[0]), ''];
                 continue;
             }
             $new = $tag;
@@ -2574,7 +2776,7 @@ final class wps_ic_image_preload_set
                 if (!$medialess && !preg_match('/^(?:(?:all|screen)\s+and\s+)?(\([^(),]*\))$/', trim($media), $feature)) {
                     $pageCounts['dropped']++;
                     $this->dropped($this->vetoOnWhy($key, $scoped === 'mobile' ? 'desktop' : 'mobile'));
-                    $replacements[] = [$link[1], strlen($tag), ''];
+                    $replacements[] = [$link[1], strlen($link[0]), ''];
                     continue;
                 }
                 if ($media === '') {
@@ -2592,7 +2794,7 @@ final class wps_ic_image_preload_set
                 if ($img['lazy'] && (!function_exists('apply_filters') || apply_filters('wpc_preload_img_drop_lazy', true))) {
                     $pageCounts['dropped']++;
                     $this->dropped('lazy-img');
-                    $replacements[] = [$link[1], strlen($tag), ''];
+                    $replacements[] = [$link[1], strlen($link[0]), ''];
                     continue;
                 }
                 if (!$img['lazy']) {
@@ -2607,10 +2809,19 @@ final class wps_ic_image_preload_set
                     $new = str_replace($hrefMatch[0], 'href=' . $hrefMatch[1] . $resolved . $hrefMatch[1], $new);
                 }
             }
+            if ($new !== $tag || $pluginTag) {
+                $new = self::checkedTag($new, $device);
+                if ($new === '') {
+                    $pageCounts['dropped']++;
+                    $this->dropped('missing-file');
+                    $replacements[] = [$link[1], strlen($link[0]), ''];
+                    continue;
+                }
+            }
             $pageCandidates[] = ['key' => $key, 'device' => $device];
-            if ($new !== $tag) {
+            if ($new !== $link[0]) {
                 $pageCounts['rewritten']++;
-                $replacements[] = [$link[1], strlen($tag), $new];
+                $replacements[] = [$link[1], strlen($link[0]), $new];
             }
         }
         foreach (array_reverse($replacements) as $replacement) {
@@ -2693,6 +2904,89 @@ final class wps_ic_image_preload_set
             }
         }
         return $candidate;
+    }
+
+    /** Applies the candidate check to an adopted tag without changing untouched attribute bytes. */
+    public static function checkedTag($tag, $device)
+    {
+        if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('preload_origin_files') !== 1) {
+            return $tag;
+        }
+        $checked = ['device' => $device];
+        foreach (['href', 'imagesrcset', 'imagesizes'] as $attribute) {
+            $checked[$attribute] = preg_match('/\s' . $attribute . '\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/is', $tag, $match)
+                ? (string) ($match[1] !== '' ? $match[1] : (($match[2] ?? '') !== '' ? $match[2] : ($match[3] ?? ''))) : '';
+        }
+        $before = $checked;
+        if (self::missingFile($checked)) {
+            return '';
+        }
+        foreach (['imagesrcset', 'imagesizes'] as $attribute) {
+            if ($checked[$attribute] !== $before[$attribute]) {
+                $tag = (string) preg_replace_callback('/\s+' . $attribute . '\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)/i', function ($match) use ($attribute, $checked) {
+                    $quote = in_array(substr($match[1], 0, 1), ['"', "'"], true) ? $match[1][0] : '';
+                    return $checked[$attribute] === '' ? '' : ' ' . $attribute . '=' . $quote . $checked[$attribute] . $quote;
+                }, $tag);
+            }
+        }
+        return $tag;
+    }
+
+    /** Prunes proven missing responsive files before this owner writes its tags and header state. */
+    private static function missingFile(array &$candidate)
+    {
+        if (($candidate['slot'] ?? '') === self::SLOT_CUSTOM || !class_exists('wps_rewriteLogic')) {
+            return false;
+        }
+        $device = $candidate['device'] ?? 'both';
+        if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('preload_origin_files') !== 1) {
+            return in_array((string) ($candidate['id'] ?? ''), ['wpc-lcp-hero-preload', 'wpc-lcp-bg-preload', 'wpc-lcp-img-preload'], true)
+                && wps_rewriteLogic::wpc_image_preload_missing((string) ($candidate['href'] ?? ''), $device);
+        }
+        if (wps_rewriteLogic::wpc_image_preload_missing((string) ($candidate['href'] ?? ''), $device)) {
+            return true;
+        }
+        if (!empty($candidate['arms'])) {
+            $kept = [];
+            foreach ($candidate['arms'] as $arm) {
+                $arm['device'] = $device;
+                if (!self::missingFile($arm)) {
+                    unset($arm['device']);
+                    $kept[] = $arm;
+                }
+            }
+            if ($kept !== $candidate['arms']) {
+                $candidate['arms'] = $kept;
+                if ($kept === []) {
+                    $candidate['imagesrcset'] = '';
+                    $candidate['imagesizes'] = '';
+                    return empty($candidate['href']);
+                }
+                foreach (['href', 'imagesrcset', 'imagesizes', 'type'] as $attribute) {
+                    $candidate[$attribute] = (string) ($kept[0][$attribute] ?? '');
+                }
+            }
+            return false;
+        }
+        $srcset = (string) ($candidate['imagesrcset'] ?? '');
+        $kept = [];
+        $dropped = 0;
+        foreach (wpc_srcset_parse($srcset) as $row) {
+            if (wps_rewriteLogic::wpc_image_preload_missing($row[0], $device)) {
+                $dropped++;
+            } else {
+                $kept[] = $row[2];
+            }
+        }
+        if ($dropped > 0) {
+            $candidate['imagesrcset'] = implode(', ', $kept);
+            if ($kept === []) {
+                $candidate['imagesizes'] = '';
+            }
+            wpc_render_belt_note('lcp-preload-skip-missing-file', ['srcset_dropped' => $dropped]);
+            return $kept === [] && empty($candidate['href']) && empty($candidate['arms']);
+        }
+        return false;
     }
 
     private function dropped($why)
@@ -2916,12 +3210,12 @@ final class wps_ic_image_preload_set
         $key = $candidate['key'];
         if ($candidate['kind'] === self::KIND_IMAGE && preg_match_all('#<picture\b[^>]*>(.*?)</picture>#is', $live, $pictures)) {
             foreach ($pictures[1] as $picture) {
-                if (!preg_match('#<img\b[^>]*>#i', $picture, $image)) {
+                if (!preg_match('#' . wps_rewriteLogic::IMG_TAG . '#i', $picture, $image)) {
                     continue;
                 }
                 $attrs = self::hintAttributes($image[0]);
                 $eager = strtolower($attrs['loading'] ?? '') !== 'lazy' && !empty($attrs['src']) && stripos($attrs['src'], 'data:') !== 0;
-                if (preg_match_all('#<source\b[^>]*>#i', $picture, $sources)) {
+                if (preg_match_all('#' . wps_rewriteLogic::openTag('source') . '#i', $picture, $sources)) {
                     foreach ($sources[0] as $source) {
                         $sourceAttrs = self::hintAttributes($source);
                         $media = $candidate['device'] === 'both' ? '' : ($candidate['device'] === 'mobile' ? self::MEDIA_MOBILE : self::MEDIA_DESKTOP);
@@ -2948,7 +3242,7 @@ final class wps_ic_image_preload_set
                 }
             }
         }
-        if (preg_match_all('#<(?:img|link)\b[^>]*>#i', $live, $tags)) {
+        if (preg_match_all('#' . wps_rewriteLogic::openTag('img|link') . '#i', $live, $tags)) {
             foreach ($tags[0] as $tag) {
                 $attrs = self::hintAttributes($tag);
                 $isLink = stripos($tag, '<link') === 0;
@@ -3077,11 +3371,12 @@ final class wps_ic_image_preload_set
      * The address the plugin's own phone pin puts on the box of the picture $key: of the `<style id="wpc-lcp-bg-authority…">` and
      * `<style id="wpc-lcp-bg-rung">` blocks whose rule is wrapped in `@media` MEDIA_MOBILE and names that picture in exactly one distinct
      * url(), the last one in the document. The pins are `!important`, so a phone paints that file whatever the critical CSS names.
-     * '' when no phone pin names the picture.
+     * '' when no phone pin names the picture. $picture, when given, is a wps_ic_atf_observation::heroLqipFile() picture identity: a pin whose address has that identity names the picture too.
      */
-    public static function phonePin($html, $key)
+    public static function phonePin($html, $key, $picture = '')
     {
         $key = strtolower((string) $key);
+        $picture = (string) $picture;
         if (!is_string($html) || $key === ''
             || !preg_match_all('#<style\b[^>]*\bid\s*=\s*(["\'])wpc-lcp-bg-(?:authority|rung)[\w-]*\1[^>]*>\s*@media\s*' . preg_quote(self::MEDIA_MOBILE, '#') . '\s*\{(.*?)</style>#is', $html, $blocks, PREG_SET_ORDER)) {
             return '';
@@ -3100,7 +3395,7 @@ final class wps_ic_image_preload_set
                         $urls = [$urls[0]];
                     }
                 }
-                if (count($urls) === 1 && self::imageKey($urls[0]) === $key) {
+                if (count($urls) === 1 && (self::imageKey($urls[0]) === $key || ($picture !== '' && wps_ic_atf_observation::heroLqipFile(html_entity_decode($urls[0], ENT_QUOTES), true) === $picture))) {
                     $pin = html_entity_decode($urls[0], ENT_QUOTES);
                 }
             }
@@ -3116,7 +3411,7 @@ final class wps_ic_image_preload_set
     private static function documentImages($html)
     {
         $images = [];
-        if (stripos($html, '<img') === false || !preg_match_all('#<img\b[^>]*>#i', $html, $tags, PREG_OFFSET_CAPTURE)) {
+        if (stripos($html, '<img') === false || !preg_match_all('#' . wps_rewriteLogic::IMG_TAG . '#i', $html, $tags, PREG_OFFSET_CAPTURE)) {
             return $images;
         }
         $marks = [];
@@ -3165,7 +3460,7 @@ final class wps_ic_image_preload_set
 
     private static function pictureArms($head, array $img)
     {
-        if (stripos($head, '<source') === false || !preg_match_all('#<source\b[^>]*>#i', $head, $sources)) {
+        if (stripos($head, '<source') === false || !preg_match_all('#' . wps_rewriteLogic::openTag('source') . '#i', $head, $sources)) {
             return null;
         }
         $rest = [self::mediaBox('')];
@@ -3617,7 +3912,7 @@ final class wps_ic_image_preload_set
      * The rules of a stylesheet's text that carry declarations, [['top' => bool, 'sel' => selector, 'body' => declarations]]: a rule inside
      * any at-rule block (@media, @supports, @container, @layer, @keyframes) is not top-level; top-level rules keep $top.
      */
-    private static function cssRules($css, $top = true)
+    public static function cssRules($css, $top = true)
     {
         $css = (string) preg_replace('~/\*.*?\*/~s', '', (string) $css);
         $rules = [];
@@ -3923,6 +4218,14 @@ final class wps_ic_render_context
     public $pictureStash = [];
     /** @var array  Markup parked by Negotiated Delivery, keyed by placeholder. */
     public $negotiatedStash = [];
+    /** @var array Original slider-owned img tags, keyed by occurrence token, restored by the slider_imgs window. */
+    public $sliderImgStash = [];
+
+    /** Read the current document with parked image tags visible at their original positions. */
+    public function imageReadDocument($html)
+    {
+        return $this->lazyVerdict instanceof wps_ic_lazy_verdict ? $this->lazyVerdict->imageReadDocument($html) : $html;
+    }
     /** @var array  The <link> and <script> start tags that carry integrity= which stage_integrity_stash parked, keyed by token. The 'integrity_pins' window's closer gives them back and clears it, at stage_integrity_restore on a full run or from the runner's finally on a stop, a bail or a throw. */
     public $integrityStash = [];
     /** @var array  The <use> start tags stage_use_tags_stash parked, keyed by token. The 'use_tags'
@@ -3972,6 +4275,12 @@ final class wps_ic_render_context
     public $criticalInstance = null;
     /** @var string  The crit state code of this render ('' until the critical setup stage ran), printed in the freshness marker as cs:<code>. */
     public $critState = '';
+    /** @var string  What the background first-paint placeholder did this render: '' (its switch is off), 'ok' or 'skip:<reason>'; printed in the freshness marker as lq:bg-*. */
+    public $lqipBg = '';
+    /** @var string  What the image first-paint placeholder did this render: '' (its switch is off), 'ok' or 'skip:<reason>'; printed in the freshness marker as lq:img-*. */
+    public $lqipImg = '';
+    /** @var string  The first 8 characters of the landed crit build id of the crit folder this render inlined ('' when none); printed in the freshness marker as cb:<id>. */
+    public $critBuild = '';
     /** @var object|null  The combine instance, shared so stages do not rebuild it. */
     public $combineInstance = null;
     /** @var bool  Delay JS is active for this render. The yield pass works it out; with one
@@ -3980,6 +4289,10 @@ final class wps_ic_render_context
     public $delayModeActive = false;
     /** @var bool  The v3 delay engine already ran its process_html pass. */
     public $delayV3Ran = false;
+    /** @var bool Collect diagnostics only for a requested stage trace. */
+    public $traceEnabled = false;
+    /** @var string Bounded keep reasons from this render's delay engine. */
+    public $delayKeepReasons = '';
     /** @var bool  This render is the crit service's push render, strict test: the
      *             criticalCombine header or ?criticalCombine=true. Seeded by stage_prelude.
      *             Read by stage_critical_combine_request (answers with the template key) and, on
@@ -4029,6 +4342,9 @@ final class wps_ic_render_context
      *                   own file is not requested before the swap). */
     public $heroLqip = null;
 
+    /** @var array Stage-specific counts printed in the stage trace when recorded. */
+    public $stageDetails = [];
+
     /** @var array  Open windows as a LIFO stack of [name, closer]; one name may be open twice. */
     private $windows = [];
 
@@ -4039,6 +4355,37 @@ final class wps_ic_render_context
         $this->fontFaces = new wps_ic_font_face_set();
         $this->imagePreloads = new wps_ic_image_preload_set();
         $this->imageSizing = new wps_ic_image_sizing();
+    }
+
+    /** Records what a first-paint placeholder did this render: kind 'bg' or 'img', reason '' when it was served, else the refusal slug. */
+    public function lqipNote($kind, $reason)
+    {
+        $value = $reason === '' ? 'ok' : 'skip:' . self::lqipSlug($reason);
+        if ($kind === 'bg') {
+            $this->lqipBg = $value;
+        } elseif ($kind === 'img') {
+            $this->lqipImg = $value;
+        }
+    }
+
+    /** A refusal reason cut down to lowercase letters, digits and hyphens, 32 characters at most; 'unknown' when nothing is left. */
+    public static function lqipSlug($reason)
+    {
+        $slug = trim((string) preg_replace('/-{2,}/', '-', (string) preg_replace('/[^a-z0-9-]+/', '-', strtolower((string) $reason))), '-');
+        $slug = substr($slug, 0, 32);
+
+        return $slug === '' ? 'unknown' : $slug;
+    }
+
+    /** The marker text for a recorded placeholder value: 'ok', 'skip:<slug>', or '' when nothing was recorded. */
+    public static function lqipToken($value)
+    {
+        $value = (string) $value;
+        if ($value === 'ok') {
+            return 'ok';
+        }
+
+        return strpos($value, 'skip:') === 0 ? 'skip:' . self::lqipSlug(substr($value, 5)) : '';
     }
 
     /** Register a closer that must run if the pipeline stops before the matching closeWindow. */
@@ -4133,7 +4480,11 @@ final class wps_ic_render_pipeline
      */
     public function run($html, $lane)
     {
+        $GLOBALS['wpc_copy_inputs'] = function_exists('wpc_copy_render_inputs') ? wpc_copy_render_inputs() : null;
+        $GLOBALS['wpc_copy_lqip'] = 'none:stage-not-run';
+        $GLOBALS['wpc_copy_jq'] = 'none:not-run';
         $ctx = new wps_ic_render_context($lane, $html);
+        $ctx->traceEnabled = !empty($this->get['wpc_stages']);
         $this->log = [];
         $this->returnedPristine = false;
         $prefix = ($ctx->lane === self::LANE_CDN ? 'cdn:' : 'local:'); // lane prefix: once per run, not per stage
@@ -4168,6 +4519,9 @@ final class wps_ic_render_pipeline
                     // assign it anyway and let the envelope's never-blank guard deal with it,
                     // and leave a receipt naming the type.
                     $receipt = is_string($out) ? '' : 'non-string:' . gettype($out);
+                    if (isset($ctx->stageDetails[$s->name])) {
+                        $receipt = trim($receipt . ' ' . (string) $ctx->stageDetails[$s->name]);
+                    }
                     $html = $out;
                     $this->log[] = ['name' => $s->name, 'delta' => strlen((string) $html) - $before, 'ms' => round((microtime(true) - $t) * 1000, 2), 'skip' => $receipt];
                 }
@@ -4180,11 +4534,11 @@ final class wps_ic_render_pipeline
         if ($this->prof) { wpc_prof_cp($prefix . 'end'); }
         wpc_render_belt_flush(!$ctx->returnPristine);
         if ($ctx->returnPristine) { $this->returnedPristine = true; return $ctx->pristine; }
-        if (!empty($this->get['wpc_stages'])) { $html = $this->appendTrace($html); }
+        if (!empty($this->get['wpc_stages'])) { $html = $this->appendTrace($html, $ctx); }
         return $html;
     }
 
-    private function appendTrace($html)
+    private function appendTrace($html, $ctx)
     {
         $lines = [];
         foreach ($this->log as $r) {
@@ -4192,6 +4546,9 @@ final class wps_ic_render_pipeline
             // so a stray byte cannot break the comment or the log's alignment.
             $name = preg_replace('/[^\x20-\x7E]/', '?', (string) $r['name']);
             $skip = preg_replace('/[^\x20-\x7E]/', '?', (string) $r['skip']);
+            if ($r['name'] === 'delay_scripts' && $ctx->delayKeepReasons !== '') {
+                $skip .= ' ' . $ctx->delayKeepReasons;
+            }
             $lines[] = sprintf('%-32s %+7d %7.2fms %s', $name, $r['delta'], $r['ms'], $skip);
         }
         // Space out every dash that is followed by another dash. A single str_replace('--', '- -')

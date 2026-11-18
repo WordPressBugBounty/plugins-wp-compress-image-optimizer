@@ -1604,11 +1604,13 @@ label[for="wpc-cf-token"] {
 }
 
 // Smart Optimization Table
+// No overflow clip: the per-row icon menus open below their row, and a clip here cut off the
+// last row's Force On / Force Off / Global menu (ticket 23573). The first and last rows carry
+// the frame's corner radius (less its 1px border) so their hover background stays inside it.
 #optimizationTable {
   border-radius: @radius-card !important;
   background: @color-white !important;
   border: 1px solid @color-border !important;
-  overflow: hidden !important;
 
   .wpc-dropdown-row {
     transition: background-color 0.2s ease !important;
@@ -1617,7 +1619,15 @@ label[for="wpc-cf-token"] {
     border-radius: 0 !important;
     background: @color-white !important;
     &:hover { background-color: @color-bg-frost !important; }
-    &:last-child { border-bottom: none !important; }
+    &:first-child {
+      border-top-left-radius: (@radius-card - 1px) !important;
+      border-top-right-radius: (@radius-card - 1px) !important;
+    }
+    &:last-child {
+      border-bottom: none !important;
+      border-bottom-left-radius: (@radius-card - 1px) !important;
+      border-bottom-right-radius: (@radius-card - 1px) !important;
+    }
   }
 }
 

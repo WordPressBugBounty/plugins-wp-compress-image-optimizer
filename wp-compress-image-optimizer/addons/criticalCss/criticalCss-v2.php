@@ -781,14 +781,15 @@ $return['mobile_path'] = $mobileFilePath;
 
 
     /**
-     * The corpus every dispatch carries, so the service never fetches the origin: the page's saved
+     * The saved corpus a dispatch carries: the page's saved
      * copy as html (wpc_saved_page_read), the handset copy as html_mobile when it differs, and css,
      * the sheets that page links read from disk, complete or absent, and saved_at, the epoch of the
      * oldest copy sent, each copy's epoch the one read with it. A copy that is stale
      * (wpc_saved_page_stale: the post it renders was edited after it was written, or it links a
      * generated sheet that is gone) is not sent, and the stale copies are dropped in one call to
-     * wpc_saved_page_drop. The body carries no html when the page has no saved copy or its desktop
-     * copy was dropped, and the dispatch door then holds it ('no-page'). Receipt: push-corpus.
+     * wpc_saved_page_drop. With phone_only_corpus on, a current handset copy without a desktop
+     * copy admits a URL-only request, carrying no corpus. Otherwise the dispatch door holds a
+     * body without desktop html ('no-page'). Receipt: push-corpus.
      */
     private function wpc_push_corpus(array $args, $urlKey)
     {
@@ -835,6 +836,23 @@ $return['mobile_path'] = $mobileFilePath;
                 wpc_saved_page_drop($urlKey, $drops, count($drops) === 2 ? null : isset($drops['mobile']));
             }
         }
+        if ($html === '' && $mobile !== '' && strlen($mobile) <= $cap
+            && function_exists('wpc_policy_cohort') && wpc_policy_cohort('phone_only_corpus') === 1) {
+            unset($args['html'], $args['html_mobile'], $args['css'], $args['corpus_id']);
+            $args['url_only'] = 1;
+            if (!isset($args['visitor'])) {
+                $args['visitor'] = function_exists('wpc_visitor_kind') ? wpc_visitor_kind($urlKey) : 'bot';
+            }
+            if (!isset($args['views_24h'])) {
+                $args['views_24h'] = function_exists('wpc_views_24h') ? wpc_views_24h($urlKey) : 0;
+            }
+            if (function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('push-corpus', $urlKey, '', ['src' => '', 'html_b' => 0, 'miss' => 'no-page',
+                    'sent' => 'url-only', 'html_m_b' => strlen($mobile)]
+                    + array_intersect_key($receipt, ['gone_first' => 1, 'gone_kept' => 1, 'dropped' => 1]));
+            }
+            return $args;
+        }
         if ($html === '' || strlen($html) > $cap) {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('push-corpus', $urlKey, '', ['src' => '', 'html_b' => 0, 'miss' => $html === '' ? $miss : 'cap']
@@ -864,7 +882,7 @@ $return['mobile_path'] = $mobileFilePath;
             $sheets = [];
             try {
                 $corpus = new wps_ic_crit_corpus();
-                $css = (string) $corpus->corpus_from_html($html, min(4.0, $this->wpc_push_timeout()));
+                $css = (string) $corpus->corpus_from_html($html, min(4.0, $this->wpc_push_timeout()), (string) ($args['url'] ?? ''));
                 $sheets = (array) $corpus->corpus_sheets;
             } catch (\Throwable $e) {
                 $css = '';
@@ -893,6 +911,13 @@ $return['mobile_path'] = $mobileFilePath;
                 $args['corpus_id_mobile'] = $mobileId;
             }
         }
+        if (!isset($args['html_mobile'])) {
+            if ($mobile === '') {
+                $args['html_device'] = 'desktop';
+            } elseif ($mobile === $html) {
+                $args['html_device'] = 'both_identical';
+            }
+        }
         if ($savedAt > 0) {
             $args['saved_at'] = $savedAt;
         }
@@ -902,6 +927,7 @@ $return['mobile_path'] = $mobileFilePath;
         if (count($lanes) > 1 && $used + strlen((string) json_encode($lanes)) <= $cap) { $args['css_lanes'] = $lanes; }
         if (function_exists('wpc_cache_first_log')) {
             $receipt['html_m_b'] = isset($args['html_mobile']) ? strlen($args['html_mobile']) : 0;
+            $receipt['html_device'] = isset($args['html_device']) ? $args['html_device'] : '';
             $receipt['css_b'] = isset($args['css']) ? strlen((string) $args['css']) : 0;
             $receipt['saved_at'] = $savedAt;
             wpc_cache_first_log('push-corpus', $urlKey, '', $receipt);
@@ -1722,6 +1748,21 @@ $return['mobile_path'] = $mobileFilePath;
             } catch (\Throwable $e) {
             }
         }
+        if ($landedDesktop && function_exists('wpc_pl_sched') && function_exists('wp_next_scheduled')) {
+            $lcpNoneAt = (int) @filemtime($cd . 'lcp_none.txt');
+            $lcpOwed = !@is_readable($cd . 'lcp.json')
+                && !($lcpNoneAt > 0 && (time() - $lcpNoneAt) < (int) apply_filters('wpc_lcp_none_ttl', 3600));
+            if ($lcpOwed || !@is_readable($cd . 'delay.json')) {
+                $repullPending = false;
+                $repullMax = (int) apply_filters('wpc_repull_max_attempts', 8);
+                for ($repullAttempt = 1; $repullAttempt <= $repullMax && !$repullPending; $repullAttempt++) {
+                    $repullPending = (bool) wp_next_scheduled('wpc_lcp_repull', [(string) $urlKey, $repullAttempt]);
+                }
+                if (!$repullPending) {
+                    wpc_pl_sched(time() + 60, 'wpc_lcp_repull', [(string) $urlKey, 1]);
+                }
+            }
+        }
         return $landedDesktop;
     }
 
@@ -2218,7 +2259,7 @@ $return['mobile_path'] = $mobileFilePath;
                             wpc_crit_meta_write($critical_path . 'delay.json', $wpc_dbody);
 
 
-                            delete_option('wpc_delay_v3_manifest_off');
+                            function_exists('wpc_delay_manifest_off_clear') && wpc_delay_manifest_off_clear();
                             delete_option('wpc_delay_v3_promoted');
                             if (function_exists('wpc_delay_aggr_rearm')) {
                                 wpc_delay_aggr_rearm();

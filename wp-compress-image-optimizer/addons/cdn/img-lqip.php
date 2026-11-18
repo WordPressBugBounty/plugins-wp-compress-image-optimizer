@@ -72,14 +72,27 @@ final class wps_ic_img_lqip
             return 'off';
         }
         if (!empty($ctx->isAmp)) {
+            self::record($ctx, 'amp');
             return 'amp';
         }
         if (!class_exists('wps_rewriteLogic') || empty(wps_rewriteLogic::$isMobile)) {
+            self::record($ctx, 'desktop');
             return 'desktop';
         }
         $csp = self::cspRefusal('', $headers);
+        if ($csp !== '') {
+            self::record($ctx, $csp);
+        }
 
         return $csp === '' ? true : $csp;
+    }
+
+    /** Writes this stage's outcome to the render context for the freshness marker: '' for served, else the refusal slug. */
+    private static function record($ctx, $reason)
+    {
+        if (is_object($ctx) && method_exists($ctx, 'lqipNote')) {
+            $ctx->lqipNote('img', $reason);
+        }
     }
 
     /**
@@ -174,6 +187,8 @@ final class wps_ic_img_lqip
     public static function preloadTag($tag, $source = null)
     {
         $attr = static function ($from, $name) {
+            $held = [];
+            $from = wps_rewriteLogic::maskValues($from, $held);
             if (!preg_match('/\s' . $name . '(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+)))?(?=[\s\/>])/i', $from, $m)) {
                 return null;
             }
@@ -255,9 +270,11 @@ final class wps_ic_img_lqip
     public static function stage($html, $ctx)
     {
         if (!is_string($html) || $html === '' || !class_exists('wps_ic_atf_observation')) {
+            self::record($ctx, 'input');
             return $html;
         }
-        $note = static function (array $fields) {
+        $note = static function (array $fields) use ($ctx) {
+            self::record($ctx, $fields['state'] === 'applied' ? '' : (string) ($fields['why'] ?? 'unknown'));
             if (function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('img-lqip', $fields, $fields['state'] === 'skipped');
             }
@@ -270,6 +287,7 @@ final class wps_ic_img_lqip
         $record = wps_ic_atf_observation::imgLqip('mobile');
         // No record to read (the cohort is off, or not a phone read): nothing to say.
         if ($record === []) {
+            self::record($ctx, 'no-answer');
             return $html;
         }
         if ($record['state'] !== 'ok') {
@@ -298,7 +316,9 @@ final class wps_ic_img_lqip
                 return $html;
             }
         }
-        $found = self::find($html, $record);
+        $document = $ctx->imageReadDocument($html);
+        $found = self::find($document, $record);
+        if ($found['why'] === '' && $document !== $html) { $found = self::find($html, $record); }
         if ($found['why'] !== '') {
             $note(['state' => 'unapplied', 'why' => $found['why']]);
             return $html;
@@ -361,7 +381,7 @@ final class wps_ic_img_lqip
                 }
             }
         }
-        if (!preg_match_all('/<img\b[^>]*>/i', $html, $tags, PREG_OFFSET_CAPTURE)) {
+        if (!preg_match_all('/' . wps_rewriteLogic::IMG_TAG . '/i', $html, $tags, PREG_OFFSET_CAPTURE)) {
             return ['why' => 'not-found'];
         }
         $hits = [];
@@ -388,8 +408,10 @@ final class wps_ic_img_lqip
         }
         $hit = $hits[0];
         $tag = $hit['tag'];
-        $attr = static function ($name) use ($tag) {
-            return preg_match('/\s' . $name . '\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $tag, $m) ? html_entity_decode($m[count($m) - 1], ENT_QUOTES) : null;
+        $held = [];
+        $maskedTag = wps_rewriteLogic::maskValues($tag, $held);
+        $attr = static function ($name) use ($maskedTag) {
+            return preg_match('/\s' . $name . '\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $maskedTag, $m) ? html_entity_decode($m[count($m) - 1], ENT_QUOTES) : null;
         };
         $src = $attr('src');
         // The tag's own src must be the record's picture.
@@ -465,19 +487,23 @@ final class wps_ic_img_lqip
      */
     public static function edit($tag, $sig)
     {
-        $bare = preg_replace('/\sfetchpriority\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $tag);
-        $bare = is_string($bare) ? $bare : $tag;
-        $eager = preg_replace('/\sloading\s*=\s*(["\']?)lazy\1(?=[\s\/>])/i', ' loading="eager"', $bare);
-        $eager = is_string($eager) ? $eager : $bare;
-        $out = preg_replace('/^<img\b/i', '<img ' . self::MARK . '="' . $sig . '" fetchpriority="low"', $eager, 1);
+        return wps_rewriteLogic::editMasked($tag, static function ($tag) use ($sig) {
+            $bare = preg_replace('/\sfetchpriority\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $tag);
+            $bare = is_string($bare) ? $bare : $tag;
+            $eager = preg_replace('/\sloading\s*=\s*(["\']?)lazy\1(?=[\s\/>])/i', ' loading="eager"', $bare);
+            $eager = is_string($eager) ? $eager : $bare;
+            $out = preg_replace('/^<img\b/i', '<img ' . self::MARK . '="' . $sig . '" fetchpriority="low"', $eager, 1);
 
-        return is_string($out) ? $out : $tag;
+            return is_string($out) ? $out : $tag;
+        });
     }
 
     /** Every address a tag names: src, srcset and their data- lazy twins, srcset split into candidates. */
     private static function names($tag)
     {
         $names = [];
+        $held = [];
+        $tag = wps_rewriteLogic::maskValues($tag, $held);
         if (preg_match_all('/\s(src|data-src|data-lazy-src|srcset|data-srcset|data-lazy-srcset)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $tag, $found, PREG_SET_ORDER)) {
             foreach ($found as $m) {
                 $value = html_entity_decode($m[count($m) - 1], ENT_QUOTES);
@@ -495,11 +521,13 @@ final class wps_ic_img_lqip
     private static function sources($block)
     {
         $out = [];
-        if (preg_match_all('/<source\b[^>]*>/i', $block, $found)) {
+        if (preg_match_all('/' . wps_rewriteLogic::openTag('source') . '/i', $block, $found)) {
             foreach ($found[0] as $source) {
-                $media = preg_match('/\smedia\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $source, $m) ? strtolower(trim(html_entity_decode($m[count($m) - 1], ENT_QUOTES))) : '';
-                $type = preg_match('/\stype\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $source, $t) ? strtolower(trim(html_entity_decode($t[count($t) - 1], ENT_QUOTES))) : '';
-                $out[] = ['tag' => $source, 'media' => $media !== '' && $media !== 'all', 'type' => $type, 'names' => self::names(' ' . substr($source, 7))];
+                $held = [];
+                $read = wps_rewriteLogic::maskValues($source, $held);
+                $media = preg_match('/\smedia\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $read, $m) ? strtolower(trim(html_entity_decode($m[count($m) - 1], ENT_QUOTES))) : '';
+                $type = preg_match('/\stype\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $read, $t) ? strtolower(trim(html_entity_decode($t[count($t) - 1], ENT_QUOTES))) : '';
+                $out[] = ['tag' => $source, 'media' => $media !== '' && $media !== 'all', 'type' => $type, 'names' => self::names(' ' . substr($read, 7))];
             }
         }
         return $out;

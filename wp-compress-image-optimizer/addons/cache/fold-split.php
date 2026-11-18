@@ -308,6 +308,11 @@ WPCFS;
             if ($offset === false || strpos($buffer, $anchor, $offset + 1) !== false) {
                 return $buffer;                         // absent or NON-UNIQUE => serve whole (spec R3)
             }
+            $bodyEnd = strrpos($buffer, '</body>');
+            if ($bodyEnd !== false && $offset < $bodyEnd && function_exists('wpc_css_contains_opt_out')
+                && wpc_css_contains_opt_out(substr($buffer, $offset, $bodyEnd - $offset), wpc_css_opt_out_parents($buffer))) {
+                return $buffer;
+            }
             $r = wpc_fs_build_template_document($buffer, [
                 'ok'           => true,
                 'mode'         => 'template',

@@ -7,12 +7,12 @@ if (!defined('ABSPATH')) {
 if (!function_exists('wpc_dv_triggers')) {
     function wpc_dv_triggers()
     {
-        return ['connect', 'cname', 'version', 'manual', 'retry'];
+        return ['connect', 'cname', 'version', 'retry'];
     }
 
     function wpc_dv_gap_seconds($trigger)
     {
-        return $trigger === 'manual' ? 60 : 600;
+        return 600;
     }
 
     function wpc_dv_site_connected()
@@ -66,7 +66,7 @@ if (!function_exists('wpc_dv_triggers')) {
             }
             $body = (string) preg_replace('#<picture\b[^>]*>.*?</picture>#is', ' ', $body);
         }
-        if (preg_match_all('#<img\b[^>]*>#i', $body, $images)) {
+        if (preg_match_all('#' . wps_rewriteLogic::IMG_TAG . '#i', $body, $images)) {
             foreach ($images[0] as $image) {
                 $blocks[] = $image;
             }
@@ -78,7 +78,7 @@ if (!function_exists('wpc_dv_triggers')) {
     {
         $uploads = isset($x['uploads']) && $x['uploads'] !== '' ? (string) $x['uploads'] : '/wp-content/uploads/';
         $zone = isset($x['cdn_host']) ? strtolower((string) $x['cdn_host']) : '';
-        $img = preg_match('#<img\b[^>]*>#i', $block, $tag) ? $tag[0] : $block;
+        $img = preg_match('#' . wps_rewriteLogic::IMG_TAG . '#i', $block, $tag) ? $tag[0] : $block;
         $attrs = wpc_dv_attr($img, ['src', 'data-src', 'data-lazy-src', 'data-wpc-qw-src', 'data-wpc-fb', 'srcset', 'data-srcset', 'data-wpc-qw-srcset']);
         $origin = '';
         foreach (['data-wpc-fb', 'src', 'data-src', 'data-lazy-src', 'data-wpc-qw-src', 'srcset', 'data-srcset', 'data-wpc-qw-srcset'] as $name) {
@@ -141,8 +141,7 @@ if (!function_exists('wpc_dv_triggers')) {
             $result['gaps'][] = ['id' => 'pipeline', 'text' => $x['safe_mode'] !== ''
                 ? 'Optimization is paused (safe mode), so the home page is served exactly as WordPress built it.'
                 : 'The home page was served without optimization: the processing marker is missing from its source.'];
-            // TODO: Silenced by Hrvoje
-            #return $result;
+            return $result;
         }
         $result['facts']['marker'] = 1;
 
@@ -249,26 +248,6 @@ if (!function_exists('wpc_dv_triggers')) {
         return stripos((string) $body, '</html>') !== false ? ['ok', ''] : ['inconclusive', 'incomplete'];
     }
 
-    function wpc_dv_reason_text($reason)
-    {
-        $map = [
-            'challenge'    => 'A security check answered instead of the home page.',
-            'no-response'  => 'The home page did not answer from this server.',
-            'no-target'    => 'The home page address could not be reached from this server.',
-            'incomplete'   => 'The home page answer was cut short.',
-            'encoded'      => 'The home page answer could not be read.',
-            'site-answer'  => 'The home page did not load normally.',
-            'settling'     => 'The site was connected moments ago and its first images are still being prepared.',
-        ];
-        if (isset($map[$reason])) {
-            return $map[$reason];
-        }
-        if (strpos((string) $reason, 'redirect-') === 0) {
-            return 'The home page redirected, so its markup could not be read.';
-        }
-        return 'The home page answered with an unexpected status, so its markup could not be read.';
-    }
-
     function wpc_dv_expectations()
     {
         $s = defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : [];
@@ -337,7 +316,7 @@ if (!function_exists('wpc_dv_triggers')) {
         return false;
     }
 
-    function wpc_dv_fetch()
+    function wpc_dv_fetch($publicOnly = false)
     {
         $none = ['code' => 0, 'head' => '', 'body' => '', 'complete' => 0, 'rung' => '', 'tries' => ''];
         if (!function_exists('home_url') || !function_exists('wpc_loopback_send') || !function_exists('wpc_loopback_target')) {
@@ -357,7 +336,7 @@ if (!function_exists('wpc_dv_triggers')) {
         if (function_exists('wpc_warm_header_for')) {
             $headers['X-WPC-Diag'] = wpc_warm_header_for($url, 'diag');
         }
-        $sent = wpc_loopback_send($target, $headers, 4194304);
+        $sent = wpc_loopback_send($target, $headers, 4194304, true, false, (bool) $publicOnly);
         return $sent + $none;
     }
 
@@ -375,51 +354,44 @@ if (!function_exists('wpc_dv_triggers')) {
         return $result;
     }
 
-    function wpc_dv_message(array $result, $at)
+    function wpc_dv_marker_unconfirmed(array $result, $rung, array $x)
     {
-        $when = gmdate('Y-m-d H:i', (int) $at) . ' UTC';
-        if ($result['status'] === 'ok') {
-            $facts = $result['facts'];
-            $parts = [];
-            if (!empty($facts['images'])) {
-                $parts[] = $facts['images'] . ' image' . ((int) $facts['images'] === 1 ? '' : 's') . ' on the home page ' . ((int) $facts['images'] === 1 ? 'is' : 'are') . ' optimized';
-            }
-            if (in_array('Live CDN', (array) $result['depends'], true)) {
-                $parts[] = 'served from your CDN';
-            }
-            if (in_array('Critical CSS', (array) $result['depends'], true)) {
-                $parts[] = 'critical CSS is in place';
-            }
-            return 'Delivery check passed on ' . $when . ($parts ? ': ' . implode(', ', $parts) : '') . '.';
+        if ($result['status'] !== 'gap' || !isset($result['facts']['marker']) || (int) $result['facts']['marker'] !== 0) {
+            return false;
         }
-        if ($result['status'] === 'gap') {
-            $lines = [];
-            foreach ($result['gaps'] as $gap) {
-                $lines[] = $gap['text'];
-            }
-            return 'Delivery check found ' . count($lines) . ' issue' . (count($lines) === 1 ? '' : 's') . ' on the home page (' . $when . '). ' . implode(' ', $lines);
+        if (isset($x['safe_mode']) && (string) $x['safe_mode'] !== '') {
+            return false;
         }
-        return 'Delivery could not be checked on ' . $when . '. ' . wpc_dv_reason_text($result['reason'])
-            . ($result['reason'] === 'settling' ? ' It runs again shortly.' : '');
-    }
-
-    function wpc_dv_token($at)
-    {
-        return substr(hash_hmac('sha256', 'wpc_dv|' . (int) $at, function_exists('wp_salt') ? wp_salt('auth') : 'wpc'), 0, 24);
+        $host = function_exists('home_url') ? (string) parse_url(home_url('/'), PHP_URL_HOST) : '';
+        return (string) $rung !== '' && $host !== '' && strtolower((string) $rung) !== strtolower($host);
     }
 
     function wpc_dv_publish(array $stored)
     {
-        if (!function_exists('wpc_set_state_notice') || !function_exists('wpc_clear_state_notice')) {
-            return;
+        if (function_exists('wpc_clear_state_notice')) {
+            wpc_clear_state_notice('delivery_verify');
         }
-        $levels = ['ok' => 'success', 'gap' => 'warning', 'inconclusive' => 'info'];
-        $link = function_exists('admin_url')
-            ? admin_url('admin-post.php?action=wpc_dv_check&k=' . wpc_dv_token($stored['at']))
-            : '';
-        wpc_clear_state_notice('delivery_verify');
+    }
 
-        #wpc_set_state_notice('delivery_verify', $levels[$stored['status']], wpc_dv_message($stored, $stored['at']), $link, 'Check again', 'manage_options');
+    function wpc_dv_summary()
+    {
+        $stored = function_exists('get_option') ? get_option('wpc_dv_result') : false;
+        if (!is_array($stored) || empty($stored['at'])) {
+            return [];
+        }
+        $ids = [];
+        foreach ((array) (isset($stored['gaps']) ? $stored['gaps'] : []) as $gap) {
+            if (is_array($gap) && isset($gap['id'])) {
+                $ids[] = (string) $gap['id'];
+            }
+        }
+        $facts = isset($stored['facts']) && is_array($stored['facts']) ? $stored['facts'] : [];
+        return [
+            'status' => isset($stored['status']) ? (string) $stored['status'] : '', 'reason' => isset($stored['reason']) ? (string) $stored['reason'] : '',
+            'gaps' => $ids, 'at' => (int) $stored['at'], 'trigger' => isset($stored['trigger']) ? (string) $stored['trigger'] : '',
+            'ver' => isset($stored['ver']) ? (string) $stored['ver'] : '', 'public' => !empty($facts['public']) ? 1 : 0,
+            'images' => isset($facts['images']) ? (int) $facts['images'] : 0,
+        ];
     }
 
     function wpc_dv_run($trigger, $attempt = 0)
@@ -438,7 +410,17 @@ if (!function_exists('wpc_dv_triggers')) {
         $started = microtime(true);
         $x = wpc_dv_expectations();
         $x['fresh'] = in_array($trigger, ['connect', 'cname'], true) && (int) $attempt === 0;
-        $result = wpc_dv_judge(wpc_dv_fetch(), $x);
+        $answer = wpc_dv_fetch();
+        $result = wpc_dv_judge($answer, $x);
+        $rung = isset($answer['rung']) ? (string) $answer['rung'] : '';
+        $viaPublic = 0;
+        if (wpc_dv_marker_unconfirmed($result, $rung, $x)) {
+            $answer = wpc_dv_fetch(true);
+            $result = wpc_dv_judge($answer, $x);
+            $rung = isset($answer['rung']) ? (string) $answer['rung'] : '';
+            $viaPublic = 1;
+        }
+        $result['facts']['public'] = $viaPublic;
         $stored = [
             'v' => 1, 'at' => time(), 'status' => $result['status'], 'reason' => $result['reason'], 'gaps' => $result['gaps'],
             'pending' => $result['pending'], 'facts' => $result['facts'], 'depends' => $result['depends'],
@@ -452,7 +434,7 @@ if (!function_exists('wpc_dv_triggers')) {
             }
             wpc_cache_first_log('delivery-verify', '', '', [
                 'status' => $result['status'], 'reason' => $result['reason'], 'gaps' => implode(',', $ids), 'trigger' => $trigger,
-                'attempt' => (int) $attempt, 'http' => isset($result['facts']['http']) ? $result['facts']['http'] : 0,
+                'attempt' => (int) $attempt, 'http' => isset($result['facts']['http']) ? $result['facts']['http'] : 0, 'rung' => $rung, 'public' => $viaPublic,
                 'images' => isset($result['facts']['images']) ? $result['facts']['images'] : 0, 'ms' => (int) round((microtime(true) - $started) * 1000),
             ]);
         }
@@ -484,47 +466,8 @@ if (!function_exists('wpc_dv_triggers')) {
         wpc_dv_run(isset($pending['trigger']) ? (string) $pending['trigger'] : 'retry', isset($pending['attempt']) ? (int) $pending['attempt'] : 0);
     }
 
-    function wpc_dv_manual($key)
-    {
-        if (!current_user_can('manage_options')) {
-            return 'forbidden';
-        }
-        $stored = get_option('wpc_dv_result');
-        if (!is_array($stored) || empty($stored['at']) || (string) $key === '' || !hash_equals(wpc_dv_token($stored['at']), (string) $key)) {
-            return 'forbidden';
-        }
-        if (!wpc_dv_site_connected() || time() - (int) get_option('wpc_dv_run_at', 0) < wpc_dv_gap_seconds('manual')) {
-            return 'skipped';
-        }
-        if (function_exists('wpc_set_state_notice')) {
-            wpc_clear_state_notice('delivery_verify');
-            wpc_set_state_notice('delivery_verify', 'info', 'Checking how images are delivered on the home page. Reload this page in a minute.', '', '', 'manage_options');
-        }
-        add_action('shutdown', function () {
-            if (function_exists('wpc_finish_request') && empty($GLOBALS['wpc_response_released'])) {
-                wpc_finish_request();
-            }
-            @ignore_user_abort(true);
-            wpc_dv_run('manual', 0);
-        }, 97);
-        return 'started';
-    }
-
-    function wpc_dv_admin_post()
-    {
-        if (!current_user_can('manage_options')) {
-            wp_die('Forbidden', '', ['response' => 403]);
-        }
-        if (wpc_dv_manual(isset($_GET['k']) ? (string) $_GET['k'] : '') === 'forbidden') {
-            wp_die('Forbidden', '', ['response' => 403]);
-        }
-        wp_safe_redirect(wp_get_referer() ? wp_get_referer() : admin_url());
-        exit;
-    }
-
     if (function_exists('add_action')) {
         add_action('wpc_delivery_verify_run', 'wpc_dv_cron');
-        add_action('admin_post_wpc_dv_check', 'wpc_dv_admin_post');
         add_action('update_option_wpc_connected_at', function ($old, $new) {
             wpc_dv_request('connect', 30);
         }, 10, 2);

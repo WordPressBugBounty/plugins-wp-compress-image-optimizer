@@ -24,6 +24,7 @@ class wps_ic_enqueues extends wps_ic
     public static $slider_compatibility;
     public static $page_excludes;
     private static $isAmp;
+    private static $adaptive_enqueued = false;
     public $js_delay;
 
     public function __construct()
@@ -364,14 +365,52 @@ JS;
             return $tag;
         }
 
+        if (preg_match('/<script\b(?=[^>]*\ssrc=)[^>]*\sdefer[\s=>\/]/i', $tag)) {
+            return $tag;
+        }
+
         $tag = str_replace(' src=', ' defer src=', $tag);
 
         return $tag;
     }
 
 
+    /**
+     * Enqueues the optimizer runtime under the -aio handle, with the defer strategy unless wpc_optimizer_script_defer says otherwise.
+     */
+    private function enqueue_optimizer_script($file)
+    {
+        $src = WPS_IC_URI . 'assets/js/dist/' . $this->wpc_optimizer_filename($file);
+        if (apply_filters('wpc_optimizer_script_defer', true)) {
+            wp_enqueue_script($this::$slug . '-aio', $src, [], $this::$version, ['strategy' => 'defer']);
+            return;
+        }
+        wp_enqueue_script($this::$slug . '-aio', $src, [], $this::$version);
+    }
+
+    /** Select the adaptive runtime variant for this render cohort. */
+    private function wpc_optimizer_filename($file)
+    {
+        self::$adaptive_enqueued = (bool) preg_match('/^(optimizer\.adaptive(?:\.pixel)?)(\.min)?\.js$/D', $file, $parts);
+        if (self::$adaptive_enqueued && function_exists('wpc_policy_cohort') && wpc_policy_cohort('adaptive_after_hero') === 1) {
+            $hero = $parts[1] . '.hero' . (isset($parts[2]) ? $parts[2] : '') . '.js';
+            if (!defined('WHITE_LABEL_DIR') || is_file(rtrim((string) WHITE_LABEL_DIR, '/') . '/files/' . $hero)) {
+                return $hero;
+            }
+        }
+        return $file;
+    }
+
+    /** Whether this page still enqueues the adaptive optimizer runtime. */
+    public static function wpc_adaptive_enqueued()
+    {
+        return self::$adaptive_enqueued && wp_script_is(self::$slug . '-aio', 'enqueued');
+    }
+
+
     public function enqueueFrontend()
     {
+        self::$adaptive_enqueued = false;
         $options = self::$settings;
 
 
@@ -456,7 +495,7 @@ JS;
                         $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/optimizer.local-lazy' . $retinaJS . WPS_IC_MIN . '.js');
                         wp_add_inline_script($this::$slug . '-aio', $scriptContent);
                     } else {
-                        wp_enqueue_script($this::$slug . '-aio', WPS_IC_URI . 'assets/js/dist/optimizer.local-lazy' . $retinaJS . WPS_IC_MIN . '.js', [], $this::$version);
+                        $this->enqueue_optimizer_script('optimizer.local-lazy' . $retinaJS . WPS_IC_MIN . '.js');
                     }
 
                 } else {
@@ -465,10 +504,10 @@ JS;
                         if (!empty(self::$settings['inline-js']) && self::$settings['inline-js'] == 1) {
                             wp_register_script($this::$slug . '-aio', '');
                             wp_enqueue_script($this::$slug . '-aio');
-                            $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js');
+                            $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/' . $this->wpc_optimizer_filename('optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js'));
                             wp_add_inline_script($this::$slug . '-aio', $scriptContent);
                         } else {
-                            wp_enqueue_script($this::$slug . '-aio', WPS_IC_URI . 'assets/js/dist/optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js', [], $this::$version);
+                            $this->enqueue_optimizer_script('optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js');
                         }
                     } else {
                         if (!empty(self::$settings['inline-js']) && self::$settings['inline-js'] == 1) {
@@ -477,7 +516,7 @@ JS;
                             $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/optimizer' . $retinaJS . WPS_IC_MIN . '.js');
                             wp_add_inline_script($this::$slug . '-aio', $scriptContent);
                         } else {
-                            wp_enqueue_script($this::$slug . '-aio', WPS_IC_URI . 'assets/js/dist/optimizer' . $retinaJS . WPS_IC_MIN . '.js', [], $this::$version);
+                            $this->enqueue_optimizer_script('optimizer' . $retinaJS . WPS_IC_MIN . '.js');
                         }
                     }
                 }
@@ -527,7 +566,7 @@ JS;
                         wp_add_inline_script($this::$slug . '-aio', $scriptContent);
                     } else {
                         // Live CDN Disabled
-                        wp_enqueue_script($this::$slug . '-aio', WPS_IC_URI . 'assets/js/dist/optimizer.local' . $retinaJS . WPS_IC_MIN . '.js', [], $this::$version);
+                        $this->enqueue_optimizer_script('optimizer.local' . $retinaJS . WPS_IC_MIN . '.js');
                     }
 
                 } else {
@@ -536,11 +575,11 @@ JS;
                         if (!empty(self::$settings['inline-js']) && self::$settings['inline-js'] == 1) {
                             wp_register_script($this::$slug . '-aio', '');
                             wp_enqueue_script($this::$slug . '-aio');
-                            $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js');
+                            $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/' . $this->wpc_optimizer_filename('optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js'));
                             wp_add_inline_script($this::$slug . '-aio', $scriptContent);
                         } else {
                             // Live CDN Enabled
-                            wp_enqueue_script($this::$slug . '-aio', WPS_IC_URI . 'assets/js/dist/optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js', [], $this::$version);
+                            $this->enqueue_optimizer_script('optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js');
                         }
                     } else {
                         if (!empty(self::$settings['inline-js']) && self::$settings['inline-js'] == 1) {
@@ -549,7 +588,7 @@ JS;
                             $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/optimizer' . $retinaJS . WPS_IC_MIN . '.js');
                             wp_add_inline_script($this::$slug . '-aio', $scriptContent);
                         } else {
-                            wp_enqueue_script($this::$slug . '-aio', WPS_IC_URI . 'assets/js/dist/optimizer' . $retinaJS . WPS_IC_MIN . '.js', [], $this::$version);
+                            $this->enqueue_optimizer_script('optimizer' . $retinaJS . WPS_IC_MIN . '.js');
                         }
                     }
                 }

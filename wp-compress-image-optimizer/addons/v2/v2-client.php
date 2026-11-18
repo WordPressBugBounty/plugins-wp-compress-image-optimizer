@@ -103,7 +103,7 @@ class WPS_LocalV2
         if (function_exists('wpc_local_trigger_answered')) {
             wpc_local_trigger_answered($http_code);
         }
-        return $this->process_response($imageID, $http_code, $body_raw, (string) wp_remote_retrieve_header($response, 'retry-after'), (string) ($options['dispatch_reason'] ?? ''));
+        return $this->process_response($imageID, $http_code, $body_raw, (string) wp_remote_retrieve_header($response, 'retry-after'), (string) ($options['dispatch_reason'] ?? ''), $env['body_assoc']);
     }
 
 
@@ -189,8 +189,9 @@ class WPS_LocalV2
      * Public response processor. The bulk curl_multi dispatcher calls this
      * after curl_multi_getcontent() to walk the same response routing that
      * optimize() does (429 / 401 / 413 / 200 + apply_phase_a_response).
+     * @param array $request Formats and variants from this dispatch's sent envelope.
      */
-    public function process_response($imageID, $http_code, $body_raw, $retry_after_header = '', $reason = '')
+    public function process_response($imageID, $http_code, $body_raw, $retry_after_header = '', $reason = '', array $request = [])
     {
         $http_code = (int) $http_code;
         $parsed    = json_decode((string) $body_raw, true);
@@ -256,7 +257,7 @@ class WPS_LocalV2
             ];
         }
 
-        $write = $this->apply_phase_a_response($imageID, $parsed, $jobId);
+        $write = $this->apply_phase_a_response($imageID, $parsed, $jobId, $request);
         if (empty($write['ok'])) {
             return ['ok' => false, 'error' => 'write_failed', 'detail' => $write['detail'] ?? '', 'http_code' => $http_code, 'parsed' => $parsed];
         }
@@ -670,14 +671,28 @@ class WPS_LocalV2
 
     /**
      * Parse Phase A response, write parent variant bytes to disk, update meta,
-     * record asyncPending in transient for the polling fallback.
+     * record asyncPending in transient for the polling fallback. An async-only
+     * request can be accepted pending without parent bytes.
      */
-    private function apply_phase_a_response($imageID, array $parsed, $jobId = '')
+    private function apply_phase_a_response($imageID, array $parsed, $jobId = '', array $request = [])
     {
         $imageID = (int) $imageID;
         $phaseA  = isset($parsed['phaseA']) && is_array($parsed['phaseA']) ? $parsed['phaseA'] : [];
         $parent_size_label = isset($phaseA['sizeLabel']) ? (string) $phaseA['sizeLabel'] : '';
         $parent = isset($phaseA['parent']) && is_array($phaseA['parent']) ? $phaseA['parent'] : [];
+        $async_pending = isset($parsed['asyncPending']) && is_array($parsed['asyncPending']) ? $parsed['asyncPending'] : [];
+        $formats = isset($request['formats']) && is_array($request['formats']) ? $request['formats'] : [];
+        foreach (isset($request['variants']) && is_array($request['variants']) ? $request['variants'] : [] as $variant) {
+            if (isset($variant['formats']) && is_array($variant['formats'])) {
+                $formats = array_merge($formats, $variant['formats']);
+            }
+        }
+        $async_only_pending = ($parsed['ok'] ?? false) === true && !empty($formats)
+            && !array_intersect(['jpeg', 'jpg', 'webp'], $formats)
+            && isset($phaseA['parent']) && is_array($phaseA['parent'])
+            && count(array_filter($parent, function ($entry) { return $entry !== null; })) === 0
+            && !empty($async_pending)
+            && (!function_exists('wpc_policy_cohort') || !wpc_policy_cohort('off_async_only_accept'));
 
 
         error_log(sprintf(
@@ -690,7 +705,7 @@ class WPS_LocalV2
             is_array($parsed['asyncPending'] ?? null) ? count($parsed['asyncPending']) : 0
         ));
 
-        if ($parent_size_label === '' || empty($parent)) {
+        if ($parent_size_label === '' || (empty($parent) && !$async_only_pending)) {
             error_log('[WPC V2Client] WRITE_FAIL_REASON shape — full top-level keys: ' . implode(',', array_keys($parsed)));
             return ['ok' => false, 'detail' => 'phaseA shape missing sizeLabel or parent'];
         }
@@ -831,9 +846,7 @@ class WPS_LocalV2
             ];
         }
 
-        $async_pending = isset($parsed['asyncPending']) && is_array($parsed['asyncPending']) ? $parsed['asyncPending'] : [];
-
-        if (empty($written)) {
+        if (empty($written) && !$async_only_pending) {
 
 
             if ($intentional_skip_count > 0 && !empty($async_pending)) {
@@ -870,13 +883,23 @@ class WPS_LocalV2
             return ['ok' => false, 'detail' => 'no parent bytes written', 'diag' => $diag];
         }
 
-        wps_ic_image_variants::record($imageID, $written, 'phase-a', ['first' => true]);
-        $this->record_pending_variants($imageID, $async_pending, $jobId);
-        $this->promote_to_compressed($imageID);
+        if ($async_only_pending) {
+            $this->record_pending_variants($imageID, $async_pending, $jobId, true);
+            if (get_transient('wpc_v2_pending_' . $imageID) !== false) {
+                wpc_v2_ic_compressing_set_status($imageID, 'optimizing');
+            } else {
+                wpc_v2_ic_compressing_set_status($imageID, 'compressed');
+                delete_transient('wps_ic_compress_' . $imageID);
+            }
+        } else {
+            wps_ic_image_variants::record($imageID, $written, 'phase-a', ['first' => true]);
+            $this->record_pending_variants($imageID, $async_pending, $jobId);
+            $this->promote_to_compressed($imageID);
 
 
-        if (function_exists('wpc_v2_purge_html_for_attachment_deferred')) {
-            wpc_v2_purge_html_for_attachment_deferred($imageID, 'v2-client-phaseA');
+            if (function_exists('wpc_v2_purge_html_for_attachment_deferred')) {
+                wpc_v2_purge_html_for_attachment_deferred($imageID, 'v2-client-phaseA');
+            }
         }
 
 
@@ -991,7 +1014,7 @@ class WPS_LocalV2
         return $size_label . '-' . $format;
     }
 
-    private function record_pending_variants($imageID, array $async_pending, $jobId = '')
+    private function record_pending_variants($imageID, array $async_pending, $jobId = '', $async_only = false)
     {
         // Read ic_local_variants FIRST so we can skip entries that
 
@@ -1036,6 +1059,9 @@ class WPS_LocalV2
             'pending' => $pending,
             'recorded_at' => time(),
         ];
+        if ($async_only) {
+            $payload['async_only'] = true;
+        }
         set_transient('wpc_v2_pending_' . $imageID, $payload, self::PENDING_TRANSIENT_TTL);
         // The cron's status poll asks the service about it if the callbacks do not land it.
         if (function_exists('wpc_v2_status_watch_add')) {

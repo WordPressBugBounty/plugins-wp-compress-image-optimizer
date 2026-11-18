@@ -154,8 +154,16 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
         $stem   = $full_size
             ? preg_replace('/\.[^.]+$/', '', basename((string) $meta['file']))
             : preg_replace('/(-scaled)?\.[^.]+$/', '', basename((string) $meta['file']));
-        if (wpc_sized_encode_done(rtrim($up['basedir'], '/') . '/' . $subdir . $stem . $suffix,
-            $format !== '' ? $format : ($encode_on_view ? wpc_encode_on_view_format_now() : 'avif'))) return wpc_szt_refuse('no_new_images');
+        $ask_format = $format !== '' ? $format : ($encode_on_view ? wpc_encode_on_view_format_now() : 'avif');
+        if (wpc_sized_encode_done(rtrim($up['basedir'], '/') . '/' . $subdir . $stem . $suffix, $ask_format)) return wpc_szt_refuse('no_new_images');
+
+        $orig_ext = strtolower((string) pathinfo((string) $meta['file'], PATHINFO_EXTENSION));
+        if ($orig_ext === '') $orig_ext = 'jpg';
+        $origin_url = rtrim($up['baseurl'], '/') . '/' . $subdir . $stem . $suffix . '.' . $orig_ext;
+        if (wpc_sized_kept_original_held($origin_url, $ask_format)) {
+            wpc_sized_kept_skip_note();
+            return wpc_szt_refuse('kept_original');
+        }
 
         if (wpc_sized_trigger_spool_room() <= count($batch)) return wpc_szt_refuse('spool_full');
 
@@ -168,9 +176,6 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
         if ($gate_szt !== null) return wpc_szt_refuse('gate_' . $gate_szt);
 
 
-        $orig_ext = strtolower((string) pathinfo((string) $meta['file'], PATHINFO_EXTENSION));
-        if ($orig_ext === '') $orig_ext = 'jpg';
-        $origin_url = rtrim($up['baseurl'], '/') . '/' . $subdir . $stem . $suffix . '.' . $orig_ext;
         if (wpc_sized_trigger_tombstoned($origin_url)) return wpc_szt_refuse('tombstoned');
 
         $item = [
@@ -331,6 +336,7 @@ if (!function_exists('wpc_sized_trigger_drain')) {
             return 0;
         }
         $sent = 0;
+        $kept_tombs = wpc_sized_trigger_tombstones();
         $deadline = microtime(true) + 20;
         foreach (array_chunk($keys, 6) as $i => $chunk_keys) {
             if (microtime(true) > $deadline) {
@@ -342,6 +348,11 @@ if (!function_exists('wpc_sized_trigger_drain')) {
             $chunk = [];
             $sent_keys = [];
             foreach ($chunk_keys as $k) {
+                if (wpc_sized_kept_original_held($spool[$k]['origin_url'], isset($spool[$k]['format']) && $spool[$k]['format'] === 'webp' ? 'webp' : 'avif', $kept_tombs)) {
+                    unset($spool[$k]);
+                    wpc_sized_kept_skip_note();
+                    continue;
+                }
                 if (!empty($spool[$k]['att']) && (!wpc_encode_on_view_on() || !wpc_encode_on_view_origin_images()
                     || wps_ic_image_optimize::refusal((int) $spool[$k]['att'], 'sized-trigger') !== null)) {
                     unset($spool[$k]);

@@ -342,20 +342,24 @@ class WPC_Negotiated_Delivery
             // The images the markup hides on this device take no leading slot and stay lazy
             // (rule 4). Read here, before the stashes below, the way the builders read it.
             self::$walkDeviceHidden = function_exists('wpc_device_hidden_image_set')
-                ? wpc_device_hidden_image_set($html, function_exists('wpc_ua_is_mobile') ? (bool) wpc_ua_is_mobile() : false) : [];
+                ? wpc_device_hidden_image_set(self::$lazyVerdict === null ? $html : self::$lazyVerdict->imageReadDocument($html), function_exists('wpc_ua_is_mobile') ? (bool) wpc_ua_is_mobile() : false) : [];
 
             // Protect <noscript> and any pre-existing <picture> from being touched.
             $picture_stash = [];
+            $original = $html;
             $html = preg_replace_callback('/<noscript\b[^>]*>.*?<\/noscript>/is', function ($m) use (&$picture_stash) {
                 $i = '___WPCND_NOSCRIPT_' . count($picture_stash) . '___';
                 $picture_stash[$i] = $m[0];
                 return $i;
             }, $html);
-            $html = preg_replace_callback('/<picture\b[^>]*>.*?<\/picture>/is', function ($m) use (&$picture_stash) {
+            $html = is_string($html) ? preg_replace_callback('/<picture\b[^>]*>.*?<\/picture>/is', function ($m) use (&$picture_stash) {
                 $i = '___WPCND_PICTURE_' . count($picture_stash) . '___';
                 $picture_stash[$i] = $m[0];
                 return $i;
-            }, $html);
+            }, $html) : null;
+            if (!is_string($html)) {
+                return $original;
+            }
 
             // The leading count is the page's first N painted images in document order, not this
             // lane's first N (wps_ic_lazy_verdict, "one leading count for the page"): every <img>
@@ -367,11 +371,25 @@ class WPC_Negotiated_Delivery
             }
 
             // Negative lookbehind on quote: don't match <img> inside an attribute string.
-            $html = preg_replace_callback('/___WPCND_(?:NOSCRIPT|PICTURE)_\d+___|(?<![\\"\'])<img\b[^>]*>/i', function ($m) use ($lazyVerdict, $picture_stash) {
+            $pattern = '___WPCND_(?:NOSCRIPT|PICTURE)_\d+___|(?<![\\"\'])' . wps_rewriteLogic::IMG_TAG;
+            if ($lazyVerdict !== null) { $pattern = $lazyVerdict->imageScanPattern($pattern); }
+            $walked = preg_replace_callback('~' . $pattern . '~i', function ($m) use ($lazyVerdict, $picture_stash) {
                 if ($m[0][0] === '_') {
+                    if ($lazyVerdict !== null && $lazyVerdict->imageTag($m[0]) !== $m[0]) {
+                        $tag = $lazyVerdict->imageTag($m[0]);
+                        self::$walkHiddenReason = $lazyVerdict->hiddenReason($tag, self::$walkDeviceHidden);
+                        self::$walkPosition = $lazyVerdict->takeDocumentPosition($tag, self::$walkHiddenReason);
+                        $facts = self::rewrite_one_img($tag, true);
+                        if (is_array($facts)) {
+                            $lazyVerdict->noteImageRead($m[0], $facts);
+                            $lazyVerdict->noteSliderNegotiated($m[0], self::$walkPosition);
+                        }
+                        return $m[0];
+                    }
                     if ($lazyVerdict !== null && isset($picture_stash[$m[0]])) {
                         $block = strtr($picture_stash[$m[0]], $picture_stash);
-                        if (preg_match_all('/(?<![\\"\'])<img\b[^>]*>/i', $block, $stashedImages)) {
+                        $block = $lazyVerdict->imageReadDocument($block);
+                        if (preg_match_all('/(?<![\\"\'])' . wps_rewriteLogic::IMG_TAG . '/i', $block, $stashedImages)) {
                             foreach ($stashedImages[0] as $stashedImage) {
                                 $lazyVerdict->takeDocumentPosition($stashedImage, $lazyVerdict->hiddenReason($stashedImage, self::$walkDeviceHidden));
                             }
@@ -391,6 +409,13 @@ class WPC_Negotiated_Delivery
                 }
                 return $rewritten;
             }, $html);
+            if (!is_string($walked)) {
+                if ($lazyVerdict !== null) {
+                    $lazyVerdict->abandonDocumentWalk();
+                }
+                return $original;
+            }
+            $html = $walked;
 
             if (!empty($picture_stash)) {
                 $html = strtr($html, $picture_stash);
@@ -403,7 +428,7 @@ class WPC_Negotiated_Delivery
             if (isset($lazyVerdict) && $lazyVerdict !== null) {
                 $lazyVerdict->abandonDocumentWalk();
             }
-            return $html;
+            return isset($original) ? $original : $html;
         } finally {
             self::$plain = null;
         }
@@ -428,7 +453,7 @@ class WPC_Negotiated_Delivery
      * Rewrite a single <img …> to a plain <img> with .webp native URLs, or return it
      * unchanged if it must be skipped. Reuses the legacy skip predicates (intrinsic guards).
      */
-    private static function rewrite_one_img($tag)
+    private static function rewrite_one_img($tag, $readOnly = false)
     {
         if (class_exists('wps_rewriteLogic')) {
             $extraImage = wps_rewriteLogic::extra_image_tag($tag, $hasExtra);
@@ -474,7 +499,7 @@ class WPC_Negotiated_Delivery
         $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($att) : false;
         if (!is_array($meta) || empty($meta['file'])) return $tag;
 
-        return self::build_negotiated_img($tag, $attrs, $att, $meta);
+        return self::build_negotiated_img($tag, $attrs, $att, $meta, $readOnly);
     }
 
 
@@ -489,14 +514,14 @@ class WPC_Negotiated_Delivery
 
     /** The image-sizing owner's `sizes` for a page file, '' when it withholds. $pageSizes is the
      *  tag's own value ('' = none), the other device's leg of a one-leg combined answer. */
-    private static function ownerSizes($src, $tagWidth, $tagHeight, $pageSizes)
+    private static function ownerSizes($src, $tagWidth, $tagHeight, $pageSizes, $srcset = null)
     {
         $owner = (self::$imageSizing !== null) ? self::$imageSizing
             : (class_exists('wps_ic_image_sizing') ? new wps_ic_image_sizing() : null);
         if ($owner === null) {
             return '';
         }
-        $answer = $owner->sizesFor($src, $tagWidth, $tagHeight, $pageSizes);
+        $answer = $owner->sizesFor($src, $tagWidth, $tagHeight, $pageSizes, wps_ic_image_sizing::noShrink() ? $srcset : null);
         return (string) $answer['sizes'];
     }
 
@@ -504,7 +529,7 @@ class WPC_Negotiated_Delivery
      * Build the plain <img>. NO <picture>. src + srcset are .webp native URLs at the
      * registered sub-sizes; the edge negotiates the real format per Accept.
      */
-    private static function build_negotiated_img($tag, $attrs, $att, $meta)
+    private static function build_negotiated_img($tag, $attrs, $att, $meta, $readOnly = false)
     {
         $hardCrop = isset($attrs['src']) && class_exists('wps_ic_image_sizing') && wps_ic_image_sizing::hardCropSrc($attrs['src'], $meta);
         // Width → -WxH .webp URL for each registered sub-size (+ the full size).
@@ -627,9 +652,10 @@ class WPC_Negotiated_Delivery
         // a 768 px viewport took the mobile leg here and the desktop leg everywhere else.
         if (!empty($attrs['src'])) {
             $measured = self::ownerSizes((string) $attrs['src'],
-                isset($attrs['width']) ? (int) preg_replace('/\D/', '', (string) $attrs['width']) : 0,
+                wps_ic_image_sizing::noShrink() ? wps_ic_image_sizing::pixelValue($attrs['width'] ?? '') : (isset($attrs['width']) ? (int) preg_replace('/\D/', '', (string) $attrs['width']) : 0),
                 isset($attrs['height']) && class_exists('wps_ic_image_sizing') ? wps_ic_image_sizing::pixelValue($attrs['height']) : 0,
-                isset($attrs['sizes']) ? (string) $attrs['sizes'] : '');
+                isset($attrs['sizes']) ? (string) $attrs['sizes'] : '',
+                isset($attrs['srcset']) ? (string) $attrs['srcset'] : '');
             if ($measured !== '') {
                 $wpc_lcp_sizes = $measured;
                 $wpc_crit_sized = true;
@@ -647,7 +673,7 @@ class WPC_Negotiated_Delivery
             )
             && !$hardCrop
             && apply_filters('wpc_ideal_width_generator', true);
-        if ($ng_confident && !$ndFlatGraphic && !empty($meta['width']) && function_exists('wpc_v2_sized_trigger_queue')) {
+        if (!$readOnly && $ng_confident && !$ndFlatGraphic && !empty($meta['width']) && function_exists('wpc_v2_sized_trigger_queue')) {
             $ng_natural = (int) $meta['width'];
             $ng_cap     = (int) wpc_get_theme_content_width();
 
@@ -834,6 +860,7 @@ class WPC_Negotiated_Delivery
         }
 
 
+        if ($readOnly) { return ['loading' => $attrs['loading'] ?? null, 'fetchpriority' => $attrs['fetchpriority'] ?? null]; }
         $nd_sizes = '';
         // Only sizes the ORIGINAL tag carried may take the auto prefix — on invented
         // sizes a CSS-auto theme renders the pre-layout UA fallback (liampowermagic

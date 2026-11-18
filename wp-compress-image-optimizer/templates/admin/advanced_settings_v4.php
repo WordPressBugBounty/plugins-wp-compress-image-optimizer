@@ -1268,7 +1268,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                     $wpc_plan_name = trim(ucwords(str_replace(['-', '_'], ' ', $wpc_plan_name)));
                                                     $wpc_plan_link = (is_array($wpc_plan_row) && !empty($wpc_plan_row['checkout_url']))
                                                         ? (string) $wpc_plan_row['checkout_url']
-                                                        : (function_exists('wpc_get_whitelabel_url') ? wpc_get_whitelabel_url('https://www.wpcompress.com/pricing') : 'https://www.wpcompress.com/pricing');
+                                                        : wpc_upgrade_url(function_exists('wpc_get_whitelabel_url') ? wpc_get_whitelabel_url('https://www.wpcompress.com/pricing') : 'https://www.wpcompress.com/pricing', 'settings');
                                                     $wpc_plan_bought = class_exists('wps_ic_plan') && wps_ic_plan::bought();
                                                     $wpc_mode_lock_line = function ($label) use ($wpc_plan_name, $wpc_plan_link, $wpc_plan_bought) {
                                                         $text = $wpc_plan_name !== ''
@@ -1650,7 +1650,12 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                 }
 
 
-                                                $wpc_ss_row = $gui::checkboxDescription_v4(__('Advanced Cache', WPS_IC_TEXTDOMAIN), __('Serve cached pages straight from Apache/LiteSpeed with ZERO PHP for the fastest possible TTFB. On enable it writes .htaccess rules and self-tests them — if your host can\'t serve static (e.g. nginx), it automatically reverts to the normal cache. Requires page caching to be on.', WPS_IC_TEXTDOMAIN), false, '0', 'static-serve', false, 'right', false, false, '');
+                                                $wpc_ss_title = __('Advanced Cache', WPS_IC_TEXTDOMAIN);
+                                                $wpc_ss_desc = __('Serve cached pages straight from Apache/LiteSpeed with ZERO PHP for the fastest possible TTFB. On enable it writes .htaccess rules and self-tests them — if your host can\'t serve static (e.g. nginx), it automatically reverts to the normal cache. Requires page caching to be on.', WPS_IC_TEXTDOMAIN);
+                                                $wpc_ss_note = __('Turned on automatically to speed up first response. Switch off to keep it off.', WPS_IC_TEXTDOMAIN);
+                                                $wpc_ss_row = function_exists('wpc_static_serve_toggle_row')
+                                                    ? wpc_static_serve_toggle_row($gui, $wpc_ss_title, $wpc_ss_desc, $wpc_ss_note)
+                                                    : $gui::checkboxDescription_v4($wpc_ss_title, $wpc_ss_desc, false, '0', 'static-serve', false, 'right', false, false, '');
                                             $wpc_ss_fail = get_option('wpc_static_serve_failed');
                                             if (!empty($wpc_ss_fail)) {
                                                 $wpc_ss_labels = [

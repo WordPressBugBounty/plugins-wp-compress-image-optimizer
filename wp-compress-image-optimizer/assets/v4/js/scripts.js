@@ -271,15 +271,20 @@ jQuery(document).ready(function ($) {
                 },
             });
 
+            var wpcOptimizeUrl = function ($el) {
+                var $tile = $el.is('.LockedTooltip') ? $el : $el.find('.LockedTooltip').first();
+                return $tile.attr('data-wpc-upgrade-url') || 'https://wpcompress.com/optimize/';
+            };
+
             $(document).on('click', '.LockedTooltip', function (event) {
-                window.open('https://wpcompress.com/optimize/', '_blank');
+                window.open(wpcOptimizeUrl($(this)), '_blank');
                 event.preventDefault();
                 event.stopPropagation();
             });
 
             $('.wpc-locked-checkbox-container').on('click', function (e) {
                 if ($(this).find('.LockedTooltip').length > 0) {
-                    window.open('https://wpcompress.com/optimize/', '_blank');
+                    window.open(wpcOptimizeUrl($(this)), '_blank');
                     event.preventDefault();
                     event.stopPropagation();
                 }
@@ -288,7 +293,7 @@ jQuery(document).ready(function ($) {
 
             $('.wpc-box-check').on('click', function (e) {
                 if ($(this).find('.LockedTooltip').length > 0) {
-                    window.open('https://wpcompress.com/optimize/', '_blank');
+                    window.open(wpcOptimizeUrl($(this)), '_blank');
                     event.preventDefault();
                     event.stopPropagation();
                 }
@@ -693,6 +698,7 @@ jQuery(document).ready(function ($) {
         var selectedTypesOnThisCall = selected;
         var selectedStatusesOnThisCall = selectedStatuses;
         fetchRunning = true;
+        smartOptimizationListLoaded = true;
         $.ajax({
             url: ajaxurl, type: 'POST', data: {
                 action: 'wps_ic_get_optimization_status_pages',
@@ -1477,6 +1483,36 @@ jQuery(document).ready(function ($) {
     var optimizationCheckInterval;
     var lastResponse;
     var isPreparing = true;
+
+    // The Smart Optimization card exists only on the full settings page. The status poll used
+    // to detect that page by `.wpc-optimization-status`, which went with the hidden Critical CSS
+    // panel (7496a394); from then on the poll never loaded the Pages & Posts list, never set the
+    // counter, and the list stayed empty until a filter or a search was used (ticket 23573).
+    var onSmartOptimizationPage = $('#smart-opt-table').length > 0;
+
+    // The list is fetched when its tab is first shown, never on a settings load that opens
+    // another tab: the poll runs on every settings load. fetchPosts() sets the flag, so a filter
+    // or a search that already loaded the list counts as the first load.
+    var smartOptimizationListLoaded = false;
+
+    function loadSmartOptimizationListOnce() {
+        if (!onSmartOptimizationPage || smartOptimizationListLoaded) {
+            return;
+        }
+        fetchPosts(selectedTypes, currentPage);
+    }
+
+    $('a[data-tab="smart-optimization"]').on('click', function () {
+        if (!$(this).hasClass('wpc-locked-checkbox')) {
+            loadSmartOptimizationListOnce();
+        }
+    });
+
+    // Opened straight on the tab (#smart-optimization in the URL); tabs.js shows it by the same hash.
+    if (window.location.hash.replace('#', '').split('&')[0].split('?')[0] === 'smart-optimization') {
+        loadSmartOptimizationListOnce();
+    }
+
     updateOptimizationStatus();
 
     function updateMessageCycle(response) {
@@ -1590,9 +1626,8 @@ jQuery(document).ready(function ($) {
 
                     var optimized;
                     var total;
-                    if ($('#optimizationTable').find('div').length === 0 && $('.wpc-optimization-status').find('div').length > 0) {
-                        //if table not populatd - first load
-                        fetchPosts(selectedTypes, currentPage, response);
+                    if (onSmartOptimizationPage && typeof lastResponse === 'undefined') {
+                        // First status answer: the counter only; the list loads with its tab.
                         //Optimization bar update
                         optimized = response.data.optimized || 0;
                         total = response.data.total || 0;
@@ -1614,7 +1649,9 @@ jQuery(document).ready(function ($) {
 
                     } else if (lastResponse && lastResponse.data && lastResponse.data.optimizationStatus.id !== response.data.optimizationStatus.id) {
                         //optimizatin running and another page was optimized
-                        updatePosts(selectedTypes, currentPage);
+                        if (smartOptimizationListLoaded) {
+                            updatePosts(selectedTypes, currentPage);
+                        }
 
                         optimized = response.data.optimized || 0;
                         total = response.data.total || 0;
@@ -1631,6 +1668,9 @@ jQuery(document).ready(function ($) {
                             $('.wpc-smart-optimization-text').html('We’re warming up the cache and running optimizations for <span style="font-weight: 600; color: #4C4C4C">' + limitStringLength(response.data.optimizationStatus.pageTitle, 35) + '</span>');
                         }
                         $('.wpc-page-optimizations-running').show();
+                        if (!$('#smart-opt-table').is(':visible')) {
+                            $('.wpc-stop-page-optimizations').hide();
+                        }
                         $('.wpc-start-optimizations, .wpc-optimization-complete, .wpc-preparing-optimization, .wpc-optimization-locked').hide();
                         if (animationFrameId === null) {
                             startBarAnimation()
@@ -1638,13 +1678,21 @@ jQuery(document).ready(function ($) {
                         if (typeof optimizationCheckInterval === 'undefined') {
                             optimizationCheckInterval = setInterval(updateOptimizationStatus, 5000);
                         }
-                    } else if ($('.wpc-optimization-status').find('div').length === 0) {
-                        //Not our settings page
+                    } else if (!onSmartOptimizationPage) {
+                        $('.wpc-optimizer-running').hide();
+                        if (typeof optimizationCheckInterval !== 'undefined') {
+                            clearInterval(optimizationCheckInterval);
+                            optimizationCheckInterval = undefined;
+                        }
                     } else {
 
                         stopBarAnimation();
                         clearInterval(optimizationCheckInterval);
-                        fetchPosts(selectedTypes, currentPage);
+                        // Refresh an open list once a run ends. The idle answer on page load
+                        // has no run before it, so it does not fetch the list a second time.
+                        if (smartOptimizationListLoaded && lastResponse && lastResponse.data && lastResponse.data.optimizationStatus) {
+                            fetchPosts(selectedTypes, currentPage);
+                        }
                         optimized = response.data.optimized || 0;
                         total = response.data.total || 0;
                         //$('.optimized-pages-text').text(optimized);

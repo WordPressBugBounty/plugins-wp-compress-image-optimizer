@@ -65,6 +65,12 @@ class wpc_gui_v4 extends wps_ic
         return !empty($data);
     }
 
+    private static function lockedUpgradeAttr($option)
+    {
+        $url = function_exists('wpc_upgrade_url') ? wpc_upgrade_url('https://wpcompress.com/optimize/', 'locked_tile:' . (is_scalar($option) ? $option : '')) : 'https://wpcompress.com/optimize/';
+        return ' data-wpc-upgrade-url="' . esc_url($url) . '"';
+    }
+
     private static function stored_text($value)
     {
         return is_scalar($value) ? (string) $value : '';
@@ -172,7 +178,7 @@ class wpc_gui_v4 extends wps_ic
 
         if ($locked) {
             $html .= '<div class="wpc-box-check">';
-            $html .= '<div class="wpc-box-check LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimize Plan Required" data-tooltip-position="top">';
+            $html .= '<div class="wpc-box-check LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimize Plan Required" data-tooltip-position="top"' . self::lockedUpgradeAttr($option) . '>';
             $html .= '<a href="#" class="wps-ic-configure-popup wpc-locked-configure-popup" style="pointer-events:none"><i class="wpc-gray-lock"></i>Locked</a>';
             $html .= '</div>';
         } else {
@@ -264,7 +270,7 @@ class wpc_gui_v4 extends wps_ic
         $html .= '</div>';
 
         if ($locked) {
-            $html .= '<div class="wpc-box-check LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimize Plan Required" data-tooltip-position="top">';
+            $html .= '<div class="wpc-box-check LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimize Plan Required" data-tooltip-position="top"' . self::lockedUpgradeAttr($option) . '>';
             $html .= '<a href="#" class="wps-ic-configure-popup wpc-locked-configure-popup" style="pointer-events:none"><i class="wpc-gray-lock"></i>Locked</a>';
             $html .= '</div>';
         } else {
@@ -406,7 +412,7 @@ class wpc_gui_v4 extends wps_ic
         $html .= '<div class="wpc-switch-holder">';
         if ($locked) {
             $html .= '<div class="wpc-switch">';
-            $html .= '<span class="wpc-switch-slider wpc-switch-disabled wpc-switch-round LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimize Plan Required" data-tooltip-position="top"></span>';
+            $html .= '<span class="wpc-switch-slider wpc-switch-disabled wpc-switch-round LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimize Plan Required" data-tooltip-position="top"' . self::lockedUpgradeAttr($option) . '></span>';
             $html .= '</div>';
         } else {
 
@@ -920,7 +926,7 @@ class wpc_gui_v4 extends wps_ic
             $html .= '</div>';
             $html .= '</div>';
         } else {
-            $html .= '<div class="wpc-box-check LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimize Plan Required" data-tooltip-position="top">';
+            $html .= '<div class="wpc-box-check LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimize Plan Required" data-tooltip-position="top"' . self::lockedUpgradeAttr($option) . '>';
             $html .= '<a href="#" class="wps-ic-configure-popup wpc-locked-configure-popup" style="pointer-events:none"><i class="wpc-gray-lock"></i>Locked</a>';
             $html .= '</div>';
         }
@@ -1075,7 +1081,7 @@ class wpc_gui_v4 extends wps_ic
             $html .= '</a>';
             $html .= '</div>';
         } else {
-            $html .= '<div class="wpc-box-check LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimize Plan Required" data-tooltip-position="top">';
+            $html .= '<div class="wpc-box-check LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimize Plan Required" data-tooltip-position="top"' . self::lockedUpgradeAttr($option) . '>';
             $html .= '<a href="#" class="wps-ic-configure-popup wpc-locked-configure-popup" style="pointer-events:none"><i class="wpc-gray-lock"></i>Locked</a>';
             $html .= '</div>';
         }
@@ -1321,7 +1327,7 @@ class wpc_gui_v4 extends wps_ic
     </div>';
 
         if ($locked) {
-            $html .= '<div class="wpc-iconcheckbox-toggle LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimization Credits Required">
+            $html .= '<div class="wpc-iconcheckbox-toggle LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> Optimization Credits Required"' . self::lockedUpgradeAttr($option) . '>
 								<input class="form-check-input checkbox mt-0 wpc-ic-settings-v4-iconcheckbox wpc-locked-checkbox" data-option-name="' . $optionName . '" type="checkbox" value="0" id="' . $optionName . '" name="' . $optionName . '"
                          data-recommended="' . $default . '" data-safe="' . $safe . '">';
             $html .= '<label for="' . $optionName . '"><span></span></label>';
@@ -1773,7 +1779,7 @@ class wpc_gui_v4 extends wps_ic
         } else {
 
             if ($cnameLocked) {
-                $html .= '<div class="wpc-box-check LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> ' . esc_attr__('Optimize Plan Required', WPS_IC_TEXTDOMAIN) . '" data-tooltip-position="top">';
+                $html .= '<div class="wpc-box-check LockedTooltip" data-pop-text="<i class=\'wpc-sparkle-icon\'></i> ' . esc_attr__('Optimize Plan Required', WPS_IC_TEXTDOMAIN) . '" data-tooltip-position="top"' . self::lockedUpgradeAttr('cname') . '>';
                 $html .= '<a href="#" class="wps-ic-configure-popup wpc-locked-configure-popup" style="pointer-events:none"><i class="wpc-gray-lock"></i>' . esc_html__('Locked', WPS_IC_TEXTDOMAIN) . '</a>';
                 $html .= '</div>';
             } else {

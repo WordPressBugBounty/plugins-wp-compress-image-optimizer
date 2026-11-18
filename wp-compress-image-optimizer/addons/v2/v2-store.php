@@ -393,6 +393,7 @@ if (!function_exists('wpc_v2_store_bytes')) {
         $landed = isset($opts['variant']) && is_array($opts['variant']) && function_exists('wpc_v2_landed_from_store');
         if (wpc_fs_put($tmp, $bytes) === false) {
             $e = error_get_last();
+            @unlink($tmp);
             if ($landed) {
                 wpc_v2_landed_from_store($opts['variant'], $dest, 'write_failed');
             }

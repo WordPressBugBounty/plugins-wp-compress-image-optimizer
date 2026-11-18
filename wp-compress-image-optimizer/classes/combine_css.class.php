@@ -304,20 +304,13 @@ class wps_ic_combine_css
     {
         if (strpos($html, '@font-face') === false) return $html;
 
-
-        $wpc_inline_cdn = (class_exists('wps_cdn_rewrite')
-            && apply_filters('wpc_fonts_cdn_serve', (bool) get_site_option('wpc_fonts_cdn_serve', true))
-            && !empty($this->settings['fonts']) && $this->settings['fonts'] == '1'
-            && !empty($this->zone_name)
-            && !(function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed()));
-        $wpc_zone = $wpc_inline_cdn ? (string) $this->zone_name : '';
-        $wpc_subsetting = ($wpc_inline_cdn && !empty($this->settings['font-subsetting']) && $this->settings['font-subsetting'] == '1');
-        $wpc_site_host = $wpc_inline_cdn ? wp_parse_url(home_url(), PHP_URL_HOST) : '';
-        return preg_replace_callback('/(<style\b[^>]*>)(.*?)(<\/style>)/is', function ($m) use ($wpc_inline_cdn, $wpc_zone, $wpc_subsetting, $wpc_site_host) {
+        $delivery = wps_cdn_rewrite::font_delivery_policy();
+        return preg_replace_callback('/(<style\b[^>]*>)(.*?)(<\/style>)/is', function ($m) use ($delivery) {
             if (strpos($m[2], '@font-face') === false) return $m[0];
             $rewritten = $this->findFontFace($m[2]);
-            if ($wpc_inline_cdn) {
-                $rewritten = wps_cdn_rewrite::rewrite_fontface_css($rewritten, $wpc_zone, $wpc_subsetting, $wpc_site_host);
+            if ($delivery['zone'] !== '') {
+                $rewritten = preg_replace('#/\*.*?\*/#s', '', $rewritten);
+                $rewritten = wps_cdn_rewrite::rewrite_fontface_css($rewritten, '', $delivery);
             }
             return $m[1] . $rewritten . $m[3];
         }, $html);
@@ -559,11 +552,14 @@ class wps_ic_combine_css
 
     public function lazyFontawesome($html)
     {
-        preg_match_all('/<link\b[^>]*>/is', $html, $matches);
+        preg_match_all('~<link\b' . WPC_CSS_TAG_ATTRIBUTES . '>~i', $html, $matches);
 
         if (!empty($matches[0])) {
             $seen = [];
             foreach ($matches[0] as $tag) {
+                if (wpc_css_opt_out($tag)) {
+                    continue;
+                }
                 preg_match('/\brel=(["\'])(.*?)\1/i', $tag, $relMatch);
                 preg_match('/\bhref=(["\'])(.*?)\1/i', $tag, $hrefMatch);
 

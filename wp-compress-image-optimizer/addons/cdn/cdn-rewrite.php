@@ -134,7 +134,7 @@ if (!function_exists('wpc_late_faces_flip_js')) {
      * With $afterHero (cohort faces_after_lcp) the first-screen families are attached when window.wpcHeroPainted answers, at once on a page without the owner.
      * With $heroMatch (wpc_lcp_entry_match()) they wait for the largest-contentful-paint entry of the measured hero image, else load + 100 ms, else its timer; the shared file ($codeOnly) always carries that code and reads the match from its config.
      */
-    function wpc_late_faces_flip_js($firstScreen = null, $codeOnly = false, $atfAware = false, $afterHero = false, $heroMatch = null)
+    function wpc_late_faces_flip_js($firstScreen = null, $codeOnly = false, $atfAware = false, $afterHero = false, $heroMatch = null, $section = '')
     {
         if (!apply_filters('wpc_late_faces_flip', true)) {
             return '';
@@ -163,35 +163,104 @@ if (!function_exists('wpc_late_faces_flip_js')) {
             : '';
         $firstRun = $afterHero ? '(window.wpcHeroPainted?window.wpcHeroPainted(fa):fa());'
             : ($withHero ? '(hh&&hh.u&&hh.u.length?l1g(fa):fa());' : 'fa();');
-        // v7.20.02 — flip AT load when no delay barrier exists on the page (dalton: the +4s
-        // backstop made the swap land visibly late; with no loader there is nothing to wait for).
-        // v7.20.03 — THE FLIP ALONE IS NOT SERVICE: after media flips to all, the engine does
-        // not initiate loads for faces that already-painted text needs (dalton live proof:
-        // w800 faces sat "unloaded" forever while the headline held the Arial fallback; a
-        // direct FontFace.load() resolved instantly). The nudge walks the lane's rules and
-        // fires document.fonts.load per declared face — sampled from the face's OWN
-        // unicode-range so ranged subsets match — and the completed loads repaint as normal.
-        // A first-screen weight that a family's inline subset does not cover is loaded through
-        // FontFace and added to document.fonts only once it has loaded, never declared as CSS
-        // first: a declared face that is still loading out-matches the subset face already
-        // painting the text, and swap paints the fallback until it arrives (mvcustom.be, ticket
-        // 12236: the crit embedded Oswald 400, the H1 is 700; the H1 went 400 faux bold → Arial
-        // metric fallback → Oswald 700, two width changes and on phones two line-count changes
-        // where WordPress alone has one). Families with no inline subset keep the CSS copy.
         $subSource = ($atfAware || $codeOnly)
             ? 'A2=document.getElementById("wpc-atf-faces"),et=(E?(E.textContent||""):"")+(A2?(A2.textContent||""):""),'
             : 'et=E?(E.textContent||""):"",';
-        $body = 'var nd=false;var tx=null;'
+        $iconJs = <<<'JS'
+function faceRanges(range){
+    var parts=String(range||"").split(","),ranges=[];
+    for(var i=0;i<parts.length;i++){
+        var m=parts[i].match(/U\+([0-9a-f?]+)(?:-([0-9a-f]+))?/i);
+        if(!m)continue;
+        var lo=parseInt(m[1].replace(/\?/g,"0"),16),hi=parseInt(m[2]||m[1].replace(/\?/g,"F"),16);
+        ranges.push([lo,hi]);
+    }
+    return ranges;
+}
+function faceCodepoint(ranges,glyphs,limit){
+    for(var i=0;i<ranges.length&&(limit==null||i<limit);i++){
+        for(var key in glyphs){var cp=+key;if(cp>=ranges[i][0]&&cp<=ranges[i][1])return cp;}
+    }
+    return -1;
+}
+function privateUseRange(ranges){
+    return ranges.some(function(r){return (r[0]>=0xe000&&r[1]<=0xf8ff)||r[0]>=0xf0000;});
+}
+function primaryFamily(stack){
+    return (stack||"").match(/^\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^,]*)/)[0].replace(/["']/g,"").trim().toLowerCase();
+}
+function iconCandidate(face,ranges,families){
+    var family=String(face.family||"").replace(/["']/g,"").trim().toLowerCase();
+    var glyphs=families[family]||(families[family]=Object.create(null));
+    return {face:face,ranges:ranges,glyphs:glyphs};
+}
+function iconUsed(candidate){return faceCodepoint(candidate.ranges,candidate.glyphs)!==-1;}
+function scanIconUse(families,ready,readText){
+    function record(text,glyphs,puaOnly){
+        var chars=text.match(puaOnly?/[\ue000-\uf8ff]|[\udb80-\udbff][\udc00-\udfff]/g:/[\ud800-\udbff][\udc00-\udfff]|[\s\S]/g);
+        for(var i=0;chars&&i<chars.length;i++){
+            var ch=chars[i],cp=ch.charCodeAt(0);
+            if(ch.length===2)cp=0x10000+(cp-0xd800)*0x400+ch.charCodeAt(1)-0xdc00;
+            glyphs[cp]=1;
+        }
+    }
+    function readPseudo(el,pseudo){
+        var style=getComputedStyle(el,pseudo),content=style.content;
+        if(!content||content==="none"||content==="normal"||style.display==="none"||style.visibility==="hidden"||style.visibility==="collapse")return;
+        var glyphs=families[primaryFamily(style.fontFamily)];
+        if(!glyphs)return;
+        var tokens=/"((?:[^"\\]|\\[\s\S])*)"|'((?:[^'\\]|\\[\s\S])*)'|[()/]/g,token,depth=0;
+        while((token=tokens.exec(content))){
+            if(token[0]==="(")depth++;
+            else if(token[0]===")")depth--;
+            else if(!depth){
+                if(token[0]==="/")break;
+                var text=(token[1]||token[2]||"").replace(/\\(?:([0-9a-f]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\s\S]))/gi,function(_,hex,literal){
+                    if(!hex)return /[\r\n\f]/.test(literal)?"":literal;
+                    var cp=parseInt(hex,16);
+                    if(!cp||cp>0x10ffff||(cp>=0xd800&&cp<=0xdfff))return "\ufffd";
+                    if(cp<=0xffff)return String.fromCharCode(cp);
+                    cp-=0x10000;
+                    return String.fromCharCode(0xd800+(cp>>10),0xdc00+(cp&0x3ff));
+                });
+                record(text,glyphs);
+            }
+        }
+    }
+    var body=document.body,elements=[],i=body?-1:0,hidden=null;
+    try{elements=document.querySelectorAll("body *");}catch(e){}
+    var limit=Math.min(elements.length,2000+i);
+    function step(){
+        try{
+            var end=Math.min(i+120,limit);
+            for(;i<end;i++){
+                var el=i<0?body:elements[i],style=getComputedStyle(el),stack=(style.fontFamily||"").toLowerCase(),family=primaryFamily(stack);
+                if(readText&&i>=0&&i<600&&family)readText(style,stack,family);
+                if(hidden&&hidden.contains(el))continue;
+                hidden=style.display==="none"||style.contentVisibility==="hidden"?el:null;
+                if(hidden)continue;
+                var glyphs=families[family];
+                if(glyphs&&style.visibility!=="hidden"&&style.visibility!=="collapse"){
+                    for(var node=el.firstChild;node;node=node.nextSibling){if(node.nodeType===3)record(node.nodeValue,glyphs,true);}
+                }
+                readPseudo(el,"::before");
+                readPseudo(el,"::after");
+            }
+        }catch(e){i=limit;}
+        if(i<limit){setTimeout(step,0);return;}
+        ready();
+    }
+    setTimeout(step,0);
+}
+function loadFace(face){try{return face.load();}catch(e){return Promise.reject(e);}}
+JS;
+        $body = $iconJs . 'var nd=false;var tx=null;'
             . 'var ts=function(){if(tx)return tx;tx={};try{var t=((document.body&&document.body.textContent)||"").slice(0,20000);'
             . 'for(var i=0;i<t.length;i++){var c=t.charCodeAt(i);if(c>=48&&!(c>=8192&&c<=8303)&&!(c>=55296&&c<=57343)&&c!==9676&&!(c>=65024&&c<=65039)){tx[c]=1}}}catch(e){}return tx};'
-            . 'var pk=function(rg){if(!rg||rg==="U+0-10FFFF")return 77;var sg=rg.split(",");var st=null;'
-            . 'for(var i=0;i<sg.length&&i<32;i++){var m=sg[i].match(/U\\+([0-9A-Fa-f?]+)(?:-([0-9A-Fa-f]+))?/i);if(!m)continue;'
-            . 'var lo,hi;if(m[1].indexOf("?")>=0){lo=parseInt(m[1].replace(/\\?/g,"0"),16);hi=parseInt(m[1].replace(/\\?/g,"F"),16)}'
-            . 'else{lo=parseInt(m[1],16);hi=m[2]?parseInt(m[2],16):lo}'
-            . 'if(lo>=57344&&(hi<=63743||lo>=983040))return lo;st=st||ts();for(var k in st){k=+k;if(k>=lo&&k<=hi)return k}}return -1};'
-            . 'var ux=null;var us=function(){if(ux)return ux;ux={};try{var e2=document.querySelectorAll("body *");'
-            . 'for(var i=0;i<e2.length&&i<600;i++){var g=getComputedStyle(e2[i]);var sk=(g.fontFamily||"").toLowerCase();var fm=sk.split(",")[0].replace(/["\']/g,"").trim();'
-            . 'if(fm){ux[fm+"|"+g.fontWeight+"|"+g.fontStyle]=sk.indexOf(fm+" fallback")!==-1?2:1}}}catch(e){}return ux};'
+            . 'var pk=function(rg,ranges){return !rg||rg==="U+0-10FFFF"?77:faceCodepoint(ranges,ts(),32)};'
+            . 'var ux=null;var noteFontUse=function(g,sk,fm){if(fm)ux[fm+"|"+g.fontWeight+"|"+g.fontStyle]=sk.indexOf(fm+" fallback")!==-1?2:1};'
+            . 'var us=function(){if(ux)return ux;ux={};try{var e2=document.querySelectorAll("body *");'
+            . 'for(var i=0;i<e2.length&&i<600;i++){var g=getComputedStyle(e2[i]),sk=(g.fontFamily||"").toLowerCase();noteFontUse(g,sk,primaryFamily(sk))}}catch(e){}return ux};'
             . 'var wn=function(w){w=String(w||"400").toLowerCase();if(w==="bold")return 700;if(w==="normal")return 400;return parseInt(w,10)||400};'
             . 'var mu=function(f){var u=us();var fm=String(f.family||"").replace(/["\']/g,"").trim().toLowerCase();'
             . 'var sp=String(f.weight||"400").toLowerCase().split(/\\s+/);var lo=wn(sp[0]);var hi=wn(sp[sp.length-1]);'
@@ -208,12 +277,16 @@ if (!function_exists('wpc_late_faces_flip_js')) {
             . 'var lfo=function(l){var sn={},o=[],al=[],wn3={},ky=[];try{document.fonts.forEach(function(g){al.push(g);try{if(g.status==="loaded"||g.status==="loading"){var us=lfs(g);for(var b=0;us&&b<us.length;b++)sn[us[b]]=1}}catch(e){}})}catch(e){}'
             . 'for(var i=0;i<l.length;i++){ky[i]=null;try{if(lfs(l[i])){ky[i]=lfy(l[i]);var at=al.indexOf(l[i]);if(!wn3.hasOwnProperty(ky[i])||at>=wn3[ky[i]][1])wn3[ky[i]]=[i,at]}}catch(e){}}'
             . 'for(var m=0;m<l.length;m++){if(ky[m]!==null){if(wn3[ky[m]][0]!==m)continue;var ul=lfm[ky[m]],ht=false;for(var c=0;c<ul.length;c++){if(sn[ul[c]]){ht=true;break}}if(ht)continue;for(var d=0;d<ul.length;d++)sn[ul[d]]=1}o.push(l[m])}return o};'
-            . 'var n=function(e){try{if(nd)return;nd=true;if(!document.fonts||!document.fonts.forEach){nd=false;return}var q=[];'
-            . 'document.fonts.forEach(function(f){try{if(f.status!=="unloaded")return;if((f.display||"")==="optional")return;var cp=pk(f.unicodeRange||"");'
-            . 'if(cp===-1)return;if(cp<57344&&!mu(f))return;q.push(f)}catch(x){}});q=lfo(q);'
+            . 'var n=function(){try{if(nd)return;nd=true;if(!document.fonts||!document.fonts.forEach){nd=false;return}'
+            . 'var candidates=[],families=Object.create(null),icons=false,text=false;'
+            . 'document.fonts.forEach(function(f){try{if(f.status!=="unloaded"||f.display==="optional")return;'
+            . 'var range=f.unicodeRange,ranges=faceRanges(range);if(privateUseRange(ranges)){candidates.push(iconCandidate(f,ranges,families));icons=true;return}'
+            . 'var cp=pk(range,ranges);if(cp<0)return;if(cp<57344)text=true;candidates.push({face:f,text:cp<57344})}catch(x){}});'
+            . 'var ready=function(){try{var q=[];candidates.forEach(function(c){if(c.glyphs?iconUsed(c):!c.text||mu(c.face))q.push(c.face)});q=lfo(q);'
             . 'var j=0;var step=function(){var e2=Math.min(j+8,q.length);'
             . 'for(;j<e2;j++){try{q[j].load().catch(function(){})}catch(x){}}'
             . 'if(j<q.length){setTimeout(step,0)}};step()}catch(x){nd=false}};'
+            . 'if(icons){if(text)ux={};scanIconUse(families,ready,text?noteFontUse:null)}else{ready()}}catch(x){nd=false}};'
             . 'var lr=function(l){var lh=l.getAttribute("data-wpc-lf-href");if(!l.getAttribute("href")&&lh){l.setAttribute("href",lh)}l.media="all"};'
             . 'var fa=function(){try{var wn2=function(w){w=String(w||"400").toLowerCase();return w==="bold"?700:w==="normal"?400:(parseInt(w,10)||400)};'
             . 'var sub={},E=document.getElementById("wpc-font-faces"),' . $subSource . 'rx=/@font-face\\s*\\{[^}]*\\}/gi,m0;'
@@ -239,18 +312,26 @@ if (!function_exists('wpc_late_faces_flip_js')) {
             . 'var ins=function(t,id){if(!t)return;var st=document.createElement("style");st.id=id;st.textContent=t;L.parentNode.insertBefore(st,L)};'
             . 'ins(out,"wpc-late-faces-atf");'
             . 'var dsc=function(b){var o={},bd=b.slice(b.indexOf("{")+1,b.lastIndexOf("}")).split(";");for(var i=0;i<bd.length;i++){var p=bd[i].indexOf(":");if(p>0)o[bd[i].slice(0,p).trim().toLowerCase()]=bd[i].slice(p+1).trim()}return o};'
-            . 'for(var hk in held){(function(fk,rs){var fl=[],uw=uws[fk]||{};'
+            . 'var families=Object.create(null),waiters=[];'
+            . 'for(var hk in held){(function(fk,rs){var fl=[],loads=[],icons=[],uw=uws[fk]||{};'
             . 'for(var i=0;i<rs.length;i++){var d=dsc(rs[i]),wv=(d["font-weight"]||"400").split(/\\s+/),lo=wn2(wv[0]),hi=wn2(wv[wv.length-1]),hit=false;'
-            . 'for(var w in uw){if(+w>=lo&&+w<=hi){hit=true;break}}if(!hit||!d.src||pk(d["unicode-range"]||"")===-1)continue;'
-            . 'try{fl.push(new FontFace((d["font-family"]||"").replace(/["\']/g,"").trim(),d.src,{weight:d["font-weight"]||"400",style:d["font-style"]||"normal",unicodeRange:d["unicode-range"]||"U+0-10FFFF",display:d["font-display"]||"auto"}))}catch(e){}}'
+            . 'for(var w in uw){if(+w>=lo&&+w<=hi){hit=true;break}}if(!hit||!d.src)continue;'
+            . 'var range=d["unicode-range"],ranges=faceRanges(range),icon=privateUseRange(ranges);if(!icon&&pk(range,ranges)===-1)continue;'
+            . 'try{var f=new FontFace((d["font-family"]||"").replace(/["\']/g,"").trim(),d.src,{weight:d["font-weight"]||"400",style:d["font-style"]||"normal",unicodeRange:range||"U+0-10FFFF",display:d["font-display"]||"auto"});'
+            . 'fl.push(f);if(icon){icons.push(iconCandidate(f,ranges,families))}else{loads.push(loadFace(f))}}catch(e){}}'
             . 'var asCss=function(){ins(rs.join(""),"wpc-late-faces-atf-"+fk.replace(/[^a-z0-9]/g,""))};'
             . 'if(!fl.length){asCss();return}'
-            . 'Promise.all(fl.map(function(f){return f.load()})).then(function(){for(var i=0;i<fl.length;i++)document.fonts.add(fl[i])},asCss)})(hk,held[hk])}'
-            . '}catch(x){}};' . $heroJs . $firstRun
-            . 'var f=function(){var e=document.getElementById("wpc-late-faces");'
+            . 'if(icons.length){loads.push(new Promise(function(resolve){waiters.push(resolve)}).then(function(){return Promise.all(icons.filter(iconUsed).map(function(icon){return loadFace(icon.face)}))}))}'
+            . 'Promise.all(loads).then(function(){for(var i=0;i<fl.length;i++)document.fonts.add(fl[i])},asCss)})(hk,held[hk])}'
+            . 'if(waiters.length)scanIconUse(families,function(){waiters.forEach(function(ready){ready()})});'
+            . '}catch(x){}};' . ($section === 'late' ? '' : $heroJs . $firstRun);
+        if ($section === 'early') {
+            return $body;
+        }
+        $body .= 'var f=function(){var e=document.getElementById("wpc-late-faces");'
             . 'if(!window.wpcSwapLateBarrier){var lk=document.querySelectorAll("link[data-wpc-lf]");for(var q=0;q<lk.length;q++)lr(lk[q])}'
-            . 'if(e&&e.media!=="all"){e.setAttribute("type","text/css");e.media="all";setTimeout(function(){n(e)},0);}'
-            . 'else if(e){n(e);}};'
+            . 'if(e&&e.media!=="all"){e.setAttribute("type","text/css");e.media="all";setTimeout(n,0);}'
+            . 'else if(e){n();}};'
             . 'var hg=window.wpcAfterHeroGesture===1;var hq=[];var hf=function(){if(!hg){hg=true;hq.splice(0).forEach(function(x){try{x()}catch(e){}})}};'
             . 'var ' . (class_exists('wps_rewriteLogic') ? wps_rewriteLogic::wpc_press_after_js(false) : 'pP=function(e,c,L){if(e&&typeof window.wpcAfterInput==="function"){window.wpcAfterInput(c,e,L);return}c()},') . 'hp=function(e){pP(e,hf,1)};'
             . '["pointerdown","keydown","touchstart","wheel","scroll","mousemove"].forEach(function(ev){window.addEventListener(ev,hp,{once:true,passive:true,capture:true})});'
@@ -1620,7 +1701,7 @@ class wps_cdn_rewrite
     public function adjust_style_tag($html, $handle, $href, $media)
     {
 
-        if (strpos($href, 'wp-includes/css/dist/block-library') !== false) {
+        if (strpos($href, 'wp-includes/css/dist/block-library') !== false && !wpc_css_opt_out($html)) {
             if (!empty($this::$settings['disable-gutenberg']) && $this::$settings['disable-gutenberg'] == '1') {
                 return '';
             }
@@ -1887,7 +1968,7 @@ class wps_cdn_rewrite
     }
 
 
-    public static function wpc_css_bg_imageset_build($origin_url, $sameext_zone, $quote = '', $twins = null)
+    public static function wpc_css_bg_imageset_build($origin_url, $sameext_zone, $quote = '', $twins = null, $values_only = false)
     {
         if ($twins === null) {
             if (!self::wpc_css_bg_imageset_active()) return '';
@@ -1953,6 +2034,9 @@ class wps_cdn_rewrite
             $nw_entries[] = 'url(' . $q . $sameext_zone . $q . ') type("' . $base_mime . '")';
             if (count($nw_entries) < 2) return '';
             $nw_set = implode(',', $nw_entries);
+            if ($values_only) {
+                return ['-webkit-image-set(' . $nw_set . ')', 'image-set(' . $nw_set . ')'];
+            }
             return 'background-image:url(' . $q . $sameext_zone . $q . ');'
                  . 'background-image:-webkit-image-set(' . $nw_set . ');'
                  . 'background-image:image-set(' . $nw_set . ')';
@@ -1978,6 +2062,9 @@ class wps_cdn_rewrite
         if (count($entries) < 2) return '';
 
         $set = implode(',', $entries);
+        if ($values_only) {
+            return ['-webkit-image-set(' . $set . ')', 'image-set(' . $set . ')'];
+        }
         return 'background-image:url(' . $q . $sameext_zone . $q . ');'
              . 'background-image:-webkit-image-set(' . $set . ');'
              . 'background-image:image-set(' . $set . ')';
@@ -2009,6 +2096,12 @@ class wps_cdn_rewrite
     }
 
 
+    /** Whether appended CDN background declarations retain the author's priority. */
+    public static function bg_set_important_on()
+    {
+        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('bg_set_important') === 1;
+    }
+
     public static function wpc_css_bg_imageset_sweep($css)
     {
         if (!is_string($css) || $css === '' || empty(self::$zone_name)) {
@@ -2036,11 +2129,11 @@ class wps_cdn_rewrite
         // no-repeat/position tokens, extra layers, !important, escaped/encoded quote) skips the
         // match; the idempotency lookahead tolerates preserved prior layers before image-set.
         $rx = '#(background(?:-image)?\s*:\s*[^;{}]*?url\(\s*)([\'"]?)(https?://' . $host_pattern . '/' . $base_alt . '/[^"\'()\s<>]+?)\.(png|jpe?g|webp)((?:\?[^"\'()\s<>]*)?)\2(\s*\))(?=\s*(?:[;}<&\\\\]|[\'"]|$))(?!\s*;\s*background-image\s*:\s*[^;{}]*?(?:-webkit-)?image-set)#i';
-        $cf_named = self::wpc_cf_bg_named_on();
-        if ($cf_named) {
+        $carryImportant = self::wpc_cf_bg_named_on() || self::bg_set_important_on();
+        if ($carryImportant) {
             $rx = str_replace('(\s*\))(?=', '(\s*\))((?:\s*!\s*important)?)(?=', $rx);
         }
-        $out = preg_replace_callback($rx, static function ($m) use ($origin_host, $zone_host, $zone_is_plain_host, $cf_named) {
+        $out = preg_replace_callback($rx, static function ($m) use ($origin_host, $zone_host, $zone_is_plain_host, $carryImportant) {
             if (stripos($m[0], 'image-set(') !== false) {
                 return $m[0];
             }
@@ -2065,7 +2158,7 @@ class wps_cdn_rewrite
             if ($iset !== '' && $prior_layers['layers'] !== '') {
                 $iset = str_replace('background-image:', 'background-image:' . $prior_layers['layers'], $iset);
             }
-            if ($iset !== '' && $cf_named && isset($m[7]) && $m[7] !== '') {
+            if ($iset !== '' && $carryImportant && isset($m[7]) && $m[7] !== '') {
                 $iset = implode(' !important;background-image:', explode(';background-image:', $iset)) . ' !important';
             }
             return ($iset !== '') ? $iset : $m[0];
@@ -2464,7 +2557,7 @@ class wps_cdn_rewrite
         }
         $eagerSwapped = 0;
         $lazySwapped = 0;
-        $out = preg_replace_callback('#<img\b[^>]*>#i', static function ($m) use ($plan, &$eagerSwapped, &$lazySwapped) {
+        $out = preg_replace_callback('#' . wps_rewriteLogic::IMG_TAG . '#i', static function ($m) use ($plan, &$eagerSwapped, &$lazySwapped) {
             $tag = $m[0];
             $class = self::nextgen_swap_class($tag, $plan);
             if ($class === '') {
@@ -3013,27 +3106,31 @@ class wps_cdn_rewrite
                 }, $seg);
                 $done = 0;
                 $seen = 0;
-                $fix = preg_replace_callback('/<img\b[^>]*>/i', static function ($im) use (&$done, &$seen, $n) {
+                $fix = preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', static function ($im) use (&$done, &$seen, $n) {
                     if ($seen++ >= $n) { return $im[0]; }
-                    $t = (string) $im[0];
-                    if (!preg_match('/\bsrc="data:image\/svg/i', $t)) { return $t; }
-                    if (!preg_match('/\bdata-src="(https?:[^"]+)"/i', $t, $dm)) { return $t; }
-                    $done++;
-                    $t = (string) preg_replace('/\bsrc="data:image\/svg[^"]*"/i', 'src="' . $dm[1] . '"', $t, 1);
-                    if (preg_match('/\bdata-srcset="(https?:[^"]+)"/i', $t, $sm2)) {
-                        $t = (string) str_replace('data-srcset="' . $sm2[1] . '"', 'srcset="' . $sm2[1] . '"', $t);
-                    }
-                    return $t;
+                    return wps_rewriteLogic::editMasked((string) $im[0], static function ($t) use (&$done) {
+                        if (!preg_match('/\bsrc="data:image\/svg/i', $t)) { return $t; }
+                        if (!preg_match('/\bdata-src="(https?:[^"]+)"/i', $t, $dm)) { return $t; }
+                        $done++;
+                        $t = (string) preg_replace('/\bsrc="data:image\/svg[^"]*"/i', 'src="' . $dm[1] . '"', $t, 1);
+                        if (preg_match('/\bdata-srcset="(https?:[^"]+)"/i', $t, $sm2)) {
+                            $t = (string) str_replace('data-srcset="' . $sm2[1] . '"', 'srcset="' . $sm2[1] . '"', $t);
+                        }
+                        return $t;
+                    });
                 }, $seg);
                 if (!is_string($fix)) { continue; }
                 // sibling sources of the unparked imgs: flip http data-srcset ladders in the
                 // same window, bounded to the number of pictures the img pass touched.
                 $sdone = 0;
-                $fix = preg_replace_callback('/<source\b[^>]*\bdata-srcset="(https?:[^"]+)"[^>]*>/i', static function ($sq) use (&$sdone, $done) {
+                $flipped = preg_replace_callback(wps_rewriteLogic::tagPattern('/<source\b[^>]*\bdata-srcset="(https?:[^"]+)"[^>]*>/i'), static function ($sq) use (&$sdone, $done) {
                     if ($sdone >= $done) { return $sq[0]; }
                     $sdone++;
-                    return str_replace('data-srcset="', 'srcset="', $sq[0]);
+                    return wps_rewriteLogic::editMasked($sq[0], static function ($tag) {
+                        return str_replace('data-srcset="', 'srcset="', $tag);
+                    });
                 }, $fix);
+                $fix = is_string($flipped) ? $flipped : $fix;
                 foreach ($noscriptBlocks as $noscriptIndex => $noscriptBlock) {
                     $fix = str_replace("\x01NS300" . $noscriptIndex . "\x01", $noscriptBlock, $fix);
                 }
@@ -3065,7 +3162,9 @@ class wps_cdn_rewrite
             // via currentSrc forever (beucomply carousel: double-processed cache wrote the
             // placeholder over the ladder). No payload = no source; the img wins.
             if (stripos($html, 'srcset="data:image/svg') !== false) {
-                $html = (string) preg_replace('/<source\b[^>]*\s(?:data-)?srcset="data:image\/svg[^"]*"[^>]*>\s*/i', '', $html, -1, $poisonedSources);
+                $poisonedSources = 0;
+                $cleaned = preg_replace(wps_rewriteLogic::tagPattern('/<source\b[^>]*\s(?:data-)?srcset="data:image\/svg[^"]*"[^>]*>\s*/i'), '', $html, -1, $poisonedSources);
+                $html = is_string($cleaned) ? $cleaned : $html;
                 // A <source> whose srcset is a data: placeholder shadows the img's real file for
                 // good (a double-processed buffer wrote it); it is removed. Never sampled.
                 if ($poisonedSources > 0 && function_exists('wpc_render_belt_note')) {
@@ -3079,13 +3178,15 @@ class wps_cdn_rewrite
             $out = preg_replace_callback('#<picture\b[^>]*>.*?</picture>#is', static function ($m) use (&$parkedPictures) {
                 $blk = (string) $m[0];
                 if (stripos($blk, ' srcset="http') === false) { return $blk; }
-                if (!preg_match('/<img\b[^>]*\bsrc="data:[^"]*"[^>]*\bdata-src=/i', $blk)
-                    && !preg_match('/<img\b[^>]*\bdata-src=[^>]*\bsrc="data:/i', $blk)) {
+                if (!preg_match(wps_rewriteLogic::tagPattern('/<img\b[^>]*\bsrc="data:[^"]*"[^>]*\bdata-src=/i'), $blk)
+                    && !preg_match(wps_rewriteLogic::tagPattern('/<img\b[^>]*\bdata-src=[^>]*\bsrc="data:/i'), $blk)) {
                     return $blk;
                 }
-                $fix = preg_replace_callback('/<source\b[^>]*>/i', static function ($sm) {
-                    $t = (string) preg_replace('/\ssrcset="(http[^"]*)"/i', ' data-srcset="$1"', $sm[0]);
-                    return $t !== '' ? $t : $sm[0];
+                $fix = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', static function ($sm) {
+                    return wps_rewriteLogic::editMasked($sm[0], static function ($tag) {
+                        $t = (string) preg_replace('/\ssrcset="(http[^"]*)"/i', ' data-srcset="$1"', $tag);
+                        return $t !== '' ? $t : $tag;
+                    });
                 }, $blk);
                 if (is_string($fix) && $fix !== $blk) {
                     $parkedPictures++;
@@ -3692,6 +3793,16 @@ class wps_cdn_rewrite
      */
     public static function wpc_used_css_bg_copy_url($sheetPath, $sheetUrl = '')
     {
+        $deliveryCopy = self::used_css_delivery_copy_url($sheetPath, $sheetUrl);
+        if (!self::local_bg_carriers_active()) { return $deliveryCopy; }
+        $path = $deliveryCopy !== '' ? WP_CONTENT_DIR . '/cache/wpc-bgset/' . basename((string) wp_parse_url($deliveryCopy, PHP_URL_PATH)) : $sheetPath;
+        $copy = self::local_bg_sheet_copy_url($path, $deliveryCopy !== '' ? $deliveryCopy : $sheetUrl);
+        return $copy !== '' ? $copy : $deliveryCopy;
+    }
+
+    /** Applies the existing CDN and format-ceiling delivery rules to a shared used-CSS sheet. */
+    private static function used_css_delivery_copy_url($sheetPath, $sheetUrl)
+    {
         try {
             $sheetPath = (string) $sheetPath;
             if ($sheetPath === '' || !defined('WP_CONTENT_DIR')) {
@@ -3712,7 +3823,7 @@ class wps_cdn_rewrite
                 (int) (class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::is_active()),
                 (int) wps_rewriteLogic::wpc_natural_nw(),
                 (int) (function_exists('wpc_image_plain_edge_on') && wpc_image_plain_edge_on()),
-                wps_rewriteLogic::src_hint_mode()]) . (self::wpc_cf_bg_named_on() ? '|cf1' : '') . ($barredTag !== '' ? '|nb' . $barredTag . ($sweepOn ? '' : 's0') : ''));
+                wps_rewriteLogic::src_hint_mode()]) . (self::wpc_cf_bg_named_on() ? '|cf1' : '') . (self::bg_set_important_on() ? '|bi1' : '') . ($barredTag !== '' ? '|nb' . $barredTag . ($sweepOn ? '' : 's0') : ''));
             $sig = $mtime . ':' . $size . ':u' . substr($lane, 0, 8);
             $key = md5('used-css|' . $sheetPath);
             $dir = WP_CONTENT_DIR . '/cache/wpc-bgset';
@@ -3752,6 +3863,42 @@ class wps_cdn_rewrite
         }
     }
 
+    /** Writes a content-addressed local copy beside a plugin-owned sheet, preserving relative URLs. */
+    public static function local_bg_sheet_copy_url($sheetPath, $sheetUrl)
+    {
+        if (!self::local_bg_carriers_active() || !self::$rewriteLogic || $sheetUrl === '' || !defined('WP_CONTENT_DIR')) {
+            return '';
+        }
+        $path = realpath($sheetPath);
+        $roots = [WP_CONTENT_DIR . '/cache/critical/combined', WP_CONTENT_DIR . '/cache/critical/sidecar', WP_CONTENT_DIR . '/cache/critical/used-css', WP_CONTENT_DIR . '/cache/wpc-bgset'];
+        if (defined('WPS_IC_CRITICAL')) {
+            foreach (['combined', 'sidecar', 'used-css'] as $dir) { $roots[] = rtrim(WPS_IC_CRITICAL, '/') . '/' . $dir; }
+        }
+        if (defined('WPS_IC_CSS')) { $roots[] = WPS_IC_CSS; }
+        if (defined('WPS_IC_COMBINE')) { $roots[] = WPS_IC_COMBINE; }
+        $owned = false;
+        foreach ($roots as $root) {
+            $real = realpath($root);
+            if ($path !== false && $real !== false && strpos($path, rtrim($real, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) === 0) { $owned = true; break; }
+        }
+        if (!$owned || strtolower(pathinfo($path, PATHINFO_EXTENSION)) !== 'css' || !is_readable($path)
+            || @filesize($path) > 2097152 || strpos(basename($path), '-lbg-') !== false) {
+            return '';
+        }
+        $original = (string) @file_get_contents($path);
+        $css = self::$rewriteLogic->rewriteLocalBackgroundDeclarations($original, $sheetUrl);
+        if ($css === $original) { return ''; }
+        $name = pathinfo($path, PATHINFO_FILENAME) . '-lbg-' . md5($css) . '.css';
+        $file = dirname($path) . '/' . $name;
+        if (!is_readable($file)) {
+            $tmp = $file . '.tmp.' . getmypid();
+            if (wpc_fs_put($tmp, $css, LOCK_EX) === false || !@rename($tmp, $file)) { @unlink($tmp); return ''; }
+        }
+        if (function_exists('wpc_store_touch_if_stale')) { wpc_store_touch_if_stale($file); }
+        $url = preg_replace('/[^\/]*$/', $name, preg_replace('/[?#].*$/', '', $sheetUrl), 1);
+        return is_string($url) ? $url : '';
+    }
+
     public static function wpc_css_bg_external_sweep($html)
     {
         try {
@@ -3771,7 +3918,7 @@ class wps_cdn_rewrite
             $bg_match = class_exists('wps_rewriteLogic') && wps_rewriteLogic::bg_hero_match_on();
             $zone_hosts = [];
             $lane_state = '';
-            $cf_sig = (self::wpc_cf_bg_named_on() ? ':cf1' : '') . (self::wpc_nextgen_barred_tag() !== '' ? ':nb' . self::wpc_nextgen_barred_tag() : '');
+            $cf_sig = (self::wpc_cf_bg_named_on() ? ':cf1' : '') . (self::bg_set_important_on() ? ':bi1' : '') . (self::wpc_nextgen_barred_tag() !== '' ? ':nb' . self::wpc_nextgen_barred_tag() : '');
             if ($bg_match) {
                 foreach ([self::$zone_name, get_option('ic_cdn_zone_name'), get_option('ic_custom_cname')] as $zone_option) {
                     $zone_host = strtolower((string) strtok((string) $zone_option, '/'));
@@ -3879,16 +4026,26 @@ class wps_cdn_rewrite
     public function gate_hero_lqip($ctx)
     {
         if (!class_exists('wps_ic_atf_observation') || !wps_ic_atf_observation::heroLqipOn()) {
+            $GLOBALS['wpc_copy_lqip'] = 'none:off';
             return 'off';
         }
         if ($ctx->isAmp) {
+            $GLOBALS['wpc_copy_lqip'] = 'none:amp';
+            $ctx->lqipNote('bg', 'amp');
             return 'amp';
         }
         if (!class_exists('wps_rewriteLogic') || (empty(wps_rewriteLogic::$isMobile) && !wps_ic_atf_observation::heroLqipCombinedLane())) {
+            $GLOBALS['wpc_copy_lqip'] = 'none:desktop';
+            $ctx->lqipNote('bg', 'desktop');
             return 'desktop';
         }
 
-        return self::wpc_csp_blocks_inline_scripts('') || self::wpc_csp_blocks_inline_styles('') ? 'csp' : true;
+        $blocked = self::wpc_csp_blocks_inline_scripts('') || self::wpc_csp_blocks_inline_styles('');
+        if ($blocked) {
+            $GLOBALS['wpc_copy_lqip'] = 'none:csp';
+            $ctx->lqipNote('bg', 'csp');
+        }
+        return $blocked ? 'csp' : true;
     }
 
     /**
@@ -3897,7 +4054,7 @@ class wps_cdn_rewrite
      * critical CSS block the document gets `<style id="wpc-hero-lqip" media="not all">`, which only the swap script turns on, so a visitor without scripts gets the page as it was (a rule wrapped in `@media` of the record's media query: the record's selector, its layers with {lqip} replaced by the WebP data: URI, and
      * a second declaration with an image-set of the AVIF and the WebP when the record carries an AVIF) and the swap script
      * (wps_ic_js_delay_v3::wpc_hero_lqip_swap_tag) that removes it. The hero's picture is closed to every image preload of this render
-     * (wps_ic_image_preload_set::veto), the page's own preloads of it included, and $ctx->heroLqip names the placeholder for the hero-gated
+     * (wps_ic_image_preload_set::veto), the page's own preloads of it included (not under cohort hero_lqip_early, read once per render: the hero keeps the preload the set writes for it, the swap script starts at DOMContentLoaded and reads the box once more at the load event when it had no background yet or a used-css rest sheet already had its href, so the swap, and the hero-painted release "swap", can arrive before the load event, and the receipt says early), and $ctx->heroLqip names the placeholder for the hero-gated
      * starters. A page whose CSP refuses inline scripts or inline styles, one with no critical CSS block, one whose critical CSS block names no url() of the record's hero picture
      * (wps_ic_atf_observation::heroLqipFile with the picture flag, any size of it; the picture of the file the bg_mobile_src record that the phone background source pass follows replaced counts when that record names the hero file as its smaller size), one where the plugin's own phone pin of the hero's picture
      * (wps_ic_image_preload_set::phonePin, which a phone paints whatever the critical CSS names) puts a file of another picture on the box (`pin-url`, compared by picture with heroLqipFile's picture flag; when it puts any size of the hero's picture there, or of the picture the bg_mobile_src record replaced, the critical CSS is not asked) and one already carrying the placeholder are left as they are;
@@ -3907,9 +4064,13 @@ class wps_cdn_rewrite
     public function stage_hero_lqip($html, $ctx)
     {
         if (!is_string($html) || $html === '' || !class_exists('wps_ic_atf_observation')) {
+            $GLOBALS['wpc_copy_lqip'] = 'none:input';
+            $ctx->lqipNote('bg', 'input');
             return $html;
         }
-        $note = static function (array $fields) {
+        $note = static function (array $fields) use ($ctx) {
+            $GLOBALS['wpc_copy_lqip'] = $fields['state'] === 'applied' ? 'served' : 'none:' . ($fields['why'] ?? 'unknown');
+            $ctx->lqipNote('bg', $fields['state'] === 'applied' ? '' : (string) ($fields['why'] ?? 'unknown'));
             if (function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('hero-lqip', $fields, $fields['state'] === 'skipped');
             }
@@ -3919,10 +4080,14 @@ class wps_cdn_rewrite
             return $html;
         }
         if (class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::format_barred('webp', self::$settings)) {
+            $GLOBALS['wpc_copy_lqip'] = 'none:webp-barred';
+            $ctx->lqipNote('bg', 'webp-barred');
             return $html;
         }
         $record = wps_ic_atf_observation::heroLqip('mobile');
         if ($record === []) {
+            $GLOBALS['wpc_copy_lqip'] = 'none:no-answer';
+            $ctx->lqipNote('bg', 'no-answer');
             return $html;
         }
         if ($record['state'] !== 'ok') {
@@ -3943,7 +4108,7 @@ class wps_cdn_rewrite
             && wps_ic_atf_observation::heroLqipFile($source['to']) === $heroFile) ? $source['was'] : '';
         $heroPicture = wps_ic_atf_observation::heroLqipFile($record['url'], true);
         $wasPicture = $wasUrl !== '' ? wps_ic_atf_observation::heroLqipFile($wasUrl, true) : '';
-        $pin = wps_ic_image_preload_set::phonePin($html, wps_ic_image_preload_set::imageKey($record['url']));
+        $pin = wps_ic_image_preload_set::phonePin($html, wps_ic_image_preload_set::imageKey($record['url']), $heroPicture);
         if ($pin !== '') {
             $pinFile = wps_ic_atf_observation::heroLqipFile($pin, true);
             if ($heroPicture === '' || ($pinFile !== $heroPicture && $pinFile !== $wasPicture)) {
@@ -3952,13 +4117,14 @@ class wps_cdn_rewrite
             }
         }
         $inCrit = $pin !== '';
-        if (!$inCrit && $heroFile !== '' && $heroPicture !== '' && preg_match_all('/url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)\s"\']*))\s*\)/i', $crit[0][0], $addresses, PREG_SET_ORDER)) {
+        $served = $pin !== '' ? [$pin] : [];
+        if ($heroFile !== '' && $heroPicture !== '' && preg_match_all('/url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)\s"\']*))\s*\)/i', $crit[0][0], $addresses, PREG_SET_ORDER)) {
             foreach ($addresses as $address) {
                 $named = isset($address[3]) ? $address[3] : (isset($address[2]) && $address[2] !== '' ? $address[2] : $address[1]);
                 $picture = wps_ic_atf_observation::heroLqipFile($named, true);
                 if ($picture !== '' && ($picture === $heroPicture || $picture === $wasPicture)) {
                     $inCrit = true;
-                    break;
+                    $served[] = $named;
                 }
             }
         }
@@ -3966,7 +4132,8 @@ class wps_cdn_rewrite
             $note(['state' => 'unapplied', 'why' => 'crit-url']);
             return $html;
         }
-        $swap = wps_ic_js_delay_v3::wpc_hero_lqip_swap_tag($record['sel'], $record['sig'], $record['media']);
+        $early = wps_ic_atf_observation::heroLqipEarlyOn();
+        $swap = wps_ic_js_delay_v3::wpc_hero_lqip_swap_tag($record['sel'], $record['sig'], $record['media'], $early);
         if ($swap === '') {
             $note(['state' => 'unapplied', 'why' => 'script']);
             return $html;
@@ -3979,14 +4146,14 @@ class wps_cdn_rewrite
         $rule = '<style id="wpc-hero-lqip" media="not all">@media ' . $record['media'] . '{' . $record['sel'] . '{' . $declarations . '}}</style>';
 
         $keys = [];
-        foreach ($record['names'] as $address) {
+        foreach (array_merge($record['names'], $served) as $address) {
             $key = wps_ic_image_preload_set::imageKey($address);
             if ($key !== '') {
                 $keys[$key] = true;
             }
         }
         $combinedLane = wps_ic_atf_observation::heroLqipCombinedLane();
-        foreach (array_keys($keys) as $key) {
+        foreach ($early ? [] : array_keys($keys) as $key) {
             if ($combinedLane) {
                 $ctx->imagePreloads->vetoOn($key, 'hero-lqip', 'mobile');
             } else {
@@ -3997,7 +4164,7 @@ class wps_cdn_rewrite
         $at = $crit[0][1] + strlen($crit[0][0]);
         $html = substr($html, 0, $at) . $rule . $swap . substr($html, $at);
         $ctx->heroLqip = ['sel' => $record['sel'], 'url' => $record['url'], 'key' => wps_ic_image_preload_set::imageKey($record['url']), 'sig' => $record['sig']];
-        $note(['state' => 'applied', 'bytes' => (int) $record['bytes'], 'avif' => $record['capped'] ? 'dropped-cap' : ($record['avif'] !== '' ? 'kept' : 'none'), 'vetoed' => count($keys)]);
+        $note(['state' => 'applied', 'bytes' => (int) $record['bytes'], 'avif' => $record['capped'] ? 'dropped-cap' : ($record['avif'] !== '' ? 'kept' : 'none'), 'vetoed' => $early ? 0 : count($keys)] + ($early ? ['early' => 1] : []));
 
         return $html;
     }
@@ -4457,6 +4624,9 @@ class wps_cdn_rewrite
                     return $am[1] . $am[2] . $am[3] . $encode($swap) . $am[3];
                 }, $tag);
                 $changed = is_string($changed) ? $changed : $tag;
+                if ($changed !== $tag) {
+                    $changed = wps_ic_image_preload_set::checkedTag($changed, 'mobile');
+                }
                 if (self::wpc_phone_bg_source_left(html_entity_decode($changed, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $names)) {
                     $state['fail'] = $state['fail'] === '' ? 'residual' : $state['fail'];
                 }
@@ -4812,17 +4982,21 @@ class wps_cdn_rewrite
         }, $html);
 
 
-        $html = preg_replace_callback('#<img\b[^>]*\bdata-src="[^"]+"[^>]*>#i', static function ($m) {
-            $tag = $m[0];
-            if (strpos($tag, 'src="data:image/svg+xml;base64,') === false) {
-                return $tag;
-            }
-            if (!preg_match('/\bdata-src="([^"]+)"/', $tag, $ds)) {
-                return $tag;
-            }
-            $tag = preg_replace('/\bsrc="data:image\/svg\+xml;base64,[^"]*"/', 'src="' . $ds[1] . '"', $tag, 1);
-            return preg_replace('/\s+data-src="[^"]+"/', '', $tag, 1);
+        $tagged = preg_replace_callback(wps_rewriteLogic::tagPattern('#<img\b[^>]*\bdata-src="[^"]+"[^>]*>#i'), static function ($m) {
+            return wps_rewriteLogic::editMasked($m[0], static function ($tag) {
+                if (strpos($tag, 'src="data:image/svg+xml;base64,') === false) {
+                    return $tag;
+                }
+                if (!preg_match('/\bdata-src="([^"]+)"/', $tag, $ds)) {
+                    return $tag;
+                }
+                $tag = preg_replace('/\bsrc="data:image\/svg\+xml;base64,[^"]*"/', 'src="' . $ds[1] . '"', $tag, 1);
+                return preg_replace('/\s+data-src="[^"]+"/', '', $tag, 1);
+            });
         }, $html);
+        if (is_string($tagged)) {
+            $html = $tagged;
+        }
         return $html;
     }
 
@@ -4847,6 +5021,13 @@ class wps_cdn_rewrite
         if ($exists === null) {
             $exists = function ($rel) {
                 return defined('WP_CONTENT_DIR') && @is_file(rtrim(WP_CONTENT_DIR, '/') . '/' . ltrim($rel, '/'));
+            };
+        }
+        if (!wpc_cdn_drives_images()) {
+            $disk_exists = $exists;
+            $exists = function ($rel) use ($disk_exists) {
+                return $disk_exists($rel) && (!preg_match('/\.avif$/i', $rel)
+                    || wpc_origin_avif_mime_ok(defined('WP_CONTENT_DIR') ? rtrim(WP_CONTENT_DIR, '/') . '/' . ltrim($rel, '/') : ''));
             };
         }
         $cache = [];
@@ -5128,16 +5309,19 @@ class wps_cdn_rewrite
             || stripos($html, '<video') === false) {
             return $html;
         }
-        $out = preg_replace_callback('/<video\b[^>]*>/i', function ($m) use ($html) {
+        $out = preg_replace_callback(wps_rewriteLogic::tagPattern('/<video\b[^>]*>/i'), function ($m) use ($html) {
             $t = $m[0][0];
             $precedingMarkup = substr($html, max(0, $m[0][1] - 600), min(600, $m[0][1]));
             if (self::video_keeps_source($t, $precedingMarkup)) {
                 return $t;
             }
+            $held = [];
+            $whole = $t;
+            $t = wps_rewriteLogic::maskValues($t, $held);
             if (stripos($t, 'autoplay') === false || stripos($t, 'data-wpc-src') !== false
                 || !preg_match('/\bposter\s*=\s*["\'][^"\']{8,}["\']/i', $t)
                 || !preg_match('/(?<![-\w])src\s*=\s*["\']([^"\']+\.(?:mp4|webm)(?:\?[^"\']*)?)["\']/i', $t, $sm)) {
-                return $t;
+                return $whole;
             }
             $t = (string) preg_replace('/(?<![-\w])src\s*=\s*["\'][^"\']*["\']/i', 'data-wpc-src="' . esc_attr($sm[1]) . '"', $t, 1);
             if (preg_match('/\bclass\s*=\s*["\']([^"\']*)["\']/i', $t)) {
@@ -5145,7 +5329,7 @@ class wps_cdn_rewrite
             } else {
                 $t = (string) preg_replace('/<video\b/i', '<video class="wpc-video-delay"', $t, 1);
             }
-            return $t;
+            return $t === '' ? $whole : wps_rewriteLogic::unmaskValues($t, $held);
         }, $html, -1, $count, PREG_OFFSET_CAPTURE);
         return is_string($out) ? $out : $html;
     }
@@ -5798,7 +5982,7 @@ class wps_cdn_rewrite
             return $cache[$cacheKey] = $out;
         };
         $n = 0;
-        $out = preg_replace_callback('/<img\b[^>]*\bfetchpriority="high"[^>]*>/i', function ($m) use ($map, &$n) {
+        $out = preg_replace_callback(wps_rewriteLogic::tagPattern('/<img\b[^>]*\bfetchpriority="high"[^>]*>/i'), function ($m) use ($map, &$n) {
             $tag = $m[0];
             $failsOver = self::img_fails_over($tag);
             $new = preg_replace_callback('/\s(src|srcset)=(["\'])(.*?)\2/i', function ($a) use ($map, $failsOver) {
@@ -5969,7 +6153,7 @@ class wps_cdn_rewrite
             });
         };
         $n = ['imgs' => 0, 'css' => 0];
-        $out = preg_replace_callback('/<img\b[^>]*>/i', function ($m) use ($mapList, &$n, $zone) {
+        $out = preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', function ($m) use ($mapList, &$n, $zone) {
             $tag = $m[0];
             if (stripos($tag, $zone) === false || stripos($tag, 'data-wpc-qw-src') !== false || preg_match('/\sloading=(["\'])lazy\1/i', $tag)) {
                 return $tag;
@@ -6122,23 +6306,29 @@ class wps_cdn_rewrite
     {
         $w = (int) $w;
         $h = (int) $h;
-        if ($w < 1 || $h < 1 || !is_string($t)
-            || stripos($t, 'aspect-ratio') !== false || stripos($t, '--wpc-ar:') !== false) {
+        if ($w < 1 || $h < 1 || !is_string($t)) {
             return $t;
         }
-        $pin_as_var = apply_filters('wpc_ar_var_pin', true);
-        $decl = ($pin_as_var ? '--wpc-ar:' : 'aspect-ratio:') . $w . '/' . $h;
-        if (preg_match('/\sstyle\s*=\s*(["\'])/i', $t)) {
-            $t = (string) preg_replace('/(\sstyle\s*=\s*)(["\'])/i', '${1}${2}' . $decl . ';', $t, 1);
-        } elseif (preg_match('/\sstyle\s*=/i', $t)) {
+        return wps_rewriteLogic::editMasked($t, function ($t) use ($w, $h, $exact) {
+            if (stripos($t, 'aspect-ratio') !== false || stripos($t, '--wpc-ar:') !== false) {
+                return $t;
+            }
+            $pin_as_var = apply_filters('wpc_ar_var_pin', true);
+            $decl = ($pin_as_var ? '--wpc-ar:' : 'aspect-ratio:') . $w . '/' . $h;
+            $style = wps_rewriteLogic::tagAttribute($t, 'style');
+            if ($style !== null && $style['raw'] !== null) {
+                if ($style['quote'] === '') {
+                    return $t;
+                }
+                $t = substr_replace($t, $decl . ';', $style['value_at'], 0);
+            } else {
+                $t = (string) preg_replace('/<img\b/i', '<img style="' . $decl . '"', $t, 1);
+            }
+            if ($pin_as_var) {
+                $t = (string) preg_replace('/<img\b/i', $exact ? '<img data-wpc-ar="x"' : '<img data-wpc-ar', $t, 1);
+            }
             return $t;
-        } else {
-            $t = (string) preg_replace('/<img\b/i', '<img style="' . $decl . '"', $t, 1);
-        }
-        if ($pin_as_var) {
-            $t = (string) preg_replace('/<img\b/i', $exact ? '<img data-wpc-ar="x"' : '<img data-wpc-ar', $t, 1);
-        }
-        return $t;
+        });
     }
 
     /** Cohort ar_pin_exact: the per-site switch of the pin that holds the box at the tag's own ratio whatever file the browser picks. */
@@ -6545,8 +6735,10 @@ class wps_cdn_rewrite
             $pinWidthOnly = apply_filters('wpc_img_aspect', true) && self::wpc_ar_pin_width_only_on();
             $imgIndex = 0;
             $svgPins = 0;
-            $out = preg_replace_callback('/<img\b[^>]*>/i', function ($m) use ($sizing, $ours, $pinLazy, $pinSvg, $pinExact, $pinWidthOnly, &$imgIndex, &$svgPins) {
-                $tag = $m[0];
+            $out = preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', function ($m) use ($sizing, $ours, $pinLazy, $pinSvg, $pinExact, $pinWidthOnly, &$imgIndex, &$svgPins) {
+                $original = $m[0];
+                $held = [];
+                $tag = wps_rewriteLogic::maskValues($original, $held);
                 $imgIndex++;
                 $pin = null;
                 $pinKind = '';
@@ -6556,7 +6748,7 @@ class wps_cdn_rewrite
                     && preg_match('/\bheight\s*=\s*["\']?(\d{1,4})/i', $tag, $hm)
                     && preg_match('/\bwidth\s*=\s*["\']?(\d{1,4})/i', $tag, $wm)) {
                     if (stripos($tag, 'aspect-ratio') !== false) {
-                        return $tag;
+                        return $original;
                     }
                     $svgPins++;
                     $pin = [$wm[1], $hm[1]];
@@ -6593,10 +6785,10 @@ class wps_cdn_rewrite
                     $pinKind = 'width_only';
                 }
                 if ($pin === null) {
-                    return $tag;
+                    return $original;
                 }
-                $pinned = self::wpc_pin_aspect_ratio_var($tag, $pin[0], $pin[1], $pinIsExact);
-                if ($pinned !== $tag && $sizing instanceof wps_ic_image_sizing) {
+                $pinned = self::wpc_pin_aspect_ratio_var($original, $pin[0], $pin[1], $pinIsExact);
+                if ($pinned !== $original && $sizing instanceof wps_ic_image_sizing) {
                     $sizing->pinned($pinKind);
                 }
                 return $pinned;
@@ -6620,8 +6812,9 @@ class wps_cdn_rewrite
                 || !class_exists('wps_rewriteLogic') || !method_exists('wps_rewriteLogic', 'wpc_trim_preset_vars')) {
                 return $html;
             }
-            $out = preg_replace_callback('/(<style\b[^>]*>)(.*?)(<\/style>)/is', function ($m) use ($html) {
-                if (strpos($m[2], '--wp--preset--') === false) {
+            $optOutParents = wpc_css_opt_out_parents($html);
+            $out = preg_replace_callback('~(<style\b' . WPC_CSS_TAG_ATTRIBUTES . '>)(.*?)(</style>)~is', function ($m) use ($html, $optOutParents) {
+                if (strpos($m[2], '--wp--preset--') === false || wpc_css_opt_out($m[1], $optOutParents)) {
                     return $m[0];
                 }
                 $trimmed = wps_rewriteLogic::wpc_trim_preset_vars($m[2], $html);
@@ -6851,6 +7044,8 @@ class wps_cdn_rewrite
         return [
             // Checkpoint zero: the buffer as the envelope handed it over.
             wps_ic_render_stage::make('prelude', [$this, 'stage_prelude'], $both),
+            ...(wps_ic_lazy_verdict::sliderImgVerbatimOn()
+                ? [wps_ic_render_stage::make('slider_img_stash', [$this, 'stage_slider_img_stash'], $both)] : []),
             // First, so every later pass that mints an @font-face has an owner to hand it to.
             wps_ic_render_stage::make('open_font_faces', [$this, 'stage_open_font_faces'], $both),
             wps_ic_render_stage::make('heal_mixed_content', [$this, 'stage_heal_mixed_content'], $both),
@@ -7125,7 +7320,7 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('crit_bg_preload', [$this, 'stage_crit_bg_preload'], $cdn),
             wps_ic_render_stage::make('slider_first_slide', [$this, 'stage_slider_first_slide'], $both, [$this, 'gate_slider_first_slide']),
             wps_ic_render_stage::make('emit_image_preloads', [$this, 'stage_emit_image_preloads'], $both, [$this, 'gate_not_amp']),
-            wps_ic_render_stage::make('hero_same_origin', [$this, 'stage_hero_same_origin'], $cdn, [$this, 'gate_hero_same_origin']),
+            wps_ic_render_stage::make('hero_same_origin', [$this, 'stage_hero_same_origin'], (function_exists('wpc_policy_cohort') && wpc_policy_cohort('hero_typed') === 1) ? $both : $cdn, [$this, 'gate_hero_same_origin']),
             wps_ic_render_stage::make('after_hero', [$this, 'stage_after_hero'], $both, [$this, 'gate_after_hero']),
             wps_ic_render_stage::make('phone_bg_source', [$this, 'stage_phone_bg_source'], $both, [$this, 'gate_phone_bg_source']),
             wps_ic_render_stage::make('hero_painted', [$this, 'stage_hero_painted'], $both, [$this, 'gate_hero_painted']),
@@ -7156,6 +7351,8 @@ class wps_cdn_rewrite
 
             wps_ic_render_stage::make('slider_settle', [self::class, 'wpc_slider_settle_pass'], $both),
             wps_ic_render_stage::make('slider_module_restore', [$this, 'stage_slider_module_restore'], $both),
+            ...(self::rule_bg_manifest() !== []
+                ? [wps_ic_render_stage::make('lazy_rule_backgrounds', [$this, 'stage_lazy_rule_backgrounds'], $both, [$this, 'gate_not_amp'])] : []),
             wps_ic_render_stage::make('freshness_marker', [self::class, 'wpc_freshness_marker'], $both),
             wps_ic_render_stage::make('image_preloads_first', [self::class, 'stage_image_preloads_first'], $both),
             wps_ic_render_stage::make('use_tags_restore', [$this, 'stage_use_tags_restore'], $both),
@@ -7164,7 +7361,13 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('plain_image_urls', [$this, 'stage_plain_image_urls'], $both, [$this, 'gate_plain_image_urls']),
             wps_ic_render_stage::make('plain_image_templates', [$this, 'stage_plain_image_templates'], $cdn, [$this, 'gate_plain_image_urls']),
             wps_ic_render_stage::make('restore_templates_final', [$this, 'stage_restore_templates_final'], $cdn),
+            ...(wps_ic_lazy_verdict::listingImgLazyOn()
+                ? [wps_ic_render_stage::make('listing_img_lazy', [wps_ic_lazy_verdict::class, 'listingImgStage'], $both, [wps_ic_lazy_verdict::class, 'listingImgGate'])] : []),
+            ...(wps_ic_lazy_verdict::loadingFillOn()
+                ? [wps_ic_render_stage::make('loading_fill_lazy', [wps_ic_lazy_verdict::class, 'loadingFillStage'], $both, [wps_ic_lazy_verdict::class, 'loadingFillGate'])] : []),
             wps_ic_render_stage::make('lcp_link_header', [$this, 'stage_lcp_link_header'], $both, [$this, 'gate_lcp_link_header']),
+            ...(wps_ic_lazy_verdict::sliderImgVerbatimOn()
+                ? [wps_ic_render_stage::make('slider_img_restore', [$this, 'stage_slider_img_restore'], $both)] : []),
         ];
     }
 
@@ -7233,7 +7436,8 @@ class wps_cdn_rewrite
     /** The LCP image's preload, proposed from the measured / derived / guess chain. */
     public function stage_lcp_img_preload($html, $ctx)
     {
-        return self::wpc_lcp_img_preload_pass($html, $ctx->imagePreloads);
+        self::wpc_lcp_img_preload_pass($ctx->imageReadDocument($html), $ctx->imagePreloads);
+        return $html;
     }
 
     /**
@@ -7253,9 +7457,13 @@ class wps_cdn_rewrite
         $owner = ($ctx->lazyVerdict instanceof wps_ic_lazy_verdict) ? $ctx->lazyVerdict : wps_ic_lazy_verdict::forRequest();
         $identity = $owner->lcpIdentity($ctx->pristine);
         if (!$identity['known'] && self::wpc_lcp_is_no_image($html)) {
-            $keeps = function () { return false; };
+            $keeps = wps_ic_lazy_verdict::listingImgLazyOn()
+                ? function ($tag) use ($owner) { $owner->rememberListingImage($tag); return false; }
+                : function () { return false; };
         } else {
-            $keeps = function ($tag) use ($owner) { return $owner->keepsHigh($tag); };
+            $keeps = wps_ic_lazy_verdict::listingImgLazyOn()
+                ? function ($tag) use ($owner) { $owner->rememberListingImage($tag); return $owner->keepsHigh($tag); }
+                : function ($tag) use ($owner) { return $owner->keepsHigh($tag); };
         }
         $counts = [];
         $html = self::wpc_lcp_demote_competitors($html, $keeps, $counts);
@@ -7381,6 +7589,10 @@ class wps_cdn_rewrite
     /** Runs while cohort hero_same_origin is on for the page. */
     public function gate_hero_same_origin($ctx)
     {
+        if ($ctx->lane === wps_ic_render_pipeline::LANE_LOCAL
+            && (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('hero_typed') !== 1)) {
+            return 'cdn-only';
+        }
         if ($ctx->isAmp) {
             return 'amp';
         }
@@ -7538,7 +7750,7 @@ class wps_cdn_rewrite
 
         // (the downstream tail passes pass non-strings through untouched, so NULL survives to output).
         $repaired = 0;
-        $out = preg_replace_callback('/<img\b[^>]*?>/is', function ($m) use (&$repaired) {
+        $out = preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/is', function ($m) use (&$repaired) {
             $t = wps_rewriteLogic::activate_lazy_srcset_auto($m[0]);
             if (method_exists('wps_rewriteLogic', 'auto_sizes_for_lazy_img')) {
                 $t = wps_rewriteLogic::auto_sizes_for_lazy_img($t);
@@ -7583,7 +7795,14 @@ class wps_cdn_rewrite
         // One token in the mint answers "what gates parking?" from any curl.
         $passthrough_token = (function_exists('get_option') && get_option('wpc_css_passthrough') === '1') ? ' pt:1' : '';
         $crit_token = (is_object($ctx) && isset($ctx->critState) && (string) $ctx->critState !== '') ? ' cs:' . $ctx->critState : '';
-        $marker = "\n<!-- wpc " . $ver . ' r:' . $now . ' (' . gmdate('Y-m-d H:i:s', $now) . ' UTC) la:' . $la . $passthrough_token . $crit_token . $fresh . " -->\n";
+        $lqip_token = '';
+        if (is_object($ctx)) {
+            $bg  = isset($ctx->lqipBg) ? wps_ic_render_context::lqipToken($ctx->lqipBg) : '';
+            $img = isset($ctx->lqipImg) ? wps_ic_render_context::lqipToken($ctx->lqipImg) : '';
+            $cb  = isset($ctx->critBuild) ? preg_replace('/[^a-f0-9-]/', '', (string) $ctx->critBuild) : '';
+            $lqip_token = ($bg !== '' ? ' lq:bg-' . $bg : '') . ($img !== '' ? ' lq:img-' . $img : '') . (strlen($cb) >= 8 ? ' cb:' . substr($cb, 0, 8) : '');
+        }
+        $marker = "\n<!-- wpc " . $ver . ' r:' . $now . ' (' . gmdate('Y-m-d H:i:s', $now) . ' UTC) la:' . $la . $passthrough_token . $crit_token . $lqip_token . $fresh . " -->\n";
         return wpc_inject_before_body_close($html, $marker);
     }
 
@@ -7656,7 +7875,8 @@ class wps_cdn_rewrite
         $renderDevice = !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop';
         $combined = wps_rewriteLogic::wpc_combined_crit_on();
         $heroDevices = $combined ? ['mobile', 'desktop'] : [$renderDevice];
-        $heroes = self::wpc_measured_heroes($html, $ctx->imagePreloads->writtenLcp(), $heroDevices, $combined, $ctx->heroLqip);
+        $html = $ctx->imageReadDocument($html);
+        $heroes = self::wpc_measured_heroes($html, $ctx->imagePreloads->writtenLcp(true), $heroDevices, $combined, $ctx->heroLqip);
         if ($heroes === []) {
             $note('no-hero');
             return null;
@@ -7681,7 +7901,7 @@ class wps_cdn_rewrite
         }
         if (preg_match_all('#<picture\b[^>]*>.*?</picture>|<template\b[^>]*>.*?</template>|<script\b[^>]*>.*?</script>|<style\b[^>]*>.*?</style>|<svg\b[^>]*>.*?</svg>|<!--.*?-->#is', $html, $regions)) {
             foreach ($regions[0] as $region) {
-                if (preg_match_all('/<img\b[^>]*>/i', $region, $tags)) {
+                if (preg_match_all('/' . wps_rewriteLogic::IMG_TAG . '/i', $region, $tags)) {
                     if (stripos($region, '<picture') === 0 && count($tags[0]) === 1 && stripos($region, '<picture', 8) === false && stripos($region, '<noscript') === false) {
                         foreach ($pictureHeroes as $hero) {
                             if (!empty($hero['p']) && preg_match_all('/\s(?:src|data-wpc-fb)\s*=\s*(["\'])(.*?)\1/is', $tags[0][0], $addresses, PREG_SET_ORDER)) {
@@ -7850,7 +8070,7 @@ class wps_cdn_rewrite
             return null;
         }
         $scan = preg_replace('#<(noscript|script|template|textarea|style)\b[^>]*>.*?</\1\s*>|<!--.*?-->#is', '', $html);
-        if (!is_string($scan) || !preg_match_all('#<picture\b[^>]*>.*?</picture>|<img\b[^>]*>#is', $scan, $tags, PREG_OFFSET_CAPTURE)) {
+        if (!is_string($scan) || !preg_match_all('#<picture\b[^>]*>.*?</picture>|' . wps_rewriteLogic::IMG_TAG . '#is', $scan, $tags, PREG_OFFSET_CAPTURE)) {
             return null;
         }
         $names = function ($tag) use ($target) {
@@ -7878,7 +8098,7 @@ class wps_cdn_rewrite
                 $at = (int) $tag[1];
                 $picture = stripos($tag[0], '<picture') === 0;
                 if ($picture) {
-                    if (!preg_match_all('/<img\b[^>]*>/i', $tag[0], $images) || count($images[0]) !== 1
+                    if (!preg_match_all('/' . wps_rewriteLogic::IMG_TAG . '/i', $tag[0], $images) || count($images[0]) !== 1
                         || stripos($tag[0], '<picture', 8) !== false) {
                         return null;
                     }
@@ -7935,7 +8155,7 @@ class wps_cdn_rewrite
                 return null;
             }
             $count = 0;
-            if (preg_match_all('/<img\b[^>]*>/i', $scan, $images)) {
+            if (preg_match_all('/' . wps_rewriteLogic::IMG_TAG . '/i', $scan, $images)) {
                 foreach ($images[0] as $image) {
                     if ($identityOf($image) === $identity) {
                         $count++;
@@ -8108,21 +8328,26 @@ class wps_cdn_rewrite
     /** The tag with the fetchpriority it carried replaced by "low": a held image is below the hero, whatever priority a writer gave it. */
     private static function wpc_img_after_hero_priority_low($tag)
     {
-        $bare = preg_replace('/\sfetchpriority\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $tag);
-        $bare = is_string($bare) ? $bare : $tag;
-        $low = preg_replace('/<img\b/i', '<img fetchpriority="low"', $bare, 1);
+        return wps_rewriteLogic::editMasked($tag, function ($tag) {
+            $bare = preg_replace('/\sfetchpriority\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $tag);
+            $bare = is_string($bare) ? $bare : $tag;
+            $low = preg_replace('/<img\b/i', '<img fetchpriority="low"', $bare, 1);
 
-        return is_string($low) ? $low : $tag;
+            return is_string($low) ? $low : $tag;
+        });
     }
 
     /** The <source> children of a <picture> with the candidates they offer set aside (data-wpc-qw-srcset, data-wpc-qw-sizes): the lane's restore script gives them back with the held <img>. */
-    private static function wpc_img_after_hero_park_sources($picture)
+    private static function wpc_img_after_hero_park_sources($picture, $allAttributes = false)
     {
-        $parked = preg_replace_callback('/<source\b[^>]*>/i', function ($source) {
-            $tag = preg_replace('/\ssrcset=(["\'])/i', ' data-wpc-qw-srcset=$1', $source[0], 1);
-            $tag = preg_replace('/\ssizes=(["\'])/i', ' data-wpc-qw-sizes=$1', (string) $tag, 1);
+        $parked = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', function ($source) use ($allAttributes) {
+            return wps_rewriteLogic::editMasked($source[0], static function ($whole) use ($allAttributes) {
+                if ($allAttributes) return preg_replace('/\s(srcset|sizes)(\s*=\s*)/i', ' data-wpc-qw-$1$2', $whole);
+                $tag = preg_replace('/\ssrcset=(["\'])/i', ' data-wpc-qw-srcset=$1', $whole, 1);
+                $tag = preg_replace('/\ssizes=(["\'])/i', ' data-wpc-qw-sizes=$1', (string) $tag, 1);
 
-            return is_string($tag) ? $tag : $source[0];
+                return is_string($tag) ? $tag : $whole;
+            });
         }, $picture);
 
         return is_string($parked) ? $parked : $picture;
@@ -8131,9 +8356,10 @@ class wps_cdn_rewrite
     /**
      * The quiet-wire lane's restore script. With $withRelease (cohort img_after_hero) it also exports window.wpcQwRelease, the lane's own
      * first-gesture step: the held images near the viewport get their real file now and an observer restores the rest as they near it.
+     * With $withPictureSources (cohort park_lazy_picture) it restores picture sources without exporting the hero release.
      * With $holdFirst (cohort img_hold_first_screen) the observer leaves the images the lane held for the first screen (data-wpc-qw-hold) alone until that step runs, so they stay held; every other held image is watched from the start.
      */
-    public static function wpc_quiet_wire_restore_script($withRelease = false, $holdFirst = false)
+    public static function wpc_quiet_wire_restore_script($withRelease = false, $holdFirst = false, $withPictureSources = false)
     {
         $near = (function_exists('wpc_policy_cohort') && wpc_policy_cohort('lazy_margin_native') === 1) ? 1250 : 500;
         return '<script id="wpc-qw-restore">(function(){var d=false;' . ($holdFirst ? 'var hf=1;' : '')
@@ -8148,7 +8374,7 @@ class wps_cdn_rewrite
             . 'if(g&&e.getAttribute("fetchpriority")==="low"&&window.performance&&performance.timing&&performance.timing.loadEventEnd>0)e.removeAttribute("fetchpriority");'
             . 'if(e.getAttribute("data-wpc-qw-sizes"))e.setAttribute("sizes",e.getAttribute("data-wpc-qw-sizes"));'
             . 'if(e.getAttribute("data-wpc-qw-srcset"))e.setAttribute("srcset",e.getAttribute("data-wpc-qw-srcset"));'
-            . ($withRelease ? 'var pp=e.parentNode;if(pp&&pp.tagName==="PICTURE"){var ps=pp.querySelectorAll("source"),pk,pu,pa;for(pk=0;pk<ps.length;pk++){pu=ps[pk];'
+            . ($withRelease || $withPictureSources ? 'var pp=e.parentNode;if(pp&&pp.tagName==="PICTURE"){var ps=pp.querySelectorAll("source"),pk,pu,pa;for(pk=0;pk<ps.length;pk++){pu=ps[pk];'
                 . 'pa=pu.getAttribute("data-wpc-qw-srcset");if(pa){pu.setAttribute("srcset",pa);pu.removeAttribute("data-wpc-qw-srcset");}'
                 . 'pa=pu.getAttribute("data-wpc-qw-sizes");if(pa){pu.setAttribute("sizes",pa);pu.removeAttribute("data-wpc-qw-sizes");}}}' : '')
             . 'e.setAttribute("src",e.getAttribute("data-wpc-qw-src"));e.removeAttribute("data-wpc-qw-src");'
@@ -8217,8 +8443,11 @@ class wps_cdn_rewrite
         if (!is_string($html) || $html === '') return $html;
         if (function_exists('apply_filters') && !apply_filters('wpc_quiet_wire', true)) return $html;
         $deferImages = function_exists('apply_filters') ? (bool) apply_filters('wpc_quiet_wire_defer_imgs', true) : true;
+        $parkLazyPicture = $deferImages && function_exists('wpc_policy_cohort') && wpc_policy_cohort('park_lazy_picture') === 1;
+        $pictureRestorer = $parkLazyPicture && stripos($html, '</body>') !== false && !self::wpc_csp_blocks_inline_scripts($html);
         $hold = $deferImages ? self::wpc_img_after_hero_plan($html, $ctx) : null;
         $nextgenPlan = $deferImages ? self::nextgen_swap_plan($html, is_object($ctx) && isset($ctx->imagePreloads) ? $ctx->imagePreloads : null) : null;
+        $imagePreloads = is_object($ctx) && isset($ctx->imagePreloads) ? $ctx->imagePreloads : null;
         $deferredCount = 0;
         $eagerSeen = false; // ATF belt: defer only BELOW the first eager img (hero/logo) —
                                  // a mis-lazied ATF img restored late would mint its own late
@@ -8237,20 +8466,31 @@ class wps_cdn_rewrite
         // appended below nests a <noscript> whose closing tag ends the outer block early, so the
         // rest of the fallback lands in the live page. Third Wing (ticket 12076): Soliloquy's
         // eight .soliloquy-no-js-image fallbacks, seven of them stacked under the slider.
-        $heroOnlyVerdict = class_exists('wps_ic_lazy_verdict') ? wps_ic_lazy_verdict::forRequest() : null;
+        $heroOnlyVerdict = $ctx instanceof wps_ic_render_context && $ctx->sliderImgStash !== []
+            ? $ctx->lazyVerdict : (class_exists('wps_ic_lazy_verdict') ? wps_ic_lazy_verdict::forRequest() : null);
         $heroOnlyPriority = $heroOnlyVerdict !== null && $heroOnlyVerdict->heroPriorityOn();
         $lastHeld = false;
         $heldCount = 0;
         $firstCount = 0;
         $heldPictures = 0;
-        $tagPass = function ($m, $nativePicture = false, $pictureChild = false) use ($nextgenPlan, $deferImages, &$deferredCount, &$eagerSeen, &$eagerStems, $stemOf, $heroOnlyPriority, $heroOnlyVerdict, $hold, &$lastHeld, &$heldCount, &$firstCount) {
+        $pictureParked = false;
+        $tagPassBody = function ($m, $nativePicture = false, $pictureChild = false) use ($nextgenPlan, $deferImages, $parkLazyPicture, &$deferredCount, &$eagerSeen, &$eagerStems, $stemOf, $heroOnlyPriority, $heroOnlyVerdict, $hold, &$lastHeld, &$heldCount, &$firstCount, &$pictureParked) {
             $t = $m[0];
+            $read = $heroOnlyVerdict === null ? $t : $heroOnlyVerdict->imageReaderTag($t);
+            if ($read !== $t) {
+                if (stripos($read, 'loading="lazy"') === false && stripos($read, "loading='lazy'") === false) {
+                    $eagerSeen = true;
+                    $stem = $stemOf($read);
+                    if ($stem !== '') { $eagerStems[$stem] = 1; }
+                }
+                return $t;
+            }
             if (stripos($t, '<noscript') === 0) return $t;
             if (stripos($t, 'data-wpc-slide-lazy') !== false && stripos($t, 'loading="lazy"') !== false) return $t;
-            $held = $hold !== null && stripos($t, 'data-wpc-qw') === false && preg_match('/\ssrc=/i', $t) && self::wpc_img_after_hero_holdable($m[0], $hold);
+            $held = $hold !== null && stripos($t, 'data-wpc-qw') === false && preg_match('/\ssrc=/i', $t) && self::wpc_img_after_hero_holdable(isset($m['original']) ? $m['original'] : $m[0], $hold);
             $lastHeld = false;
             $lazyTag = stripos($t, 'loading="lazy"') !== false || stripos($t, "loading='lazy'") !== false;
-            if ($nativePicture && $lazyTag) return $t;
+            if ($nativePicture && $lazyTag && !$parkLazyPicture) return $t;
             if (!$held && !$lazyTag) {
                 $eagerSeen = true;
                 $stem = $stemOf($t);
@@ -8367,6 +8607,9 @@ class wps_cdn_rewrite
                     $t = preg_replace('/<img\b/i', '<img data-wpc-qw-hold="1"', $t, 1);
                 }
                 $deferredCount++;
+                if ($pictureChild) {
+                    $pictureParked = true;
+                }
                 $lastHeld = $held;
                 $heldCount += $held ? 1 : 0;
                 $firstCount += $firstHeld ? 1 : 0;
@@ -8375,14 +8618,60 @@ class wps_cdn_rewrite
             }
             return $t;
         };
-        $out = preg_replace_callback('/<noscript\b[^>]*>.*?<\/noscript>|<picture\b[^>]*>.*?<\/picture>|<img\b[^>]*>/is', function ($m) use ($tagPass, $hold, &$lastHeld, &$heldPictures) {
+        $tagPass = function ($m, $nativePicture = false, $pictureChild = false) use ($tagPassBody) {
+            $heldValues = [];
+            $masked = wps_rewriteLogic::maskValues($m[0], $heldValues);
+            if (!$heldValues) {
+                return $tagPassBody($m, $nativePicture, $pictureChild);
+            }
+            return wps_rewriteLogic::unmaskValues($tagPassBody([$masked, 'original' => $m[0]], $nativePicture, $pictureChild), $heldValues);
+        };
+        $pattern = '<noscript\b[^>]*>.*?</noscript>|<picture\b[^>]*>.*?</picture>|' . wps_rewriteLogic::IMG_TAG;
+        if ($heroOnlyVerdict !== null) { $pattern = $heroOnlyVerdict->imageScanPattern($pattern); }
+        $out = preg_replace_callback('~' . $pattern . '~is', function ($m) use ($tagPass, $hold, $parkLazyPicture, $pictureRestorer, $imagePreloads, $heroOnlyVerdict, $stemOf, &$eagerSeen, &$eagerStems, &$lastHeld, &$heldPictures, &$pictureParked) {
             if (stripos($m[0], '<picture') !== 0) return $tagPass($m);
+            if ($heroOnlyVerdict !== null && $heroOnlyVerdict->imageReadDocument($m[0]) !== $m[0]) {
+                if (preg_match('~' . $heroOnlyVerdict->imageScanPattern(wps_rewriteLogic::IMG_TAG) . '~is', $m[0], $image)) { $tagPass($image, true); }
+                return $m[0];
+            }
+            if ($parkLazyPicture) {
+                if (!preg_match('/' . wps_rewriteLogic::IMG_TAG . '/is', $m[0], $image)) return $m[0];
+                $loading = wps_rewriteLogic::tagAttribute($image[0], 'loading');
+                if ($loading === null || strcasecmp((string) $loading['raw'], 'lazy') !== 0) {
+                    $eagerSeen = true;
+                    $stem = $stemOf($image[0]);
+                    if ($stem !== '') $eagerStems[$stem] = 1;
+                    return $m[0];
+                }
+                if (!$pictureRestorer) return $m[0];
+                $priority = wps_rewriteLogic::tagAttribute($image[0], 'fetchpriority');
+                if (!$eagerSeen || ($priority !== null && strcasecmp((string) $priority['raw'], 'high') === 0)) return $m[0];
+                if (preg_match_all('/' . wps_rewriteLogic::openTag('img|source') . '/is', $m[0], $tags)) {
+                    foreach ($tags[0] as $tag) {
+                        foreach (wps_rewriteLogic::tagAttributes($tag) as $attr) {
+                            if (!in_array(strtolower($attr['name']), ['src', 'srcset', 'data-wpc-fb'], true)) continue;
+                            foreach (wpc_srcset_urls(html_entity_decode((string) $attr['raw'], ENT_QUOTES)) as $url) {
+                                if (($imagePreloads instanceof wps_ic_image_preload_set && $imagePreloads->namesImage($url))
+                                    || ($heroOnlyVerdict !== null && $heroOnlyVerdict->aboveOnServedDevice($image[0], $url))) return $m[0];
+                            }
+                        }
+                    }
+                }
+                $pictureParked = false;
+                $lastHeld = false;
+                $inner = preg_replace_callback('/<noscript\b[^>]*>.*?<\/noscript>|' . wps_rewriteLogic::IMG_TAG . '/is', function ($child) use ($tagPass) {
+                    return $tagPass($child, true, true);
+                }, $m[0]);
+                if (!is_string($inner)) return $m[0];
+                $heldPictures += $lastHeld ? 1 : 0;
+                return $pictureParked ? self::wpc_img_after_hero_park_sources($inner, true) : $inner;
+            }
             if ($hold === null) {
-                if (preg_match('/<img\b[^>]*>/is', $m[0], $image)) $tagPass($image, true);
+                if (preg_match('/' . wps_rewriteLogic::IMG_TAG . '/is', $m[0], $image)) $tagPass($image, true);
                 return $m[0];
             }
             $lastHeld = false;
-            $inner = preg_replace_callback('/<noscript\b[^>]*>.*?<\/noscript>|<img\b[^>]*>/is', function ($child) use ($tagPass) {
+            $inner = preg_replace_callback('/<noscript\b[^>]*>.*?<\/noscript>|' . wps_rewriteLogic::IMG_TAG . '/is', function ($child) use ($tagPass) {
                 return $tagPass($child, false, true);
             }, $m[0]);
             if (!is_string($inner)) return $m[0];
@@ -8396,7 +8685,8 @@ class wps_cdn_rewrite
         $liveReferences = null;
         $preconnectDupes = 0;
         $preconnectPruned = 0;
-        $out = preg_replace_callback('/<link\b[^>]*rel=(["\'])preconnect\1[^>]*>/i', function ($m) use (&$seenPreconnects, &$liveReferences, $html, &$preconnectDupes, &$preconnectPruned) {
+        $referenceHtml = $ctx instanceof wps_ic_render_context ? $ctx->imageReadDocument($html) : $html;
+        $out = preg_replace_callback('/<link\b[^>]*rel=(["\'])preconnect\1[^>]*>/i', function ($m) use (&$seenPreconnects, &$liveReferences, $referenceHtml, &$preconnectDupes, &$preconnectPruned) {
             $h = preg_match('/href=(["\'])(.*?)\1/i', $m[0], $hm) ? strtolower($hm[2]) : '';
             if ($h === '') return $m[0];
             $k = $h . '|' . (stripos($m[0], 'crossorigin') !== false ? 'c' : '');
@@ -8415,7 +8705,7 @@ class wps_cdn_rewrite
                 && strpos($preconnectHost, 'gstatic') === false && strpos($preconnectHost, 'googleapis') === false
                 && strpos($preconnectHost, 'typekit') === false && strpos($preconnectHost, 'bunny.net') === false) {
                 if ($liveReferences === null) {
-                    $htmlWithoutPreconnects = preg_replace('/<link\b[^>]*rel=(["\'])preconnect\1[^>]*>/i', '', $html);
+                    $htmlWithoutPreconnects = preg_replace('/<link\b[^>]*rel=(["\'])preconnect\1[^>]*>/i', '', $referenceHtml);
                     if (preg_match_all('/\s(?:src|href|srcset|imagesrcset)=(["\'])(.*?)\1/i', (string) $htmlWithoutPreconnects, $referenceMatches)) {
                         $liveReferences = strtolower(implode(' ', $referenceMatches[2]));
                     } else {
@@ -8520,7 +8810,7 @@ class wps_cdn_rewrite
             // already spent, so injected imgs restore immediately; before any restore they
             // go to ob() and keep the lazy window. childList only + the parked-attr test
             // means r()'s own src writes cannot re-enter the callback.
-            $restoreScript = self::wpc_quiet_wire_restore_script($hold !== null, $hold !== null && !empty($hold['first']));
+            $restoreScript = self::wpc_quiet_wire_restore_script($hold !== null, $hold !== null && !empty($hold['first']), $pictureRestorer);
             // v7.21.116 — ?wpc_qw_debug=1 on-page receipt. Field diagnosis of legacy engines
             // (real Safari 15.6) kept dying on console-paste logistics: email clients truncate
             // the snippet, one-minute BrowserStack windows expire, reporters aren't devs. The
@@ -8695,7 +8985,7 @@ class wps_cdn_rewrite
     // buffer carries one at all. Mis-tagged near-viewport sections self-heal:
     // content-visibility:auto renders anything viewport-proximate natively. Nested template
     // sections may double-tag — harmless.
-    public static function wpc_below_fold_cv_tag($html)
+    public static function wpc_below_fold_cv_tag($html, $ctx = null)
     {
         if (!is_string($html) || $html === '') return $html;
         if (function_exists('apply_filters') && !apply_filters('wpc_below_fold_cv', true)) return $html;
@@ -8704,8 +8994,11 @@ class wps_cdn_rewrite
             return $carriesTag ? self::wpc_below_fold_cv_guard($html) : $html;
         }
         $atf = 0;
-        if (preg_match_all('/<img\b[^>]*>/i', $html, $im, PREG_OFFSET_CAPTURE)) {
+        $owner = $ctx instanceof wps_ic_render_context ? $ctx->lazyVerdict : null;
+        $pattern = $owner === null ? wps_rewriteLogic::IMG_TAG : $owner->imageScanPattern(wps_rewriteLogic::IMG_TAG);
+        if (preg_match_all('~' . $pattern . '~i', $html, $im, PREG_OFFSET_CAPTURE)) {
             foreach ($im[0] as $t) {
+                if ($owner !== null) { $t[0] = $owner->imageReaderTag($t[0]); }
                 if (stripos($t[0], 'loading="lazy"') === false && stripos($t[0], "loading='lazy'") === false) { $atf = $t[1]; break; }
             }
         }
@@ -8991,6 +9284,9 @@ class wps_cdn_rewrite
 
     private static function jquery_defer_plan_and_edit($html)
     {
+        if (class_exists('wps_ic_js_delay_v3') && wps_ic_js_delay_v3::wpc_script_queue_in_html($html)) {
+            return $html;
+        }
         if (!is_string($html) || $html === '') return $html;
         if (function_exists('apply_filters') && !apply_filters('wpc_jq_defer', true)) return self::jquery_defer_skip($html, 'filter-off');
         if (isset($_GET['jqdefer']) && $_GET['jqdefer'] === '0') return self::jquery_defer_skip($html, 'query-off');
@@ -9008,7 +9304,10 @@ class wps_cdn_rewrite
         // This lane is the protection; it must never yield to a weaker deferrer.
         // One exception, below: jQuery ITSELF on the Delay JS exclusions (not any exclude that
         // matches the page, which is what .134 did).
-        if (!preg_match_all('/<script\b([^>]*)>(.*?)<\/script>/si', $html, $scripts, PREG_OFFSET_CAPTURE)) return $html;
+        if (!preg_match_all('/<script\b([^>]*)>(.*?)<\/script>/si', $html, $scripts, PREG_OFFSET_CAPTURE)) {
+            self::jquery_defer_copy_state('none:no-jquery');
+            return $html;
+        }
         $scriptCount = count($scripts[0]);
         // classic-JS type test: absent type, or any of the executable-classic MIME spellings
         // (text/javascript, application/javascript, application/x-javascript, */ecmascript)
@@ -9054,6 +9353,7 @@ class wps_cdn_rewrite
                     return self::jquery_defer_skip($html, 'no-jquery-match');
                 }
             }
+            self::jquery_defer_copy_state('none:no-jquery');
             return $html;
         }
         if ($jqueryDeferredByOthers) {
@@ -9064,6 +9364,7 @@ class wps_cdn_rewrite
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('jq-defer', '', '', array('foreign' => 1));
             }
+            self::jquery_defer_copy_state('foreign');
             return $withForeignMarker;
         }
         // A jQuery the site put on the Delay JS exclusions is left exactly as the theme printed
@@ -9080,6 +9381,7 @@ class wps_cdn_rewrite
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('jq-defer-skip', '', '', array('why' => 'user-excluded'));
             }
+            self::jquery_defer_copy_state('none:user-excluded');
             return $html;
         }
         $inlineCap = function_exists('apply_filters') ? (int) apply_filters('wpc_jq_defer_inline_cap', 196608) : 196608;
@@ -9254,11 +9556,19 @@ class wps_cdn_rewrite
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('jq-defer', '', '', array('ext' => $externalDeferred, 'inl' => $inlineConverted, 'async_defer' => $asyncDeferred, 'async_unknown' => $asyncUnknown));
         }
+        self::jquery_defer_copy_state('deferred');
         return $withMarker;
+    }
+
+    /** Records why jQuery stayed as it was, or that it was deferred, for the page-copy comment. */
+    private static function jquery_defer_copy_state($state)
+    {
+        $GLOBALS['wpc_copy_jq'] = (string) $state;
     }
 
     private static function jquery_defer_skip($html, $why, array $extra = array())
     {
+        self::jquery_defer_copy_state('none:' . $why);
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('jq-defer-skip', '', '', array_merge(array('why' => (string) $why), $extra));
         }
@@ -9330,11 +9640,11 @@ class wps_cdn_rewrite
             return $html;
         }
         $sizing = $ctx->imageSizing;
-        $out = preg_replace_callback('#<picture\b[^>]*>.*?</picture>|<img\b[^>]*>#is', function ($m) use ($sizing) {
+        $out = preg_replace_callback('#<picture\b[^>]*>.*?</picture>|' . wps_rewriteLogic::IMG_TAG . '#is', function ($m) use ($sizing) {
             if (stripos($m[0], '<picture') === 0) {
                 return self::image_sizes_picture($m[0], $sizing);
             }
-            return self::image_sizes_img($m[0], $sizing, false);
+            return self::image_sizes_img($m[0], $sizing, false, '');
         }, $html);
         return is_string($out) ? $out : $html;
     }
@@ -9343,42 +9653,62 @@ class wps_cdn_rewrite
     private static function image_sizes_picture($picture, $sizing)
     {
         $sourcesOfferRungs = false;
-        $picture = (string) preg_replace_callback('/<source\b[^>]*>/i', function ($sm) use ($sizing, &$sourcesOfferRungs) {
+        $sourceSrcsets = [];
+        $whole = $picture;
+        $swept = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', function ($sm) use ($sizing, &$sourcesOfferRungs, &$sourceSrcsets) {
             $source = self::drop_same_url_ladder($sm[0], $sizing);
-            if (preg_match('/\s(?:data-)?srcset\s*=/i', $source)) {
+            if (preg_match('/\s(?:data-)?srcset\s*=/i', wps_rewriteLogic::maskValues($source, $held))) {
                 $sourcesOfferRungs = true;
+                $sourceSrcsets[] = wps_ic_image_sizing::tagSrcsets($source);
             }
             return $source;
         }, $picture);
+        if (!is_string($swept)) {
+            return $whole;
+        }
+        $picture = $swept;
         $imgSizes = null;
-        $picture = (string) preg_replace_callback('/<img\b[^>]*>/i', function ($im) use ($sizing, $sourcesOfferRungs, &$imgSizes) {
-            $img = self::image_sizes_img($im[0], $sizing, $sourcesOfferRungs);
-            $imgSizes = preg_match('/\ssizes\s*=\s*(["\'])(.*?)\1/is', $img, $zm) ? trim($zm[2]) : '';
+        $swept = preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', function ($im) use ($sizing, $sourcesOfferRungs, $sourceSrcsets, &$imgSizes) {
+            $img = self::image_sizes_img($im[0], $sizing, $sourcesOfferRungs, implode(', ', $sourceSrcsets));
+            $imgSizes = preg_match('/\ssizes\s*=\s*(["\'])(.*?)\1/is', wps_rewriteLogic::maskValues($img, $held), $zm) ? trim($zm[2]) : '';
             return $img;
         }, $picture, 1);
+        if (!is_string($swept)) {
+            return $whole;
+        }
+        $picture = $swept;
         if ($imgSizes === null || $imgSizes === '' || strpos($imgSizes, '"') !== false
             || !apply_filters('wpc_picture_sizes_parity', true)) {
             return $picture;
         }
-        return (string) preg_replace_callback('/<source\b[^>]*>/i', function ($sm) use ($imgSizes) {
-            $source = $sm[0];
-            if (stripos($source, 'srcset') === false) {
-                return $source;
-            }
-            $hasOwn = preg_match('/\ssizes\s*=\s*(["\'])(.*?)\1/is', $source, $cur);
-            if ($hasOwn && preg_match('/\smedia\s*=/i', $source)) {
-                return $source; // a media-scoped arm keeps its own slot width
-            }
-            if ($hasOwn) {
-                return trim($cur[2]) === $imgSizes ? $source
-                    : (string) preg_replace('/\ssizes\s*=\s*(["\']).*?\1/is', ' sizes="' . str_replace('$', '\\$', $imgSizes) . '"', $source, 1);
-            }
-            return (string) preg_replace('/<source\b/i', '<source sizes="' . str_replace('$', '\\$', $imgSizes) . '"', $source, 1);
+        $sized = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', function ($sm) use ($imgSizes) {
+            return wps_rewriteLogic::editMasked($sm[0], static function ($source) use ($imgSizes) {
+                if (stripos($source, 'srcset') === false) {
+                    return $source;
+                }
+                $hasOwn = preg_match('/\ssizes\s*=\s*(["\'])(.*?)\1/is', $source, $cur);
+                if ($hasOwn && preg_match('/\smedia\s*=/i', $source)) {
+                    return $source; // a media-scoped arm keeps its own slot width
+                }
+                if ($hasOwn) {
+                    return trim($cur[2]) === $imgSizes ? $source
+                        : (string) preg_replace('/\ssizes\s*=\s*(["\']).*?\1/is', ' sizes="' . str_replace('$', '\\$', $imgSizes) . '"', $source, 1);
+                }
+                return (string) preg_replace('/<source\b/i', '<source sizes="' . str_replace('$', '\\$', $imgSizes) . '"', $source, 1);
+            });
         }, $picture);
+        return is_string($sized) ? $sized : $picture;
     }
 
     /** One <img> through stage_image_sizes_pass's rules. */
-    private static function image_sizes_img($tag, $sizing, $pictureOffersRungs)
+    private static function image_sizes_img($tag, $sizing, $pictureOffersRungs, $sourceSrcsets)
+    {
+        return wps_rewriteLogic::editMasked($tag, function ($tag) use ($sizing, $pictureOffersRungs, $sourceSrcsets) {
+            return self::apply_image_sizes_rules($tag, $sizing, $pictureOffersRungs, $sourceSrcsets);
+        });
+    }
+
+    private static function apply_image_sizes_rules($tag, $sizing, $pictureOffersRungs, $sourceSrcsets = '')
     {
         $tag = self::drop_same_url_ladder($tag, $sizing);
         $hasSrcset = (bool) preg_match('/\s(?:data-)?srcset\s*=/i', $tag);
@@ -9403,7 +9733,7 @@ class wps_cdn_rewrite
             $pageValue = wps_ic_atf_observation::replace_retired_capped_ladder($current, $tagWidth > 0 ? (string) $tagWidth : '', $srcset);
         }
         $answer = ($src !== '' && stripos($src, 'data:') !== 0)
-            ? $sizing->sizesFor($src, $tagWidth, $tagHeight, $pageValue) : ['sizes' => '', 'why' => 'no-observation'];
+            ? $sizing->sizesFor($src, $tagWidth, $tagHeight, $pageValue, trim(wps_ic_image_sizing::tagSrcsets($tag) . ', ' . $sourceSrcsets, ', ')) : ['sizes' => '', 'why' => 'no-observation'];
         if ($answer['sizes'] !== '') {
             $value = $answer['sizes'];
         } elseif ($current !== null) {
@@ -9467,10 +9797,12 @@ class wps_cdn_rewrite
     // measured sizes when the data-src stem is known, eager, the largest with fetchpriority=high
     // and a preload. The lazy class goes so the theme's swapper skips it (Bricks selects
     // .bricks-lazy-hidden). Filter wpc_atf_unlazy.
-    public static function wpc_unlazy_above_fold_images($html, $imagePreloads = null, $imageSizing = null)
+    public static function wpc_unlazy_above_fold_images($html, $imagePreloads = null, $imageSizing = null, $imageReader = null)
     {
         try {
-            if (!is_string($html) || $html === '' || stripos($html, 'data-src=') === false
+            if (!is_string($html) || $html === '') { return $html; }
+            $readHtml = $imageReader instanceof wps_ic_lazy_verdict ? $imageReader->imageReadDocument($html) : $html;
+            if (stripos($readHtml, 'data-src=') === false
                 || (function_exists('apply_filters') && !apply_filters('wpc_atf_unlazy', true))) {
                 return $html;
             }
@@ -9487,14 +9819,18 @@ class wps_cdn_rewrite
                     $named[$stem] = $w;
                 }
             }
-            if (!preg_match_all('/<img\b[^>]*>/i', $html, $im)) {
+            $pattern = $imageReader instanceof wps_ic_lazy_verdict ? $imageReader->imageScanPattern(wps_rewriteLogic::IMG_TAG) : wps_rewriteLogic::IMG_TAG;
+            if (!preg_match_all('~' . $pattern . '~i', $html, $im)) {
                 return $html;
             }
             $done = 0;
             $loadingFlipped = 0;
             $best = null;
             $out = $html;
-            foreach ($im[0] as $tag) {
+            foreach ($im[0] as $original) {
+                $readTag = $imageReader instanceof wps_ic_lazy_verdict ? $imageReader->imageReaderTag($original) : $original;
+                $held = [];
+                $tag = wps_rewriteLogic::maskValues($readTag, $held);
                 if (!preg_match('/\ssrc=(["\'])(data:image\/(?:svg\+xml|gif)[^"\']*)\1/i', $tag)
                     || !preg_match('/\sdata-src=(["\'])([^"\']+)\1/i', $tag, $ds)) {
                     continue;
@@ -9526,8 +9862,9 @@ class wps_cdn_rewrite
                 // The measured slot is the image-sizing owner's answer (the render device's leg, one
                 // breakpoint grammar); this pass used to write both legs under `(max-width: 768px)`.
                 $sizes = '';
+                $answer = null;
                 if ($known && $imageSizing instanceof wps_ic_image_sizing) {
-                    $answer = $imageSizing->sizesFor($real, $w, wps_ic_image_sizing::tagPixels($tag, 'height'));
+                    $answer = $imageSizing->sizesFor($real, $w, wps_ic_image_sizing::tagPixels($tag, 'height'), null, wps_ic_image_sizing::tagSrcsets($new));
                     $sizes = (string) $answer['sizes'];
                 }
                 if (preg_match('/\sdata-sizes=(["\'])([^"\']+)\1/i', $new, $dz)) {
@@ -9547,16 +9884,21 @@ class wps_cdn_rewrite
                     return $cls === '' ? '' : ' class=' . $c[1] . $cls . $c[1];
                 }, $new, 1);
                 $new = preg_replace('/\ssizes=(["\'])auto\s*,\s*/i', ' sizes=$1', $new, 1);
-                if (!wps_ic_lazy_verdict::pageWroteEager($new)) {
+                if ($readTag === $original && !wps_ic_lazy_verdict::pageWroteEager($new)) {
                     $loadingFlipped++;
                 }
                 $new = preg_replace('/\sloading=(["\'])[^"\']*\1/i', '', $new, 1);
                 $new = preg_replace('/<img\b/i', '<img loading="eager"', $new, 1);
-                $out = str_replace($tag, $new, $out);
-                $out = self::wpc_promote_picture_sources($out, $new);
+                $new = wps_rewriteLogic::unmaskValues($new, $held);
+                if ($readTag !== $original) {
+                    $imageReader->noteImageReadTag($original, $new);
+                } else {
+                    $out = str_replace($original, $new, $out);
+                    $out = self::wpc_promote_picture_sources($out, $new);
+                }
                 $done++;
                 if ($best === null || $w > $best['w']) {
-                    $best = ['w' => $w, 'src' => $real, 'srcset' => $srcset, 'sizes' => $sizes, 'tag' => $new];
+                    $best = ['w' => $w, 'src' => $real, 'srcset' => $srcset, 'sizes' => $sizes, 'tag' => $new, 'token' => $readTag !== $original ? $original : null];
                 }
                 if ($done >= 3) {
                     break;
@@ -9578,7 +9920,11 @@ class wps_cdn_rewrite
                 && self::first_n_high_allowed(wps_ic_lazy_verdict::forRequest(), $best['tag'], $best['src'], $out);
             if ($bestMayLead) {
                 $hi = preg_replace('/<img\b/i', '<img fetchpriority="high"', $best['tag'], 1);
-                $out = str_replace($best['tag'], $hi, $out);
+                if ($best['token'] !== null) {
+                    $imageReader->noteImageReadTag($best['token'], $hi);
+                } else {
+                    $out = str_replace($best['tag'], $hi, $out);
+                }
                 if ($imagePreloads instanceof wps_ic_image_preload_set
                     && stripos($out, 'id="wpc-lcp-img-preload"') === false && stripos($out, 'id="wpc-atf-unlazy-preload"') === false) {
                     $imagePreloads->add('wpc-atf-unlazy-preload', esc_attr($best['src']), 'both', 'atf-unlazy',
@@ -9620,11 +9966,13 @@ class wps_cdn_rewrite
         if (stripos($inside, '</picture>') !== false) {
             return $html;
         }
-        $promoted = preg_replace_callback('/<source\b[^>]*>/i', function ($m) {
-            if (!preg_match('/\sdata-srcset=/i', $m[0]) || preg_match('/\ssrcset=/i', $m[0])) {
-                return $m[0];
-            }
-            return preg_replace('/\sdata-srcset=/i', ' srcset=', $m[0], 1);
+        $promoted = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', function ($m) {
+            return wps_rewriteLogic::editMasked($m[0], static function ($tag) {
+                if (!preg_match('/\sdata-srcset=/i', $tag) || preg_match('/\ssrcset=/i', $tag)) {
+                    return $tag;
+                }
+                return preg_replace('/\sdata-srcset=/i', ' srcset=', $tag, 1);
+            });
         }, $inside);
         return is_string($promoted) && $promoted !== $inside ? substr_replace($html, $promoted, $open, strlen($inside)) : $html;
     }
@@ -9674,9 +10022,23 @@ class wps_cdn_rewrite
             }
             $n = 0;
             $cap = (int) apply_filters('wpc_bg_park_cap', 40);
-            $out = preg_replace_callback('/<(div|section|span|a|li|figure|header|footer|article|aside)\b([^>]*?)\sstyle=(["\'])([^"\']*)\3([^>]*)>/i', function ($t) use (&$n, $cap, $atf, $stem) {
+            $localCarriers = self::local_bg_carriers_active();
+            $pattern = $localCarriers
+                ? '/<(div|section|span|a|li|figure|header|footer|article|aside)\b((?:[^>"\']|"[^"]*"|\'[^\']*\')*?)\sstyle=(["\'])(.*?)\3((?:[^>"\']|"[^"]*"|\'[^\']*\')*)>/is'
+                : '/<(div|section|span|a|li|figure|header|footer|article|aside)\b([^>]*?)\sstyle=(["\'])([^"\']*)\3([^>]*)>/i';
+            $out = preg_replace_callback($pattern, function ($t) use (&$n, $cap, $atf, $stem, $localCarriers) {
                 if ($n >= $cap || stripos($t[4], 'url(') === false || stripos($t[2] . $t[5], 'data-wpc-bg') !== false) {
                     return $t[0];
+                }
+                if ($localCarriers) {
+                    $parked = self::$rewriteLogic->rewriteLocalBackgroundDeclarations($t[4], '', true, true);
+                    if (!$parked) { return $t[0]; }
+                    $u = $parked['url'];
+                    if ($u === '' || !preg_match('#^(?:https?:)?//|^/#', $u) || isset($atf[$stem($u)])) { return $t[0]; }
+                    $n++;
+                    $value = stripos($parked['value'], 'image-set(') === false ? $u : $parked['value'];
+                    return '<' . $t[1] . $t[2] . ' data-wpc-bg=' . $t[3] . esc_attr($value) . $t[3]
+                        . ($parked['style'] !== '' ? ' style=' . $t[3] . $parked['style'] . $t[3] : '') . $t[5] . '>';
                 }
                 if (!preg_match('/(^|;)\s*background-image\s*:\s*url\(\s*(["\']?)([^"\')]+)\2\s*\)\s*(?=;|$)/i', $t[4], $bm)) {
                     return $t[0];
@@ -9705,6 +10067,206 @@ class wps_cdn_rewrite
         }
     }
 
+    /** The delay observation only while this render's devices have far-background entries and the cohort is on. */
+    private static function rule_bg_manifest()
+    {
+        if (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('lazy_rule_backgrounds') !== 1
+            || !class_exists('wps_ic_js_delay_v3')) { return []; }
+        $file = wps_ic_js_delay_v3::wpc_delay_manifest_file();
+        $manifest = $file !== '' && @is_readable($file) ? json_decode((string) @file_get_contents($file), true) : null;
+        $devices = wps_rewriteLogic::wpc_combined_crit_on() ? ['mobile', 'desktop'] : [wps_rewriteLogic::$isMobile ? 'mobile' : 'desktop'];
+        foreach ($devices as $device) {
+            if (!isset($manifest[$device]['far_bg']) || !is_array($manifest[$device]['far_bg']) || !$manifest[$device]['far_bg']) { return []; }
+        }
+        return is_array($manifest) ? $manifest : [];
+    }
+
+    /** A single compound selector: an optional tag followed by IDs/classes, with no CSS escapes or operators. */
+    private static function rule_bg_selector($selector)
+    {
+        return is_string($selector) && $selector !== '' && strlen($selector) <= 120
+            && preg_match('/^(?:[A-Za-z][A-Za-z0-9-]*)?(?:[#.]-?[A-Za-z_][A-Za-z0-9_-]*)*$/D', $selector) === 1;
+    }
+
+    /** Whether a validated compound selector names this start tag. */
+    private static function rule_bg_matches($selector, array $node)
+    {
+        if (!self::rule_bg_selector($selector)) { return false; }
+        if (preg_match('/^[A-Za-z][A-Za-z0-9-]*/', $selector, $tag) && strcasecmp($tag[0], $node['name']) !== 0) { return false; }
+        preg_match_all('/([#.])(-?[A-Za-z_][A-Za-z0-9_-]*)/', $selector, $parts, PREG_SET_ORDER);
+        foreach ($parts as $piece) {
+            if ($piece[1] === '#' && ($node['attrs']['id'] ?? '') !== $piece[2]) { return false; }
+            if ($piece[1] === '.' && !in_array($piece[2], preg_split('/\s+/', trim($node['attrs']['class'] ?? '')), true)) { return false; }
+        }
+        return true;
+    }
+
+    /** Background image declarations from a rule body, preserving layers, fallbacks and priority. */
+    private static function rule_bg_declarations($body)
+    {
+        $out = [];
+        $start = 0;
+        $quote = '';
+        $depth = 0;
+        for ($i = 0, $length = strlen($body); $i <= $length; $i++) {
+            $char = $i < $length ? $body[$i] : ';';
+            if ($quote !== '') {
+                if ($char === '\\') { $i++; } elseif ($char === $quote) { $quote = ''; }
+                continue;
+            }
+            if ($char === '"' || $char === "'") { $quote = $char; continue; }
+            if ($char === '(') { $depth++; continue; }
+            if ($char === ')') { if (--$depth < 0) { return ''; } continue; }
+            if ($char !== ';' || $depth !== 0) { continue; }
+            if (preg_match('/^\s*(background(?:-image)?)\s*:\s*(.+)$/is', substr($body, $start, $i - $start), $decl)) {
+                $value = self::$rewriteLogic->ruleBackgroundValue($decl[1], $decl[2]);
+                if ($value === '') { return ''; }
+                $out[] = $value;
+            }
+            $start = $i + 1;
+        }
+        return $quote === '' && $depth === 0 ? implode(';', $out) : '';
+    }
+
+    /** Arms inert rule carriers and inline guards together, holds none through the legacy restore write, and removes the override at restoration or eight seconds. */
+    private static function rule_bg_boot()
+    {
+        return '<script id="wpc-rule-bg-boot" data-nodefer="1">(function(w,d){var ended=false,armed=false;'
+            . 'function drop(e){e.style.removeProperty("background-image");e.removeAttribute("data-wpc-bg-rule");e.removeAttribute("data-wpc-bg");e.removeAttribute("data-wpc-bg-value");}'
+            . 'function release(){ended=true;try{if(w.wpcRestoreAllParkedBackgrounds)w.wpcRestoreAllParkedBackgrounds()}catch(x){}'
+            . 'var a=d.querySelectorAll("[data-wpc-bg-rule]");for(var i=0;i<a.length;i++)drop(a[i]);}'
+            . 'var observer=null;try{observer=new MutationObserver(function(a){for(var i=0;i<a.length;i++){var e=a[i].target;'
+            . 'if(e.hasAttribute("data-wpc-bg-rule")&&!e.hasAttribute("data-wpc-bg"))drop(e)}});'
+            . 'observer.observe(d.documentElement,{subtree:true,attributes:true,attributeFilter:["data-wpc-bg"]})}catch(x){}'
+            . 'w.wpcHoldRuleBackground=function(e){if(!e||!e.hasAttribute("data-wpc-bg-rule"))return;'
+            . 'if(ended||!observer){drop(e);return}try{if(!armed){w.setTimeout(release,8000);armed=true}'
+            . 'var v=e.getAttribute("data-wpc-bg-value");if(!v){drop(e);return}'
+            . 'e.setAttribute("data-wpc-bg",v+";background-image:none !important");e.removeAttribute("data-wpc-bg-value");'
+            . 'e.style.setProperty("background-image","none","important")}catch(x){drop(e)}};})(window,document);</script>'
+            . '<noscript><style>:where([data-wpc-bg-rule]){background-image:revert-layer}</style></noscript>';
+    }
+
+    /** Holds uniquely measured far rule backgrounds using the shared background observer; source rules and sheets stay intact. */
+    public function stage_lazy_rule_backgrounds($html, $ctx)
+    {
+        if (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('lazy_rule_backgrounds') !== 1
+            || !is_string($html) || !self::$rewriteLogic || !class_exists('wps_ic_atf_observation')) { return $html; }
+        $manifest = self::rule_bg_manifest();
+        if ($manifest === []) { return $html; }
+        $devices = wps_rewriteLogic::wpc_combined_crit_on() ? ['mobile', 'desktop'] : [wps_rewriteLogic::$isMobile ? 'mobile' : 'desktop'];
+        if (!empty($ctx->isAmp) || strpos($html, 'wpc-delay-v3-loader') === false
+            || strpos($html, 'wpc-rule-bg-boot') !== false || stripos($html, '</head>') === false
+            || self::wpc_csp_blocks_inline_scripts($html) || self::wpc_csp_blocks_inline_styles($html)) { return $html; }
+        $unsupported = 0;
+        $candidates = null;
+        foreach ($devices as $device) {
+            $height = wps_ic_atf_observation::viewportHeight($device);
+            if (!$height) { return $html; }
+            $leg = [];
+            foreach (array_slice($manifest[$device]['far_bg'], 0, 20) as $entry) {
+                if (!is_array($entry) || ($entry['sel_unique'] ?? null) !== true) { continue; }
+                $sel = isset($entry['sel']) && is_string($entry['sel']) ? trim($entry['sel']) : '';
+                if (!self::rule_bg_selector($sel)) { $unsupported++; continue; }
+                if (!isset($entry['top'], $entry['stem'], $entry['fetched_bytes']) || !is_string($entry['stem'])
+                    || !is_numeric($entry['top']) || !is_finite((float) $entry['top']) || (float) $entry['top'] < 2 * $height
+                    || !is_numeric($entry['fetched_bytes']) || !is_finite((float) $entry['fetched_bytes']) || (float) $entry['fetched_bytes'] <= 0) { continue; }
+                $stem = wps_rewriteLogic::wpc_image_stem($entry['stem']);
+                if ($stem !== '') { $leg[$sel . "\0" . $stem] = ['sel' => $sel, 'stem' => $stem]; }
+            }
+            $candidates = $candidates === null ? $leg : array_intersect_key($candidates, $leg);
+        }
+        $ctx->stageDetails['lazy_rule_backgrounds'] = 'held=0 unsupported-selectors=' . $unsupported;
+        if (!$candidates) { return $html; }
+        $protected = [];
+        $protectedSelectors = [];
+        foreach (['mobile', 'desktop'] as $device) {
+            $above = isset($manifest[$device]['atf_bg']) && is_array($manifest[$device]['atf_bg']) ? $manifest[$device]['atf_bg'] : [];
+            $lcp = wps_ic_atf_observation::lcpElement($device, true);
+            if ($lcp !== [] && empty($lcp['sel']) && empty($lcp['stem']) && empty($lcp['url']) && empty($lcp['net_url'])) { return $html; }
+            $above[] = $lcp;
+            foreach ($above as $entry) {
+                if (!is_array($entry)) { continue; }
+                foreach (['url', 'stem', 'net_url'] as $field) {
+                    if (isset($entry[$field]) && is_string($entry[$field])) { $protected[wps_rewriteLogic::wpc_image_stem($entry[$field])] = true; }
+                }
+                if (!empty($entry['sel']) && is_string($entry['sel'])) {
+                    $parts = preg_split('/\s+|[>+~]/', trim($entry['sel']));
+                    $last = (string) end($parts);
+                    $last = (string) preg_replace('/:.*/', '', $last);
+                    if (!self::rule_bg_selector($last)) { return $html; }
+                    $protectedSelectors[] = $last;
+                }
+            }
+        }
+        $nodes = [];
+        $bodies = [];
+        $attrs = '(?:[^>"\']|"[^"]*"|\'[^\']*\')*';
+        $rx = '~<!--(?:.*?-->|.*$)|<(script|style|textarea|title|xmp|iframe|noembed|noframes|template|noscript)\b' . $attrs . '>.*?(?:</\1\s*>|$)|<[a-z][a-z0-9:-]*\b' . $attrs . '>~is';
+        if (!preg_match_all($rx, $html, $tokens, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) { return $html; }
+        foreach ($tokens as $token) {
+            $tag = $token[0][0];
+            if (!empty($token[1][0])) {
+                if (strtolower($token[1][0]) === 'style' && preg_match('~^<style\b' . $attrs . '>(.*)</style\s*>$~is', $tag, $style)) { $bodies[] = $style[1]; }
+                continue;
+            }
+            if (!preg_match('/^<([a-z][a-z0-9:-]*)\b/i', $tag, $name)) { continue; }
+            $attributes = [];
+            foreach (self::wpc_tag_attributes($tag) as $attribute) {
+                if (!isset($attributes[$attribute[0]])) { $attributes[$attribute[0]] = html_entity_decode($attribute[1], ENT_QUOTES | ENT_HTML5, 'UTF-8'); }
+            }
+            $nodes[] = ['name' => strtolower($name[1]), 'attrs' => $attributes, 'tag' => $tag, 'at' => $token[0][1]];
+        }
+        $bodies = array_merge($bodies, wps_ic_hero_land::ownedSheetBodies($html));
+        $rules = [];
+        foreach ($bodies as $body) {
+            foreach (wps_ic_image_preload_set::cssRules($body) as $rule) {
+                foreach (explode(',', $rule['sel']) as $selector) {
+                    $selector = trim($selector);
+                    if (self::rule_bg_selector($selector)) { $rules[$selector][] = $rule['body']; }
+                }
+            }
+        }
+        $edits = [];
+        $held = [];
+        foreach ($candidates as $entry) {
+            $sel = $entry['sel'];
+            if (isset($protected[$entry['stem']]) || empty($rules[$sel])) { continue; }
+            $matches = [];
+            foreach ($nodes as $node) { if (self::rule_bg_matches($sel, $node)) { $matches[] = $node; } }
+            if (count($matches) !== 1) { continue; }
+            $node = $matches[0];
+            if (isset($held[$node['at']]) || !in_array($node['name'], ['div', 'section', 'span', 'a', 'li', 'figure', 'header', 'footer', 'article', 'aside', 'main', 'nav'], true)
+                || isset($node['attrs']['data-wpc-bg']) || preg_match('/background|position\s*:\s*(?:fixed|sticky)/i', $node['attrs']['style'] ?? '')) { continue; }
+            foreach ($protectedSelectors as $protectedSelector) { if (self::rule_bg_matches($protectedSelector, $node)) { continue 2; } }
+            $declarations = [];
+            foreach ($rules[$sel] as $body) {
+                if (preg_match('/(?:^|;)\s*position\s*:\s*(?:fixed|sticky)\b/i', $body)) { continue 2; }
+                $decl = self::rule_bg_declarations($body);
+                if ($decl !== '') { $declarations[] = $decl; }
+            }
+            $value = implode(';', $declarations);
+            $stems = [];
+            if (preg_match_all('/url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s)"\']+))\s*\)/i', $value, $urls, PREG_SET_ORDER)) {
+                foreach ($urls as $url) { $stems[wps_rewriteLogic::wpc_image_stem(!empty($url[1]) ? $url[1] : (!empty($url[2]) ? $url[2] : ($url[3] ?? '')))] = true; }
+            }
+            if (!isset($stems[$entry['stem']]) || array_intersect_key($stems, $protected)) { continue; }
+            $marker = substr(hash('sha256', $sel . '|' . $node['at']), 0, 12);
+            $open = substr($node['tag'], 0, -1) . ' data-wpc-far-bg="1" data-wpc-bg-rule="' . $marker . '" data-wpc-bg-value="' . esc_attr($value) . '">'
+                . '<script data-nodefer="1">window.wpcHoldRuleBackground(document.currentScript.parentNode);</script>';
+            $edits[] = [$node['at'], strlen($node['tag']), $open];
+            $held[$node['at']] = true;
+            if (count($held) >= 20) { break; }
+        }
+        $ctx->stageDetails['lazy_rule_backgrounds'] = 'held=' . count($held) . ' unsupported-selectors=' . $unsupported;
+        if (!$edits) { return $html; }
+        usort($edits, static function ($a, $b) { return $b[0] <=> $a[0]; });
+        foreach ($edits as $edit) { $html = substr_replace($html, $edit[2], $edit[0], $edit[1]); }
+        $at = stripos($html, '</head>');
+        $html = substr_replace($html, self::rule_bg_boot(), $at, 0);
+        if (function_exists('wpc_cache_first_log')) { wpc_cache_first_log('rule-bg-parked', '', '', ['n' => count($held), 'unsupported_selectors' => $unsupported]); }
+        return $html;
+    }
+
     /**
      * The measured LCP image, dressed eager: fetchpriority="high" and loading="eager" on up to four
      * <img> that carry its stem (themes print a device-duplicate hero, and the painted copy may be
@@ -9715,7 +10277,7 @@ class wps_cdn_rewrite
      * page-wide lcp_eager_invariant pass that promoted every such <img> put the logo on the wire
      * beside the hero and was off by default from v7.10.439 until its deletion.
      */
-    public static function wpc_lcp_hint_pass($html)
+    public static function wpc_lcp_hint_pass($html, $ctx = null)
     {
         if (!is_string($html) || $html === '' || stripos($html, '<img') === false) return $html;
         $hint = function_exists('apply_filters')
@@ -9724,7 +10286,8 @@ class wps_cdn_rewrite
         if (empty($hint) || !is_array($hint)) return $html;
 
         $is_m = function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile();
-        $heroVerdict = class_exists('wps_ic_lazy_verdict') ? wps_ic_lazy_verdict::forRequest() : null;
+        $heroVerdict = $ctx instanceof wps_ic_render_context && $ctx->sliderImgStash !== []
+            ? $ctx->lazyVerdict : (class_exists('wps_ic_lazy_verdict') ? wps_ic_lazy_verdict::forRequest() : null);
         $strictHero = $heroVerdict !== null && $heroVerdict->heroPriorityOn();
         if (isset($hint['stem'])) {
             $entry = $hint;
@@ -9754,12 +10317,16 @@ class wps_cdn_rewrite
                 $pictureBlocks = implode("\n", $pictureMatches[0]);
             }
         }
-        $out = preg_replace_callback('/<img\b[^>]*>/i', function ($m) use ($stem, &$applied, &$loadingFlipped, $maxCopies, $densityCap, $cssWidth, $heroVerdict, $strictHero, $phone, $pictureBlocks) {
-            $tag = $m[0];
-            if ($applied >= $maxCopies || stripos($tag, $stem) === false) return $tag;
-            if ($strictHero && !$heroVerdict->namesFile($tag, $stem)) return $tag;
+        $pattern = $heroVerdict === null ? wps_rewriteLogic::IMG_TAG : $heroVerdict->imageScanPattern(wps_rewriteLogic::IMG_TAG);
+        $out = preg_replace_callback('~' . $pattern . '~i', function ($m) use ($stem, &$applied, &$loadingFlipped, $maxCopies, $densityCap, $cssWidth, $heroVerdict, $strictHero, $phone, $pictureBlocks) {
+            $original = $m[0];
+            $held = [];
+            $readTag = $heroVerdict === null ? $original : $heroVerdict->imageReaderTag($original);
+            $tag = wps_rewriteLogic::maskValues($readTag, $held);
+            if ($applied >= $maxCopies || stripos($tag, $stem) === false) return $original;
+            if ($strictHero && !$heroVerdict->namesFile($tag, $stem)) return $original;
             $applied++;
-            $phoneTag = ($phone !== [] && ($pictureBlocks === '' || strpos($pictureBlocks, $tag) === false)) ? self::wpc_phone_hero_srcset($tag, $phone) : $tag;
+            $phoneTag = ($phone !== [] && ($pictureBlocks === '' || strpos($pictureBlocks, $original) === false)) ? self::wpc_phone_hero_srcset($tag, $phone) : $tag;
             if ($phoneTag !== $tag) {
                 $tag = $phoneTag;
             } elseif ($densityCap > 0 && $cssWidth > 0 && $heroVerdict !== null && $heroVerdict->namesFile($tag, $stem)) {
@@ -9769,12 +10336,17 @@ class wps_cdn_rewrite
                 $tag = preg_replace('/<img\b/i', '<img fetchpriority="high"', $tag, 1);
             }
             $flipped = preg_replace('/\sloading=(["\'])lazy\1/i', ' loading="eager"', $tag, 1);
-            if ($flipped !== $tag) {
+            if ($readTag === $original && $flipped !== $tag) {
                 $loadingFlipped++;
             }
             $tag = $flipped;
             if (stripos($tag, 'loading=') === false) {
                 $tag = preg_replace('/<img\b/i', '<img loading="eager"', $tag, 1);
+            }
+            $tag = wps_rewriteLogic::unmaskValues($tag, $held);
+            if ($readTag !== $original) {
+                $heroVerdict->noteImageReadTag($original, $tag);
+                return $original;
             }
             return $tag;
         }, $html);
@@ -10002,7 +10574,10 @@ class wps_cdn_rewrite
                         continue;
                     }
                     if (!preg_match('/^<picture class="(wpc-picture[^"]*)">/', $pictureBlock, $wm)
-                        || !preg_match('/<img\b[^>]*?class=["\']([^"\']+)["\']/i', $pictureBlock, $im)) {
+                        || !preg_match(wps_rewriteLogic::tagPattern('/<img\b[^>]*?class=["\']([^"\']+)["\']/i'), $pictureBlock, $im)) {
+                        continue;
+                    }
+                    if (preg_match('/' . wps_rewriteLogic::IMG_TAG . '/i', $pictureBlock, $skipImg) && wps_rewriteLogic::wpc_picture_skip_img($skipImg[0])) {
                         continue;
                     }
                     $have = preg_split('/\s+/', $wm[1], -1, PREG_SPLIT_NO_EMPTY);
@@ -10042,7 +10617,10 @@ class wps_cdn_rewrite
                     if ($pictureEnd === false || $openEnd === false || $openEnd > $pictureEnd || $pictureEnd - $pictureStart > 12000) {
                         continue;
                     }
-                    if (!preg_match('/<img\b[^>]*?class=["\']([^"\']+)["\']/i', substr($html, $openEnd, $pictureEnd - $openEnd), $im)) {
+                    if (!preg_match(wps_rewriteLogic::tagPattern('/<img\b[^>]*?class=["\']([^"\']+)["\']/i'), substr($html, $openEnd, $pictureEnd - $openEnd), $im)) {
+                        continue;
+                    }
+                    if (preg_match('/' . wps_rewriteLogic::IMG_TAG . '/i', substr($html, $openEnd, $pictureEnd - $openEnd), $skipImg) && wps_rewriteLogic::wpc_picture_skip_img($skipImg[0])) {
                         continue;
                     }
                     $inheritHits = [];
@@ -10074,6 +10652,36 @@ class wps_cdn_rewrite
                 }
             }
 
+            $percentageRules = isset($pictureScan['pct']) ? $pictureScan['pct'] : [];
+            $percentageClasses = !empty($pictureScan['pcc']) ? array_flip($pictureScan['pcc']) : [];
+            if (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_picture_pct') === 1) {
+                $percentageRules = [];
+                $percentageClasses = [];
+            }
+            if ($percentageClasses && strpos($html, 'data-wpc-pct=') === false) {
+                $percentageMarked = preg_replace_callback('#<picture\b[^>]*>.*?</picture>#is', function ($pm) use ($percentageClasses) {
+                    $end = strpos($pm[0], '>');
+                    if ($end === false || strpos(substr($pm[0], 0, $end), 'data-wpc-mir=') === false
+                        || !preg_match('/' . wps_rewriteLogic::IMG_TAG . '/i', $pm[0], $im) || wps_rewriteLogic::wpc_picture_skip_img($im[0])) {
+                        return $pm[0];
+                    }
+                    $hits = [];
+                    foreach (wps_rewriteLogic::tagAttributes($im[0]) as $attribute) {
+                        if (strtolower($attribute['name']) === 'class') {
+                            foreach (preg_split('/\s+/', wps_rewriteLogic::attributeText($attribute['raw']), -1, PREG_SPLIT_NO_EMPTY) as $class) {
+                                if (isset($percentageClasses[$class])) {
+                                    $hits[$class] = $class;
+                                }
+                            }
+                        }
+                    }
+                    return $hits ? substr_replace($pm[0], ' data-wpc-pct="' . implode(' ', $hits) . '"', $end, 0) : $pm[0];
+                }, $html);
+                if (is_string($percentageMarked)) {
+                    $html = $percentageMarked;
+                }
+            }
+
             $headInjection = '';
             if ($inheritCss !== '' && stripos($inheritCss, '</style') === false) {
                 $headInjection .= '<style id="wpc-picture-inherit">' . $inheritCss . '</style>';
@@ -10085,6 +10693,17 @@ class wps_cdn_rewrite
                 // site rule on the mirrored classes still outranks :where and may
                 // restyle display freely — every display except contents/none paints.
                 $headInjection .= '<style id="wpc-picture-contract">:where(picture.wpc-picture[data-wpc-mir]){display:inline-block}picture.wpc-picture[data-wpc-mir]{border:0;padding:0;background:none;box-shadow:none}picture.wpc-picture[data-wpc-mir]>img{opacity:1;transform:none;filter:none}</style>';
+            }
+            if ($percentageRules && strpos($html, 'data-wpc-mir=') !== false && strpos($html, 'id="wpc-picture-pct"') === false) {
+                $percentageCss = '';
+                foreach ($percentageRules as $rule) {
+                    $selector = (string) $rule['s'];
+                    $css = ':where(' . $selector . '){display:contents}' . $selector . '>img{opacity:inherit;transform:inherit;filter:inherit}';
+                    $percentageCss .= $rule['m'] === '' ? $css : '@media ' . $rule['m'] . '{' . $css . '}';
+                }
+                if ($percentageCss !== '' && stripos($percentageCss, '</style') === false) {
+                    $headInjection .= '<style id="wpc-picture-pct">' . $percentageCss . '</style>';
+                }
             }
             if (!empty($pictureScan['tags']) && strpos($html, 'wpc-pic-guard') === false) {
                 $guardSelectorList = [];
@@ -10163,7 +10782,7 @@ class wps_cdn_rewrite
     // survives ONLY inside delayed scripts (masked or placeholdered) or <noscript> blocks
     // (inert while JS runs). Anything visible in the remaining document — live scripts,
     // styles, images, iframes — keeps its hint. Never prunes on a failed probe.
-    public static function wpc_prune_idle_preconnects_pass($html)
+    public static function wpc_prune_idle_preconnects_pass($html, $ctx = null)
     {
         if (!is_string($html) || $html === '' || stripos($html, 'preconnect') === false
             && stripos($html, 'dns-prefetch') === false) {
@@ -10185,7 +10804,7 @@ class wps_cdn_rewrite
             '/<script\b[^>]*(?:text\/placeholder|wpc-delay-script)[^>]*>.*?<\/script>/is',
             '/<noscript\b[^>]*>.*?<\/noscript>/is',
             '/<link\b[^>]*\brel\s*=\s*["\'](?:preconnect|dns-prefetch)["\'][^>]*>/i',
-        ], '', $html);
+        ], '', $ctx instanceof wps_ic_render_context ? $ctx->imageReadDocument($html) : $html);
         if (!is_string($probeHtml) || $probeHtml === '') {
             return $html;
         }
@@ -10283,10 +10902,10 @@ class wps_cdn_rewrite
     {
         $found = [];
         if (!wps_ic_atf_observation::stemJoinOn()) {
-            $pattern = '#<img\b[^>]*(?:src|srcset)="[^"]*/' . preg_quote($stem, '#') . '(?:-scaled)?(?:-\d+x\d+)?\.(?:png|jpe?g|webp|avif|gif)[^"]*"[^>]*>#i';
+            $pattern = wps_rewriteLogic::tagPattern('#<img\b[^>]*(?:src|srcset)="[^"]*/' . preg_quote($stem, '#') . '(?:-scaled)?(?:-\d+x\d+)?\.(?:png|jpe?g|webp|avif|gif)[^"]*"[^>]*>#i');
             return (bool) ($withOffset ? preg_match($pattern, $html, $found, PREG_OFFSET_CAPTURE) : preg_match($pattern, $html, $found));
         }
-        if (!preg_match_all('#<img\b[^>]*>#i', $html, $tags, PREG_OFFSET_CAPTURE)) {
+        if (!preg_match_all('#' . wps_rewriteLogic::IMG_TAG . '#i', $html, $tags, PREG_OFFSET_CAPTURE)) {
             return false;
         }
         $ownLegacy = ($ownName !== '') ? wps_ic_image_sizing::stem($ownName) : '';
@@ -10655,7 +11274,7 @@ class wps_cdn_rewrite
             }
             if (!apply_filters('wpc_lcp_preload_guess', true)) { return $html; }
             $highPriorityImgs = [];
-            if (preg_match_all('/<img\b[^>]*\bfetchpriority\s*=\s*["\']?high["\']?[^>]*>/i', $html, $highPriorityImgMatches, PREG_OFFSET_CAPTURE)) {
+            if (preg_match_all(wps_rewriteLogic::tagPattern('/<img\b[^>]*\bfetchpriority\s*=\s*["\']?high["\']?[^>]*>/i'), $html, $highPriorityImgMatches, PREG_OFFSET_CAPTURE)) {
                 // Only a high the priority owner keeps is a guess: a high it refuses is stripped later
                 // (lcp_demote_competitors). On greenvalleytint.com (2026-10-28) the CDN-off lane
                 // preloaded the logo at high from WordPress core's attribute, which the CDN lane's
@@ -10694,7 +11313,7 @@ class wps_cdn_rewrite
             // image_sizes already gave every <source> its final `sizes`; each arm is read as written.
 
 
-            if (preg_match_all('/<source\b[^>]*\btype=["\']image\/(avif|webp)["\'][^>]*>/i', $pictureHead, $nextgenSources, PREG_SET_ORDER)) {
+            if (preg_match_all(wps_rewriteLogic::tagPattern('/<source\b[^>]*\btype=["\']image\/(avif|webp)["\'][^>]*>/i'), $pictureHead, $nextgenSources, PREG_SET_ORDER)) {
                 $sourceArms = [];
                 foreach ($nextgenSources as $sourceMatch) {
                     $sourceTag = $sourceMatch[0];
@@ -10831,7 +11450,7 @@ class wps_cdn_rewrite
             || !apply_filters('wpc_lcp_demote_competitors', true)) {
             return $html;
         }
-        $demotedHtml = preg_replace_callback('#<img\b[^>]*>#i', function ($m) use ($keeps, &$counts) {
+        $demotedHtml = preg_replace_callback('#' . wps_rewriteLogic::IMG_TAG . '#i', function ($m) use ($keeps, &$counts) {
             $t = $m[0];
             if (stripos($t, 'fetchpriority="high"') === false) {
                 return $t;
@@ -10841,7 +11460,9 @@ class wps_cdn_rewrite
                 return $t;
             }
             $counts['stripped']++;
-            return preg_replace('#\s*fetchpriority="high"#i', '', $t);
+            return wps_rewriteLogic::editMasked($t, function ($t) {
+                return preg_replace('#\s*fetchpriority="high"#i', '', $t);
+            });
         }, $html);
         return (is_string($demotedHtml) && $demotedHtml !== '') ? $demotedHtml : $html;
     }
@@ -10862,7 +11483,7 @@ class wps_cdn_rewrite
      * a page with none or with several such images, and every <img> inside a comment, <script>, <style>,
      * <template> or <noscript>, is left as it is.
      */
-    public static function wpc_hero_decode_sync_pass($html)
+    public static function wpc_hero_decode_sync_pass($html, $ctx = null)
     {
         if (!is_string($html) || stripos($html, 'fetchpriority') === false || stripos($html, '<img') === false) {
             return $html;
@@ -10877,7 +11498,9 @@ class wps_cdn_rewrite
                 $skip[] = [(int) $block[1], (int) $block[1] + strlen($block[0])];
             }
         }
-        if (!preg_match_all('/<img\b[^>]*>/i', $html, $images, PREG_OFFSET_CAPTURE)) {
+        $owner = $ctx instanceof wps_ic_render_context ? $ctx->lazyVerdict : null;
+        $pattern = $owner === null ? wps_rewriteLogic::IMG_TAG : $owner->imageScanPattern(wps_rewriteLogic::IMG_TAG);
+        if (!preg_match_all('~' . $pattern . '~i', $html, $images, PREG_OFFSET_CAPTURE)) {
             return $html;
         }
         $hero = null;
@@ -10890,7 +11513,9 @@ class wps_cdn_rewrite
                     break;
                 }
             }
-            if ($inside || !preg_match('/\sfetchpriority\s*=\s*(["\']?)high\1(?=[\s\/>])/i', $image[0])) {
+            $imageHeld = [];
+            $readTag = $owner === null ? $image[0] : $owner->imageReaderTag($image[0]);
+            if ($inside || !preg_match('/\sfetchpriority\s*=\s*(["\']?)high\1(?=[\s\/>])/i', wps_rewriteLogic::maskValues($readTag, $imageHeld))) {
                 continue;
             }
             if ($hero !== null) {
@@ -10898,16 +11523,19 @@ class wps_cdn_rewrite
             }
             $hero = $image;
         }
-        if ($hero === null || preg_match('/\sloading\s*=\s*(["\']?)lazy\1(?=[\s\/>])/i', $hero[0])) {
+        $heroHeld = [];
+        if ($hero !== null && $owner !== null && $owner->imageTag($hero[0]) !== $hero[0]) { return $html; }
+        if ($hero === null || preg_match('/\sloading\s*=\s*(["\']?)lazy\1(?=[\s\/>])/i', wps_rewriteLogic::maskValues($hero[0], $heroHeld))) {
             return $html;
         }
         $tag = $hero[0];
-        $decoding = '/\sdecoding\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i';
-        if (preg_match($decoding, $tag)) {
-            $new = preg_replace($decoding, ' decoding="sync"', $tag);
-        } else {
-            $new = preg_replace('/<img\b/i', '<img decoding="sync"', $tag, 1);
-        }
+        $new = wps_rewriteLogic::editMasked($tag, function ($tag) {
+            $decoding = '/\sdecoding\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i';
+            if (preg_match($decoding, $tag)) {
+                return preg_replace($decoding, ' decoding="sync"', $tag);
+            }
+            return preg_replace('/<img\b/i', '<img decoding="sync"', $tag, 1);
+        });
         if (!is_string($new) || $new === $tag) {
             return $html;
         }
@@ -11234,12 +11862,138 @@ WPCDEVJS;
         ], self::wpc_device_check_code());
     }
 
-    public static function wpc_body_js_after_lcp_pass($html)
+    public static function wpc_body_js_after_lcp_pass($html, $ctx = null)
     {
+        if (class_exists('wps_ic_js_delay_v3') && wps_ic_js_delay_v3::wpc_script_queue_in_html($html)) {
+            return $html;
+        }
+        $own = function_exists('wpc_policy_cohort') && wpc_policy_cohort('own_scripts_after_load') === 1;
+        $bodyCohort = !$own && function_exists('wpc_policy_cohort') && wpc_policy_cohort('body_js_after_hero') === 1;
+        $bodyHero = $bodyCohort && ((function_exists('wpc_after_hero_on') && wpc_after_hero_on())
+            || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on()));
+        $starterHero = function_exists('wpc_policy_cohort') && wpc_policy_cohort('starter_hero_painted') === 1;
+        if (($bodyHero || $starterHero) && $ctx instanceof wps_ic_render_context && !$ctx->isAmp && $ctx->delayV3Ran) {
+            if (strpos($html, 'id="wpc-body-instruments"') !== false) {
+                return $html;
+            }
+            $device = class_exists('wps_rewriteLogic') && !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop';
+            $combined = class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_combined_crit_on();
+            $heroes = self::wpc_chain_heroes($html, $ctx->imagePreloads->writtenLcp(), $combined ? ['mobile', 'desktop'] : [$device], $combined, $ctx->heroLqip, $ctx->imagePreloads->writtenLcp(true), $ctx->imagePreloads->imageReadDocument($html));
+            $moved = 0;
+            if ($heroes !== [] && $starterHero && !$bodyHero) {
+                $html = preg_replace('#<script id="wpc-loader-after-lcp"[^>]*>.*?</script>#s', '', $html, 1, $moved);
+                if ($moved) {
+                    $html = wpc_inject_before_body_close($html, wps_ic_js_delay_v3::wpc_loader_after_lcp_starter($heroes));
+                }
+            }
+            $bodyCanMove = $bodyHero && ($heroes !== [] || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on()));
+            if (($bodyCanMove || ($moved && $bodyCohort)) && function_exists('wpc_body_js_file') && function_exists('wpc_body_js_on') && wpc_body_js_on()) {
+                return self::wpc_body_js_hero_split($html, $heroes, $bodyHero ? 'wpc-after-hero' : 'wpc-loader-after-lcp');
+            }
+        }
+        if ($own) {
+            return self::wpc_own_scripts_after_load_pass($html);
+        }
         return class_exists('wps_ic_js_delay_v3') && method_exists('wps_ic_js_delay_v3', 'wpc_body_js_after_lcp') ? wps_ic_js_delay_v3::wpc_body_js_after_lcp($html) : $html;
     }
 
-    public static function wpc_sized_report_pass($html)
+    /** Keep native body instruments and give the late-face file to its hero or owned-load starter. */
+    private static function wpc_body_js_hero_split($html, array $heroes, $starterId, $own = false)
+    {
+        if (strpos($html, 'id="wpc-body-instruments"') !== false
+            || !preg_match('#<script\b([^>]*\bid="wpc-body-js"[^>]*)>\s*</script>#i', $html, $body)
+            || !preg_match('/\s(?:src|data-wpc-late-src)="[^"]+"/', $body[1])) {
+            return $html;
+        }
+        $early = wpc_body_js_file('early');
+        $late = wpc_body_js_file('late');
+        if ($early === null || $late === null) {
+            return $html;
+        }
+        $attrs = preg_replace('/\s(?:src|data-wpc-late-src|data-wpc-late-first|type)="[^"]*"/i', '', $body[1]);
+        $lateTag = '<script' . $attrs . ' src="' . esc_url($late['url']) . '"></script>';
+        $replacement = '<script id="wpc-body-instruments" defer data-nodefer="1" src="' . esc_url($early['url']) . '"></script>'
+            . self::wpc_late_chain_inert($lateTag, [[0, strlen($lateTag), $attrs, $late['url']]], $own ? 'wpc-late-script' : 'wpc-body-script', $own);
+        if ($own) {
+            return str_replace($body[0], $replacement, $html);
+        }
+        $hasStarter = preg_match('#<script id="' . preg_quote($starterId, '#') . '"[^>]*>.*?</script>#s', $html, $existing);
+        $lcp = function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on();
+        $tag = wps_ic_js_delay_v3::wpc_after_hero_starter($heroes, true, $lcp, strpos($html, 'id="wpc-menu-live"') !== false,
+            function_exists('wpc_release_on_lcp_entry_on') && wpc_release_on_lcp_entry_on(), true);
+        if (!preg_match('#^<script[^>]*>(.*?)</script>$#s', $tag, $starter)) {
+            return $html;
+        }
+        $file = wpc_body_js_file('starter', $starter[1]);
+        if ($file === null) {
+            return $html;
+        }
+        $html = str_replace($body[0], $replacement, $html);
+        if ($hasStarter) {
+            $html = str_replace($existing[0], '', $html);
+        }
+        return wpc_inject_before_body_close($html, '<script id="' . $starterId . '" defer data-nodefer="1" src="' . esc_url($file['url']) . '"></script>');
+    }
+
+    /** The external optimizer and registry files eligible for the owned load chain. */
+    private static function wpc_own_script_kind($src)
+    {
+        $path = (string) parse_url(html_entity_decode((string) $src, ENT_QUOTES), PHP_URL_PATH);
+        $plugin = defined('WPS_IC_URI') ? (string) parse_url(WPS_IC_URI, PHP_URL_PATH) : '';
+        if ($plugin !== '' && strpos($path, rtrim($plugin, '/') . '/assets/js/dist/optimizer') === 0
+            && preg_match('#/optimizer(?:\.[a-z-]+)*\.js$#i', $path)) {
+            return 'optimizer';
+        }
+        return preg_match('#/wpc-assets/delay/r-[0-9a-f]{32}\.js$#', $path) ? 'registry' : '';
+    }
+
+    /** The owned files share the late-chain writer and load starter; instruments and the loader retain their existing timing. */
+    private static function wpc_own_scripts_after_load_pass($html)
+    {
+        if (!is_string($html) || stripos($html, '</body>') === false || !class_exists('wps_ic_js_delay_v3')) {
+            return $html;
+        }
+        $queue = wps_ic_js_delay_v3::wpc_queue_release_in_html($html);
+        $starter = self::wpc_scripts_late_starter(false, true);
+        $csp = self::wpc_csp_blocks_inline_scripts($html);
+        if ($csp) {
+            if (!class_exists('wps_rewriteLogic') || !function_exists('wpc_body_js_file') || !preg_match('#^<script[^>]*>(.*)</script>$#s', $starter, $code)
+                || !preg_match('#^<script[^>]*>(.*)</script>$#s', wps_rewriteLogic::wpc_early_gesture_arm_tag($queue), $arm)
+                || ($file = wpc_body_js_file('starter', $code[1] . $arm[1])) === null) {
+                return $html;
+            }
+            $starter = '<script id="wpc-own-scripts" data-nodefer="1" src="' . esc_url($file['url']) . '"></script>';
+        }
+        if (function_exists('wpc_body_js_on') && wpc_body_js_on()) {
+            $html = self::wpc_body_js_hero_split($html, [], '', true);
+        }
+        $chain = [];
+        $nativeImages = preg_match('#<img\b[^>]*\sdata-src\s*=#i', $html)
+            || preg_match('#<section\b(?=[^>]*\bclass=["\'][^"\']*\belementor-invisible\b)(?![^>]*\bdata-wpc-ela\b)[^>]*>#i', $html);
+        if (preg_match_all('#<script\b([^>]*)>\s*</script>#i', $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+            foreach ($tags as $tag) {
+                $attrs = $tag[1][0];
+                if (!preg_match('/\ssrc=(["\'])(.*?)\1/i', $attrs, $src) || ($kind = self::wpc_own_script_kind($src[2])) === '') {
+                    continue;
+                }
+                if ($kind === 'optimizer' && ($nativeImages || preg_match('#/optimizer\.adaptive(?:\.|$)#i', $src[2]))) {
+                    continue;
+                }
+                $chain[] = [$tag[0][1], strlen($tag[0][0]), $attrs, $src[2]];
+            }
+        }
+        $html = self::wpc_late_chain_inert($html, $chain, 'wpc-late-script', true);
+        if (strpos($html, 'id="wpc-own-scripts"') !== false) {
+            return $html;
+        }
+        if (!$csp && strpos($html, 'id="wpc-bgl255-arm"') === false && class_exists('wps_rewriteLogic')) {
+            $starter .= wps_rewriteLogic::wpc_early_gesture_arm_tag($queue);
+        }
+        $out = preg_replace_callback('#<head\b[^>]*>#i', function ($m) use ($starter) { return $m[0] . $starter; }, $html, 1, $inserted);
+        return $inserted ? $out : preg_replace_callback('#<script\b|</body>#i', function ($m) use ($starter) { return $starter . $m[0]; }, $html, 1);
+    }
+
+    public static function wpc_sized_report_pass($html, $ctx = null)
     {
         if (!is_string($html) || $html === '' || stripos($html, '</body>') === false) { return $html; }
         if (strpos($html, 'wpc-sized-report') !== false) { return $html; }
@@ -11250,7 +12004,8 @@ WPCDEVJS;
         if (function_exists('apply_filters') && !apply_filters('wpc_sized_report', true)) { return $html; }
         if (!function_exists('wpc_sized_report_query_selects_content') || wpc_sized_report_query_selects_content(array_keys((array) $_GET), isset($GLOBALS['wp']->public_query_vars) ? $GLOBALS['wp']->public_query_vars : null)) { return $html; }
         if (!function_exists('wpc_sized_report_door_ready') || !wpc_sized_report_door_ready() || !function_exists('admin_url')) { return $html; }
-        if (!preg_match('~<img\b[^>]*\b(?:src|srcset)=["\'][^"\']*/uploads/[^"\']*\.(?:jpe?g|png)\b~i', $html)) { return $html; }
+        $document = $ctx instanceof wps_ic_render_context ? $ctx->imageReadDocument($html) : $html;
+        if (!preg_match('~<img\b[^>]*\b(?:src|srcset)=["\'][^"\']*/uploads/[^"\']*\.(?:jpe?g|png)\b~i', $document)) { return $html; }
         $door = (string) admin_url('admin-ajax.php');
         $doorParts = parse_url($door);
         $homeHost = function_exists('home_url') ? parse_url((string) home_url('/'), PHP_URL_HOST) : null;
@@ -11261,7 +12016,7 @@ WPCDEVJS;
         $door .= '?action=wpc_sized_report';
         if (!function_exists('wpc_delay_report_page_path') || !function_exists('wpc_sized_report_page_ok')) { return $html; }
         $page = wpc_delay_report_page_path(200);
-        $marks = wpc_sized_report_page_ok($page) ? self::wpc_sized_report_marks($html, $page) : [];
+        $marks = wpc_sized_report_page_ok($page) ? self::wpc_sized_report_marks($document, $page) : [];
         if (!$marks) { return $html; }
         $rate = max(1, (int) apply_filters('wpc_sized_report_rate', 1));
         $js = <<<'WPCSZRJS'
@@ -11299,7 +12054,7 @@ WPCSZRJS;
      */
     public static function wpc_sized_report_marks($html, $page)
     {
-        if (!function_exists('wpc_sized_report_stamp') || !function_exists('wpc_report_stamp_door_key') || wpc_report_stamp_door_key(true) === '' || !preg_match_all('~<(?:img|source)\b[^>]*>~i', (string) $html, $tags)) { return []; }
+        if (!function_exists('wpc_sized_report_stamp') || !function_exists('wpc_report_stamp_door_key') || wpc_report_stamp_door_key(true) === '' || !preg_match_all('~' . wps_rewriteLogic::openTag('img|source') . '~i', (string) $html, $tags)) { return []; }
         $hosts = [];
         foreach ([home_url(), site_url()] as $site) {
             $host = strtolower((string) parse_url((string) $site, PHP_URL_HOST));
@@ -11624,9 +12379,12 @@ WPCSZRJS;
         $bytes = 0;
         $below = self::below_fold_families($html);
         $out = preg_replace_callback(
-            '/<link\b[^>]*(?:rel|type)=["\'](?:stylesheet|wpc-[a-z-]*stylesheet)["\'][^>]*>/i',
+            '/<link\b(?=[^>]*(?:rel|type)=["\'](?:stylesheet|wpc-[a-z-]*stylesheet)["\'])' . WPC_CSS_TAG_ATTRIBUTES . '>/i',
             function ($m) use (&$absorbed, &$bytes, $homeHost, $set, $html, $below) {
                 $tag = $m[0];
+                if (wpc_css_opt_out($tag)) {
+                    return $tag;
+                }
                 // Four carriers, 96 KB of face bytes: the budget both old absorbs walked
                 // with. The per-file ceiling below is separate and unchanged at 128 KB.
                 $over = $absorbed >= 4 || $bytes >= 98304;
@@ -11664,7 +12422,7 @@ WPCSZRJS;
                 $rescanSheet = stripos(html_entity_decode($href[1]), '/cache/wp-cio-fonts/') !== false
                     && defined('wps_ic_font_face_set::TAG_RESCAN_SHEET');
                 $set->add($css, $parked ? 'parked-carrier' : wps_ic_font_face_set::ORIGIN_LIVE_CARRIER, !$parked, false,
-                    $rescanSheet ? wps_ic_font_face_set::TAG_RESCAN_SHEET : '');
+                    $rescanSheet ? wps_ic_font_face_set::TAG_RESCAN_SHEET : '', html_entity_decode($href[1], ENT_QUOTES));
 
                 return '';
             },
@@ -11755,7 +12513,7 @@ WPCSZRJS;
                     }
                     $block = implode('', array_slice((array) $hit[0], 0, 8));
                     if (strlen($added) + strlen($block) <= 20480) {
-                        $added .= $block;
+                        $added .= self::wpc_rebase_css_urls($block, html_entity_decode($href[1], ENT_QUOTES));
                         $found[$family] = 1;
                     }
                 }
@@ -12895,10 +13653,11 @@ WPCSZRJS;
         if (stripos($html, '@font-face') === false || !apply_filters('wpc_page_faces_gate', true)) {
             return $html;
         }
-        $out = preg_replace_callback('/<style\b([^>]*)>(.*?)<\/style>/is', function ($styleMatch) use ($set) {
+        $optOutParents = wpc_css_opt_out_parents($html);
+        $out = preg_replace_callback('~<style\b(' . WPC_CSS_TAG_ATTRIBUTES . ')>(.*?)</style>~is', function ($styleMatch) use ($set, $optOutParents) {
             $attributes = $styleMatch[1];
             $block = $styleMatch[2];
-            if (stripos($block, '@font-face') === false
+            if (stripos($block, '@font-face') === false || wpc_css_opt_out($styleMatch[0], $optOutParents)
                 || preg_match('/\bid\s*=\s*["\']?wpc-/i', $attributes)
                 || (preg_match('/\btype\s*=\s*["\']?([^"\'\s>]+)/i', $attributes, $typeMatch) && stripos($typeMatch[1], 'css') === false)
                 || (stripos($attributes, 'media=') !== false && !preg_match('/media\s*=\s*["\']?\s*(?:all|screen)\b/i', $attributes))) {
@@ -13024,8 +13783,8 @@ WPCSZRJS;
      * (a data: address is never asked), a yes stands the whole chain down, because a script after a kept one may need it. With
      * $strict, an external script that holds data-nodefer and is not the plugin's own does the same. A data: carrier whose code is
      * the plugin's own (the speed report's config, which the body file reads when it runs) is never moved, for either caller.
-     * With $lcp (cohort deferred_after_lcp) the body file (id wpc-body-js) is part of the chain unless lever scripts_late
-     * printed a chain of its own, a deferred jQuery core the manifest keeps does not stand the chain down (every script
+     * With $lcp (cohort deferred_after_lcp) the body file (id wpc-body-js) is part of the chain unless a new body timing cohort owns its
+     * instrument split or lever scripts_late printed a chain of its own. A deferred jQuery core the manifest keeps does not stand the chain down (every script
      * after it in the chain stays behind it, in document order), an inline load-event listener that only sets its own flags
      * (wpc_late_chain_listener_safe) is not one that waits for the chain, and a script named as a first-screen binder in lcp.json
      * or a consent manager stands it down (wpc_late_chain_guards).
@@ -13049,7 +13808,8 @@ WPCSZRJS;
             return !preg_match('/\btype\s*=\s*["\']?([^"\'\s>]+)/i', $attrs, $type) || (bool) preg_match('#^(?:text|application)/(?:x-)?(?:java|ecma)script$#i', $type[1]);
         };
         $chain = [];
-        $bodyFileMoves = $lcp && strpos($html, 'id="wpc-scripts-late"') === false;
+        $bodyFileMoves = $lcp && strpos($html, 'id="wpc-scripts-late"') === false
+            && !(function_exists('wpc_body_js_split_on') && wpc_body_js_split_on() && function_exists('wpc_body_js_on') && wpc_body_js_on());
         $guards = ($lcp || $standdown) ? self::wpc_late_chain_guards($standdown) : null;
         foreach ($scripts as $script) {
             $attrs = (string) $script[1][0];
@@ -13074,6 +13834,9 @@ WPCSZRJS;
                     && !($lcp && self::wpc_late_chain_listener_safe($body))) {
                     return $note('inline-load-listener');
                 }
+                continue;
+            }
+            if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('own_scripts_after_load') === 1 && self::wpc_own_script_kind($src[2]) !== '') {
                 continue;
             }
             if ($lcp && $bodyFileMoves && preg_match('/\bid\s*=\s*["\']?wpc-body-js(?![-\w])/i', $attrs) && !$word($attrs, 'async|nomodule') && stripos($src[2], 'data:') !== 0) {
@@ -13230,7 +13993,7 @@ WPCSZRJS;
     }
 
     /** $html with each chain script replaced by its inert tag: the same attributes, no defer, no src, the address in data-wpc-late-src. */
-    private static function wpc_late_chain_inert($html, array $chain)
+    private static function wpc_late_chain_inert($html, array $chain, $type = 'wpc-late-script', $own = false)
     {
         for ($i = count($chain) - 1; $i >= 0; $i--) {
             list($offset, $length, $attrs, $address) = $chain[$i];
@@ -13245,7 +14008,7 @@ WPCSZRJS;
                     $kept .= ' ' . $attr[1] . ($value === null ? '' : '="' . str_replace('"', '&quot;', $value) . '"');
                 }
             }
-            $inert = '<script type="wpc-late-script"' . $kept . ' data-wpc-late-src="' . str_replace('"', '&quot;', $address) . '"></script>';
+            $inert = '<script type="' . $type . '"' . $kept . ($own ? ' data-wpc-own="1"' : '') . ' data-wpc-late-src="' . str_replace('"', '&quot;', $address) . '"></script>';
             $html = substr($html, 0, $offset) . $inert . substr($html, $offset + $length);
         }
         return $html;
@@ -13261,6 +14024,9 @@ WPCSZRJS;
      */
     public static function wpc_scripts_late_pass($html)
     {
+        if (class_exists('wps_ic_js_delay_v3') && wps_ic_js_delay_v3::wpc_script_queue_in_html($html)) {
+            return $html;
+        }
         if (!is_string($html) || $html === '' || stripos($html, '</body>') === false || strpos($html, 'id="wpc-scripts-late"') !== false) {
             return $html;
         }
@@ -13281,17 +14047,39 @@ WPCSZRJS;
         $chain = $plan['chain'];
         $html = self::wpc_late_chain_inert($html, $chain);
         $html = str_replace(self::JQ_DEFER_GATE_OPEN, self::JQ_DEFER_GATE_OPEN_LATE, $html, $gateMoved);
-        $gateOpens = wps_ic_js_delay_v3::wpc_late_chain_gate_on();
-        $starter = '<script id="wpc-scripts-late" data-nodefer="1">(function(){var T=[].slice.call(document.querySelectorAll(\'script[type="wpc-late-script"]:not([data-wpc-late-first])\'));' . ($gateOpens ? '' : 'if(!T.length)return;')
-            . wps_ic_js_delay_v3::wpc_late_chain_js(false, $standdown)
-            . ($gateOpens ? 'if(!T.length){setTimeout(done,0);return}' : '')
-            . 'var loaded=function(){var v=window.performance&&performance.getEntriesByType&&performance.getEntriesByType("navigation")[0];return document.readyState==="complete"&&(!v||v.loadEventEnd>0)};'
-            . 'var wait=function(){if(loaded()){setTimeout(go,0)}else{setTimeout(wait,50)}};wait()})();</script>';
+        $starter = self::wpc_scripts_late_starter($standdown);
         if (function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('scripts-late', ['n' => count($chain), 'gate' => (int) $gateMoved], true);
         }
 
         return wpc_inject_before_body_close($html, $starter);
+    }
+
+    /** The load-chain starter, with an owned lane bounded by the after-hero cap and the existing engagement signal. */
+    private static function wpc_scripts_late_starter($standdown = false, $own = false)
+    {
+        if (!$own) {
+            $gateOpens = wps_ic_js_delay_v3::wpc_late_chain_gate_on();
+            $scope = function_exists('wpc_policy_cohort') && wpc_policy_cohort('own_scripts_after_load') === 1 ? ':not([data-wpc-own])' : '';
+            return '<script id="wpc-scripts-late" data-nodefer="1">(function(){var T=[].slice.call(document.querySelectorAll(\'script[type="wpc-late-script"]:not([data-wpc-late-first])' . $scope . '\'));' . ($gateOpens ? '' : 'if(!T.length)return;')
+                . wps_ic_js_delay_v3::wpc_late_chain_js(false, $standdown)
+                . ($gateOpens ? 'if(!T.length){setTimeout(done,0);return}' : '')
+                . 'var loaded=function(){var v=window.performance&&performance.getEntriesByType&&performance.getEntriesByType("navigation")[0];return document.readyState==="complete"&&(!v||v.loadEventEnd>0)};'
+                . 'var wait=function(){if(loaded()){setTimeout(go,0)}else{setTimeout(wait,50)}};wait()})();</script>';
+        }
+        return '<script id="wpc-own-scripts" data-nodefer="1">(function(){var w=window,d=document,h=d.documentElement,f=0,tm=0,ce=d.createElement;'
+            . 'var run=function(){var T=[].slice.call(d.querySelectorAll(\'script[type="wpc-late-script"][data-wpc-own]\'));if(!T.length)return;'
+            . wps_ic_js_delay_v3::wpc_late_chain_js(true, true, true) . 'go()};'
+            . 'var open=function(g){if(g===1)w.wpcAfterHeroGesture=1;if(f)return;f=1;clearTimeout(tm);try{Object.defineProperty(d,"createElement",{value:ce,writable:true,configurable:true})}catch(x){}run()};w.wpcOwnScriptsStart=open;'
+            . 'var make=function(base){return function(n){var s=base.apply(this,arguments);if(f||String(n).toLowerCase()!=="script")return s;'
+            . 'try{var p=s,a;while(p&&!a){a=Object.getOwnPropertyDescriptor(p,"src");p=Object.getPrototypeOf(p)}'
+            . 'Object.defineProperty(s,"src",{configurable:true,get:function(){return this.getAttribute("data-wpc-late-src")||(a&&a.get?a.get.call(this):this.getAttribute("src")||"")},'
+            . 'set:function(u){if(!f&&/\\/wpc-assets\\/delay\\/r-[0-9a-f]{32}\\.js(?:[?#]|$)/.test(String(u))){this.setAttribute("type","wpc-late-script");this.setAttribute("data-wpc-own","1");this.setAttribute("data-wpc-late-src",u)}else if(a&&a.set){a.set.call(this,u)}else{this.setAttribute("src",u)}}})}catch(x){}return s}};var current=make(ce);Object.defineProperty(d,"createElement",{configurable:true,get:function(){return current},set:function(v){ce=v;current=make(v)}});'
+            . 'try{var warm=w.wpcWarmDelayed,wd=Object.getOwnPropertyDescriptor(w,"wpcWarmDelayed"),wake=function(){if(w.wpcGestureSeen===1||w.wpcHardSeen===1)open(1);if(typeof warm==="function")return warm.apply(this,arguments)};if(!wd||wd.configurable)Object.defineProperty(w,"wpcWarmDelayed",{configurable:true,get:function(){return wake},set:function(v){warm=v}})}catch(x){}'
+            . 'var idle=function(){if(f)return;(w.requestIdleCallback||function(cb){return setTimeout(cb,0)})(open,{timeout:' . wps_ic_js_delay_v3::num('AFTER_HERO_CAP_MS') . '})};'
+            . 'tm=setTimeout(open,' . wps_ic_js_delay_v3::num('AFTER_HERO_CAP_MS') . ');'
+            . 'if(w.wpcGestureSeen===1||w.wpcHardSeen===1||h.classList.contains("wpc-bgl255")){open(1)}else if(d.readyState==="complete"){idle()}else{(w.wpcNativeAddEventListener||EventTarget.prototype.addEventListener).call(w,"load",idle,{once:true})}'
+            . 'EventTarget.prototype.addEventListener.call(d,"DOMContentLoaded",function(){if(f)run()},{once:true})})();</script>';
     }
 
     /** Runs after the v3 pass and the image preloads, while cohort after_hero or cohort deferred_after_lcp is on for the page. */
@@ -13304,6 +14092,11 @@ WPCSZRJS;
             return 'amp';
         }
 
+        if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('deferred_after_lcp') === 1
+            && function_exists('wpc_deferred_needs_hero') && wpc_deferred_needs_hero()
+            && !(function_exists('wpc_after_hero_on') && wpc_after_hero_on())) {
+            return 'needs-hero';
+        }
         return ((function_exists('wpc_after_hero_on') && wpc_after_hero_on()) || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on())) ? true : 'cohort-off';
     }
 
@@ -13330,7 +14123,14 @@ WPCSZRJS;
         $renderDevice = (class_exists('wps_rewriteLogic') && !empty(wps_rewriteLogic::$isMobile)) ? 'mobile' : 'desktop';
         $combined = class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_combined_crit_on();
 
-        return self::wpc_hero_painted_pass($html, $ctx->imagePreloads, $renderDevice, $combined, $ctx->heroLqip);
+        $html = self::wpc_hero_painted_pass($html, $ctx->imagePreloads, $renderDevice, $combined, $ctx->heroLqip);
+        if (strpos($html, 'id="wpc-adaptive-after-hero"') === false) {
+            $tag = wps_ic_js_delay_v3::wpc_adaptive_after_hero_tag();
+            if ($tag !== '') {
+                $html = preg_replace('~</head>~i', $tag . '$0', $html, 1);
+            }
+        }
+        return $html;
     }
 
     /**
@@ -13353,7 +14153,7 @@ WPCSZRJS;
             $note('csp');
             return $html;
         }
-        $heroes = self::wpc_measured_heroes($html, $set->writtenLcp(), $combined ? ['mobile', 'desktop'] : [$renderDevice], $combined, $lqip);
+        $heroes = self::wpc_measured_heroes($set->imageReadDocument($html), $set->writtenLcp(true), $combined ? ['mobile', 'desktop'] : [$renderDevice], $combined, $lqip);
         if ($heroes === []) {
             $note('no-hero');
             return $html;
@@ -13522,6 +14322,20 @@ WPCSZRJS;
         return $heroes;
     }
 
+    /** The chain starter's hero identities from the preload set and the document. */
+    private static function wpc_chain_heroes($html, array $written, array $devices, $combined, $lqip = null, $readWritten = null, $readHtml = null)
+    {
+        $readWritten = is_array($readWritten) ? $readWritten : $written;
+        $heroes = self::wpc_picture_heroes($html, $written, $devices, $combined, $lqip);
+        if ($heroes === []) {
+            $heroes = self::wpc_after_hero_heroes($readWritten, $devices, $combined, $lqip);
+        }
+        if ($heroes === []) {
+            $heroes = self::wpc_doc_heroes(is_string($readHtml) ? $readHtml : $html, $readWritten, $devices, $combined, $lqip);
+        }
+        return $heroes;
+    }
+
     /**
      * Cohort after_hero: the delay loader and the deferred chain behind it are asked for after the page's measured hero has
      * loaded, not before it, so their bytes are not in flight while the hero is. The loader's tag and the chain become inert tags
@@ -13530,11 +14344,14 @@ WPCSZRJS;
      * (every device it serves), a CSP, a page whose first screen carries a class the loader's own sweep reveals, no loader tag with
      * an address, a hero address the starter cannot encode, and for the chain alone when a measured keep, an eager keep or an inline load listener is on the page.
      * With $lcp (cohort deferred_after_lcp) a page with no measured hero is moved too and its starter opens at the first large image the
-     * browser reports as the LCP, at the window load event, at a gesture or at the cap; the body file joins the chain, and the deferred
+     * browser reports as the LCP, at the window load event, at a gesture or at the cap; body_js_ext keeps instruments native and gives its late-face work to the hero starter, and the deferred
      * jQuery core and an inline listener that only sets its own flags no longer stand it down (wpc_late_chain_plan).
      */
     public static function wpc_after_hero_pass($html, $set, $renderDevice, $combined, $lcp = false, $lqip = null)
     {
+        if (class_exists('wps_ic_js_delay_v3') && wps_ic_js_delay_v3::wpc_script_queue_in_html($html)) {
+            return $html;
+        }
         if (!is_string($html) || $html === '' || stripos($html, '</body>') === false || strpos($html, 'id="wpc-after-hero"') !== false
             || !is_object($set) || !method_exists($set, 'writtenLcp')) {
             return $html;
@@ -13548,13 +14365,7 @@ WPCSZRJS;
             $note('csp');
             return $html;
         }
-        $heroes = self::wpc_picture_heroes($html, $set->writtenLcp(), $combined ? ['mobile', 'desktop'] : [$renderDevice], $combined, $lqip);
-        if ($heroes === []) {
-            $heroes = self::wpc_after_hero_heroes($set->writtenLcp(), $combined ? ['mobile', 'desktop'] : [$renderDevice], $combined, $lqip);
-        }
-        if ($heroes === []) {
-            $heroes = self::wpc_doc_heroes($html, $set->writtenLcp(), $combined ? ['mobile', 'desktop'] : [$renderDevice], $combined, $lqip);
-        }
+        $heroes = self::wpc_chain_heroes($html, $set->writtenLcp(), $combined ? ['mobile', 'desktop'] : [$renderDevice], $combined, $lqip, $set->writtenLcp(true), $set->imageReadDocument($html));
         if ($heroes === [] && !$lcp) {
             $note('no-hero');
             return $html;
@@ -13653,7 +14464,12 @@ WPCSZRJS;
             return $html;
         }
         $dashiconsLinks = [];
-        $out = preg_replace_callback('/<link\b[^>]*href=["\'][^"\']*\/dashicons[^"\']*\.css[^"\']*["\'][^>]*>\s*/i', function ($m) use (&$dashiconsLinks) {
+        $keptDashicons = [];
+        $out = preg_replace_callback('~<link\b(?=[^>]*href=["\'][^"\']*/dashicons[^"\']*\.css[^"\']*["\'])'
+            . WPC_CSS_TAG_ATTRIBUTES . '>\s*~i', function ($m) use (&$dashiconsLinks, &$keptDashicons) {
+            if (wpc_css_opt_out($m[0])) {
+                $keptDashicons[count($dashiconsLinks)] = true;
+            }
             $dashiconsLinks[] = $m[0];
             return "\x01WPCDI" . (count($dashiconsLinks) - 1) . "\x01";
         }, $html);
@@ -13663,11 +14479,12 @@ WPCSZRJS;
         $dashiconsUsed = stripos($out, 'dashicons') !== false;
         // The front end enqueued dashicons and no markup on the page uses them. Sampled: the
         // theme or plugin enqueues the sheet on every render.
-        if (!$dashiconsUsed && function_exists('wpc_render_belt_note')) {
-            wpc_render_belt_note('dashicons-dropped', ['n' => count($dashiconsLinks)], true);
+        $dropped = count($dashiconsLinks) - count($keptDashicons);
+        if (!$dashiconsUsed && $dropped > 0 && function_exists('wpc_render_belt_note')) {
+            wpc_render_belt_note('dashicons-dropped', ['n' => $dropped], true);
         }
-        return (string) preg_replace_callback('/\x01WPCDI(\d+)\x01/', function ($m) use ($dashiconsLinks, $dashiconsUsed) {
-            return $dashiconsUsed ? $dashiconsLinks[(int) $m[1]] : '';
+        return (string) preg_replace_callback('/\x01WPCDI(\d+)\x01/', function ($m) use ($dashiconsLinks, $dashiconsUsed, $keptDashicons) {
+            return $dashiconsUsed || isset($keptDashicons[$m[1]]) ? $dashiconsLinks[(int) $m[1]] : '';
         }, $out);
     }
 
@@ -14820,8 +15637,29 @@ WPCSZRJS;
         return false;
     }
 
+    /** Whether WordPress is resolving an unregistered RTL companion handle. */
+    protected static function wpc_rtl_sheet_pending($handle)
+    {
+        if ((function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_rtl_sheet_src') === 1)
+            || !is_string($handle) || substr($handle, -4) !== '-rtl') {
+            return false;
+        }
+        $styles = function_exists('wp_styles') ? wp_styles() : null;
+        if (!is_object($styles) || empty($styles->registered)
+            || isset($styles->registered[$handle])) {
+            return false;
+        }
+        $base = substr($handle, 0, -4);
+        return isset($styles->registered[$base]) && !empty($styles->registered[$base]->extra['rtl'])
+            && ((isset($styles->text_direction) && $styles->text_direction === 'rtl')
+                || (function_exists('is_rtl') && is_rtl()));
+    }
+
     public function process_css_for_fonts($src, $handle)
     {
+        if (self::wpc_rtl_sheet_pending($handle)) {
+            return $src;
+        }
         // Skip if not a CSS file
         if (strpos($src, '.css') === false) {
             return $src;
@@ -14843,24 +15681,10 @@ WPCSZRJS;
         }
 
 
-        $wpc_fonts_cdn = self::wpc_fonts_served_from_cdn();
+        $fontDelivery = self::font_delivery_policy();
 
 
-        $wpc_font_nat = $wpc_fonts_cdn
-            && ((class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'natural_assets_on') && wps_rewriteLogic::natural_assets_on())
-                || apply_filters('wpc_asset_naturalize_enabled', true));
-
-
-        $wpc_cache_basis = strtok($src, '?');
-        if ($wpc_fonts_cdn) {
-            $wpc_subset_key = (!empty(self::$settings['font-subsetting']) && self::$settings['font-subsetting'] == '1') ? '1' : '0';
-            $wpc_cache_basis .= '|wpccf|' . self::$zone_name . '|' . $wpc_subset_key;
-
-
-            if ($wpc_font_nat) {
-                $wpc_cache_basis .= '|wpcfontnat';
-            }
-        }
+        $wpc_cache_basis = $clean_src . self::font_delivery_cache_key($fontDelivery);
 
 
         $wpc_svg_cdn = self::wpc_svg_zoneify_active();
@@ -14948,7 +15772,8 @@ WPCSZRJS;
         clearstatcache(true, $new_filepath);
         if (file_exists($new_filepath) && @filesize($new_filepath) > 0) {
             $new_url = WPS_IC_CSS_URL . '/' . $new_filename;
-            return $new_url;
+            $localCopy = self::local_bg_sheet_copy_url($new_filepath, $new_url);
+            return $localCopy !== '' ? $localCopy : $new_url;
         }
         if (file_exists($new_filepath)) {
             // 0-byte residue (pre-fix incident file or foreign stub) — drop it so the
@@ -14985,11 +15810,16 @@ WPCSZRJS;
             return $src;
         }
 
+        if ($wpc_has_fontface && $fontDelivery['zone'] !== '') {
+            $css_content = preg_replace('#/\*.*?\*/#s', '', $css_content);
+        }
+
         // Get the base URL for the original CSS file (directory containing the CSS)
         $css_base_url = dirname($clean_src);
 
         // Convert relative URLs to absolute URLs
-        $css_content = preg_replace_callback('/url\s*\(\s*(["\']?)([^"\')]+)\1\s*\)/i', function ($matches) use ($css_base_url, $wpc_cio_rebase_fix) {
+        $fontFaceSkipPattern = $wpc_cio_rebase_fix && $wpc_has_fontface ? '@font-face\s*\{[^{}]*\}(*SKIP)(*F)|' : '';
+        $css_content = preg_replace_callback('/' . $fontFaceSkipPattern . 'url\s*\(\s*(["\']?)([^"\')]+)\1\s*\)/i', function ($matches) use ($css_base_url, $wpc_cio_rebase_fix) {
             $quote = $matches[1];
             $url = $matches[2];
 
@@ -15029,70 +15859,8 @@ WPCSZRJS;
             return 'url(' . $quote . $absolute_url . $quote . ')';
         }, $css_content);
 
-
-        if ($wpc_fonts_cdn) {
-            $wpc_subsetting = (!empty(self::$settings['font-subsetting']) && self::$settings['font-subsetting'] == '1');
-            $wpc_site_host = wp_parse_url(home_url(), PHP_URL_HOST);
-            $wpc_zone = (string) self::$zone_name;
-
-
-            $css_content = preg_replace('#/\*.*?\*/#s', '', $css_content);
-            $css_content = preg_replace_callback('/@font-face\s*\{[^}]*\}/is', function ($block) use ($wpc_subsetting, $wpc_site_host, $wpc_zone, $wpc_font_nat) {
-                $rule = $block[0];
-
-
-                $family_is_icon = false;
-                if (preg_match('/font-family\s*:\s*["\']?([^"\';}]+)/i', $rule, $fam)) {
-                    if (wpc_css_is_icon_font($fam[1])) {
-                        $family_is_icon = true;
-                    }
-                }
-                return preg_replace_callback('/url\s*\(\s*(["\']?)(https?:[^"\')]+\.(?:woff2|woff|eot|ttf)(?:[?#][^"\')]*)?)\1\s*\)/i', function ($m) use ($wpc_subsetting, $wpc_site_host, $wpc_zone, $family_is_icon, $wpc_font_nat) {
-                    $url = $m[2];
-                    // Already on the zone? leave untouched (idempotent / no double-rewrite).
-                    if ($wpc_zone !== '' && strpos($url, $wpc_zone) !== false) {
-                        return $m[0];
-                    }
-
-
-                    if ($wpc_zone === '' || ($wpc_site_host !== '' && strcasecmp((string) $wpc_zone, (string) $wpc_site_host) === 0)) {
-                        return $m[0];
-                    }
-
-
-                    $host = wp_parse_url($url, PHP_URL_HOST);
-                    if (empty($host) || empty($wpc_site_host) || strcasecmp($host, $wpc_site_host) !== 0) {
-                        return $m[0];
-                    }
-
-
-                    $u_path = (string) wp_parse_url($url, PHP_URL_PATH);
-                    if (stripos($u_path, '/wp-content/') === false) {
-                        return $m[0];
-                    }
-                    // URL-based icon detection (the combine-path list: changeFontToCDN:1740 /
-                    // replaceFonts:594) as a second signal alongside the family check.
-                    $lower = strtolower($url);
-                    $url_is_icon = (strpos($lower, 'icon') !== false || strpos($lower, 'awesome') !== false || strpos($lower, 'lightgallery') !== false || strpos($lower, 'gallery') !== false || strpos($lower, 'side-cart-woocommerce') !== false);
-                    if ($wpc_subsetting && !$family_is_icon && !$url_is_icon) {
-
-                        $cdn_url = wpc_asset_zone_url($wpc_zone, 'font:true', wps_cdn_rewrite::reformat_url($url), $url);
-                    } elseif ($wpc_font_nat) {
-                        // m:0 is a pass-through → emit the clean natural zone URL (byte-identical delivery,
-                        // CORS + font/woff2 verified live). Keeps the icon font in lockstep with CSS/JS/images.
-                        $wpc_fnt_abs = wps_cdn_rewrite::reformat_url($url);
-                        $wpc_fnt_pp = wp_parse_url($wpc_fnt_abs);
-                        if (is_array($wpc_fnt_pp) && !empty($wpc_fnt_pp['path'])) {
-                            $cdn_url = 'https://' . $wpc_zone . $wpc_fnt_pp['path'] . (isset($wpc_fnt_pp['query']) ? '?' . $wpc_fnt_pp['query'] : '');
-                        } else {
-                            $cdn_url = wpc_asset_zone_url($wpc_zone, 'm:0', $wpc_fnt_abs, $url);
-                        }
-                    } else {
-                        $cdn_url = wpc_asset_zone_url($wpc_zone, 'm:0', wps_cdn_rewrite::reformat_url($url), $url);
-                    }
-                    return 'url(' . $m[1] . $cdn_url . $m[1] . ')';
-                }, $rule);
-            }, $css_content);
+        if ($wpc_has_fontface) {
+            $css_content = self::rewrite_fontface_css($css_content, $clean_src, $fontDelivery);
         }
 
         // Add or replace font-display (icon fonts get separate setting)
@@ -15272,7 +16040,7 @@ WPCSZRJS;
         }
 
 
-        if ($wpc_fonts_cdn
+        if ($fontDelivery['zone'] !== ''
             && class_exists('wps_rewriteLogic')
             && method_exists('wps_rewriteLogic', 'natural_assets_on')
             && wps_rewriteLogic::natural_assets_on()) {
@@ -15297,14 +16065,18 @@ WPCSZRJS;
             }
             // A racing writer may have already landed the real file — honor it.
             if (file_exists($new_filepath) && @filesize($new_filepath) > 0) {
-                return WPS_IC_CSS_URL . '/' . $new_filename;
+                $new_url = WPS_IC_CSS_URL . '/' . $new_filename;
+                $localCopy = self::local_bg_sheet_copy_url($new_filepath, $new_url);
+                return $localCopy !== '' ? $localCopy : $new_url;
             }
             return $src;
         }
         if (!@rename($wpc_tmp_path, $new_filepath)) {
             @unlink($wpc_tmp_path);
             if (file_exists($new_filepath) && @filesize($new_filepath) > 0) {
-                return WPS_IC_CSS_URL . '/' . $new_filename;
+                $new_url = WPS_IC_CSS_URL . '/' . $new_filename;
+                $localCopy = self::local_bg_sheet_copy_url($new_filepath, $new_url);
+                return $localCopy !== '' ? $localCopy : $new_url;
             }
             return $src;
         }
@@ -15317,7 +16089,8 @@ WPCSZRJS;
         }
 
         $new_url = WPS_IC_CSS_URL . '/' . $new_filename;
-        return $new_url;
+        $localCopy = self::local_bg_sheet_copy_url($new_filepath, $new_url);
+        return $localCopy !== '' ? $localCopy : $new_url;
     }
 
 
@@ -15393,7 +16166,7 @@ WPCSZRJS;
             'fams' => array_values(array_unique($validatedFamilies)),
         ];
         $inputs['zone'] = (string) self::$zone_name;
-        $inputs['fonts-cdn'] = self::wpc_fonts_served_from_cdn();
+        $inputs['fonts-cdn'] = self::font_delivery_policy()['zone'] !== '';
         $inputs['svg-lane'] = self::wpc_svg_zoneify_active();
         $inputs['bg-imageset'] = self::wpc_css_bg_imageset_active();
         if (self::wpc_cf_bg_named_on()) {
@@ -15420,71 +16193,256 @@ WPCSZRJS;
         return $digest;
     }
 
-    // v7.10.796 — one expression, two lanes. The CSS localizer and the font-preload emitter both
-    // have to agree on whether font urls go to the zone at all; when they were written out
-    // separately the preload could name a form no @font-face ever requests.
-    public static function wpc_fonts_served_from_cdn()
+    public static function font_delivery_policy($siteOnly = false)
     {
-        return apply_filters('wpc_fonts_cdn_serve', (bool) get_site_option('wpc_fonts_cdn_serve', true))
-            && !empty(self::$settings['live-cdn']) && self::$settings['live-cdn'] == '1'
-            && !empty(self::$settings['fonts']) && self::$settings['fonts'] == '1'
-            && !empty(self::$zone_name);
+        $settings = !$siteOnly && is_array(self::$settings) ? self::$settings : (array) get_option(WPS_IC_SETTINGS);
+        $configuredZone = wpc_cdn_host();
+        $zone = !$siteOnly && isset(self::$zone_name) ? (string) self::$zone_name : $configuredZone;
+        $origin = rtrim((string) home_url(), '/');
+        $originHost = strtolower((string) wp_parse_url($origin, PHP_URL_HOST));
+        $zoneHost = strtolower((string) wp_parse_url('https://' . $zone, PHP_URL_HOST));
+        $zoneHosts = [$zoneHost];
+        foreach ([$configuredZone, get_option('ic_cdn_zone_name', ''), get_option('ic_custom_cname', ''),
+            defined('WPS_IC_CF_CNAME') ? get_option(WPS_IC_CF_CNAME, '') : ''] as $knownZone) {
+            $zoneHosts[] = strtolower((string) wp_parse_url('https://' . trim((string) $knownZone), PHP_URL_HOST));
+        }
+        $cdn = !$siteOnly && isset(self::$cdnEnabled) ? self::$cdnEnabled == 1 : wpc_cdn_active(null, $siteOnly)['on'];
+        $pageOff = isset(self::$page_excludes['cdn']) && (string) self::$page_excludes['cdn'] === '0';
+        if (!$cdn || $pageOff || ($settings['live-cdn'] ?? '0') != '1' || ($settings['fonts'] ?? '0') != '1'
+            || ($settings['serve']['fonts'] ?? '1') != '1' || $zoneHost === '' || $zoneHost === $originHost
+            || wps_rewriteLogic::zone_crit_urls_off()
+            || !apply_filters('wpc_fonts_cdn_serve', (bool) get_site_option('wpc_fonts_cdn_serve', true))) {
+            $zone = '';
+        }
+        $excludes = self::$excludes['cdn'] ?? apply_filters('wpc_cdn_excludes', (array) (get_option('wpc-excludes', [])['cdn'] ?? []));
+        $externalExcludes = self::$excluded_list ?? get_option('wpc-ic-external-url-exclude', []);
+        if (is_string($externalExcludes)) {
+            $externalExcludes = preg_split('/\r\n|\r|\n/', $externalExcludes);
+        }
+        $excludes = array_merge((array) $excludes, (array) (self::$page_excludes_files['cdn'] ?? []), (array) $externalExcludes);
+        $excludes = array_unique(array_map('trim', array_filter($excludes, 'is_string')));
+        sort($excludes, SORT_STRING);
+        return [
+            'origin' => $origin,
+            'originHost' => $originHost,
+            'cacheBase' => defined('WPS_IC_FONTS_URL') ? (string) WPS_IC_FONTS_URL : '',
+            'zone' => $zone,
+            'zoneHosts' => array_values(array_diff(array_unique($zoneHosts), ['', $originHost])),
+            'excludes' => $excludes,
+            'natural' => $zone !== '' && strpos($zone, '/') === false
+                && (wpc_asset_native_on() || wps_rewriteLogic::natural_assets_on()),
+            'serveCache' => $zone !== '' && strpos($zone, '/') === false && apply_filters('wpc_fonts_zone_serve', true),
+            'subsetting' => ($settings['font-subsetting'] ?? '0') == '1',
+        ];
     }
 
-    // A preload only pays when the browser reuses it. The localizer naturalizes proxy font urls
-    // (zone/m:0/a:origin/x.woff2 -> zone/x.woff2) under this gate; the preload lane kept the proxy
-    // form, so both shapes were fetched and the reused one was never the preloaded one.
-    public static function wpc_naturalize_font_preload_url($url)
+    public static function font_delivery_cache_key(array $delivery)
     {
-        if (!is_string($url) || $url === '' || strpos($url, '/a:') === false) {
-            return $url;
-        }
-        if (!apply_filters('wpc_font_preload_naturalize', true)
-            || !self::wpc_fonts_served_from_cdn()
-            || !class_exists('wps_rewriteLogic')
-            || !method_exists('wps_rewriteLogic', 'natural_assets_on')
-            || !method_exists('wps_rewriteLogic', 'naturalize_asset_urls')
-            || !wps_rewriteLogic::natural_assets_on()) {
-            return $url;
-        }
-        $naturalUrl = wps_rewriteLogic::naturalize_asset_urls($url);
-        return (is_string($naturalUrl) && $naturalUrl !== '') ? $naturalUrl : $url;
+        return '|font-delivery-v2|' . md5(serialize($delivery));
     }
 
-    public static function rewrite_fontface_css($css, $zone, $subsetting, $site_host)
+    public static function is_font_file_url($url)
     {
-        $zone = (string) $zone;
-        if ($zone === '' || strpos($css, '@font-face') === false) return $css;
-        $css = preg_replace('#/\*.*?\*/#s', '', $css);
-        return preg_replace_callback('/@font-face\s*\{[^}]*\}/is', function ($block) use ($subsetting, $site_host, $zone) {
-            $rule = $block[0];
-            $family_is_icon = false;
-            if (preg_match('/font-family\s*:\s*["\']?([^"\';}]+)/i', $rule, $fam)) {
-                if (wpc_css_is_icon_font($fam[1])) {
-                    $family_is_icon = true;
-                }
+        return preg_match('~\.(?:woff2?|ttf|otf|eot)$~i', (string) wp_parse_url($url, PHP_URL_PATH)) === 1;
+    }
+
+    public static function font_delivery_icon_paths($html)
+    {
+        $paths = [];
+        foreach (self::font_preload_declared_faces($html) as list($path, $family)) {
+            if (wpc_css_is_icon_font($family)) {
+                $paths[$path] = true;
             }
-            return preg_replace_callback('/url\s*\(\s*(["\']?)(https?:[^"\')]+\.(?:woff2|woff|eot|ttf)(?:[?#][^"\')]*)?)\1\s*\)/i', function ($m) use ($subsetting, $site_host, $zone, $family_is_icon) {
-                $url = $m[2];
-                if (strpos($url, $zone) !== false) return $m[0];
-                $host = wp_parse_url($url, PHP_URL_HOST);
-                if (empty($host) || empty($site_host) || strcasecmp($host, $site_host) !== 0) return $m[0];
+        }
+        return $paths;
+    }
 
+    public static function font_delivery_url($url, $sheetUrl = '', $delivery = null, $isIcon = null)
+    {
+        if (!is_string($url) || $url === '' || $url[0] === '#' || preg_match('~^(?!https?://)[a-z][a-z0-9+.-]*:~i', $url)) {
+            return $url;
+        }
 
-                if (stripos((string) wp_parse_url($url, PHP_URL_PATH), '/wp-content/') === false) return $m[0];
+        $delivery = $delivery ?? self::font_delivery_policy();
+        $documentBase = $sheetUrl === '' ? ($delivery['documentBase'] ?? '') : '';
+        if ($sheetUrl === '' && $url[0] !== '/' && !preg_match('~^https?://~i', $url)) {
+            return $documentBase === '' ? $url : self::font_absolute_url($url, $documentBase);
+        }
 
+        $base = $documentBase !== '' ? $documentBase : $delivery['origin'] . '/';
+        if ($sheetUrl === '' && $documentBase === '' && $url[0] === '/' && !empty($GLOBALS['wpc_pristine_buffer_html'])) {
+            $base = self::font_document_base($GLOBALS['wpc_pristine_buffer_html']);
+        }
+        if ($sheetUrl !== '') {
+            $base = self::unwrap_font_zone_url(self::font_absolute_url($sheetUrl, $base), $delivery['zoneHosts']);
+        }
+        $resolved = self::font_absolute_url($url, $base);
+        $unchanged = ($sheetUrl !== '' || $documentBase !== '') ? $resolved : $url;
+        if (!empty($delivery['keepDocumentRoot']) && $sheetUrl !== '' && $url[0] === '/' && strpos($url, '//') !== 0) {
+            $pageBase = !empty($GLOBALS['wpc_pristine_buffer_html'])
+                ? self::font_document_base($GLOBALS['wpc_pristine_buffer_html']) : $delivery['origin'];
+            if ($resolved === self::font_absolute_url($url, $pageBase)) {
+                $unchanged = $url;
+            }
+        }
+        if (!self::is_font_file_url($resolved)
+            || strpbrk((string) wp_parse_url($resolved, PHP_URL_PATH), '()') !== false
+            || ($resolved !== $url && strpbrk((string) wp_parse_url($url, PHP_URL_PATH), '()') !== false)) {
+            return $unchanged;
+        }
+        $font = self::unwrap_font_zone_url($resolved, $delivery['zoneHosts'], $transform);
+        $wrapped = $font !== $resolved;
+        $parts = wp_parse_url($font);
+        $host = strtolower($parts['host'] ?? '');
+        $path = $parts['path'] ?? '';
+        $cachePath = class_exists('wps_ic_fonts') ? wps_ic_fonts::cachePath() : '';
+        $isCachePath = $cachePath !== '' && strpos($path, $cachePath) === 0;
+        if (!self::is_font_file_url($font)) {
+            return $unchanged;
+        }
 
-                if (stripos($url, '/cache/wp-cio-fonts/') !== false) return $m[0];
-                $lower = strtolower($url);
-                $url_is_icon = (strpos($lower, 'icon') !== false || strpos($lower, 'awesome') !== false || strpos($lower, 'lightgallery') !== false || strpos($lower, 'gallery') !== false || strpos($lower, 'side-cart-woocommerce') !== false);
-                if ($subsetting && !$family_is_icon && !$url_is_icon) {
-                    $cdn = wpc_asset_zone_url($zone, 'font:true', self::reformat_url($url), $url);
-                } else {
-                    $cdn = wpc_asset_zone_url($zone, 'm:0', self::reformat_url($url), $url);
-                }
-                return 'url(' . $m[1] . $cdn . $m[1] . ')';
-            }, $rule);
-        }, $css);
+        $suffix = (string) substr($font, strcspn($font, '?#'));
+        $wrappedCache = $wrapped && $isCachePath && wps_ic_fonts::cacheFontExists($font) !== null;
+        if (in_array($host, $delivery['zoneHosts'], true) || $wrappedCache) {
+            $native = self::font_native_origin($path, $suffix, $delivery, $isCachePath ? $cachePath : '');
+            if ($native === '') {
+                return $unchanged;
+            }
+            $font = $native;
+            $host = strtolower((string) wp_parse_url($font, PHP_URL_HOST));
+        }
+
+        $zone = $delivery['zone'];
+        $off = $font === $resolved ? $unchanged : $font;
+        if ($zone === '' || $host !== $delivery['originHost'] || ($isCachePath && !$delivery['serveCache'])
+            || (!$isCachePath && stripos($path, '/wp-content/') === false)) {
+            return $off;
+        }
+        $originUrl = self::font_absolute_url($path, $delivery['origin']) . $suffix;
+        foreach ($delivery['excludes'] as $exclude) {
+            if ($exclude !== '' && (strpos($url, $exclude) !== false || strpos($resolved, $exclude) !== false
+                || strpos($font, $exclude) !== false || strpos($originUrl, $exclude) !== false)) {
+                return $off;
+            }
+        }
+        if ($isCachePath || $delivery['natural']) {
+            if ($delivery['natural'] && $wrapped && preg_match('~^https?://[^/?#]+/(?:m:[01]|font:true)/a:~i', $resolved)) {
+                $suffix = self::font_collapsed_suffix($path, $suffix);
+            }
+            return 'https://' . $zone . $path . $suffix;
+        }
+        $subset = $delivery['subsetting'] && !($isIcon ?? ($transform === 'm:0')) && !wpc_css_is_icon_font(basename($path))
+            && !preg_match('~icon|awesome|lightgallery|gallery|side-cart-woocommerce|/divi/core/admin/fonts/modules/~i', $path)
+            && !isset($delivery['iconFontPaths'][self::font_preload_key($font)]);
+        return wpc_asset_zone_url($zone, $subset ? 'font:true' : 'm:0', $originUrl, $font);
+    }
+
+    private static function font_collapsed_suffix($path, $suffix)
+    {
+        if (strcasecmp($suffix, '?#iefix') === 0 && strcasecmp(substr($path, -4), '.eot') === 0) {
+            return $suffix;
+        }
+        $query = substr($suffix, 0, strcspn($suffix, '#'));
+        return $query === '?' ? '' : $query;
+    }
+
+    private static function font_native_origin($path, $suffix, array $delivery, $cachePath)
+    {
+        if ($cachePath !== '') {
+            $candidate = $delivery['cacheBase'] . substr($path, strlen($cachePath));
+            return wps_ic_fonts::cacheFontExists($candidate) ? $candidate . $suffix : '';
+        }
+        if (stripos($path, '/wp-content/') === false) {
+            return '';
+        }
+        $candidate = self::font_absolute_url($path, $delivery['origin']);
+        $disk = wpc_install_file_real(rawurldecode(wpc_nextgen_url_to_path($candidate)));
+        return $disk !== '' && @is_file($disk) && @is_readable($disk) ? $candidate . $suffix : '';
+    }
+
+    private static function font_absolute_url($url, $base)
+    {
+        $parts = wp_parse_url($base);
+        if ($url === '' || empty($parts['host']) || empty($parts['scheme'])
+            || preg_match('~^[a-z][a-z0-9+.-]*:~i', $url)) {
+            return $url;
+        }
+        if (strpos($url, '//') === 0) {
+            return $parts['scheme'] . ':' . $url;
+        }
+        $authority = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        $path = $parts['path'] ?? '/';
+        if ($url[0] === '?') {
+            return $authority . $path . $url;
+        }
+        $directory = substr($path, 0, strrpos($path, '/') + 1);
+        return self::wpc_cio_rebase_resolve($authority . ($url[0] === '/' ? $url : $directory . $url));
+    }
+
+    public static function font_document_base($html, $pageUrl = '')
+    {
+        $base = $pageUrl !== '' ? $pageUrl : wps_ic_url_key::requestUrl();
+        if ($base === '' || $base[0] === '/') {
+            $base = home_url('/');
+        } elseif (!preg_match('~^https?://~i', $base)) {
+            $base = (wpc_request_is_https() ? 'https://' : 'http://') . $base;
+        }
+        $pattern = '~<!--.*?-->(*SKIP)(*F)|<(script|style|textarea|template|noscript|title)\b' . WPC_CSS_TAG_ATTRIBUTES
+            . '>.*?</\1\s*>(*SKIP)(*F)|<base(?=[\s/>])(?:"[^"]*"|\'[^\']*\'|[^>"\'])*?'
+            . '\s+href\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>"\']+))~is';
+        if (stripos($html, '<base') !== false && preg_match($pattern, $html, $tag, PREG_UNMATCHED_AS_NULL)) {
+            $href = trim(html_entity_decode($tag[2] ?? $tag[3] ?? $tag[4], ENT_QUOTES));
+            $candidate = self::font_absolute_url($href, $base);
+            if (preg_match('~^https?://~i', $candidate)) {
+                return $candidate;
+            }
+        }
+        return $base;
+    }
+
+    private static function unwrap_font_zone_url($url, array $zoneHosts, &$transform = null)
+    {
+        if (!in_array(strtolower((string) wp_parse_url($url, PHP_URL_HOST)), $zoneHosts, true)) {
+            return $url;
+        }
+        if (preg_match('~^(?:https?:)?//[^/?#]+/((?:[^/?#]+/)*?)(?:a|u):((?:https?:)?//[^/?#]+(?:/.*)?)$~iD', $url, $match)) {
+            $transform = preg_match('~(?:^|/)m:0/~i', $match[1]) ? 'm:0' : null;
+            return self::font_absolute_url($match[2], $url);
+        }
+        return $url;
+    }
+
+    public static function rewrite_font_urls($block, $sheetUrl, array $delivery, $family = null, ?array &$iconFontPaths = null)
+    {
+        $family = $family ?? wps_ic_font_face_set::familyOf($block);
+        $isIcon = $family === '' ? null : wpc_css_is_icon_font($family);
+        if ($iconFontPaths !== null) {
+            $delivery['keepDocumentRoot'] = true;
+        }
+        $pattern = '~(\burl\s*\(\s*)(?:"([^"]*)"|\'([^\']*)\'|([^\s)]+))(\s*\))~i';
+        return preg_replace_callback($pattern, function ($match) use ($sheetUrl, $delivery, $isIcon, &$iconFontPaths) {
+            $quote = $match[2] !== '' ? '"' : ($match[3] !== '' ? "'" : '');
+            $source = $match[2] !== '' ? $match[2] : ($match[3] !== '' ? $match[3] : $match[4]);
+            if ($source === '') {
+                return $match[0];
+            }
+            $url = self::font_delivery_url($source, $sheetUrl, $delivery, $isIcon);
+            if ($isIcon && $iconFontPaths !== null && self::is_font_file_url($url)) {
+                $iconFontPaths[self::font_preload_key($url)] = true;
+            }
+            return $match[1] . $quote . $url . $quote . $match[5];
+        }, $block) ?? $block;
+    }
+
+    public static function rewrite_fontface_css($css, $sheetUrl = '', $delivery = null)
+    {
+        if (stripos($css, '@font-face') === false) {
+            return $css;
+        }
+        $delivery = $delivery ?? self::font_delivery_policy();
+        return preg_replace_callback('/@font-face\s*\{[^{}]*\}/is', function ($block) use ($sheetUrl, $delivery) {
+            return self::rewrite_font_urls($block[0], $sheetUrl, $delivery);
+        }, $css) ?? $css;
     }
 
     /** The mobile preload list (wps_ic_preloadsMobile) for the home page. Image entries go to
@@ -15541,6 +16499,7 @@ WPCSZRJS;
                     case 'otf':
                         $extra = 'crossorigin';
                         $as = 'font';
+                        $fullUrl = self::font_delivery_url($fullUrl);
                         if ($ext == 'woff' || $ext == 'woff2') {
                             $type = 'font/woff2';
                         } else {
@@ -15694,6 +16653,7 @@ WPCSZRJS;
                     case 'otf':
                         $extra = 'crossorigin';
                         $as = 'font';
+                        $fullUrl = self::font_delivery_url($fullUrl);
                         if ($ext == 'woff' || $ext == 'woff2') {
                             $type = 'font/woff2';
                         } else {
@@ -15853,14 +16813,20 @@ WPCSZRJS;
 
         $cacheActive = !(isset(self::$page_excludes['advanced_cache']) && self::$page_excludes['advanced_cache'] == '0') && ((isset(self::$settings['cache']['advanced']) && self::$settings['cache']['advanced'] == '1') || (isset(self::$page_excludes['advanced_cache']) && self::$page_excludes['advanced_cache'] == '1'));
 
+        $wpc_excluded = false;
         if ($cacheActive) {
-            if ((!self::isExcludedFromCache($html) && $this->doCacheCombine())) {
+            $wpc_excluded = self::isExcludedFromCache($html);
+            if ((!$wpc_excluded && $this->doCacheCombine())) {
                 $prefix = '';
                 if (self::is_mobile()) $prefix .= 'mobile';
                 if (self::is_webp_request() && apply_filters('wpc_webp_cache_variant', false)) { $prefix .= ($prefix ? '-' : '') . 'webp'; }
 
                 return self::$cacheHtml->saveCache($html, $prefix);
             }
+        }
+        if (function_exists('wpc_miss_note')) {
+            wpc_miss_note(!$cacheActive ? 'nostore-cache-off' : ($wpc_excluded ? 'excluded' : (function_exists('is_404') && is_404() ? 'nostore-404' : (!empty($_GET) ? 'query' : 'nostore-combine'))));
+            wpc_miss_send();
         }
         return $html;
     }
@@ -16043,6 +17009,7 @@ WPCSZRJS;
             'leadingCount' => (int) self::$lazyLoadSkipFirstImages,
         ]);
         wps_ic_lazy_verdict::noteRenderDocument($ctx->pristine);
+        wps_ic_image_sizing::noteRenderDocument($ctx->pristine);
 
         return $html;
     }
@@ -16094,6 +17061,46 @@ WPCSZRJS;
     public function stage_emit_font_faces($html, $ctx)
     {
         return $ctx->closeWindow('font_faces', $html);
+    }
+
+    /** Preserve slider-owned img bytes through every image, URL and hint stage on either lane. */
+    public function stage_slider_img_stash($html, $ctx)
+    {
+        $html = wps_ic_lazy_verdict::parkSliderImages($html, $ctx->sliderImgStash, $scanError);
+        if ($scanError) {
+            $ctx->stageDetails['slider_img_stash'] = 'slider_img_verbatim=scan_error';
+            $ctx->stageDetails['slider_img_restore'] = 'slider_img_verbatim=scan_error';
+            wpc_render_belt_note('slider-img-verbatim', ['slider_img_verbatim' => 'scan_error'], false);
+            return $html;
+        }
+        $ctx->lazyVerdict->setSliderImages($ctx->sliderImgStash);
+        $ctx->imagePreloads->setImageReader($ctx->lazyVerdict);
+        $nonOwned = wps_ic_image_preload_set::documentImageKeys($html);
+        foreach ($ctx->sliderImgStash as $tag) {
+            foreach (wps_ic_lazy_verdict::sliderImgUrls($tag) as $url) {
+                $key = wps_ic_image_preload_set::imageKey($url);
+                if ($key === '' || isset($nonOwned[$key])) { continue; }
+                $ctx->imagePreloads->veto($key, 'slider_img');
+            }
+        }
+        $ctx->stageDetails['slider_img_stash'] = 'slider_img_verbatim=' . count($ctx->sliderImgStash);
+        $ctx->openWindow('slider_imgs', function ($html) use ($ctx) {
+            $count = 0;
+            foreach ($ctx->sliderImgStash as $token => $tag) { $count += substr_count((string) $html, $token); }
+            if ($ctx->sliderImgStash !== []) { $html = strtr((string) $html, $ctx->sliderImgStash); }
+            $ctx->lazyVerdict->setSliderImages([]);
+            $ctx->sliderImgStash = [];
+            $ctx->stageDetails['slider_img_restore'] = 'slider_img_verbatim=' . $count;
+            wpc_render_belt_note('slider-img-verbatim', ['slider_img_verbatim' => $count], false);
+            return $html;
+        });
+        return $html;
+    }
+
+    /** Close the slider image window after every markup and Link-header marker writer. */
+    public function stage_slider_img_restore($html, $ctx)
+    {
+        return $ctx->closeWindow('slider_imgs', $html);
     }
 
     /**
@@ -16314,6 +17321,7 @@ WPCSZRJS;
         if (!class_exists('wps_ic_lazy_verdict') || !($lazyVerdict instanceof wps_ic_lazy_verdict)) {
             return true;
         }
+        if (is_string($html)) { $html = $lazyVerdict->imageReadDocument($html); }
         if ($lazyVerdict->slotTrimmed((string) $tag, (string) $imageUrl)) {
             return false;
         }
@@ -16948,7 +17956,7 @@ WPCSZRJS;
             $wpcAjaxMask = [];
             $html = wps_rewriteLogic::maskMediaScripts($html, $wpcAjaxMask);
             $lazyVerdict = $ctx->lazyVerdict;
-            $html = preg_replace_callback('/(?<![\"|\'])<img[^>]*>/i', function ($image) use ($lazyVerdict) {
+            $html = preg_replace_callback('/(?<![\"|\'])' . wps_rewriteLogic::IMG_TAG . '/i', function ($image) use ($lazyVerdict) {
                 return self::$rewriteLogic->replaceImageTagsDoSlash($image, $lazyVerdict);
             }, $html);
             $html = wps_rewriteLogic::unmaskMediaScripts($html, $wpcAjaxMask);
@@ -17140,7 +18148,7 @@ WPCSZRJS;
         if ($moved > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('slider-config-urls', ['moved' => $moved], true);
         }
-        $pageSource = ($first === '' && class_exists('wps_ic_js_delay_v3')) ? wps_rewriteLogic::slider_page_first_slide($html, $zone, $siteHosts, $zoneHosts) : null;
+        $pageSource = ($first === '' && class_exists('wps_ic_js_delay_v3')) ? wps_rewriteLogic::slider_page_first_slide($ctx->imageReadDocument($html), $zone, $siteHosts, $zoneHosts) : null;
         $sourceDocs = '';
         if ($pageSource !== null) {
             $configKind = $pageSource['kind'];
@@ -17150,7 +18158,7 @@ WPCSZRJS;
         }
         $listed = ($configKind !== '' && function_exists('wpc_policy_list')) ? wpc_policy_list('slider_first_url') : [];
         if ($listed !== []) {
-            $docs = $html . implode('', $ctx->sliderModuleStash) . $sourceDocs;
+            $docs = $ctx->imageReadDocument($html . implode('', $ctx->sliderModuleStash) . $sourceDocs);
             foreach ($listed as $entry) {
                 $host = preg_replace('/^www\\./', '', strtolower((string) wp_parse_url($entry, PHP_URL_HOST)));
                 $path = (string) wp_parse_url($entry, PHP_URL_PATH);
@@ -17216,13 +18224,14 @@ WPCSZRJS;
 
         // Add preload="none" to video tags — prevents browser from downloading video until play
         if (!empty(self::$settings['video-preload-none']) && self::$settings['video-preload-none'] == '1' && !$ctx->userLoggedIn) {
-            $html = preg_replace_callback('/<video\b([^>]*)>/i', function ($matches) {
-                $attrs = $matches[1];
-                if (preg_match('/\bpreload\s*=/i', $attrs)) {
+            $preloaded = preg_replace_callback('/' . wps_rewriteLogic::openTag('video') . '/i', function ($matches) {
+                $held = [];
+                if (preg_match('/\bpreload\s*=/i', wps_rewriteLogic::maskValues($matches[0], $held))) {
                     return $matches[0];
                 }
-                return '<video' . $attrs . ' preload="none">';
+                return substr($matches[0], 0, -1) . ' preload="none">';
             }, $html);
+            $html = is_string($preloaded) ? $preloaded : $html;
         }
 
         return $html;
@@ -17481,7 +18490,7 @@ WPCSZRJS;
         $scriptMask = [];
         $html = wps_rewriteLogic::maskMediaScripts($html, $scriptMask);
         $sizing = $ctx->imageSizing;
-        $out = preg_replace_callback('/<img\b[^>]*>/i', function ($m) use ($sizing) {
+        $out = preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', function ($m) use ($sizing) {
             return self::image_dims_for_tag($m[0], $sizing);
         }, $html);
         $html = is_string($out) ? $out : $html;
@@ -17491,6 +18500,13 @@ WPCSZRJS;
 
     /** One <img> through stage_image_dims's rules. */
     private static function image_dims_for_tag($tag, $sizing)
+    {
+        return wps_rewriteLogic::editMasked($tag, function ($tag) use ($sizing) {
+            return self::apply_image_dims_rules($tag, $sizing);
+        });
+    }
+
+    private static function apply_image_dims_rules($tag, $sizing)
     {
         if (preg_match('/\swpc-size=(["\'])preserve\1/i', $tag)) {
             return $tag;
@@ -17624,7 +18640,7 @@ WPCSZRJS;
             }
             if (!$ctx->isAmp || $ctx->lazyVerdict->lazyLoadingOn()) {
                 if (function_exists('wpc_device_hidden_image_set')) {
-                    $ctx->deviceHiddenImages = wpc_device_hidden_image_set($html, function_exists('wpc_ua_is_mobile') ? (bool) wpc_ua_is_mobile() : false);
+                    $ctx->deviceHiddenImages = wpc_device_hidden_image_set($ctx->imageReadDocument($html), function_exists('wpc_ua_is_mobile') ? (bool) wpc_ua_is_mobile() : false);
                 }
                 $html = $this->rewrite_origin_image_tags($html, $ctx);
                 if (function_exists('wpc_render_belt_note')) {
@@ -17697,14 +18713,35 @@ WPCSZRJS;
             ? (string) self::$options['lazy_hash']
             : (defined('WPS_IC_HASH') ? (string) WPS_IC_HASH : '5021');
 
-        return preg_replace_callback(
-            '#https?://(?:[^\s"\',]|,(?![\s"\',]|https?://))*?/q:i/(?:[^\s"\',]|,(?![\s"\',]|https?://))*#i',
+        // One character of a transform URL. The URL ends where its context ends it: whitespace,
+        // a quote, an HTML-encoded quote (&quot; &#039; inside a style attribute), a backslash
+        // (an escaped quote in a script string), a tag bracket, or the ")" that closes an
+        // unquoted url(). A "(...)" pair is kept as part of the URL (a file named a(1).jpg), and a
+        // comma is kept unless a space, a quote or a second address follows it (srcset).
+        // Observed failure (ticket 24973, Breakdance loop cards): with only whitespace, quotes
+        // and commas ending a URL, url(https://zone/q:i/.../a.jpg);background-size:cover}</style><div
+        // ran on to "<div" and the epoch landed there as <div?v=...>; the browser dropped the
+        // broken tag and every product carousel on the page kept one card.
+        $urlChar = '(?:[^\s"\'(),<>&\\\\]|\((?:[^\s"\'()<>\\\\]++|\([^\s"\'()<>\\\\]*+\))*+\)|\((?![^\s"\'()<>\\\\]*+\))|\\\\(?=/|u(?!00[0-7])[0-9a-f]{4})|,(?![\s"\',]|https?://)|&(?!quot;|apos;|\#0*3[49];|\#x0*2[27];))';
+
+        $out = preg_replace_callback(
+            '#https?://' . $urlChar . '*?/q:i/' . $urlChar . '*(?=(\)?))#i',
             function ($m) use ($lazy_v) {
                 $u = $m[0];
+                if ($m[1] === ')' && substr_count($u, '(') > substr_count($u, ')')) {
+                    return $u;
+                }
                 return $u . ((strpos($u, '?') !== false) ? '&' : '?') . 'v=' . $lazy_v;
             },
             $html
         );
+        if (!is_string($out)) {
+            if (function_exists('wpc_belt_receipt')) {
+                wpc_belt_receipt('lazy-epoch-withheld', ['err' => preg_last_error()]);
+            }
+            return $html;
+        }
+        return $out;
     }
 
     // Find revSlider Data-thumb
@@ -17744,11 +18781,14 @@ WPCSZRJS;
             $ctx->pictureWebpEnabled = false;
 
 
-            $html = preg_replace_callback('/<img\b[^>]*\bdata-wpc-nd\b[^>]*>/i', function ($m) use ($ctx) {
+            $tagged = preg_replace_callback(wps_rewriteLogic::tagPattern('/<img\b[^>]*\bdata-wpc-nd\b[^>]*>/i'), function ($m) use ($ctx) {
                 $k = '___WPCND_IMG_' . count($ctx->negotiatedStash) . '___';
                 $ctx->negotiatedStash[$k] = $m[0];
                 return $k;
             }, $html);
+            if (is_string($tagged)) {
+                $html = $tagged;
+            }
         }
         $ctx->openWindow('nd_stash_local', function ($html) use ($ctx) {
             if (!empty($ctx->negotiatedStash)) {
@@ -17824,7 +18864,7 @@ WPCSZRJS;
     public function stage_device_hidden_image_set($html, $ctx)
     {
         if (function_exists('wpc_device_hidden_image_set')) {
-            $ctx->deviceHiddenImages = wpc_device_hidden_image_set($html, function_exists('wpc_ua_is_mobile') ? (bool) wpc_ua_is_mobile() : false);
+            $ctx->deviceHiddenImages = wpc_device_hidden_image_set($ctx->lazyVerdict->imageReadDocument($html), function_exists('wpc_ua_is_mobile') ? (bool) wpc_ua_is_mobile() : false);
         }
 
         return $html;
@@ -17848,7 +18888,14 @@ WPCSZRJS;
         if (!($ctx->lazyVerdict instanceof wps_ic_lazy_verdict)) {
             $ctx->lazyVerdict = wps_ic_lazy_verdict::forRequest();
         }
-        $scanned = preg_replace_callback('~<(script|noscript|template|textarea)\b.*?</\1\s*>|(?<![\"|\'])(?<img><img\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>)~is', function ($found) use ($ctx) {
+        $scanned = preg_replace_callback('~' . $ctx->lazyVerdict->imageScanPattern('<(script|noscript|template|textarea)\b.*?</\1\s*>|(?<![\"|\'])(?<img><img\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>)') . '~is', function ($found) use ($ctx) {
+            $tag = $ctx->lazyVerdict->imageTag($found[0]);
+            if ($tag !== $found[0]) {
+                if ($ctx->lazyVerdict->sliderWasNegotiated($found[0])) { return $found[0]; }
+                $facts = $this->local_image_tags([$tag], $ctx, true);
+                $ctx->lazyVerdict->noteImageRead($found[0], $facts);
+                return $found[0];
+            }
             return isset($found['img']) && $found['img'] !== '' ? $this->local_image_tags([$found['img']], $ctx) : $found[0];
         }, $html);
         if (is_string($scanned)) {
@@ -17866,11 +18913,7 @@ WPCSZRJS;
 
     public function stage_fonts_zone_rewrite_local($html, $ctx)
     {
-        if (self::$fonts == 1) {
-            $html = self::$rewriteLogic->fonts($html);
-        }
-
-        return $html;
+        return wps_rewriteLogic::fonts($html);
     }
 
     /** The normal close of the 'local_scripts' window: the placeholders become script bodies again. */
@@ -17879,9 +18922,23 @@ WPCSZRJS;
         return $ctx->closeWindow('local_scripts', $html);
     }
 
+    /** The local carrier cohort only applies when images are delivered by the origin. */
+    public static function local_bg_carriers_active()
+    {
+        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('local_bg_carriers') === 1
+            && isset(self::$settings['live-cdn']) && (string) self::$settings['live-cdn'] === '0';
+    }
+
     public function stage_css_background_local($html, $ctx)
     {
-        return preg_replace_callback('/<style\b[^>]*>(.*?)<\/style>?/is', [self::$rewriteLogic, 'replaceBackgroundImagesInCSSLocal'], $html);
+        if (!self::local_bg_carriers_active() && function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_local_bg_rules') === 1) {
+            return preg_replace_callback('/<style\b[^>]*>(.*?)<\/style>?/is', [self::$rewriteLogic, 'replaceBackgroundImagesInCSSLocal'], $html);
+        }
+        $html = preg_replace_callback('/(<style\b[^>]*>)(.*?)(<\/style>?)/is', [self::$rewriteLogic, 'replaceBackgroundImagesInCSSLocal'], $html);
+        if (!self::local_bg_carriers_active()) {
+            return $html;
+        }
+        return self::$rewriteLogic->rewriteLocalBackgroundAttributes($html);
     }
 
     public function stage_combine_js_bundles($html, $ctx)
@@ -17939,10 +18996,23 @@ WPCSZRJS;
     {
         $this->wpc_critical_resolve($ctx);
         $ctx->critState = $this->wpc_crit_state_code($ctx);
+        $ctx->critBuild = $ctx->critState === '1' ? self::wpc_crit_build_id($ctx) : '';
         if (!empty($ctx->criticalExists) && $this->wpc_css_crit_open($ctx) && !empty(self::$rewriteLogic)) {
             self::$rewriteLogic->crit_coverage_receipt($html, $ctx->criticalExists);
         }
         $this->criticalRunning = null;
+    }
+
+    /** The first 8 characters of the land_uuid.txt of the crit folder this render resolved, or '' when there is no folder, no file or no match. */
+    private static function wpc_crit_build_id($ctx)
+    {
+        if (empty($ctx->criticalExists['dir'])) {
+            return '';
+        }
+        $raw = @file_get_contents(rtrim((string) $ctx->criticalExists['dir'], '/') . '/land_uuid.txt');
+        $id = trim((string) $raw);
+
+        return preg_match('/^[a-f0-9][a-f0-9-]{7,}$/i', $id) ? strtolower(substr($id, 0, 8)) : '';
     }
 
     private function wpc_crit_state_code($ctx)
@@ -18339,7 +19409,7 @@ WPCSZRJS;
      */
     public function stage_crit_atf_passes($html, $ctx)
     {
-        $html = self::wpc_unlazy_above_fold_images($html, $ctx->imagePreloads, $ctx->imageSizing);
+        $html = self::wpc_unlazy_above_fold_images($html, $ctx->imagePreloads, $ctx->imageSizing, $ctx->lazyVerdict);
 
         return self::wpc_park_below_fold_backgrounds($html);
     }
@@ -18389,11 +19459,14 @@ WPCSZRJS;
         $wpcnd_stash = [];
         if (class_exists('WPC_Negotiated_Delivery')
             && (WPC_Negotiated_Delivery::is_active() || WPC_Negotiated_Delivery::is_active_jpeg())) {
-            $html = preg_replace_callback('/<img\b[^>]*\bdata-wpc-nd\b[^>]*>/i', function ($m) use (&$wpcnd_stash) {
+            $tagged = preg_replace_callback(wps_rewriteLogic::tagPattern('/<img\b[^>]*\bdata-wpc-nd\b[^>]*>/i'), function ($m) use (&$wpcnd_stash) {
                 $k = '___WPCND_IMG_' . count($wpcnd_stash) . '___';
                 $wpcnd_stash[$k] = $m[0];
                 return $k;
             }, $html);
+            if (is_string($tagged)) {
+                $html = $tagged;
+            }
         }
         $ctx->negotiatedStash = $wpcnd_stash;
         $ctx->openWindow('nd_stash', function ($html) use ($ctx) {
@@ -18572,7 +19645,7 @@ WPCSZRJS;
 
         if (!$ctx->pushRenderLoose) {
             // Find and Preload Fonts!!
-            $preloadLinks = $combine_css->preparePreloads($html, $ctx->imagePreloads);
+            $preloadLinks = $combine_css->preparePreloads($ctx->imageReadDocument($html), $ctx->imagePreloads);
 
             if (!empty($preloadLinks)) {
                 // Extract href values from preload links
@@ -18594,15 +19667,9 @@ WPCSZRJS;
 
     public function stage_fonts_zone_rewrite($html, $ctx)
     {
-        if (self::$fonts == 1) {
-            $html = self::$rewriteLogic->fonts($html);
-        }
-
-        return $html;
+        return wps_rewriteLogic::fonts($html);
     }
 
-    /** The .291 cio-fonts pass: ungated by design — it runs whether or not the fonts toggle above
-     *  is on, which is why it is its own entry with no gate rather than part of that one. */
     public function stage_cio_fonts($html, $ctx)
     {
         if (is_callable(['wps_rewriteLogic', 'cio_fonts_pass'])) {
@@ -18732,9 +19799,22 @@ WPCSZRJS;
     {
         $wpc_delay_v3 = false;
         $js_delay = $this->delay_engine_v2_or_v3($wpc_delay_v3);
+        if ($wpc_delay_v3 && $ctx->traceEnabled) {
+            $js_delay->wpc_keep_trace_start($html);
+        }
         $html = $js_delay->process_html($html, $this->wpc_crit_dir_for_render($ctx));
+        if (!$wpc_delay_v3 && $ctx->traceEnabled && function_exists('wpc_policy_cohort') && wpc_policy_cohort('script_queue_after_load') === 1) {
+            $ctx->delayKeepReasons = 'script-queue=delay-v3-off';
+        }
         if ($wpc_delay_v3) {
             $ctx->delayV3Ran = true;
+            $queueDigest = $js_delay->wpc_script_queue_digest();
+            if ($queueDigest !== null) {
+                wpc_render_belt_note('script-queue', $queueDigest);
+            }
+            if ($ctx->traceEnabled) {
+                $ctx->delayKeepReasons = $js_delay->wpc_keep_trace();
+            }
         }
 
         return $html;
@@ -18853,21 +19933,25 @@ WPCSZRJS;
             return $html;
         }
         $count = 0;
-        $out = preg_replace_callback('/<(?:iframe|source)\b[^>]*\bwpc-iframe-delay\b[^>]*>/i', function ($m) use (&$count) {
-            $tag = $m[0];
-            if (!preg_match('/\sdata-wpc-src=(["\'])(.*?)\1/s', $tag, $address) || preg_match('/\ssrc\s*=/i', $tag)) {
-                return $tag;
+        $out = preg_replace_callback('/' . wps_rewriteLogic::openTag('iframe|source') . '/i', function ($m) use (&$count) {
+            if (!preg_match('/\bwpc-iframe-delay\b/i', $m[0])) {
+                return $m[0];
             }
-            $count++;
-            $tag = str_replace($address[0], ' src=' . $address[1] . $address[2] . $address[1], $tag);
-            if (stripos($tag, '<iframe') === 0 && !preg_match('/\sloading\s*=/i', $tag) && strpos($tag, 'data-wpc-form-frame') === false) {
-                $tag = (string) preg_replace('/^<iframe\b/i', '<iframe loading="lazy"', $tag, 1);
-            }
-            return (string) preg_replace_callback('/\sclass=(["\'])([^"\']*)\1/i', function ($c) {
-                $classes = trim((string) preg_replace('/(?:^|\s)wpc-iframe-delay(?=\s|$)/', ' ', $c[2]));
-                $classes = (string) preg_replace('/\s+/', ' ', $classes);
-                return $classes === '' ? '' : ' class=' . $c[1] . $classes . $c[1];
-            }, $tag, 1);
+            return wps_rewriteLogic::editMasked($m[0], static function ($tag) use (&$count) {
+                if (!preg_match('/\sdata-wpc-src=(["\'])(.*?)\1/s', $tag, $address) || preg_match('/\ssrc\s*=/i', $tag)) {
+                    return $tag;
+                }
+                $count++;
+                $tag = str_replace($address[0], ' src=' . $address[1] . $address[2] . $address[1], $tag);
+                if (stripos($tag, '<iframe') === 0 && !preg_match('/\sloading\s*=/i', $tag) && strpos($tag, 'data-wpc-form-frame') === false) {
+                    $tag = (string) preg_replace('/^<iframe\b/i', '<iframe loading="lazy"', $tag, 1);
+                }
+                return (string) preg_replace_callback('/\sclass=(["\'])([^"\']*)\1/i', function ($c) {
+                    $classes = trim((string) preg_replace('/(?:^|\s)wpc-iframe-delay(?=\s|$)/', ' ', $c[2]));
+                    $classes = (string) preg_replace('/\s+/', ' ', $classes);
+                    return $classes === '' ? '' : ' class=' . $c[1] . $classes . $c[1];
+                }, $tag, 1);
+            });
         }, $html);
         if (!is_string($out)) {
             return $html;
@@ -19017,7 +20101,7 @@ WPCSZRJS;
     {
         $wpcMdMask = [];
         $html = wps_rewriteLogic::maskMediaScripts($html, $wpcMdMask);
-        $html = WPC_Modern_Delivery::rewrite_buffer($html, $ctx->imagePreloads);
+        $html = WPC_Modern_Delivery::rewrite_buffer($html, $ctx->imagePreloads, $ctx->lazyVerdict);
 
         return wps_rewriteLogic::unmaskMediaScripts($html, $wpcMdMask);
     }
@@ -19119,14 +20203,15 @@ WPCSZRJS;
         // A tag with the page's own data-src keeps its URL (wps_rewriteLogic::pageDataSrcAttribute):
         // a data: svg src beside a data-src reads as a parked slot to the delay loader's
         // never-blank restore, which swaps the data-src in (ticket 12244).
-        return preg_replace_callback('#<img\b[^>]*>#i', function ($tagMatch) {
+        return preg_replace_callback('#' . wps_rewriteLogic::IMG_TAG . '#i', function ($tagMatch) {
             if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::pageDataSrcAttribute($tagMatch[0]) !== '') {
                 return $tagMatch[0];
             }
-            return preg_replace_callback('#^(<img\b(?![^>]*loading="lazy")[^>]*\ssrc=")(https?://[^"]+\.svg[^"]*)(")#i', function ($m) {
+            $inlined = preg_replace_callback(wps_rewriteLogic::tagPattern('#^(<img\b(?![^>]*loading="lazy")[^>]*\ssrc=")(https?://[^"]+\.svg[^"]*)(")#i'), function ($m) {
                 $dataUri = wpc_svg_inline_data($m[2]);
                 return $dataUri !== '' ? $m[1] . $dataUri . $m[3] : $m[0];
             }, $tagMatch[0]);
+            return is_string($inlined) ? $inlined : $tagMatch[0];
         }, $html);
     }
 
@@ -19185,14 +20270,14 @@ WPCSZRJS;
             return str_replace('<link', '<link' . $linkFailoverAttributes('https://' . $origin . $m[1]), $m[0]);
         }, $html);
         if (is_string($restCss) && $restCss !== '') $html = $restCss;
-        $images = preg_replace_callback('#<img\b(?![^>]*\sdata-wpc-fb)[^>]*\ssrc=["\']https://' . $zq . '(/[^"\']+?)["\'][^>]*>#i', function ($m) use ($origin) {
+        $images = preg_replace_callback(wps_rewriteLogic::tagPattern('#<img\b(?![^>]*\sdata-wpc-fb)[^>]*\ssrc=["\']https://' . $zq . '(/[^"\']+?)["\'][^>]*>#i'), function ($m) use ($origin) {
             if (strpos($m[0], '/a:') !== false || strpos($m[0], '/u:') !== false) return $m[0];
             $originUrl = 'https://' . $origin . (class_exists('wps_rewriteLogic') ? wps_rewriteLogic::plain_fallback_path($m[1]) : preg_replace('/\?.*$/', '', $m[1]));
             $onerrorJs = "this.onerror=null;var p=this.parentNode;if(p&&p.tagName==='PICTURE'){var s;while(s=p.getElementsByTagName('source')[0])s.parentNode.removeChild(s);}this.removeAttribute('srcset');this.src=this.getAttribute('data-wpc-fb');";
             return str_replace('<img', '<img data-wpc-fb="' . esc_attr($originUrl) . '" onerror="' . $onerrorJs . '"', $m[0]);
         }, $html);
         if (is_string($images) && $images !== '') $html = $images;
-        $lazyImages = preg_replace_callback('#<img\b(?![^>]*\sdata-wpc-fb)[^>]*\sdata-wpc-qw-src=["\']https://' . $zq . '(/[^"\']+?)["\'][^>]*>#i', function ($m) use ($origin) {
+        $lazyImages = preg_replace_callback(wps_rewriteLogic::tagPattern('#<img\b(?![^>]*\sdata-wpc-fb)[^>]*\sdata-wpc-qw-src=["\']https://' . $zq . '(/[^"\']+?)["\'][^>]*>#i'), function ($m) use ($origin) {
             if (strpos($m[1], '/a:') !== false || strpos($m[1], '/u:') !== false) return $m[0];
             $originUrl = 'https://' . $origin . (class_exists('wps_rewriteLogic') ? wps_rewriteLogic::plain_fallback_path($m[1]) : preg_replace('/\?.*$/', '', $m[1]));
             $onerrorJs = "this.onerror=null;var p=this.parentNode;if(p&&p.tagName==='PICTURE'){var s;while(s=p.getElementsByTagName('source')[0])s.parentNode.removeChild(s);}this.removeAttribute('srcset');this.src=this.getAttribute('data-wpc-fb');";
@@ -19293,7 +20378,10 @@ WPCSZRJS;
     {
         if (preg_match('#<link[^>]+href=["\'][^"\']*font-awesome/css/all\.min\.css[^"\']*["\'][^>]*>#i', $html)) {
             // If it does, remove the first fontawesome.css link
-            $html = preg_replace('#<link[^>]+href=["\'][^"\']*fontawesome\.css[^"\']*["\'][^>]*>\s*#i', '', $html, 1);
+            $html = preg_replace_callback('~<link\b(?=[^>]+href=["\'][^"\']*fontawesome\.css[^"\']*["\'])'
+                . WPC_CSS_TAG_ATTRIBUTES . '>\s*~i', function ($match) {
+                return wpc_css_opt_out($match[0]) ? $match[0] : '';
+            }, $html, 1);
         }
 
         return $html;
@@ -19404,6 +20492,14 @@ WPCSZRJS;
         }
 
         $url = $url[0];
+
+        if (self::is_font_file_url($url)) {
+            $delivery = self::font_delivery_policy();
+            if ($delivery['zone'] !== '' && $delivery['subsetting'] && !$delivery['natural'] && isset($ctx->fontFaces)) {
+                $delivery['iconFontPaths'] = $ctx->fontFaces->iconFontPaths();
+            }
+            return $this->maybe_slash(self::font_delivery_url($url, '', $delivery), $addslashes);
+        }
         if (class_exists('wps_rewriteLogic')) {
             $extraSet = wps_rewriteLogic::extra_image_srcset($url, $hasExtra);
             if ($hasExtra) {
@@ -19619,37 +20715,6 @@ WPCSZRJS;
                         $newUrl = self::reformat_url($url, false);
                     }
 
-                    return $newUrl;
-                } elseif (self::$fonts == 1 && (strpos($url, '.woff') !== false || strpos($url, '.woff2') !== false || strpos($url, '.eot') !== false || strpos($url, '.ttf') !== false)) {
-                    /**
-                     * Font file
-                     */
-
-
-                    if (stripos($url, '/cache/wp-cio-fonts/') !== false) {
-                        return $this->maybe_slash($url, $addslashes);
-                    }
-
-
-                    if (stripos((string) wp_parse_url($url, PHP_URL_PATH), '/wp-content/') === false) {
-                        return $this->maybe_slash($url, $addslashes);
-                    }
-
-
-                    $wpc_zn = (string) self::$zone_name;
-                    $wpc_oh = function_exists('home_url') ? (string) wp_parse_url(home_url(), PHP_URL_HOST) : '';
-                    if ($wpc_zn === '' || ($wpc_oh !== '' && strcasecmp($wpc_zn, $wpc_oh) === 0)) {
-                        return $this->maybe_slash($url, $addslashes);
-                    }
-                    if (!empty(self::$settings['font-subsetting']) && self::$settings['font-subsetting'] == '1') {
-                        if (strpos($url, 'icon') !== false || strpos($url, 'awesome') !== false || strpos($url, 'lightgallery') !== false || strpos($url, 'gallery') !== false || strpos($url, 'side-cart-woocommerce') !== false) {
-                            $newUrl = wpc_asset_zone_url($wpc_zn, 'm:0', self::reformat_url($url), $url);
-                        } else {
-                            $newUrl = wpc_asset_zone_url($wpc_zn, 'font:true', self::reformat_url($url), $url);
-                        }
-                    } else {
-                        $newUrl = wpc_asset_zone_url($wpc_zn, 'm:0', self::reformat_url($url), $url);
-                    }
                     return $newUrl;
                 }
 
@@ -20655,7 +21720,7 @@ JS;
         return $url;
     }
 
-    public function local_image_tags($image, $ctx)
+    public function local_image_tags($image, $ctx, $readOnly = false)
     {
         $class_Addon = '';
         $image_tag = $image[0];
@@ -20701,10 +21766,15 @@ JS;
         // list (dbmwebdesign.de: the listed hero stayed lazy).
         if (self::is_excluded($image[0], '')) {
             $ctx->nextgenPictureCounts['excluded']++;
-            $image_source = $image[0];
-            $image_source = preg_replace('/class=["|\'](.*?)["|\']/is', 'class="$1 wps-ic-loaded"', $image_source);
+            $image_source = wps_rewriteLogic::editMasked($image[0], function ($t) {
+                return preg_replace('/class=["|\'](.*?)["|\']/is', 'class="$1 wps-ic-loaded"', $t);
+            });
 
             return $image_source;
+        }
+
+        if (wps_rewriteLogic::wpc_picture_skip_img($image[0])) {
+            return $image[0];
         }
 
         if ((self::$externalUrlEnabled == 'false' || self::$externalUrlEnabled == '0') && !self::image_url_matching_site_url($image[0])) {
@@ -20753,9 +21823,9 @@ JS;
         // Old Code Below
 
         // Figure out image class
-        preg_match('/srcset=["|\']([^"]+)["|\']/', $image_tag, $image_srcset);
-        if (!empty($image_srcset[1])) {
-            $original_img_tag['srcset'] = $image_srcset[1];
+        $ownSrcset = wps_rewriteLogic::ownAttribute($image[0], 'srcset', true);
+        if ($ownSrcset !== null) {
+            $original_img_tag['srcset'] = $ownSrcset;
         }
 
         $size = self::get_image_size($image_source);
@@ -20895,6 +21965,10 @@ JS;
             }
         }
 
+        if ($readOnly) {
+            return ['loading' => $lazyVerdictForTag['loading'] === 'keep' ? ($original_img_tag['original_tags']['loading'] ?? null) : $lazyVerdictForTag['loading'],
+                'fetchpriority' => wps_rewriteLogic::ownAttribute('<img ' . $image_tag . '>', 'fetchpriority') ?? $original_img_tag['original_tags']['fetchpriority'] ?? null];
+        }
         if (strpos($image_tag, 'fetchpriority=') !== false) {
             foreach (array_keys($original_img_tag['original_tags']) as $originalName) {
                 if (strcasecmp($originalName, 'fetchpriority') === 0) {
@@ -20981,11 +22055,7 @@ JS;
                     continue;
                 }
 
-                if (!is_null($value)) {
-                    $image_tag .= $tag . '="' . $value . '" ';
-                } else {
-                    $image_tag .= $tag . ' ';
-                }
+                $image_tag .= wps_rewriteLogic::attributeToken($tag, $value) . ' ';
             }
         }
 
@@ -21010,8 +22080,9 @@ JS;
                 // at a shared edge; the <img> keeps the original for browsers without either.
                 $srcsetKey = $isLazy ? 'data-srcset' : 'srcset';
                 $sourceSizes = '';
-                if (preg_match('/sizes="([^"]*)"/', $finalTag, $szMatch)) {
-                    $sourceSizes = ' sizes="' . $szMatch[1] . '"';
+                $ownSizes = wps_rewriteLogic::ownAttribute($finalTag, 'sizes', true);
+                if ($ownSizes !== null) {
+                    $sourceSizes = ' ' . wps_rewriteLogic::attributeToken('sizes', $ownSizes);
                 }
 
                 $webpSource = '';
@@ -21020,7 +22091,7 @@ JS;
                     $webpRungOnDisk = true;
                 }
                 if ($webpSourceRungs && $webpRungOnDisk) {
-                    $webpSource = '<source ' . $srcsetKey . '="' . implode(', ', $webpSourceRungs) . '"' . $sourceSizes . ' type="image/webp">';
+                    $webpSource = '<source ' . $srcsetKey . '="' . implode(', ', $webpSourceRungs) . '"' . wps_rewriteLogic::picture_source_sizes($sourceSizes, implode(', ', $webpSourceRungs), $original_img_tag['original_src'], $original_img_tag['original_tags']['class'] ?? '', (string) wps_rewriteLogic::ownAttribute($finalTag, $srcsetKey, true)) . ' type="image/webp">';
                 }
 
                 $avifSource = '';
@@ -21054,7 +22125,7 @@ JS;
                         }
                     }
                     if ($avifEntries) {
-                        $avifSource = '<source ' . $srcsetKey . '="' . implode(', ', $avifEntries) . '"' . $sourceSizes . ' type="image/avif">';
+                        $avifSource = '<source ' . $srcsetKey . '="' . implode(', ', $avifEntries) . '"' . wps_rewriteLogic::picture_source_sizes($sourceSizes, implode(', ', $avifEntries), $original_img_tag['original_src'], $original_img_tag['original_tags']['class'] ?? '', (string) wps_rewriteLogic::ownAttribute($finalTag, $srcsetKey, true)) . ' type="image/avif">';
                     }
                 }
 
@@ -21089,56 +22160,7 @@ JS;
 
     public function getAllTags($image, $ignore_tags = ['src', 'srcset', 'data-src', 'data-srcset'])
     {
-        $found_tags = [];
-
-        // This pattern accounts for HTML entities like &quot; within attribute values
-        preg_match_all('/([a-zA-Z_-]+(?:--[a-zA-Z_-]+)*)(?:\s*=\s*(?:"((?:[^"\\\\]|\\\\.|&[a-zA-Z0-9#]+;)*)"|\'((?:[^\'\\\\]|\\\\.|&[a-zA-Z0-9#]+;)*)\'|([^>\s]+)))?/', $image, $matches, PREG_SET_ORDER);
-
-        $attributes = [];
-        unset($matches[0]);
-
-        foreach ($matches as $match) {
-            $attrName = $match[1];
-            $attrValue = null;
-
-
-            foreach ([2, 3, 4] as $index) {
-                if (!empty($match[$index])) {
-                    $attrValue = $match[$index];
-                    break;
-                }
-            }
-
-            // Only decode HTML entities for non-JSON attributes
-            // Check if this looks like JSON data (starts with [ or { and contains &quot;)
-            if ($attrValue !== null && (strpos($attrName, 'data-') === 0) && (strpos($attrValue, '[{') !== false || strpos($attrValue, '{') !== false) && strpos($attrValue, '&quot;') !== false) {
-                // This looks like JSON data - keep HTML entities encoded
-                // but clean up any potential corruption from the original regex
-                $attributes[$attrName] = $attrValue;
-            } else {
-                // For regular attributes, decode HTML entities as before
-                $attributes[$attrName] = $attrValue ? html_entity_decode($attrValue) : $attrValue;
-            }
-        }
-
-        // Process the attributes
-        foreach ($attributes as $tag => $value) {
-            if (!empty($ignore_tags) && in_array($tag, $ignore_tags)) {
-                continue;
-            }
-
-            if ($tag == 'data-mk-image-src-set') {
-                $value = htmlspecialchars_decode($value);
-                $decoded = json_decode($value, true);
-                if ($decoded && isset($decoded['default'])) {
-                    $value = $decoded['default'];
-                }
-            }
-
-            $found_tags[$tag] = $value;
-        }
-
-        return $found_tags;
+        return wps_rewriteLogic::attributeMap($image, $ignore_tags);
     }
 
     public static function get_image_size($url)

@@ -233,15 +233,15 @@ class wps_advancedCache
     public function byPass()
     {
         if (defined('WPC_NO_PAGE_CACHE') && WPC_NO_PAGE_CACHE) {
-            return true;
+            return wpc_miss_note('nostore-disabled');
         }
 
         if ((string) $this->urlKey === '') {
-            return true;
+            return wpc_miss_note('nostore-nokey');
         }
 
         if (wps_ic_url_key::userFolderDead()) {
-            return true;
+            return wpc_miss_note('nostore-userfolder');
         }
 
         // A personal cookie (a WooCommerce cart, a password-protected post, a commenter) makes
@@ -252,12 +252,12 @@ class wps_advancedCache
         // loaded nothing can say the request is anonymous, so the drop-in serves nothing.
         if (!class_exists('wps_ic_url_key') || !method_exists('wps_ic_url_key', 'personalCookieMatch')
             || wps_ic_url_key::personalCookieMatch() !== '') {
-            return true;
+            return wpc_miss_note('cookie');
         }
 
         // Cart Fragments
         if ($this->isWooFragments()) {
-            return true;
+            return wpc_miss_note('excluded');
         }
 
         // Don't cache for specific WooCommerce pages or AJAX requests
@@ -282,7 +282,7 @@ class wps_advancedCache
 
         // Check for wc-ajax requests
         if ($is_excluded_page || str_contains($request_uri, 'wc-ajax')) {
-            return true;
+            return wpc_miss_note('excluded');
         }
 
         // Check mandatory cookies - bypass if any required cookie is missing
@@ -298,11 +298,11 @@ class wps_advancedCache
                         }
                     }
                     if (!$found) {
-                        return true;
+                        return wpc_miss_note('cookie');
                     }
                 } else {
                     if (!isset($_COOKIE[$mandatoryCookie])) {
-                        return true;
+                        return wpc_miss_note('cookie');
                     }
                 }
             }
@@ -368,6 +368,7 @@ class wps_advancedCache
         if ($queryString !== '') {
             if (class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'queryIsCacheable')) {
                 if (!wps_ic_url_key::queryIsCacheable($queryString)) {
+                    wpc_miss_note('query');
                     return;
                 }
             } else {

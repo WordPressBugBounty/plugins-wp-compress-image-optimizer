@@ -1,5 +1,17 @@
 <?php
 
+if (!function_exists('wpc_request_page_key')) {
+    /** Read a slashed request page key while preserving its percent escapes and variant suffixes. */
+    function wpc_request_page_key($value)
+    {
+        if (!is_string($value) || strpos($value, '\\') !== false) {
+            return '';
+        }
+        $key = wp_unslash($value);
+        return preg_match('/\A[A-Za-z0-9_%~-]{1,255}\z/', $key) === 1 ? $key : '';
+    }
+}
+
 if (!function_exists('wpc_fs_put')) {
     /**
      * Drop-in for file_put_contents($path, $data, $flags) with the same open/lock/truncate
@@ -52,6 +64,15 @@ if (!function_exists('wpc_fs_put')) {
         }
         @fclose($fh);
         return ($done !== false && $done === $len) ? $done : false;
+    }
+}
+
+if (!function_exists('wpc_fs_file_nonempty')) {
+    /** Whether the final path currently names a nonempty regular file. */
+    function wpc_fs_file_nonempty($path)
+    {
+        clearstatcache(true, $path);
+        return @is_file($path) && (int) @filesize($path) > 0;
     }
 }
 
@@ -480,6 +501,35 @@ if (!function_exists('wpc_send_header')) {
     function wpc_send_header($line, $replace = true)
     {
         header((string) $line, (bool) $replace);
+    }
+}
+
+if (!function_exists('wpc_miss_reason_on')) {
+    function wpc_miss_reason_on()
+    {
+        return !(defined('WPC_MISS_REASON_HEADER') && !WPC_MISS_REASON_HEADER);
+    }
+
+    function wpc_miss_note($class)
+    {
+        if (!isset($GLOBALS['wpc_miss_reason'])) {
+            $GLOBALS['wpc_miss_reason'] = (string) preg_replace('/[^a-z0-9-]/', '', strtolower((string) $class));
+        }
+        return true;
+    }
+
+    function wpc_miss_send($class = '')
+    {
+        if (!empty($GLOBALS['wpc_miss_sent']) || headers_sent() || !wpc_miss_reason_on()) {
+            return;
+        }
+        $reason = isset($GLOBALS['wpc_miss_reason']) ? (string) $GLOBALS['wpc_miss_reason']
+            : (string) preg_replace('/[^a-z0-9-]/', '', strtolower((string) $class));
+        if ($reason === '') {
+            return;
+        }
+        $GLOBALS['wpc_miss_sent'] = true;
+        wpc_send_header('Server-Timing: wpc-miss;desc=' . $reason, false);
     }
 }
 
@@ -1023,9 +1073,10 @@ if (!function_exists('wpc_link_header_lines')) {
      * The Link header lines a document asks for: the head's tag marked data-wpc-lh (the preload the
      * render wrote for its LCP, "1", or "zone" when that picture is on the zone) as a rel=preload
      * line carrying the tag's own href, fetchpriority, imagesrcset, imagesizes, media and type, and
-     * for "zone" a rel=preconnect line for the picture's origin. One image line and one preconnect
-     * line at most; a tag whose values cannot ride in a header, or a preload line over 2048 bytes,
-     * adds no line. Only the first wpc_link_header_scan_bytes() bytes are read.
+     * for "zone" a rel=preconnect line for the picture's origin. Explicit zone/font preconnect markers
+     * also work without a preload. At most two connection lines precede the one image line; a tag
+     * whose values cannot ride in a header, or a preload line over 2048 bytes, adds no line.
+     * Only the first wpc_link_header_scan_bytes() bytes are read.
      */
     function wpc_link_header_lines($html)
     {
@@ -1042,9 +1093,24 @@ if (!function_exists('wpc_link_header_lines')) {
         if (!is_string($head) || !preg_match_all('/<link\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/i', $head, $tags)) {
             return $lines;
         }
+        $preconnects = [];
+        $explicitPreconnect = false;
+        $preload = '';
+        $imageSeen = false;
         foreach ($tags[0] as $tag) {
             $mark = wpc_link_header_attr($tag, 'data-wpc-lh');
-            if ($mark !== '1' && $mark !== 'zone') {
+            if ($mark === 'zone-preconnect' || $mark === 'font-preconnect') {
+                $explicitPreconnect = true;
+                $href = trim((string) wpc_link_header_attr($tag, 'href'));
+                if (strpos($href, '//') === 0) $href = 'https:' . $href;
+                if (strcasecmp(trim((string) wpc_link_header_attr($tag, 'rel')), 'preconnect') === 0 && wpc_link_header_url($href) && !isset($preconnects[$mark])) {
+                    $parts = parse_url($href);
+                    $preconnects[$mark] = 'Link: <' . ($mark === 'zone-preconnect' ? 'https' : strtolower($parts['scheme'])) . '://' . $parts['host'] . (isset($parts['port']) ? ':' . (int) $parts['port'] : '') . '>; rel=preconnect'
+                        . (preg_match('/\scrossorigin(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'))?(?=[\s\/>])/i', (string) $tag, $cors) ? '; crossorigin' . (strcasecmp(trim((string) (($cors[1] ?? '') . ($cors[2] ?? ''))), 'use-credentials') === 0 ? '=use-credentials' : '') : '');
+                }
+                continue;
+            }
+            if ($imageSeen || ($mark !== '1' && $mark !== 'zone')) {
                 continue;
             }
             $rel = wpc_link_header_attr($tag, 'rel');
@@ -1060,6 +1126,7 @@ if (!function_exists('wpc_link_header_lines')) {
             if (!wpc_link_header_url($href)) {
                 continue;
             }
+            $imageSeen = true;
             $line = '<' . $href . '>; rel=preload; as=image';
             $priority = strtolower(trim((string) wpc_link_header_attr($tag, 'fetchpriority')));
             if ($priority === 'high' || $priority === 'low') {
@@ -1078,13 +1145,24 @@ if (!function_exists('wpc_link_header_lines')) {
                 $line .= '; ' . $param . '="' . trim($value) . '"';
             }
             if ($ok && strlen($line) <= 2048) {
-                $lines[] = 'Link: ' . $line;
+                $preload = 'Link: ' . $line;
             }
-            if ($mark === 'zone') {
+            if ($mark === 'zone' && !isset($preconnects['zone-preconnect'])) {
                 $parts = parse_url($href);
-                $lines[] = 'Link: <' . strtolower($parts['scheme']) . '://' . $parts['host'] . (isset($parts['port']) ? ':' . (int) $parts['port'] : '') . '>; rel=preconnect';
+                $preconnects['zone-preconnect'] = 'Link: <' . strtolower($parts['scheme']) . '://' . $parts['host'] . (isset($parts['port']) ? ':' . (int) $parts['port'] : '') . '>; rel=preconnect';
             }
-            break;
+        }
+        if (!$explicitPreconnect && $preload !== '') {
+            $lines[] = $preload;
+        }
+        if (isset($preconnects['zone-preconnect'])) {
+            $lines[] = $preconnects['zone-preconnect'];
+            if (isset($preconnects['font-preconnect']) && $preconnects['font-preconnect'] !== $preconnects['zone-preconnect']) {
+                $lines[] = $preconnects['font-preconnect'];
+            }
+        }
+        if ($explicitPreconnect && $preload !== '') {
+            $lines[] = $preload;
         }
         return $lines;
     }
@@ -1676,7 +1754,7 @@ if (!function_exists('wpc_loopback_send')) {
      * The attempt on the site's own host carries wpc_own_edge_request_args()'s headers over a
      * verified certificate; the local addresses never do.
      */
-    function wpc_loopback_send(array $target, array $headers, $read = 0, $release = true, $confirm = false)
+    function wpc_loopback_send(array $target, array $headers, $read = 0, $release = true, $confirm = false, $publicOnly = false)
     {
         $read = max(0, (int) $read);
         $released = false;
@@ -1717,7 +1795,7 @@ if (!function_exists('wpc_loopback_send')) {
         }
         $tries = [];
         $answer = ['code' => 0, 'head' => '', 'body' => '', 'complete' => 0];
-        foreach (['127.0.0.1', 'localhost', $hostName] as $rung) {
+        foreach (($publicOnly ? [$hostName] : ['127.0.0.1', 'localhost', $hostName]) as $rung) {
             $errorNumber = 0;
             $errorText = '';
             $isPublic = $rung === $hostName;

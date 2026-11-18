@@ -1498,9 +1498,16 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
 
         $smaller_sibling = function_exists('wpc_v2_find_smaller_sibling') ? wpc_v2_find_smaller_sibling($abs_path, strlen($bytes)) : '';
         if ($smaller_sibling !== '') {
-            $GLOBALS['wpc_kept_original_by_sha256'][$sha256] = $smaller_sibling;
+            $kept_keyed = function_exists('wpc_v2_pull_kept_original_key');
+            if ($kept_keyed) {
+                $kept_key = wpc_v2_pull_kept_original_key($entry);
+                $GLOBALS['wpc_kept_original_by_entry'][$kept_key] = ['ref' => $smaller_sibling];
+            }
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('kept-original', basename($abs_path), '', ['twin' => strlen($bytes), 'vs' => $smaller_sibling]);
+            }
+            if ($kept_keyed && function_exists('wpc_sized_kept_original_add') && wpc_sized_kept_original_add($abs_path, $master_id, isset($entry['enc_quality']) && is_string($entry['enc_quality']) ? $entry['enc_quality'] : '') && function_exists('wpc_sized_kept_original_levels')) {
+                $GLOBALS['wpc_kept_original_by_entry'][$kept_key] += wpc_sized_kept_original_levels($abs_path);
             }
             wpc_v2_lazy_outcome('kept_original');
             return true;

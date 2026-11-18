@@ -28,7 +28,6 @@ trait WpcDelayV6Flags
     public static function wpc_v6_flag_names()
     {
         return [
-            'nativeDetails' => 'native_details', // M7: a tap on <details><summary> is never replayed
             'foldForm'      => 'fold_form',      // G: a Forminator form above the fold gets its script family early
             'preloader'     => 'preloader',      // M8: a full-screen decorative preloader is released at load
             'foldImages'    => 'fold_images',    // C: above-the-fold images parked behind a delayed lazy loader get their file at load

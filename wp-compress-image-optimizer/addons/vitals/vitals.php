@@ -134,6 +134,16 @@ if (!function_exists('wpc_vitals_emit')) {
             }
             $wpc_vitals_cfg = "\n<script>window.wpcVitals={u:" . wp_json_encode($endpoint) . $ajax_fallback . ",t:" . wp_json_encode($token) . ",s:" . (int) $cfg['sample'] . ",m:" . (int) time() . $bypass_flag . "};</script>";
             if (function_exists('wpc_body_js_on') && wpc_body_js_on()) {
+                if (wpc_body_js_split_on()) {
+                    $vitals = ['u' => $endpoint, 't' => $token, 's' => (int) $cfg['sample'], 'm' => (int) time()];
+                    if ($ajax_fallback !== '') {
+                        $vitals['a'] = admin_url('admin-ajax.php') . '?action=wpc_v';
+                    }
+                    if ($bypass_flag !== '') {
+                        $vitals['b'] = 1;
+                    }
+                    $wpc_vitals_cfg = wpc_body_js_cfg('vitals', $vitals);
+                }
                 echo $wpc_vitals_cfg . wpc_body_js_tag() . "\n";
             } else {
                 echo $wpc_vitals_cfg . "<script>" . $js . "</script>\n";
@@ -1124,49 +1134,64 @@ if (!function_exists('wpc_body_js_cfg')) {
         return '<script type="application/json" id="wpc-cfg-' . preg_replace('/[^a-z]/', '', strtolower((string) $section)) . '">' . (is_string($json) ? $json : '{}') . '</script>';
     }
 
-    /** The file's source: each section the plugin has the code for. The vitals collector stays at the top level (it names its library and sender on window). */
-    function wpc_body_js_source()
+    /** Whether a new body timing cohort owns an instrument split on this render. */
+    function wpc_body_js_split_on()
+    {
+        return function_exists('wpc_policy_cohort') && (wpc_policy_cohort('own_scripts_after_load') === 1
+            || (wpc_policy_cohort('body_js_after_hero') === 1 && ((function_exists('wpc_after_hero_on') && wpc_after_hero_on())
+                || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on()) || wpc_policy_cohort('starter_hero_painted') === 1)));
+    }
+
+    /** Body source: all sections, early instruments, or late-face work. The collector exports its library and sender on window. */
+    function wpc_body_js_source($section = 'all')
     {
         static $memos = [];
         $afterHero = function_exists('wpc_faces_after_lcp_on') && wpc_faces_after_lcp_on();
-        if (isset($memos[(int) $afterHero])) {
-            return $memos[(int) $afterHero];
+        $instruments = $section === 'early' || ($section === 'all' && wpc_body_js_split_on());
+        $own = function_exists('wpc_policy_cohort') && wpc_policy_cohort('own_scripts_after_load') === 1;
+        $memoKey = $section . (int) $afterHero . (int) $instruments . (int) $own;
+        if (isset($memos[$memoKey])) {
+            return $memos[$memoKey];
         }
         $parts = [];
-        if (function_exists('wpc_late_faces_flip_js')) {
-            $flip = wpc_late_faces_flip_js(null, true, false, $afterHero);
+        if (($section !== 'early' || $own) && function_exists('wpc_late_faces_flip_js')) {
+            $flip = wpc_late_faces_flip_js(null, true, false, $afterHero, null, $own && $section !== 'all' ? $section : '');
             if (is_string($flip) && $flip !== '') {
                 $parts[] = 'try{var cl=cfg("lf");if(cl){(function(ag,hh){' . $flip . '})(cl.ag,cl.h)}}catch(x){}';
             }
         }
-        if (class_exists('wps_ic_fonts') && method_exists('wps_ic_fonts', 'font_rt_code')) {
+        if ($section !== 'late' && class_exists('wps_ic_fonts') && method_exists('wps_ic_fonts', 'font_rt_code')) {
             $parts[] = 'try{var ct=cfg("rt");if(ct){(function(M,A){try{' . wps_ic_fonts::font_rt_code() . '}catch(e){}})(ct.M,ct.A)}}catch(x){}';
         }
-        if (class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_rum_beacon_code')) {
+        if ($section !== 'late' && class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_rum_beacon_code')) {
             $rum = str_replace(["'__AX__?action=wpc_rum_census'", "'__DU__'", "'__GU__'", "'__PV__'", "'__ZH__'", '__RATE__', '__CA__'],
                 ["cr.ax+'?action=wpc_rum_census'", 'cr.du', 'cr.gu', 'cr.pv', 'cr.zh', 'cr.r', 'cr.ca'], wps_cdn_rewrite::wpc_rum_beacon_code());
             if (!preg_match('/__[A-Z]{2,6}__/', $rum)) {
                 $parts[] = 'try{var cr=cfg("rum");if(cr){(function(addEventListener){' . $rum . '})(wl)}}catch(x){}';
             }
         }
-        if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('doc_trim') === 1 && class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_device_check_file_code')) {
+        if ($section !== 'late' && function_exists('wpc_policy_cohort') && wpc_policy_cohort('doc_trim') === 1 && class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_device_check_file_code')) {
             $dev = wps_cdn_rewrite::wpc_device_check_file_code();
             if (is_string($dev) && $dev !== '' && !preg_match('/__[A-Z]{2,6}__/', $dev)) {
                 $parts[] = 'try{var cd=cfg("dev");if(cd){' . $dev . '}}catch(x){}';
             }
         }
-        $collector = defined('WPS_IC_DIR') ? (string) @file_get_contents(WPS_IC_DIR . 'assets/js/vitals-collector.min.js') : '';
+        $collector = $section !== 'late' && defined('WPS_IC_DIR') ? (string) @file_get_contents(WPS_IC_DIR . 'assets/js/vitals-collector.min.js') : '';
         $collector = ($collector !== '' && stripos($collector, '</script') === false) ? 'if(window.wpcVitals){' . $collector . '}' : '';
-        $memos[(int) $afterHero] = $parts === [] && $collector === '' ? '' : ($parts === [] ? '' : '(function(){function cfg(n){var e=document.getElementById("wpc-cfg-"+n);if(!e)return null;try{return JSON.parse(e.textContent)}catch(x){return null}}'
-            . 'function wl(t,f,o){if(t==="load"&&document.readyState==="complete"){setTimeout(f,0);return}if(o&&o.once&&window.wpcAfterHeroGesture===1&&/^(?:pointerdown|keydown|touchstart|wheel|scroll|mousemove)$/.test(t)){f();return}window.addEventListener.apply(window,arguments)}'
-            . implode('', $parts) . '})();') . $collector;
-        return $memos[(int) $afterHero];
+        if ($instruments && $collector !== '') {
+            $collector = '(function(addEventListener){' . $collector . ';if(typeof wpcVSend==="function")window.wpcVSend=wpcVSend}).call(window,function(){return(window.wpcNativeAddEventListener||window.addEventListener).apply(window,arguments)});';
+        }
+        $memos[$memoKey] = $parts === [] && $collector === '' ? '' : ($parts === [] ? '' : '(function(){function cfg(n){var e=document.getElementById("wpc-cfg-"+n);if(!e)return null;try{return JSON.parse(e.textContent)}catch(x){return null}}'
+            . 'function wl(t,f,o){if(t==="load"&&document.readyState==="complete"){setTimeout(f,0);return}if(o&&o.once&&window.wpcAfterHeroGesture===1&&/^(?:pointerdown|keydown|touchstart|wheel|scroll|mousemove)$/.test(t)){f();return}'
+            . ($instruments ? '(window.wpcNativeAddEventListener||window.addEventListener)' : 'window.addEventListener') . '.apply(window,arguments)}'
+            . ($instruments ? 'var cv=cfg("vitals");if(cv)window.wpcVitals=cv;' : '') . implode('', $parts) . '})();') . $collector;
+        return $memos[$memoKey];
     }
 
-    /** The file this render names: ['name', 'url'], written when it is not there yet; null when it cannot be had. */
-    function wpc_body_js_file()
+    /** Content-addressed body section or supplied starter source: ['name', 'url'], or null when it cannot be written. */
+    function wpc_body_js_file($section = 'all', $source = null)
     {
-        $source = wpc_body_js_source();
+        $source = $source === null ? wpc_body_js_source($section) : $source;
         if ($source === '' || !function_exists('wp_upload_dir')) {
             return null;
         }

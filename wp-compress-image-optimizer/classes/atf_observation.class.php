@@ -51,6 +51,7 @@
  *   bgMobileSource($device)     the smaller WordPress size the service paints a phone's background hero from
  *                               (lcp_element.mobile.bg_mobile_src), validated, the page's own lcp.json only
  *   heroLqipOn()                the per-site switch of the phone's inline hero placeholder (policy.hero_lqip)
+ *   heroLqipEarlyOn()           the per-site switch of the early real hero under that placeholder (policy.hero_lqip_early)
  *   heroLqip($device)           the placeholder record of the phone's background hero (lcp_element.mobile.hero_lqip),
  *                               validated, the page's own lcp.json only
  *   heroOneUrlOn()              the per-site switch of the phone hero's one file (policy.hero_one_url)
@@ -129,10 +130,12 @@ class wps_ic_atf_observation
     const HERO_LQIP_IMAGES_MAX = 8;
 
     const HERO_LQIP_MEDIA_MAX = 767.98;
+    const HERO_LQIP_RUNG = '/-\d{2,4}w$/';
 
     const IMG_LQIP_IMAGE_MAX = 10240;
     const IMG_LQIP_WIDTH_MAX = 2048;
     const IMG_LQIP_PHONE_MAX = 450;
+    const FIRST_SCREEN_MAX_AGE = 2592000;
 
     public static function num($const)
     {
@@ -534,10 +537,13 @@ class wps_ic_atf_observation
      *
      * With $page true the element comes from the page's own lcp.json only (WHICH FILE on the
      * class): for the readers that keep a page's own background or force its own image eager.
+     * $exact selects the full current URL key without a path or home fallback.
+     * $firstScreen selects the canonical typed element, or the legacy per-device/flat lcp,
+     * for the optional lazy passes while preserving the merge used by other callers.
      */
-    public static function lcpElement($device, $page = false)
+    public static function lcpElement($device, $page = false, $exact = false, $firstScreen = false)
     {
-        $document = self::document($page);
+        $document = self::document($page, $exact);
         if (!is_array($document)) {
             return [];
         }
@@ -552,8 +558,21 @@ class wps_ic_atf_observation
             $containers[] = $document[$device]['lcp_element'];
         }
         if (isset($document['lcp_element']) && is_array($document['lcp_element'])
-            && (isset($document['lcp_element']['stem']) || isset($document['lcp_element']['url']))) {
+            && (isset($document['lcp_element']['stem']) || isset($document['lcp_element']['url']) || ($firstScreen && isset($document['lcp_element']['type'])))) {
             $containers[] = $document['lcp_element'];
+        }
+        if ($firstScreen) {
+            if (!isset($document['lcp_element']) && isset($document['lcp']) && is_array($document['lcp'])
+                && (isset($document['lcp']['stem']) || isset($document['lcp']['src']) || isset($document['lcp']['bg']))) {
+                $containers[] = $document['lcp'];
+            }
+            $containers = array_reverse($containers);
+            if (!isset($document['lcp_element']) && !isset($document[$device]['lcp_element']) && !empty($containers[0]['bg'])) {
+                $containers[0]['type'] = 'bg';
+            }
+            if (isset($containers[0]['type']) && in_array($containers[0]['type'], ['img', 'bg', 'text', 'video'], true)) {
+                $containers = [$containers[0]];
+            }
         }
         $element = [];
         $isVideo = false;
@@ -685,10 +704,44 @@ class wps_ic_atf_observation
         if (!is_array($node) || !isset($node['sel'])) {
             return $node;
         }
-        if (($node['sel_unique'] ?? null) !== true || !is_string($node['sel']) || trim($node['sel']) === '') {
+        if (($node['sel_unique'] ?? null) !== true || !is_string($node['sel']) || trim($node['sel']) === ''
+            || (self::heroRecordExactOn() && self::heroPseudoWhy($node) !== '')) {
             unset($node['sel'], $node['sel_raw']);
         }
         return $node;
+    }
+
+    /** Whether hero consumers use the service's exact address, selector and observation provenance. */
+    public static function heroRecordExactOn()
+    {
+        return function_exists('wpc_policy_cohort') && wpc_policy_cohort('hero_record_exact') === 1;
+    }
+
+    /** A hero from an unconfirmed census is withheld unless the existing census kill switch is set. */
+    public static function heroRecordWhy($document)
+    {
+        return self::heroRecordExactOn() && self::census_fallback($document, true) ? 'unconfirmed-record' : '';
+    }
+
+    /** The ordered, uncut address candidates of a hero row, keyed by the service field that supplied them. */
+    public static function heroAddresses(array $row, $scope = false)
+    {
+        $exact = self::heroRecordExactOn();
+        $fields = $exact ? ['painted_url', 'entry_url', 'url', 'src', 'fetched_url']
+            : ($scope ? ['fetched_url', 'src', 'url'] : ['fetched_url', 'src', 'url', 'entry_url']);
+        $out = [];
+        foreach ($fields as $field) {
+            if (!empty($row[$field]) && is_string($row[$field]) && (!$exact || $field !== 'fetched_url' || strlen($row[$field]) < 300)) {
+                $out[$field] = $row[$field];
+            }
+        }
+        return $out;
+    }
+
+    /** A set pseudo must name the before or after layer exactly. */
+    private static function heroPseudoWhy(array $row)
+    {
+        return array_key_exists('pseudo', $row) && !in_array($row['pseudo'], ['::before', '::after'], true) ? 'sheet-pseudo' : '';
     }
 
     /** True when $url's path (or a bare stem) names a video file rather than an image. */
@@ -711,6 +764,10 @@ class wps_ic_atf_observation
         }
         $hints = [];
         foreach ($document['hints']['lcp_preload'] as $hint) {
+            if (is_array($hint) && function_exists('wpc_policy_cohort') && wpc_policy_cohort('lcp_hint_painted_first') === 1
+                && isset($hint['painted_url']) && self::lcpHintUrl($hint['painted_url'])) {
+                $hint['url'] = trim($hint['painted_url']);
+            }
             if (!is_array($hint) || empty($hint['url']) || !is_string($hint['url'])) {
                 continue;
             }
@@ -911,6 +968,9 @@ class wps_ic_atf_observation
         if (empty($items) || !is_array($items)) {
             $lcpNode = isset($document['lcp_element'][$device]) ? self::with_proven_selector($document['lcp_element'][$device]) : [];
             $lcpSelector = isset($lcpNode['sel']) ? trim((string) $lcpNode['sel']) : '';
+            if ($lcpSelector !== '' && self::heroRecordExactOn() && isset($lcpNode['pseudo'])) {
+                $lcpSelector .= $lcpNode['pseudo'];
+            }
             if ($lcpSelector !== '' && strlen($lcpSelector) <= 512 && !preg_match('/[{}<>@\\\\]/', $lcpSelector)) {
                 return [['sel' => $lcpSelector, 'props' => ['visibility' => 'visible']]];
             }
@@ -1026,12 +1086,12 @@ class wps_ic_atf_observation
      * writes only on an observation that was not a live one. Such a document measured no
      * geometry: a reserve, a pin or a size taken from it is unmeasured.
      */
-    public static function census_fallback($decoded)
+    public static function census_fallback($decoded, $hero = false)
     {
         if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_census_fallback') === 1) {
             return false;
         }
-        return is_array($decoded) && isset($decoded['census_source']) && is_string($decoded['census_source']) && $decoded['census_source'] !== '';
+        return is_array($decoded) && isset($decoded['census_source']) && is_string($decoded['census_source']) && ($hero ? (in_array($decoded['census_source'], ['hermetic_fallback', 'hermetic_retry'], true) && (!isset($decoded['lcp_read_live']) || $decoded['lcp_read_live'] !== true)) : $decoded['census_source'] !== '');
     }
 
     private static function harvest_selector_verdicts($node, &$verdicts)
@@ -1507,6 +1567,18 @@ class wps_ic_atf_observation
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_lqip') === 1;
     }
 
+    /**
+     * The per-site switch of the early real hero (policy.hero_lqip_early): the one reader of the cohort, asked once per render by the stage
+     * that prints the placeholder, which keeps the hero's own preload, passes the value to the swap script's builder (the swap starts at DOMContentLoaded) and writes it in the receipt.
+     */
+    public static function heroLqipEarlyOn()
+    {
+        if (defined('WPC_HERO_LQIP_EARLY_OFF') && WPC_HERO_LQIP_EARLY_OFF) {
+            return false;
+        }
+        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_lqip_early') === 1;
+    }
+
     public static function heroLqipCombinedOn()
     {
         if (defined('WPC_HERO_LQIP_COMBINED_OFF') && WPC_HERO_LQIP_COMBINED_OFF) {
@@ -1702,7 +1774,7 @@ class wps_ic_atf_observation
      * The file an address names, for the comparison of the placeholder's `hero_url` with the leg's own addresses: the path from
      * /wp-content/ (the basename when there is none), the zone transform wrapper (/u:https://..., /m:0/a:https://...) unwrapped,
      * url-decoded and lower-cased, a .avif / .webp twin suffix and the original extension stripped. Host and query are ignored and
-     * the size suffix (-WxH) is kept, so two sizes of one picture are two files; with $picture the size suffix and -scaled / -rotated
+     * the size suffix (-WxH) is kept, so two sizes of one picture are two files; with $picture the size suffix (-WxH or the plugin's width-ladder name -<N>w, before or after -scaled / -rotated) and -scaled / -rotated
      * are stripped too, so every size of one upload is one picture. '' when the address carries no path.
      */
     public static function heroLqipFile($url, $picture = false)
@@ -1724,7 +1796,9 @@ class wps_ic_atf_observation
         $id = (string) preg_replace('/\.(avif|webp)$/i', '', $id);
         $id = (string) preg_replace('/\.[a-z0-9]{2,5}$/i', '', $id);
         if ($picture) {
+            $id = (string) preg_replace(self::HERO_LQIP_RUNG, '', $id);
             $id = (string) preg_replace('/-(?:scaled|rotated)$/i', '', (string) preg_replace('/-\d+x\d+$/', '', $id));
+            $id = (string) preg_replace(self::HERO_LQIP_RUNG, '', $id);
         }
         return strlen($id) > 1 ? strtolower($id) : '';
     }
@@ -1986,6 +2060,12 @@ class wps_ic_atf_observation
                 $cheapest = $value;
             }
         }
+        if (class_exists('wps_ic_hero_land') && self::heroNeedPx('mobile') > 0) {
+            $rung = wps_ic_hero_land::needRungUrl($cheapest, 'mobile');
+            if ($rung !== '') {
+                return self::$hero['one'] = ['source' => 'crit', 'url' => $rung, 'key' => $key, 'need' => true];
+            }
+        }
         $rung = self::heroCheapestRung($cheapest, $element);
         if ($rung !== '') {
             $cheapest = $rung;
@@ -2137,9 +2217,9 @@ class wps_ic_atf_observation
         if ($name === '' || $target === '' || strcasecmp($name, $target) === 0 || wps_ic_image_preload_set::imageKey($url) !== $one['key']) {
             return '';
         }
-        $swap = ($one['source'] === 'bg_mobile_src')
+        $swap = !empty($one['need']) || (($one['source'] === 'bg_mobile_src')
             ? (strcasecmp($name, self::heroName($one['was'])) === 0 || (self::$bgDerived !== [] && self::heroWidth($url) > self::heroWidth($one['url'])))
-            : self::heroCostsMore($url, $one['url']);
+            : self::heroCostsMore($url, $one['url']));
         if (!$swap) {
             return '';
         }
@@ -2289,6 +2369,32 @@ class wps_ic_atf_observation
         return $containers;
     }
 
+    /** The background hero's selector scope from one observation, with a reason when the observation cannot prove it. */
+    public static function backgroundScopeOf(array $document, $device)
+    {
+        $why = 'sheet-selector';
+        foreach (self::lcpContainers($document, $device) as $container) {
+            if (($container['type'] ?? '') !== 'bg') {
+                continue;
+            }
+            if (isset($container['dom_n']) && is_numeric($container['dom_n']) && (int) $container['dom_n'] > 1) {
+                $why = 'sheet-multi-use';
+            }
+            if (self::heroRecordExactOn() && self::heroPseudoWhy($container) !== '') {
+                return ['selector' => '', 'url' => '', 'why' => self::heroPseudoWhy($container)];
+            }
+            $container = self::with_proven_selector($container);
+            if (empty($container['sel']) || !is_string($container['sel'])) {
+                continue;
+            }
+            $pseudo = isset($container['pseudo']) && in_array($container['pseudo'], ['::before', '::after'], true) ? $container['pseudo'] : '';
+            foreach (self::heroAddresses($container, true) as $url) {
+                return ['selector' => trim($container['sel']) . $pseudo, 'url' => $url, 'why' => ''];
+            }
+        }
+        return ['selector' => '', 'url' => '', 'why' => $why];
+    }
+
     /**
      * The selector a background pin or rewrite goes on for one device: the proven `sel`, followed
      * by the pseudo-element (`::before` or `::after`, nothing else) the same container names.
@@ -2298,6 +2404,9 @@ class wps_ic_atf_observation
     {
         $document = self::document($page);
         foreach (self::lcpContainers($document, $device) as $container) {
+            if (self::heroRecordExactOn() && self::heroPseudoWhy($container) !== '') {
+                return '';
+            }
             $container = self::with_proven_selector($container);
             if (!isset($container['sel']) || !is_string($container['sel']) || trim($container['sel']) === '') {
                 continue;
@@ -2390,11 +2499,54 @@ class wps_ic_atf_observation
             && array_key_exists($device, $document['lcp_element']) && $document['lcp_element'][$device] === null;
     }
 
+    /** Uncut measured first-screen facts with a fixed 30-day freshness verdict; $strict requires the exact page key. */
+    public static function freshFirstScreen($device, $strict = false)
+    {
+        $facts = self::foldFacts($device, false, $strict);
+        $document = self::document(true, $strict);
+        $leg = isset($document['leg_status'][$device]) ? $document['leg_status'][$device] : null;
+        $cut = isset($document['atf_cut'][$device]) && is_array($document['atf_cut'][$device]) ? $document['atf_cut'][$device] : [];
+        if ($facts === null || !is_array($leg) || empty($leg['measured']) || !is_array($facts['listed']) || count($facts['listed']) > 4096
+            || $facts['cut'] > 0 || !empty($cut['dropped']) || !empty($cut['by_min_w']) || !empty($cut['by_max_n']) || !empty($cut['no_url'])
+            || $facts['self'] || $facts['reason'] !== '') {
+            return null;
+        }
+        $file = self::file(true, $strict);
+        $modified = $file !== '' ? @filemtime($file) : false;
+        $age = $modified === false ? PHP_INT_MAX : max(0, time() - (int) $modified);
+        $facts['age'] = $age + ($facts['carried_age'] === null ? 0 : $facts['carried_age']);
+        $facts['fresh'] = $facts['age'] <= self::FIRST_SCREEN_MAX_AGE;
+        $facts['known'] = $facts['listed'];
+        $facts['required'] = [];
+        foreach (['atf_images', 'oversized_images', 'lcp'] as $field) {
+            $entries = $field === 'lcp' ? [self::lcpElement($device, true, $strict, true)]
+                : (isset($document[$field][$device]) && is_array($document[$field][$device]) ? $document[$field][$device] : []);
+            if (count($entries) > 4096) { return null; }
+            foreach ($entries as $entry) {
+                if (!is_array($entry)) { continue; }
+                $type = $field === 'lcp' ? (isset($entry['type']) ? (string) $entry['type'] : (!empty($entry['bg']) ? 'bg' : 'img')) : 'img';
+                if ($field === 'lcp' && $type === 'text') { continue; }
+                $names = [];
+                foreach ($type === 'video' ? ['url'] : ['stem', 'url', 'src', 'net_url'] as $name) {
+                    if (!empty($entry[$name]) && is_string($entry[$name])) {
+                        $facts['known'][] = $entry[$name];
+                        $names[] = $entry[$name];
+                    }
+                }
+                if ($field !== 'oversized_images') {
+                    $facts['required'][] = ['names' => $names, 'background' => $type === 'bg', 'video' => $type === 'video'];
+                }
+            }
+        }
+        return $facts;
+    }
+
     /**
      * What this page's own lcp.json says about the first screen of one device, or null when it
      * says nothing the stamps can vouch for: no document, or one written before the service
      * stamped `leg_status` (crit 3.198.317), where an empty `atf_images` leg cannot be told from
      * a leg nobody measured.
+     * $exact reads the full current URL key through the same observation reader.
      *
      *   measured   bool         the leg ran (leg_status[device].measured); with policy.atf_complete_lazy also a leg
      *                           stamped `atf_complete` true (leg_status[device].atf_complete or atf_complete[device]),
@@ -2415,9 +2567,9 @@ class wps_ic_atf_observation
      *                           document is from svc 3.198.365 or later, with policy.atf_complete_lazy on or off; with $trustComplete
      *                           such a leg also counts as complete and measured. The one caller passing it is the first-N slot rule.
      */
-    public static function foldFacts($device, $trustComplete = false)
+    public static function foldFacts($device, $trustComplete = false, $exact = false)
     {
-        $document = self::document(true);
+        $document = self::document(true, $exact);
         if (!is_array($document)) {
             return null;
         }
@@ -2438,7 +2590,7 @@ class wps_ic_atf_observation
                 }
             }
         }
-        $element = self::lcpElement($device, true);
+        $element = self::lcpElement($device, true, $exact);
         $lcp = [];
         foreach (['stem', 'url', 'net_url'] as $field) {
             if (!empty($element[$field]) && is_string($element[$field])) {
@@ -2519,6 +2671,15 @@ class wps_ic_atf_observation
             'lcp_stem' => ($lcpVideo && !empty($element['stem']) && is_string($element['stem'])) ? wps_rewriteLogic::wpc_image_stem($element['stem']) : '',
             'containers' => $cv['state'] === 'measured' ? $cv['entries'] : [],
         ];
+    }
+
+    /** The page's recorded viewport height, or zero without a usable device measurement. */
+    public static function viewportHeight($device)
+    {
+        $document = self::document(true);
+        $key = ($device === 'mobile' ? 'mobile' : 'desktop') . '_vh';
+        $height = isset($document['meta'][$key]) && is_numeric($document['meta'][$key]) ? (float) $document['meta'][$key] : 0;
+        return is_finite($height) && $height >= 200 && $height <= 20000 ? $height : 0;
     }
 
     /**
@@ -2675,6 +2836,16 @@ class wps_ic_atf_observation
     public static function needPx($device, $page = false)
     {
         return self::needPxOf(self::document($page), $device);
+    }
+
+    /** The LCP's own device width for the exact-width cohort, or zero when the observation supplies none. */
+    public static function heroNeedPx($device)
+    {
+        if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('hero_need_px') !== 1) {
+            return 0;
+        }
+        $document = self::document(true);
+        return self::heroRecordWhy($document) === '' ? self::needPxOf($document, $device, true) : 0;
     }
 
     /**
@@ -3001,19 +3172,40 @@ class wps_ic_atf_observation
         return self::$atfHandover = ['state' => 'valid', 'v' => $field['v'], 'js' => $field['js']];
     }
 
+    /** The page's own hero observation, or a cron scan's named page, bounded to 1 MiB. Null when absent or unreadable. */
+    public static function heroDocument($key = null)
+    {
+        if ($key === null) {
+            $file = (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_page_lcp_json_file'))
+                ? (string) wps_rewriteLogic::wpc_page_lcp_json_file() : '';
+        } else {
+            $key = ltrim((string) $key, '/');
+            if (!defined('WPS_IC_CRITICAL') || $key === '' || strpos($key, '..') !== false || strpos($key, "\0") !== false) {
+                return null;
+            }
+            $file = rtrim((string) WPS_IC_CRITICAL, '/') . '/' . $key . '/lcp.json';
+        }
+        if ($file === '' || !@is_readable($file) || (int) @filesize($file) > 1048576) {
+            return null;
+        }
+        $document = json_decode((string) @file_get_contents($file), true);
+        return is_array($document) ? $document : null;
+    }
+
     /**
      * The decoded lcp.json for this request, or false when there is none to read. $page true
      * reads the page's own file only; false, the page's or the home page's (WHICH FILE).
+     * $exact keeps a separate memo for the full current URL key.
      */
-    private static function document($page = false)
+    private static function document($page = false, $exact = false)
     {
-        $source = $page ? 'page' : 'page-or-home';
+        $source = $exact ? 'page-exact' : ($page ? 'page' : 'page-or-home');
         if (isset(self::$documents[$source])) {
             return self::$documents[$source];
         }
         self::$documents[$source] = false;
         try {
-            $file = self::file($page);
+            $file = self::file($page, $exact);
             if ($file === '' || !@is_readable($file)) {
                 return self::$documents[$source];
             }
@@ -3035,11 +3227,12 @@ class wps_ic_atf_observation
      * reproduces the bare $_SERVER key that the afold and Smart Delivery readers built by
      * hand, for the contexts (the cache drop-in among them) where WP's home_url() is not
      * available yet.
+     * $exact uses only the full current request key, without a resolver fallback.
      */
-    private static function file($page = false)
+    private static function file($page = false, $exact = false)
     {
         $resolver = $page ? 'wpc_page_lcp_json_file' : 'wpc_lcp_json_file';
-        if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', $resolver)) {
+        if (!$exact && class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', $resolver)) {
             $file = (string) wps_rewriteLogic::$resolver();
             if ($file !== '') {
                 return $file;
@@ -3048,10 +3241,11 @@ class wps_ic_atf_observation
         if (!class_exists('wps_ic_url_key') || !defined('WPS_IC_CRITICAL')) {
             return '';
         }
-        $url = (function_exists('is_ssl') && is_ssl() ? 'https://' : 'http://')
+        $url = $exact ? wps_ic_url_key::requestUrl() : (function_exists('is_ssl') && is_ssl() ? 'https://' : 'http://')
             . (isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '')
             . strtok((string) (isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '/'), '?');
-        $key = (string) (new wps_ic_url_key())->setup($url);
+        $keys = new wps_ic_url_key();
+        $key = (string) ($exact ? $keys->keyFor($url) : $keys->setup($url));
         if ($key === '') {
             return '';
         }

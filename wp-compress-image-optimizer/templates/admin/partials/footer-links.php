@@ -3,7 +3,7 @@
   <div class="wp-compress-separator"></div>
   <ul>
     <li>
-      <a href="https://wpcompress.com/pricing/"><?php esc_html_e('Get More Credits', WPS_IC_TEXTDOMAIN); ?></a>
+      <a href="<?php echo esc_url(wpc_upgrade_url('https://wpcompress.com/pricing/', 'footer')); ?>"><?php esc_html_e('Get More Credits', WPS_IC_TEXTDOMAIN); ?></a>
     </li>
     <li>
       <a href="https://wpcompress.com/quick-start/"><?php esc_html_e('Getting Started Guide', WPS_IC_TEXTDOMAIN); ?></a>

@@ -18,7 +18,7 @@ if (!function_exists('wpc_v2_local_image_config')) {
             $settings = [];
         }
 
-        $quality = wpc_v2_normalize_quality($settings['optimization'] ?? 'intelligent');
+        $quality = wpc_v2_local_quality();
 
         $max_width = (int) ($settings['maxWidth'] ?? 0);
         if ($max_width <= 0) {
@@ -323,6 +323,9 @@ if (!function_exists('wpc_v2_log_config_sync_result')) {
         $lane = (defined('DOING_CRON') && DOING_CRON) ? 'cron'
             : ((defined('REST_REQUEST') && REST_REQUEST) ? 'rest'
             : ((function_exists('wp_doing_ajax') && wp_doing_ajax()) ? 'ajax' : 'page'));
+        if (function_exists('wpc_policy_lane_ok') && wpc_policy_lane_ok('visit')) {
+            $lane = 'visit';
+        }
         $last_sync_record = [
             'ok' => !empty($r['ok']) ? 1 : 0, 'reason' => isset($r['reason']) ? (string) $r['reason'] : '', 'http' => isset($r['http_code']) ? (int) $r['http_code'] : 0,
             'at' => time(), 'lane' => $lane, 'signed' => empty($GLOBALS['wpc_signed_wake_request']) ? 0 : 1,
@@ -342,13 +345,40 @@ if (!function_exists('wpc_v2_log_config_sync_result')) {
     }
 }
 if (!function_exists('wpc_v2_config_sync_zones')) {
-    function wpc_v2_config_sync_zones(array $zones, $zoneless = false)
+    function wpc_v2_config_sync_zones(array $zones, $zoneless = false, ?array $claim = null)
     {
         $zoneless = (bool) $zoneless;
         if (empty($zones) && !$zoneless) {
             return ['ok' => false, 'http_code' => 0, 'reason' => 'no_zones_provided'];
         }
+        return wpc_v2_config_sync_with_claim($claim, function (array $claim) use ($zones, $zoneless) {
+            return wpc_v2_config_sync_zones_locked($zones, $zoneless, $claim);
+        });
+    }
 
+    function wpc_v2_config_sync_with_claim(?array $claim, callable $sync)
+    {
+        $acquire = $claim === null;
+        if ($acquire) {
+            $claim = wpc_policy_config_claim();
+        }
+        if ($claim === null) {
+            return ['ok' => false, 'http_code' => 0, 'reason' => 'busy'];
+        }
+        try {
+            if (!wpc_policy_config_owns($claim)) {
+                return ['ok' => false, 'http_code' => 0, 'reason' => 'claim_lost'];
+            }
+            return $sync($claim);
+        } finally {
+            if ($acquire) {
+                wpc_policy_config_release($claim);
+            }
+        }
+    }
+
+    function wpc_v2_config_sync_zones_locked(array $zones, $zoneless, array $claim)
+    {
         // v7.10.517 — ADMISSION GUARD at the single chokepoint that makes the blocking
         // POST to /v2/config?sync=1 (8s cap off-cron). Five admin_init hooks can reach
         // here and only two checked wp_doing_ajax, so a THIRD-PARTY plugin's AJAX call
@@ -367,7 +397,8 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
                 // install). Inline is for explicit WPC interactions only — identified by
                 // our nonce riding the request; a plain pageview reschedules (+5s cron),
                 // so the sync still happens, just never on a pageview's dime.
-                $defer_sync = empty($_REQUEST['wps_ic_nonce']) && empty($GLOBALS['wpc_signed_wake_request']);
+                $visit = function_exists('wpc_policy_lane_ok') && wpc_policy_lane_ok('visit');
+                $defer_sync = !$visit && empty($_REQUEST['wps_ic_nonce']) && empty($GLOBALS['wpc_signed_wake_request']);
             }
             $defer_reason = (function_exists('wp_doing_ajax') && wp_doing_ajax()) ? 'foreign-ajax' : 'pageview';
             if (!$defer_sync && empty($GLOBALS['wpc_signed_wake_request']) && function_exists('wpc_under_pressure') && wpc_under_pressure()) {
@@ -529,6 +560,9 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         if (function_exists('wpc_mc_up') && !wpc_mc_up()) {
             return wpc_v2_log_config_sync_result(['ok' => false, 'http_code' => 0, 'reason' => 'mc_breaker_open'], $sync_start_t);
         }
+        if (!wpc_policy_config_owns($claim)) {
+            return ['ok' => false, 'http_code' => 0, 'reason' => 'claim_lost'];
+        }
         $url = rtrim($orch_url, '/') . '/v2/config?sync=1';
         $resp = wp_remote_post($url, [
 
@@ -543,6 +577,9 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             ],
             'body' => $body_raw,
         ]);
+        if (!wpc_policy_config_owns($claim)) {
+            return ['ok' => false, 'http_code' => 0, 'reason' => 'claim_lost'];
+        }
         if ($zoneless) {
             update_option('wpc_v2_zoneless_sync_at', time(), false);
         }
@@ -913,41 +950,38 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
 
 
 if (!function_exists('wpc_v2_config_sync_lazy_enabled')) {
-    function wpc_v2_config_sync_lazy_enabled($zone_id, $enabled)
+    function wpc_v2_config_sync_lazy_enabled($zone_id, $enabled, ?array $claim = null)
     {
-
-
-        $sd_marker = 'wpc_v2_lazy_synced_on_' . sanitize_key((string) $zone_id);
-        $sd_seen   = get_option($sd_marker, null);
-        if ($sd_seen === null) {
-            $sd_mirror = (string) get_option('wpc_v2_lazy_enabled_' . sanitize_key((string) $zone_id), '');
-            $sd_was_on = ($sd_mirror === '1');
-        } else {
-            $sd_was_on = (bool) $sd_seen;
-        }
-
-        $result = wpc_v2_config_sync_zones([
-            ['zone_id' => (string) $zone_id, 'lazy_enabled' => (bool) $enabled],
-        ]);
-
-
-        if (!empty($result['ok'])
-            && function_exists('wpc_customer_purge')
-            && function_exists('wpc_v2_get_apikey')) {
-            if ((bool) $enabled && !$sd_was_on) {
-                update_option($sd_marker, 1, false);
-                $sd_apikey = (string) wpc_v2_get_apikey();
-                if ($sd_apikey !== '') {
-
-
-                    wpc_customer_purge($sd_apikey, 'all', [], 'config_changed', false);
-                }
-            } elseif (!(bool) $enabled && $sd_was_on) {
-                update_option($sd_marker, 0, false);
+        return wpc_v2_config_sync_with_claim($claim, function (array $claim) use ($zone_id, $enabled) {
+            $sd_marker = 'wpc_v2_lazy_synced_on_' . sanitize_key((string) $zone_id);
+            $sd_seen = get_option($sd_marker, null);
+            if ($sd_seen === null) {
+                $sd_mirror = (string) get_option('wpc_v2_lazy_enabled_' . sanitize_key((string) $zone_id), '');
+                $sd_was_on = ($sd_mirror === '1');
+            } else {
+                $sd_was_on = (bool) $sd_seen;
             }
-        }
 
-        return $result;
+            $result = wpc_v2_config_sync_zones_locked([
+                ['zone_id' => (string) $zone_id, 'lazy_enabled' => (bool) $enabled],
+            ], false, $claim);
+
+            if (!empty($result['ok'])
+                && function_exists('wpc_customer_purge')
+                && function_exists('wpc_v2_get_apikey')) {
+                if ((bool) $enabled && !$sd_was_on) {
+                    update_option($sd_marker, 1, false);
+                    $sd_apikey = (string) wpc_v2_get_apikey();
+                    if ($sd_apikey !== '') {
+                        wpc_customer_purge($sd_apikey, 'all', [], 'config_changed', false);
+                    }
+                } elseif (!(bool) $enabled && $sd_was_on) {
+                    update_option($sd_marker, 0, false);
+                }
+            }
+
+            return $result;
+        });
     }
 }
 
@@ -1081,19 +1115,19 @@ if (!function_exists('wpc_v2_sync_is_zoneless')) {
 }
 
 if (!function_exists('wpc_v2_config_sync_site')) {
-    function wpc_v2_config_sync_site()
+    function wpc_v2_config_sync_site(?array $claim = null)
     {
         $zid = wpc_v2_sync_zone_identity();
         if ($zid === '' && function_exists('wpc_v2_get_zone_id')) {
             $zid = (string) wpc_v2_get_zone_id();
         }
         if ($zid !== '') {
-            return wpc_v2_config_sync_lazy_enabled($zid, function_exists('wpc_v2_get_lazy_enabled') ? wpc_v2_get_lazy_enabled() : false);
+            return wpc_v2_config_sync_lazy_enabled($zid, function_exists('wpc_v2_get_lazy_enabled') ? wpc_v2_get_lazy_enabled() : false, $claim);
         }
         if (!function_exists('wpc_v2_get_apikey') || (string) wpc_v2_get_apikey() === '') {
             return ['ok' => false, 'http_code' => 0, 'reason' => 'not_connected'];
         }
-        return wpc_v2_config_sync_zones([], true);
+        return wpc_v2_config_sync_zones([], true, $claim);
     }
 }
 
@@ -1108,51 +1142,56 @@ if (!function_exists('wpc_v2_run_deferred_config_sync')) {
         if (function_exists('get_transient') && get_transient('wpc_v2_deferred_sync_lock')) {
             return;
         }
-        if (function_exists('set_transient')) {
-            set_transient('wpc_v2_deferred_sync_lock', 1, 60);
-        }
-
-        $zid = wpc_v2_sync_zone_identity();
-        if ($zid === '') {
-            if (wpc_v2_sync_is_zoneless() && function_exists('wpc_v2_get_apikey') && (string) wpc_v2_get_apikey() !== '') {
-                $zoneless_before = (int) get_option('wpc_v2_config_synced_at', 0);
-                wpc_v2_config_sync_zones([], true);
-                if ((int) get_option('wpc_v2_config_synced_at', 0) > $zoneless_before) {
-                    delete_option('wpc_v2_force_provision');
-                    delete_option('wpc_v2_force_provision_fails');
-                }
+        $claim = wpc_policy_config_claim();
+        if ($claim === null) {
+            if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')
+                && !wp_next_scheduled('wpc_v2_deferred_config_sync')) {
+                wp_schedule_single_event(time() + 60, 'wpc_v2_deferred_config_sync');
             }
             return;
         }
 
-        // Track success via synced_at (re-stamped only on a 2xx) so we clear force-provision
-        // exactly when the provisioning actually landed.
-        $before = (int) get_option('wpc_v2_config_synced_at', 0);
-
-        wpc_v2_config_sync_lazy_enabled(
-            $zid,
-            function_exists('wpc_v2_get_lazy_enabled') ? wpc_v2_get_lazy_enabled() : false
-        );
-
-
-        if ((int) get_option('wpc_v2_config_synced_at', 0) > $before) {
-            if (!function_exists('wpc_cf_cname_sync_owed') || !wpc_cf_cname_sync_owed()) {
-                delete_option('wpc_v2_force_provision');
+        try {
+            if (function_exists('set_transient')) {
+                set_transient('wpc_v2_deferred_sync_lock', 1, 60);
             }
-            delete_option('wpc_v2_force_provision_fails');
+            $zid = wpc_v2_sync_zone_identity();
+            if ($zid === '') {
+                if (wpc_v2_sync_is_zoneless() && function_exists('wpc_v2_get_apikey') && (string) wpc_v2_get_apikey() !== '') {
+                    $zoneless_before = (int) get_option('wpc_v2_config_synced_at', 0);
+                    wpc_v2_config_sync_zones([], true, $claim);
+                    if ((int) get_option('wpc_v2_config_synced_at', 0) > $zoneless_before) {
+                        delete_option('wpc_v2_force_provision');
+                        delete_option('wpc_v2_force_provision_fails');
+                    }
+                }
+                return;
+            }
 
+            $before = (int) get_option('wpc_v2_config_synced_at', 0);
+            $result = wpc_v2_config_sync_lazy_enabled(
+                $zid,
+                function_exists('wpc_v2_get_lazy_enabled') ? wpc_v2_get_lazy_enabled() : false,
+                $claim
+            );
 
-        } elseif (get_option('wpc_v2_force_provision')) {
-
-
-            $fp_fails = (int) get_option('wpc_v2_force_provision_fails', 0) + 1;
-            if ($fp_fails >= 3) {
-                delete_option('wpc_v2_force_provision');
+            if ((int) get_option('wpc_v2_config_synced_at', 0) > $before) {
+                if (!function_exists('wpc_cf_cname_sync_owed') || !wpc_cf_cname_sync_owed()) {
+                    delete_option('wpc_v2_force_provision');
+                }
                 delete_option('wpc_v2_force_provision_fails');
-                error_log('[WPC v2] force-provision circuit-breaker tripped after ' . $fp_fails . ' failed /v2/config attempts — backing off the inline admin_init retry (cron + manual refresh still retry).');
-            } else {
-                update_option('wpc_v2_force_provision_fails', $fp_fails, false);
+            } elseif (($result['reason'] ?? '') !== 'claim_lost' && get_option('wpc_v2_force_provision')) {
+                $fp_fails = (int) get_option('wpc_v2_force_provision_fails', 0) + 1;
+                if ($fp_fails >= 3) {
+                    delete_option('wpc_v2_force_provision');
+                    delete_option('wpc_v2_force_provision_fails');
+                    error_log('[WPC v2] force-provision circuit-breaker tripped after ' . $fp_fails . ' failed /v2/config attempts — backing off the inline admin_init retry (cron + manual refresh still retry).');
+                } else {
+                    update_option('wpc_v2_force_provision_fails', $fp_fails, false);
+                }
             }
+        } finally {
+            wpc_policy_config_release($claim);
         }
     }
 }

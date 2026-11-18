@@ -84,9 +84,10 @@ class wps_ic_cname
 
 					// Verify CNAME DNS
 					$requests = new wps_ic_requests();
-					$body = $requests->GET('https://frankfurt.zapwp.net/', ['dnsCheck' => 'true', 'host' => $cname, 'zoneName' => $zone_name, 'hash' => microtime(true)], ['timeout' => 60]);
+					$check = $this->dns_check($cname, $zone_name, 60, 'add');
+					$body = $check['body'];
 
-					if (!empty($body)) {
+					if ($check['ok']) {
 						$data = (array)$body->data;
 
 						if (empty($data)) {
@@ -126,7 +127,7 @@ class wps_ic_cname
 
 						wp_send_json_error('invalid-dns-prop');
 					} else {
-						wp_send_json_error('dns-api-not-working');
+						wp_send_json_error(['code' => 'dns-api-not-working', 'msg' => 'We could not reach our DNS checker from this server (' . self::dns_check_reason($check) . '). Nothing was changed. Please try again in a minute.']);
 					}
 				}
 			}
@@ -568,11 +569,11 @@ class wps_ic_cname
 		$requests = new wps_ic_requests();
 
 		// 1) RE-VERIFY DNS for the domain the user actually entered — same checker add() uses.
-		$body = $requests->GET('https://frankfurt.zapwp.net/', ['dnsCheck' => 'true', 'host' => $cname,
-			'zoneName' => $zone_name, 'hash' => microtime(true)], ['timeout' => 30]);
-		if (empty($body) || empty($body->data)) {
+		$check = $this->dns_check($cname, $zone_name, 30, 'retry');
+		$body = $check['body'];
+		if (!$check['ok'] || empty($body->data)) {
 			wp_send_json_error(['code' => 'dns-api-not-working', 'retry' => 1,
-				'msg' => 'Could not reach the DNS checker just now. Nothing was changed — press Refresh again in a moment.']);
+				'msg' => 'Could not reach the DNS checker just now (' . ($check['ok'] ? 'no data in its answer' : self::dns_check_reason($check)) . '). Nothing was changed — press Refresh again in a moment.']);
 		}
 		$data   = (array) $body->data;
 		$rec    = isset($data['records']) ? $data['records'] : null;
@@ -642,6 +643,44 @@ class wps_ic_cname
 				. esc_html($cname) . ' — this usually takes a few minutes. Press Refresh again shortly.'
 				. ($ssl_err !== '' ? ' (' . esc_html($ssl_err) . ')' : ''),
 		]);
+	}
+
+
+	private function dns_check($cname, $zone_name, $timeout, $via)
+	{
+		$url = add_query_arg(['dnsCheck' => 'true', 'host' => $cname, 'zoneName' => $zone_name, 'hash' => microtime(true)], 'https://frankfurt.zapwp.net/');
+		$call = wp_remote_get($url, ['timeout' => (int) $timeout, 'sslverify' => wpc_service_sslverify($url), 'user-agent' => WPS_IC_API_USERAGENT]);
+		$out = ['ok' => false, 'body' => null, 'status' => 0, 'error' => ''];
+		$class = '';
+		if (is_wp_error($call)) {
+			$class = (string) $call->get_error_code();
+			$out['error'] = preg_replace('/\b[a-z0-9.-]*zapwp\.[a-z]+\b/i', 'the checker', (string) $call->get_error_message());
+		} else {
+			$out['status'] = (int) wp_remote_retrieve_response_code($call);
+			if ($out['status'] !== 200) {
+				$class = 'http';
+				$out['error'] = 'HTTP ' . $out['status'];
+			} else {
+				$decoded = json_decode((string) wp_remote_retrieve_body($call));
+				if (is_object($decoded)) {
+					$out['ok'] = true;
+					$out['body'] = $decoded;
+				} else {
+					$class = 'unreadable';
+					$out['error'] = 'unreadable answer';
+				}
+			}
+		}
+		if (!$out['ok'] && function_exists('wpc_belt_receipt')) {
+			wpc_belt_receipt('cname-dns-check', ['via' => (string) $via, 'status' => $out['status'], 'error' => $class], false, '');
+		}
+		return $out;
+	}
+
+	private static function dns_check_reason($check)
+	{
+		$error = (string) $check['error'];
+		return esc_html(function_exists('mb_substr') ? mb_substr($error, 0, 160) : substr($error, 0, 160));
 	}
 
 

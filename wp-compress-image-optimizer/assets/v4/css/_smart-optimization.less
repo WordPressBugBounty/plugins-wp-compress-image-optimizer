@@ -948,9 +948,11 @@
 }
 
 // Table inner padding + item cards
+// No overflow clip on the card: .wpc-perf-section keeps it visible so the per-row icon menus and
+// the Filter by Type list can open past the card's bottom edge; a clip here cut off the last
+// row's Force On / Force Off / Global menu (ticket 23573). The rows sit inset from the card edge,
+// so the rounded corners need no clip.
 #smart-opt-table {
-  overflow: hidden !important; // FORCED: clip rows to card border-radius (overrides .wpc-perf-section)
-
   .wpc-items-list-row {
     border: none;
     border-radius: 0;

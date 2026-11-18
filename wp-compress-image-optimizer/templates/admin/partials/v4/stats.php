@@ -82,7 +82,7 @@ if (!empty($wps_ic::$settings['optimization'])) {
                                   <?php
                                 } ?>
                                   <div class="image-credits-remaining">
-                                        <a href="https://wpcompress.com/pricing" target="_blank"
+                                        <a href="<?php echo esc_url(wpc_upgrade_url('https://wpcompress.com/pricing', 'stats_box')); ?>" target="_blank"
                                            class="button button-primary requests-left">
                                             <h5><?php
                                               echo self::$accountQuota['live']; ?></h5>

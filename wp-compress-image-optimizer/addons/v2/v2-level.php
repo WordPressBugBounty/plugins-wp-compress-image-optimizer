@@ -45,6 +45,35 @@ if (!function_exists('wpc_v2_normalize_quality')) {
     }
 }
 
+if (!function_exists('wpc_v2_local_quality')) {
+    /** The level the /v2/config sync sends as `local_quality`: the site's `optimization` setting normalised, `intelligent` when none is set. Read by the direct report entry too, where the plugin's constants are not loaded. */
+    function wpc_v2_local_quality()
+    {
+        $settings = get_option(defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings');
+        if (!is_array($settings)) {
+            $settings = [];
+        }
+        $raw = $settings['optimization'] ?? 'intelligent';
+        return wpc_v2_normalize_quality(is_scalar($raw) ? $raw : 'intelligent');
+    }
+}
+
+if (!function_exists('wpc_v2_service_quality')) {
+    /** The level the service last acknowledged through the /v2/config sync: the first field of the stored synced-config signature, the site's own level (wpc_v2_local_quality) when none is stored or the field names no level. The level its encodes ran at, which can lag the live setting. Read by the direct report entry too. */
+    function wpc_v2_service_quality()
+    {
+        $signature = get_option('wpc_v2_synced_image_config', '');
+        if (is_string($signature) && $signature !== '') {
+            $head = explode('|', $signature, 2)[0];
+            $level = wpc_v2_level_for_setting($head);
+            if ($level !== null) {
+                return $level;
+            }
+        }
+        return wpc_v2_local_quality();
+    }
+}
+
 if (!function_exists('wpc_cdn_quality_letter')) {
     /** The quality letter a CDN image URL carries: `l`, `i` or `u`, and `i` for a value that names no level. */
     function wpc_cdn_quality_letter($raw)

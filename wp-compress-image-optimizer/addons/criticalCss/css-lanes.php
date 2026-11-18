@@ -1,26 +1,103 @@
 <?php
 
+const WPC_CSS_TAG_ATTRIBUTES = '(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+';
+
+function wpc_css_tag_attributes($tag)
+{
+    if (!preg_match('~^<(?:link|style)(?=[\s/>])(' . WPC_CSS_TAG_ATTRIBUTES . ')>~i', $tag, $open)) {
+        return [];
+    }
+    preg_match_all('~\s+([^\s"\'<>/=\x60]+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+)))?~',
+        $open[1], $pairs, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+    $attrs = [];
+    foreach ($pairs as $pair) {
+        $name = strtolower($pair[1]);
+        if (!isset($attrs[$name])) {
+            $attrs[$name] = html_entity_decode($pair[2] ?? $pair[3] ?? $pair[4] ?? '', ENT_QUOTES, 'UTF-8');
+        }
+    }
+    return $attrs;
+}
+
+function wpc_css_opt_out($tag, array $parents = [])
+{
+    $isStyle = strncasecmp($tag, '<style', 6) === 0;
+    if (stripos($tag, 'data-no-optimize') === false && stripos($tag, 'data-noptimize') === false && (!$isStyle || !$parents)) {
+        return false;
+    }
+    $attrs = wpc_css_tag_attributes($tag);
+    if (isset($attrs['data-noptimize']) || (isset($attrs['data-no-optimize'])
+        && !in_array(strtolower(trim($attrs['data-no-optimize'])), ['0', 'false'], true))) {
+        return true;
+    }
+    return $isStyle && $parents && preg_match('/^(.+)-inline-css(?:-(?:after|before))?$/D', $attrs['id'] ?? '', $handle)
+        && isset($parents[$handle[1] . '-css']);
+}
+
+function wpc_css_link_is_stylesheet(array $attrs)
+{
+    $rel = trim($attrs['rel'] ?? '');
+    return preg_match('/(?:^|\s)(?:wpc-(?:mobile-|late-)?stylesheet|stylesheet)(?:\s|$)/i', $rel)
+        || preg_match('/^wpc-(?:mobile-|late-)?stylesheet$/i', trim($attrs['type'] ?? ''))
+        || (strcasecmp($rel, 'preload') === 0 && strcasecmp($attrs['as'] ?? '', 'style') === 0
+            && stripos($attrs['onload'] ?? '', 'stylesheet') !== false);
+}
+
+function wpc_css_opt_out_parents($html)
+{
+    if (stripos($html, '-inline-css') === false
+        || (stripos($html, 'data-no-optimize') === false && stripos($html, 'data-noptimize') === false)) {
+        return [];
+    }
+    preg_match_all('~<!--.*?-->(*SKIP)(*F)|<(script|style|noscript|template|textarea|title|svg)\b'
+        . WPC_CSS_TAG_ATTRIBUTES . '>.*?</\1\s*>(*SKIP)(*F)|<link(?=[\s/>])' . WPC_CSS_TAG_ATTRIBUTES . '>~is', $html, $matches);
+    $parents = [];
+    $aliases = [];
+    foreach ($matches[0] as $tag) {
+        $attrs = wpc_css_tag_attributes($tag);
+        $id = $attrs['id'] ?? '';
+        if (substr($id, -4) !== '-css' || !wpc_css_link_is_stylesheet($attrs)) {
+            continue;
+        }
+        $parents[$id] = wpc_css_opt_out($tag);
+        if ($parents[$id] && ($attrs['data-faz-banner-css'] ?? '') === '1') {
+            $aliases[substr($id, 0, -4) . '-page-css'] = true;
+        }
+    }
+    return array_filter($parents + $aliases);
+}
+
+function wpc_css_contains_opt_out($html, array $parents)
+{
+    if (!$parents && stripos($html, 'data-no-optimize') === false && stripos($html, 'data-noptimize') === false) {
+        return false;
+    }
+    preg_match_all('~<!--.*?-->(*SKIP)(*F)|<(script|noscript|template|textarea|title)\b'
+        . WPC_CSS_TAG_ATTRIBUTES . '>.*?</\1\s*>(*SKIP)(*F)|(?:<style\b' . WPC_CSS_TAG_ATTRIBUTES
+        . '>.*?</style\s*>|<link\b' . WPC_CSS_TAG_ATTRIBUTES . '>)~is', $html, $matches);
+    foreach ($matches[0] as $tag) {
+        if (wpc_css_opt_out($tag, $parents)
+            && (strncasecmp($tag, '<style', 6) === 0 || wpc_css_link_is_stylesheet(wpc_css_tag_attributes($tag)))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function wpc_css_lanes_tags($html, $includeOwn = false)
 {
     $tags = [];
     $corpus = null;
-    preg_match_all('~<!--[\s\S]*?-->|<(script|noscript|template|svg)\b[^>]*>[\s\S]*?</\1\s*>|(<style\b[^>]*>[\s\S]*?</style\s*>|<link\b[^>]*>)~i', (string) $html, $matches, PREG_SET_ORDER);
+    preg_match_all('~<!--.*?-->|<(script|noscript|template|svg)\b' . WPC_CSS_TAG_ATTRIBUTES
+        . '>.*?</\1\s*>|((<style\b' . WPC_CSS_TAG_ATTRIBUTES . '>).*?</style\s*>|<link\b' . WPC_CSS_TAG_ATTRIBUTES . '>)~is',
+        (string) $html, $matches, PREG_SET_ORDER);
     foreach ($matches as $match) {
         if (empty($match[2])) { continue; }
         $tag = $match[2];
-        $open = substr($tag, 0, strpos($tag, '>') + 1);
-        preg_match_all('/\s([a-z][a-z0-9:_-]*)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+)))?/i', $open, $pairs, PREG_SET_ORDER);
-        $attrs = [];
-        foreach ($pairs as $pair) {
-            $name = strtolower($pair[1]);
-            if (!array_key_exists($name, $attrs)) {
-                $attrs[$name] = html_entity_decode(isset($pair[4]) && $pair[4] !== '' ? $pair[4] : (isset($pair[3]) && $pair[3] !== '' ? $pair[3] : (isset($pair[2]) ? $pair[2] : '')), ENT_QUOTES, 'UTF-8');
-            }
-        }
-        $inline = stripos($tag, '<style') === 0;
-        $sheet = preg_match('/(?:^|\s)(?:wpc-(?:mobile-|late-)?stylesheet|stylesheet)(?:\s|$)/i', isset($attrs['rel']) ? $attrs['rel'] : '')
-            || (isset($attrs['rel'], $attrs['as'], $attrs['onload']) && strtolower($attrs['rel']) === 'preload' && strtolower($attrs['as']) === 'style' && stripos($attrs['onload'], 'stylesheet') !== false);
-        if (!$inline && (empty($attrs['href']) || !$sheet)) { continue; }
+        $inline = isset($match[3]);
+        $open = $inline ? $match[3] : $tag;
+        $attrs = wpc_css_tag_attributes($open);
+        if (!$inline && (empty($attrs['href']) || !wpc_css_link_is_stylesheet($attrs))) { continue; }
         $id = isset($attrs['id']) ? $attrs['id'] : '';
         if (!$includeOwn && preg_match('/^(?:wpc-|critical-css)/i', $id)) { continue; }
         $identity = $id;
