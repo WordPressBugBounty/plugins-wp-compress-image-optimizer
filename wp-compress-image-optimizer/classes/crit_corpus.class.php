@@ -619,8 +619,7 @@ class wps_ic_crit_corpus
 
             $this->asset_url = $src;
 
-            $bare = ($_GET['dbgCombine'] ?? '') === 'oldrewrite' ? '[^()]+' : '[^)\s]+';
-            $re = '~(@font-face\s*\{[^{}]*\})|url\(\s*(?:"([^"]*)"|\'([^\']*)\'|(' . $bare . '))\s*\)~i';
+            $re = '~(@font-face\s*\{[^{}]*\})|url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)\s]+))\s*\)~i';
             $content = preg_replace_callback($re, function ($m) use ($src) {
                 if (!empty($m[1])) {
                     $this->fontDelivery = $this->fontDelivery ?? wps_cdn_rewrite::font_delivery_policy(true);
@@ -978,8 +977,9 @@ class wps_ic_crit_corpus
         if ($is_img) {
 
             $serve = false;
+            $zoneOff = class_exists('WPC_Delivery_Resolver') && !WPC_Delivery_Resolver::zone_ready();
             foreach (['jpg', 'jpeg', 'png', 'gif', 'svg'] as $imageExt) {
-                if (strpos($lower, '.' . $imageExt) !== false && class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::cdn_format_enabled($imageExt, $this->settings)) $serve = true;
+                if (!$zoneOff && strpos($lower, '.' . $imageExt) !== false && class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::cdn_format_enabled($imageExt, $this->settings)) $serve = true;
             }
 
             if ($serve) {
@@ -1021,11 +1021,6 @@ class wps_ic_crit_corpus
         }
 
         return ($is_abs ? '/' : '') . implode('/', $out);
-    }
-
-    public function changeFontToCDN($html)
-    {
-        return 'src:url("' . $this->rewrite_relative_url($html[1]) . '");';
     }
 
     public function combine($html, ?array $optOutParents = null, $documentBase = null)

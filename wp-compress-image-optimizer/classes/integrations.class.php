@@ -58,7 +58,7 @@ class wps_ic_integrations extends wps_ic
         return false;
     }
 
-    public function init()
+    public function init($confirmed = false)
     {
         $list = [];
 
@@ -154,13 +154,21 @@ class wps_ic_integrations extends wps_ic
         // possible purgeAll — ran on EVERY request. Once per 12h, stamped before the work.
         $checked_at = (int) get_option('wpc_conflicts_checked_at');
         if (time() - $checked_at < 43200) {
+            return true;
+        }
+        if (wpc_settings_save_request()) {
+            wpc_settings_save_queue('integration-checks');
             return;
         }
-        update_option('wpc_conflicts_checked_at', time(), false);
+        if (!$confirmed) {
+            update_option('wpc_conflicts_checked_at', time(), false);
+        }
 
         foreach ($this->plugin_checks as $plugin_check) {
             if ($plugin_check->is_active()) {
-                $plugin_check->do_checks();
+                if (!wpc_settings_save_operation_ok($plugin_check->do_checks()) && $confirmed) {
+                    return false;
+                }
             }
         }
 
@@ -170,11 +178,16 @@ class wps_ic_integrations extends wps_ic
             require_once WPS_IC_DIR.'/addons/cf-sdk/cf-sdk.php';
             $cfsdk = new WPC_CloudflareAPI($cf['token']);
             $rocketSettings = $cfsdk->checkRocketLoader($cf['zone']);
-            if (isset($rocketSettings) && $rocketSettings === 'failed to fetch rocket loader') {
+            if (!$rocketSettings || $rocketSettings === 'failed to fetch rocket loader' || is_wp_error($rocketSettings)) {
+                if ($confirmed) {
+                    return false;
+                }
               // Do nothing!
             } else {
                 if (isset($rocketSettings[$cf['zone']]['value']) && $rocketSettings[$cf['zone']]['value'] == 'on') {
-                    $cfsdk->setRocketLoader($cf['zone'], 'off');
+                    if (!wpc_settings_save_operation_ok($cfsdk->setRocketLoader($cf['zone'], 'off')) && $confirmed) {
+                        return false;
+                    }
                     $cache = new wps_ic_cache_integrations();
                     $cache->purgeAll();
                 }
@@ -182,6 +195,10 @@ class wps_ic_integrations extends wps_ic
         }
 
         set_transient('wps_ic_conflicts_check', true, 6 * HOUR_IN_SECONDS);
+        if ($confirmed) {
+            update_option('wpc_conflicts_checked_at', time(), false);
+        }
+        return true;
     }
 
     public function add_admin_hooks()
@@ -201,7 +218,16 @@ class wps_ic_integrations extends wps_ic
                         if (isset($owned[$hook])) {
                             continue;
                         }
-                        add_action($hook, [$plugin_instance, $data['callback']], $data['priority'], $data['args']);
+                        $callback = [$plugin_instance, $data['callback']];
+                        if ($hook === 'wps_ic_purge_all_cache') {
+                            $callback = function (...$args) use ($callback) {
+                                $result = $callback(...$args);
+                                if (!empty($GLOBALS['wpc_settings_save_foreign_purge']) && !wpc_settings_save_operation_ok($result)) {
+                                    $GLOBALS['wpc_settings_save_failed'] = true;
+                                }
+                            };
+                        }
+                        add_action($hook, $callback, $data['priority'], $data['args']);
                     }
                 }
             }

@@ -100,24 +100,36 @@ jQuery(document).ready(function ($) {
         var save = $('.cdn-popup-save-btn', modes_popup);
         var loading = $('.cdn-popup-loading', modes_popup);
         var content = $('.cdn-popup-content', modes_popup);
+        var error = $('.wpc-mode-save-error', modes_popup);
+        var label = save.find('.wpc-mode-save-label');
         var nonce = $('input[name="wpc_save_mode_nonce"]').val() || (typeof wpc_ajaxVar !== 'undefined' ? wpc_ajaxVar.mode_nonce : '');
+        var saving = false;
 
         $(save).on('click', function (e) {
             e.preventDefault();
-            $(content).hide();
-            $(loading).show();
+            if (saving) return false;
+            saving = true;
+            error.hide();
+            content.hide();
+            loading.show();
 
             var selected_mode = $('div.wpc-active', modes_popup).data('mode');
             var cdn = $('.form-check-input', modes_popup).prop('checked');
 
-            $.post(wpc_ajaxVar.ajaxurl, {
-                action: 'wps_ic_save_mode', mode: selected_mode, cdn: cdn, nonce: nonce, apikey: wpc_ajaxVar.apikey || ''}, function (response) {
-                if (response.success){
-                    location.reload();
-                } else {
-                    //error?
-                }
-            });
+            function restoreForm() {
+                saving = false;
+                loading.hide();
+                content.show();
+                error.show();
+                label.text(label.data('retry'));
+                save.trigger('focus');
+            }
+
+            window.wpcSubmitSettingsSave(wpc_ajaxVar.ajaxurl, {
+                action: 'wps_ic_save_mode', mode: selected_mode, cdn: cdn, nonce: nonce, apikey: wpc_ajaxVar.apikey || ''
+            }, function () {
+                location.reload();
+            }, restoreForm);
 
             return false;
         });

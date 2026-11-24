@@ -288,6 +288,13 @@ class wps_ic_image_optimize
         return $gate;
     }
 
+    public static function compress_pending($id)
+    {
+        $id = (int) $id;
+        return self::gate_refuses($id, 'in-flight') || self::gate_refuses($id, 'job-pending')
+            || (string) get_post_meta($id, 'ic_status', true) === 'in_queue';
+    }
+
     /** The attempt admission's own verdict ('backoff_wait', 'parked_attempt_cap'), kept for the receipt. */
     private static $attempt_verdict = 'attempts';
 

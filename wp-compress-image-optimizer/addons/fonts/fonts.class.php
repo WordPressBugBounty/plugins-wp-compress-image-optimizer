@@ -1262,7 +1262,7 @@ class wps_ic_fonts
      * read: a page that cannot be read leaves the stored fonts as they are. Answers
      * ['found' => bool, 'failed' => localScan's reason or ''].
      */
-    public function scanAndLocalize($url, $purgeFirst = false)
+    public function scanAndLocalize($url, $purgeFirst = false, $verify = false)
     {
         $found = $this->localScan($url);
         $result = ['found' => false, 'failed' => (string) $found['failed']];
@@ -1274,8 +1274,34 @@ class wps_ic_fonts
             $this->stylesheetMap = get_option(WPS_IC_FONTS_MAP);
         }
         $result['found'] = !empty($found['googleFontsStylesheets']) || !empty($found['gstaticUrls']);
+        $admitted = $found['googleFontsStylesheets'];
+        if ($verify) {
+            $map = (array) get_option(WPS_IC_FONTS_MAP, []);
+            $remaining = max(0, self::MAP_MAX - count($map));
+            $admitted = [];
+            foreach ($found['googleFontsStylesheets'] as $sheet) {
+                if (isset($map[$sheet]) || $remaining > 0) {
+                    $admitted[] = $sheet;
+                    if (!isset($map[$sheet])) {
+                        $remaining--;
+                    }
+                }
+            }
+            $found['googleFontsStylesheets'] = array_filter($admitted, function ($sheet) use ($map) {
+                return !isset($map[$sheet]) || !wpc_is_font_sheet_localized($sheet);
+            });
+        }
         if ($result['found']) {
             $this->readGoogleStylesheet($found);
+        }
+        if ($verify) {
+            $map = (array) get_option(WPS_IC_FONTS_MAP, []);
+            foreach ($admitted as $sheet) {
+                if (!isset($map[$sheet]) || !wpc_is_font_sheet_localized($sheet)) {
+                    $result['failed'] = 'sheet-not-localized';
+                    break;
+                }
+            }
         }
         return $result;
     }
@@ -1540,7 +1566,9 @@ class wps_ic_fonts
         }
 
         // Write CSS content to File
-        wpc_fs_put($stylesheetPath . $stylesheetFilename, $stylesheetCSS, LOCK_EX);
+        if (wpc_fs_put($stylesheetPath . $stylesheetFilename, $stylesheetCSS, LOCK_EX) === false) {
+            return false;
+        }
 
 
         if (defined('WPS_IC_FONTS_DIR') && function_exists('wpc_fonts_htaccess_ensure')) {
@@ -1551,9 +1579,10 @@ class wps_ic_fonts
     }
 
 
-    public function rebakeFontDisplay()
+    public function rebakeFontDisplay($confirmed = false)
     {
         $rebakedCount = 0;
+        $ok = true;
         $fdOpts = function_exists('get_option') ? get_option(WPS_IC_SETTINGS) : [];
         $fd = (is_array($fdOpts) && !empty($fdOpts['font-display'])) ? strtolower((string) $fdOpts['font-display']) : 'swap';
         if ($fd !== 'off' && function_exists('wpc_font_display_effective')) { $fd = wpc_font_display_effective($fd); }
@@ -1578,10 +1607,12 @@ class wps_ic_fonts
             }
             $path = WPS_IC_FONTS_DIR . $rd['dir'] . '/' . $rd['filename'];
             if (!file_exists($path) || !is_writable($path)) {
+                $ok = false;
                 continue;
             }
             $css = @file_get_contents($path);
             if (!is_string($css) || $css === '') {
+                $ok = false;
                 continue;
             }
             if ($fdKept) {
@@ -1593,8 +1624,10 @@ class wps_ic_fonts
                     $face = (string) preg_replace('/font-display\s*:\s*[^;}]+;?/i', '', $m[0]);
                     return $declared === '' ? $face : (string) preg_replace('/@font-face\s*\{/i', '@font-face{font-display:' . $declared . ';', $face, 1);
                 }, $css);
-                if (is_string($declaredBaked) && $declaredBaked !== $css && wpc_fs_put($path, $declaredBaked) !== false) {
-                    $rebakedCount++;
+                if ($declaredBaked !== $css) {
+                    $written = is_string($declaredBaked) && wpc_fs_put($path, $declaredBaked) !== false;
+                    $ok = $written && $ok;
+                    $rebakedCount += (int) $written;
                 }
                 continue;
             }
@@ -1611,18 +1644,21 @@ class wps_ic_fonts
                 }
                 return preg_replace('/@font-face\s*\{/i', '@font-face{font-display:' . $faceDisplay . ';', $m[0], 1);
             }, $css);
-            if (is_string($baked) && $baked !== $css) {
-                if (wpc_fs_put($path, $baked) !== false) { $rebakedCount++; }
+            if ($baked !== $css) {
+                $written = is_string($baked) && wpc_fs_put($path, $baked) !== false;
+                $ok = $written && $ok;
+                $rebakedCount += (int) $written;
             }
         }
 
 
         if ($fdKept) {
-            return $rebakedCount;
+            return $confirmed && !$ok ? false : $rebakedCount;
         }
 
         foreach ((array) @glob(rtrim(WPS_IC_FONTS_DIR, '/') . '/*/*.css') as $familySheetPath) {
             if (!@is_writable($familySheetPath)) {
+                $ok = false;
                 continue;
             }
             $sheetCss = @file_get_contents($familySheetPath);
@@ -1642,11 +1678,13 @@ class wps_ic_fonts
                 }
                 return preg_replace('/@font-face\s*\{/i', '@font-face{font-display:' . $faceDisplay . ';', $m[0], 1);
             }, $sheetCss);
-            if (is_string($bakedSheetCss) && $bakedSheetCss !== $sheetCss) {
-                if (wpc_fs_put($familySheetPath, $bakedSheetCss) !== false) { $rebakedCount++; }
+            if ($bakedSheetCss !== $sheetCss) {
+                $written = is_string($bakedSheetCss) && wpc_fs_put($familySheetPath, $bakedSheetCss) !== false;
+                $ok = $written && $ok;
+                $rebakedCount += (int) $written;
             }
         }
-        return $rebakedCount;
+        return $confirmed && !$ok ? false : $rebakedCount;
     }
 
     /** The font-display a provider stylesheet's address asks for (its display= parameter), '' when it asks for none, null when the address is not a Google Fonts or Bunny Fonts one. */

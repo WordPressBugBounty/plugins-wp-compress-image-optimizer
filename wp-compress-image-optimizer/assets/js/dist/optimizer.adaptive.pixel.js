@@ -19,59 +19,6 @@ function checkMobile() {
 
 checkMobile();
 
-function wpcSrcsetOffersOtherPicture(img) {
-    try {
-        var s = String(img.srcset), n = s.length, i = 0, ratios = [], u, d, ch, st, m, w, h;
-        while (i < n) {
-            while (i < n && /[\s,]/.test(s.charAt(i))) i++;
-            if (i >= n) break;
-            st = i;
-            while (i < n && !/\s/.test(s.charAt(i))) i++;
-            u = s.slice(st, i);
-            if (/,$/.test(u)) {
-                u = u.replace(/,+$/, "");
-            } else {
-                d = 0;
-                while (i < n) {
-                    ch = s.charAt(i);
-                    if (ch === "(") d++; else if (ch === ")") d = d > 0 ? d - 1 : 0; else if (ch === "," && !d) break;
-                    i++;
-                }
-            }
-            m = /-(\d+)x(\d+)(?:\.[a-z0-9]+){1,2}$/i.exec(u.replace(/[?#].*$/, ""));
-            if (m && (w = +m[1]) > 0 && (h = +m[2]) > 0) ratios.push(w / h);
-        }
-        var aw = +img.getAttribute("width"), ah = +img.getAttribute("height");
-        var base = aw > 0 && ah > 0 ? aw / ah : ratios[0];
-        for (i = 0; i < ratios.length; i++) {
-            if (!(Math.abs(ratios[i] / base - 1) <= 0.02)) return true;
-        }
-        return false;
-    } catch (e) {
-        return true;
-    }
-}
-
-/**
- * v7.21.197 — RE-ARM FOR DOM-INJECTED MARKUP.
- * Every lane in these bundles snapshots its images at DOMContentLoaded (and at best once
- * more on the first scroll — onScroll removes itself). Markup injected LATER by a "Load
- * More", an infinite scroll, an AJAX filter or any partial re-render was therefore never
- * processed, and its images sat on the rewriter's placeholder forever. Field receipt:
- * harmonytree.net/our-work, where Responsive Lightbox's Load More injects a fully rendered
- * page of parked <img>. Sibling of the quiet-wire re-arm in cdn-rewrite.php (wpc-qw-restore).
- * Each bundle calls this once with its own rescan entry point; that entry point must be safe
- * to re-run, since it is called again for every injected batch.
- * childList only + the match test means a lane's own src writes cannot re-enter the callback.
- *
- * Armed only once the document has finished parsing: the initial markup is scanned by each
- * bundle's own DOMContentLoaded pass, so the observer exists only for markup injected after
- * that. These bundles run as a synchronous <script> in <head>; armed at execution, the
- * observer saw every parser chunk that added a parked <img> as "injected", re-ran the scan,
- * and each scan's getBoundingClientRect() reads forced a full layout of the half-parsed page
- * (mvcustom.be, ticket 12247: 3-4 forced layouts of ~200 ms each before DOMContentLoaded at
- * 4x CPU).
- */
 var wpcInjectedObserver = null;
 
 function wpcWatchInjected(rescan, sel) {
@@ -80,12 +27,14 @@ function wpcWatchInjected(rescan, sel) {
             return;
         }
         if (document.readyState === "loading") {
-            document.addEventListener("DOMContentLoaded", function () {
+            document.addEventListener("DOMContentLoaded", function() {
                 wpcWatchInjected(rescan, sel);
-            }, {once: true});
+            }, {
+                once: true
+            });
             return;
         }
-        wpcInjectedObserver = new MutationObserver(function (mutations) {
+        wpcInjectedObserver = new MutationObserver(function(mutations) {
             var found = false, m, n, node, added;
             for (m = 0; m < mutations.length && !found; m++) {
                 added = mutations[m].addedNodes;
@@ -112,14 +61,26 @@ function wpcWatchInjected(rescan, sel) {
                 rescan();
             }
         });
-        wpcInjectedObserver.observe(document.documentElement, {childList: true, subtree: true});
-    } catch (e) {
-    }
+        wpcInjectedObserver.observe(document.documentElement, {
+            childList: true,
+            subtree: true
+        });
+    } catch (e) {}
 }
 
-
-
-
+function wpcSetImageUrl(target, field, url, image) {
+    var previous = target[field];
+    target[field] = url;
+    if (target[field] === previous) return;
+    try {
+        image = image || target;
+        if (image.__wpcRtSwapped) return;
+        var rt = window.__wpcRt || (window.__wpcRt = {});
+        var how = window.wpcHeroPaintedHow;
+        rt.swaps = (rt.swaps || 0) + (how === "entry" || how === "swap" ? 0 : 1);
+        image.__wpcRtSwapped = 1;
+    } catch (e) {}
+}
 
 function SetupNewApiURL(newApiURL, imgWidth, imageElement) {
     if (imgWidth > 0 && !imageElement.classList.contains("wpc-excluded-adaptive")) {
@@ -197,14 +158,14 @@ function srcSetUpdateWidth(srcSetUrl, imageWidth, imageElement) {
 
 function getSrcset(sourceArray, imageWidth, imageElement) {
     var changedSrcset = "";
-    sourceArray.forEach((function(imageSource) {
+    sourceArray.forEach(function(imageSource) {
         if (jsDebug) {
             console.log("Image src part from array");
             console.log(imageSource);
         }
         newApiURL = srcSetUpdateWidth(imageSource.trimStart(), imageWidth, imageElement);
         changedSrcset += newApiURL + ",";
-    }));
+    });
     return changedSrcset.slice(0, -1);
 }
 
@@ -223,6 +184,39 @@ function listHas(list, keyword) {
     }
 }
 
+function wpcSrcsetOffersOtherPicture(img) {
+    try {
+        var s = String(img.srcset), n = s.length, i = 0, ratios = [], u, d, ch, st, m, w, h;
+        while (i < n) {
+            while (i < n && /[\s,]/.test(s.charAt(i))) i++;
+            if (i >= n) break;
+            st = i;
+            while (i < n && !/\s/.test(s.charAt(i))) i++;
+            u = s.slice(st, i);
+            if (/,$/.test(u)) {
+                u = u.replace(/,+$/, "");
+            } else {
+                d = 0;
+                while (i < n) {
+                    ch = s.charAt(i);
+                    if (ch === "(") d++; else if (ch === ")") d = d > 0 ? d - 1 : 0; else if (ch === "," && !d) break;
+                    i++;
+                }
+            }
+            m = /-(\d+)x(\d+)(?:\.[a-z0-9]+){1,2}$/i.exec(u.replace(/[?#].*$/, ""));
+            if (m && (w = +m[1]) > 0 && (h = +m[2]) > 0) ratios.push(w / h);
+        }
+        var aw = +img.getAttribute("width"), ah = +img.getAttribute("height");
+        var base = aw > 0 && ah > 0 ? aw / ah : ratios[0];
+        for (i = 0; i < ratios.length; i++) {
+            if (!(Math.abs(ratios[i] / base - 1) <= .02)) return true;
+        }
+        return false;
+    } catch (e) {
+        return true;
+    }
+}
+
 function wpcLateCssPending() {
     return !!document.querySelector("link[rel='wpc-late-stylesheet'],[type='wpc-late-stylesheet']");
 }
@@ -234,15 +228,11 @@ function runAdaptiveWhenStyled() {
         runAdaptive();
         return;
     }
-    if (wpcAdaptiveDeferred) {
-        return;
-    }
+    if (wpcAdaptiveDeferred) return;
     wpcAdaptiveDeferred = true;
     var fired = false;
     var fire = function() {
-        if (fired) {
-            return;
-        }
+        if (fired) return;
         fired = true;
         wpcAdaptiveDeferred = false;
         runAdaptive();
@@ -250,12 +240,10 @@ function runAdaptiveWhenStyled() {
     window.addEventListener("wpc-latecss-applied", fire, {
         once: true
     });
-    var wpcT0 = (new Date).getTime();
+    var wpcT0 = new Date().getTime();
     (function wpcPoll() {
-        if (fired) {
-            return;
-        }
-        if (!wpcLateCssPending() || (new Date).getTime() - wpcT0 > 12e3) {
+        if (fired) return;
+        if (!wpcLateCssPending() || new Date().getTime() - wpcT0 > 12e3) {
             fire();
             return;
         }
@@ -265,18 +253,16 @@ function runAdaptiveWhenStyled() {
 
 function runAdaptive() {
     var adaptiveImages = [].slice.call(document.querySelectorAll("img[data-wpc-loaded='true']"));
-    if (adaptiveImages.length === 0) {
-        return;
-    }
+    if (adaptiveImages.length === 0) return;
     var viewportWidth = window.innerWidth || 1;
-    var measuredWidths = adaptiveImages.map((function(img) {
+    var measuredWidths = adaptiveImages.map(function(img) {
         try {
             return Math.round(parseInt(window.getComputedStyle(img).width)) || 0;
         } catch (e) {
             return 0;
         }
-    }));
-    adaptiveImages.forEach((function(entry, imageIndex) {
+    });
+    adaptiveImages.forEach(function(entry, imageIndex) {
         var adaptiveImage = entry;
         if (adaptiveImage.hasAttribute("data-excluded-adaptive")) {
             return;
@@ -304,11 +290,10 @@ function runAdaptive() {
                 newApiURL = adaptiveImage.src;
             }
             if (typeof adaptiveImage.dataset.srcset !== "undefined" && adaptiveImage.dataset.srcset != "") {
-                newApiURLSrcset = adaptiveImage.dataset.srcset;
-                adaptiveImage.srcset = newApiURLSrcset;
+                wpcSetImageUrl(adaptiveImage, "srcset", adaptiveImage.dataset.srcset);
             }
             newApiURL = newApiURL.replace(/w:(\d{1,5})/g, "w:1");
-            adaptiveImage.src = newApiURL;
+            wpcSetImageUrl(adaptiveImage, "src", newApiURL);
             adaptiveImage.classList.add("ic-fade-in");
             adaptiveImage.classList.add("wpc-remove-lazy");
             adaptiveImage.classList.remove("wps-ic-lazy-image");
@@ -342,33 +327,32 @@ function runAdaptive() {
         if (typeof adaptiveImage.dataset.src !== "undefined" && adaptiveImage.dataset.src != "") {
             newApiURL = adaptiveImage.dataset.src;
             newApiURL = SetupNewApiURL(newApiURL, imgWidth, adaptiveImage);
-            adaptiveImage.src = newApiURL;
+            wpcSetImageUrl(adaptiveImage, "src", newApiURL);
             if (typeof adaptiveImage.dataset.srcset !== "undefined" && adaptiveImage.dataset.src != "") {
-                adaptiveImage.srcset = adaptiveImage.dataset.srcset;
+                wpcSetImageUrl(adaptiveImage, "srcset", adaptiveImage.dataset.srcset);
             }
             var parentPicture = adaptiveImage.closest("picture");
             if (parentPicture) {
-                parentPicture.querySelectorAll("source[data-srcset]").forEach((function(s) {
-                    s.srcset = s.dataset.srcset;
+                parentPicture.querySelectorAll("source[data-srcset]").forEach(function(s) {
+                    wpcSetImageUrl(s, "srcset", s.dataset.srcset, adaptiveImage);
                     s.removeAttribute("data-srcset");
-                }));
+                });
             }
         } else if (typeof adaptiveImage.src !== "undefined" && adaptiveImage.src != "") {
             newApiURL = adaptiveImage.src;
             newApiURL = SetupNewApiURL(newApiURL, imgWidth, adaptiveImage);
-            adaptiveImage.src = newApiURL;
+            wpcSetImageUrl(adaptiveImage, "src", newApiURL);
             if (typeof adaptiveImage.dataset.srcset !== "undefined" && adaptiveImage.dataset.src != "") {
-                adaptiveImage.srcset = adaptiveImage.dataset.srcset;
+                wpcSetImageUrl(adaptiveImage, "srcset", adaptiveImage.dataset.srcset);
             }
         }
         var wpcBoxW = measuredWidths[imageIndex];
         if (wpcBoxW > 1 && !adaptiveImage.classList.contains("wpc-excluded-adaptive") && typeof adaptiveImage.srcset === "string" && /\d+w(\s|,|$)/.test(adaptiveImage.srcset) && !wpcSrcsetOffersOtherPicture(adaptiveImage)) {
-            adaptiveImage.sizes = wpcBoxW + "px";
+            wpcSetImageUrl(adaptiveImage, "sizes", wpcBoxW + "px");
         }
         adaptiveImage.classList.add("ic-fade-in");
         adaptiveImage.classList.remove("wps-ic-lazy-image");
         adaptiveImage.removeAttribute("data-wpc-loaded");
-        adaptiveImage.removeAttribute("data-srcset");
         srcSetAPI = "";
         if (typeof adaptiveImage.srcset !== "undefined" && adaptiveImage.srcset != "") {
             srcSetAPI = newApiURL = adaptiveImage.srcset;
@@ -378,7 +362,7 @@ function runAdaptive() {
                 console.log(newApiURL);
             }
             newApiURL = SetupNewApiURL(newApiURL, 0, adaptiveImage);
-            adaptiveImage.srcset = newApiURL;
+            wpcSetImageUrl(adaptiveImage, "srcset", newApiURL);
         } else if (typeof adaptiveImage.dataset.srcset !== "undefined" && adaptiveImage.dataset.srcset != "") {
             srcSetAPI = newApiURL = adaptiveImage.dataset.srcset;
             if (jsDebug) {
@@ -386,28 +370,27 @@ function runAdaptive() {
                 console.log(newApiURL);
             }
             newApiURL = SetupNewApiURL(newApiURL, 0, adaptiveImage);
-            adaptiveImage.srcset = newApiURL;
+            wpcSetImageUrl(adaptiveImage, "srcset", newApiURL);
         }
-    }));
+        adaptiveImage.removeAttribute("data-srcset");
+    });
 }
 
-document.addEventListener("WPCContentLoaded", (function() {
+document.addEventListener("WPCContentLoaded", function() {
     runAdaptiveWhenStyled();
-}));
+});
 
 wpcWatchInjected(runAdaptiveWhenStyled, "img[data-wpc-loaded='true']");
 
 var wpcAdaptiveScrollQueued = false;
 
 function onScroll() {
-    if (wpcAdaptiveScrollQueued) {
-        return;
-    }
+    if (wpcAdaptiveScrollQueued) return;
     wpcAdaptiveScrollQueued = true;
-    requestAnimationFrame((function() {
+    requestAnimationFrame(function() {
         wpcAdaptiveScrollQueued = false;
         runAdaptiveWhenStyled();
-    }));
+    });
 }
 
 window.addEventListener("scroll", onScroll);

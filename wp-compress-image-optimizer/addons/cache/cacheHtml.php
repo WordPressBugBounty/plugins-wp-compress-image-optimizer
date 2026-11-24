@@ -1,19 +1,21 @@
 <?php
 
 if (!function_exists('wpc_copy_render_inputs')) {
-    function wpc_copy_render_inputs()
+    function wpc_copy_render_inputs($withoutMeasuredPreload = false)
     {
         $on = [];
         $cohorts = function_exists('wpc_policy_get') ? wpc_policy_get('cohorts', []) : [];
         foreach (is_array($cohorts) ? $cohorts : [] as $name => $value) {
-            if ((int) $value !== 1 || !preg_match('/^[a-z][a-z0-9_]{0,63}$/D', (string) $name)
+            if ((int) $value !== 1 || ($withoutMeasuredPreload && $name === 'preload_measured_only')
+                || !preg_match('/^[a-z][a-z0-9_]{0,63}$/D', (string) $name)
                 || (function_exists('wpc_policy_cohort_class') && wpc_policy_cohort_class($name) === 'nonrender')) { continue; }
             $lever = strpos($name, 'lever_') === 0 ? substr($name, 6) : '';
             if ($lever !== '' && function_exists('wpc_lever_cohorts') && isset(wpc_lever_cohorts()[$lever]) && function_exists('wpc_lever_blocked') && wpc_lever_blocked($lever)) { continue; }
             $on[] = $name;
         }
         sort($on, SORT_STRING);
-        $cfg = function_exists('wpc_delivery_config_signature') ? (string) wpc_delivery_config_signature() : '';
+        $renderPart = $withoutMeasuredPreload ? wpc_cohort_stamp_now('preload_measured_only') : null;
+        $cfg = function_exists('wpc_delivery_config_signature') ? (string) wpc_delivery_config_signature(null, $renderPart) : '';
         return ['cfg' => preg_match('/^[0-9a-f]{12}$/D', $cfg) ? $cfg : 'unknown', 'sw' => implode(',', $on)];
     }
 
@@ -52,9 +54,10 @@ if (!function_exists('wpc_copy_render_inputs')) {
         return true;
     }
 
-    function wpc_copy_mark($html)
+    function wpc_copy_mark($html, $withoutMeasuredPreload = false)
     {
-        $inputs = isset($GLOBALS['wpc_copy_inputs']) && is_array($GLOBALS['wpc_copy_inputs']) ? $GLOBALS['wpc_copy_inputs'] : wpc_copy_render_inputs();
+        $inputs = !$withoutMeasuredPreload && isset($GLOBALS['wpc_copy_inputs']) && is_array($GLOBALS['wpc_copy_inputs'])
+            ? $GLOBALS['wpc_copy_inputs'] : wpc_copy_render_inputs($withoutMeasuredPreload);
         $decision = isset($GLOBALS['wpc_copy_lqip']) ? (string) $GLOBALS['wpc_copy_lqip'] : 'none:pipeline-not-run';
         if (preg_match('#<style\b[^>]*\bid=["\']wpc-hero-lqip["\']#i', $html)) {
             $decision = 'served';
@@ -321,7 +324,7 @@ if (!function_exists('wpc_stale_serve_plan')) {
         if (defined('WPS_IC_CACHE') && function_exists('wpc_fs_link_below') && wpc_fs_link_below(WPS_IC_CACHE, $dir)) {
             return;
         }
-        foreach (['index.html_br', 'index.html_gzip', 'index.html', 'index.html_md5', 'stale.html_br', 'stale.html_gzip', 'stale.html', 'wpc-rewarm43.txt', 'links.txt', 'head.json', 'cohort.txt'] as $copy_file) {
+        foreach (['index.html_br', 'index.html_brtail', 'index.html_gzip', 'index.html', 'index.html_md5', 'stale.html_br', 'stale.html_gzip', 'stale.html', 'stale-rendered.txt', 'wpc-rewarm43.txt', 'links.txt', 'head.json', 'cohort.txt'] as $copy_file) {
             @unlink($dir . $prefix . $copy_file);
         }
     }
@@ -407,6 +410,15 @@ if (!function_exists('wpc_copy_links_scan')) {
             if (preg_match_all('#wpc-assets\\\\?/(wpc-body-[0-9a-f]{12}\.js)\b#', $html, $bodies)) {
                 foreach ($bodies[1] as $body) {
                     $found['b:' . $body] = true;
+                }
+            }
+            if (stripos($html, 'wpc-hero-ext') !== false) {
+                $heroCopies = (int) preg_match_all('#wpc-hero-ext(?:\\\\?/|%2F)([0-9a-f]{40}-\d{2,4}\.avif)#i', $html, $heroes);
+                foreach ($heroCopies > 0 ? $heroes[1] : [] as $hero) {
+                    $found['h:' . strtolower($hero)] = true;
+                }
+                if ($heroCopies < substr_count(strtolower($html), 'wpc-hero-ext')) {
+                    $found['h:*'] = true;
                 }
             }
             $values = preg_match_all('/(?<![\w:-])[\w:-]*(?:href|src)\s*=\s*(["\'])(.*?)\1/is', $html, $attributes) ? $attributes[2] : [];
@@ -500,6 +512,7 @@ if (!function_exists('wpc_copy_links_scan')) {
                     break;
                 }
                 if (count($found) >= 400) {
+                    $stores['w:*'] = true;
                     break;
                 }
             }
@@ -559,7 +572,7 @@ if (!function_exists('wpc_copy_links_scan')) {
             }
             if (function_exists('wpc_missing_asset_audit_arm')) {
                 foreach ($tokens as $token) {
-                    if (strpos($token, 'w:') !== 0 && strpos($token, 'k:') !== 0) {
+                    if (strpos($token, 'w:') !== 0 && strpos($token, 'k:') !== 0 && strpos($token, 'h:') !== 0) {
                         wpc_missing_asset_audit_arm();
                         break;
                     }
@@ -582,7 +595,8 @@ if (!function_exists('wpc_br_prestore')) {
      */
     function wpc_br_prestore($brFile, $md5File, $document)
     {
-        if (!function_exists('brotli_compress') || !is_string($document) || strlen($document) > (int) apply_filters('wpc_br_prestore_max_bytes', 1500000)) {
+        if (!function_exists('brotli_compress') || !is_string($document) || strlen($document) > (int) apply_filters('wpc_br_prestore_max_bytes', 1500000)
+            || wpc_preload_admission($document, true) === null) {
             return false;
         }
         if (empty($GLOBALS['wpc_br_prestore_queue'])) {
@@ -612,20 +626,36 @@ if (!function_exists('wpc_br_prestore')) {
                 if (strtolower(trim((string) @file_get_contents($job[0]))) !== md5($job[1])) {
                     continue;
                 }
-                $packed = @brotli_compress($job[1], 11);
+                $pair = function_exists('wpc_br_compress_split') ? wpc_br_compress_split($job[1], 11) : null;
+                $packed = $pair !== null ? $pair[0] : @brotli_compress($job[1], 11);
                 if (!is_string($packed) || $packed === '') {
+                    continue;
+                }
+                $tailTarget = function_exists('wpc_br_tail_path') ? wpc_br_tail_path($target) : $target . 'tail';
+                $publish = wpc_page_copy_guard();
+                if (!$publish) {
                     continue;
                 }
                 $tmp = $target . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
                 if (wpc_fs_put($tmp, $packed) === false) {
                     @unlink($tmp);
+                    fclose($publish);
                     continue;
                 }
                 if (strtolower(trim((string) @file_get_contents($job[0]))) !== md5($job[1]) || !@rename($tmp, $target)) {
                     @unlink($tmp);
+                    fclose($publish);
                     continue;
                 }
+                if ($pair !== null && wpc_fs_put($tailTarget . '.tmp.' . getmypid(), $pair[1]) !== false && @rename($tailTarget . '.tmp.' . getmypid(), $tailTarget)) {
+                    $pair = null;
+                }
+                if ($pair !== null) {
+                    @unlink($tailTarget . '.tmp.' . getmypid());
+                    @unlink($tailTarget);
+                }
                 $written++;
+                fclose($publish);
                 if (function_exists('wpc_cache_first_log')) {
                     wpc_cache_first_log('br-prestored', basename(dirname($target)), '', ['bytes' => strlen($packed), 'device' => strpos(basename($target), 'mobile_') === 0 ? 'mobile' : 'desktop']);
                 }
@@ -851,8 +881,7 @@ class wps_cacheHtml
 
     private $siteUrl;
     private $urlKey;
-    private $cacheExists = false;
-    private $cachedHtml = '';
+    private $cacheCopy;
 
     private $host;
     private $cachePath;
@@ -969,7 +998,8 @@ class wps_cacheHtml
 
     public function cacheExists($prefix = '')
     {
-        if (!empty($_GET['disable_cache'])) {
+        $this->cacheCopy = null;
+        if (!empty($_GET['disable_cache']) || self::wpc_matched_personal_cookie() !== '') {
             return false;
         }
 
@@ -985,31 +1015,20 @@ class wps_cacheHtml
         }
         // The copy family is part of the file prefix from here on: every name below is the
         // device's local-only copy when that family is on disk.
-        $prefix .= wpc_copy_family_on_disk($this->cachePath, $prefix);
-        if (function_exists('wpc_stale_serve_plan') && wpc_stale_serve_plan($this->cachePath, $prefix) === 'miss') {
-            wpc_stale_unlink_copies($this->cachePath, $prefix);
+        $family = wpc_copy_family_on_disk($this->cachePath, $prefix);
+        $stale = wpc_stale_serve_plan($this->cachePath, $prefix . $family);
+        if ($stale === 'miss') {
+            wpc_stale_unlink_copies($this->cachePath, $prefix . $family);
             if (function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('stale-serve-miss', (string) $this->urlKey, '', ['variant' => (string) $prefix]);
+                wpc_cache_first_log('stale-serve-miss', (string) $this->urlKey, '', ['variant' => $prefix . $family]);
             }
             return false;
         }
-        foreach (['stale.html_gzip', 'stale.html'] as $staleFile) {
-            if (@file_exists($this->cachePath . $prefix . $staleFile) && (int) @filesize($this->cachePath . $prefix . $staleFile) > 0) {
-                return true;
-            }
-        }
-
-        if (function_exists('gzencode')) {
-            if (file_exists($this->cachePath . $prefix . 'index.html' . '_gzip') && filesize($this->cachePath . $prefix . 'index.html' . '_gzip') > 0) {
-                return true;
-            }
-        }
-
-        if (file_exists($this->cachePath . $prefix . 'index.html') && filesize($this->cachePath . $prefix . 'index.html') > 0) {
-            return true;
-        } else {
+        if ($stale === 'stale' && wpc_stale_skip_newer_post($this->cachePath, $prefix . $family, (string) $this->urlKey)) {
             return false;
         }
+        $this->cacheCopy = wpc_admit_cached_page($this->cachePath, $prefix, $family, $stale === 'stale');
+        return $this->cacheCopy !== null;
     }
 
 
@@ -1836,6 +1855,13 @@ class wps_cacheHtml
         }
     }
 
+    private static function wpc_name_store_refusal($reason, $detail = '')
+    {
+        if (function_exists('wpc_store_refusal_name')) {
+            wpc_store_refusal_name($reason, $detail);
+        }
+    }
+
     /**
      * The store verdict of a visitor render, receipted once per key and reason per 120 s: a
      * refused render writes no file, so without this line nothing on disk says why a page is not
@@ -1883,7 +1909,16 @@ class wps_cacheHtml
 
     public function saveCache($buffer, $prefix = '')
     {
+        $ages = null;
+        $private = false;
+        $html = $this->storeRender($buffer, $prefix, $ages, $private);
+        return wpc_finish_dated_render($html, $ages, $private);
+    }
+
+    private function storeRender($buffer, $prefix, &$wpc_dated_ages, &$wpc_dated_private)
+    {
         if (function_exists('wpc_page_cache_blocked') && wpc_page_cache_blocked()) {
+            self::wpc_name_store_refusal('nostore-page-cache-blocked');
             return $buffer;
         }
         if (function_exists('wpc_requote_crit_urls')) {
@@ -2192,6 +2227,9 @@ class wps_cacheHtml
                     if (array_intersect_key($wpc_crit_families, $wpc_face_families) !== []) {
                         return $lm[0];
                     }
+                    if (function_exists('wpc_split_sibling_note')) {
+                        wpc_split_sibling_note(substr($rel, 11, -4) . $fontCopySuffix . '.nofaces.css', $sib);
+                    }
                     $wpc_split_count++;
                     $base = substr($href, 0, $cp);
                     $stem = $base . substr($rel, 0, -4) . $fontCopySuffix;
@@ -2235,6 +2273,12 @@ class wps_cacheHtml
         // the edge as `public`. The guard (wpc_response_cache_guard) sent no-store at
         // send_headers; this block is the single place that changes it, and every response it
         // does not upgrade names its reason in X-WPC-CC.
+        $wpc_publish = wpc_page_copy_guard();
+        if (!$wpc_publish) {
+            wpc_page_copy_no_store();
+            self::wpc_name_store_refusal('nostore-save-generation');
+            return $buffer;
+        }
         $wpc_verdict = function_exists('wpc_store_verdict')
             ? wpc_store_verdict($buffer, [
                 'url_key' => (string) $this->urlKey,
@@ -2247,6 +2291,14 @@ class wps_cacheHtml
             : ['local' => false, 'edge' => false, 'reason' => 'no-verdict'];
         $wpc_reason = (string) $wpc_verdict['reason'];
         self::wpc_log_store_verdict($wpc_verdict, (string) $this->urlKey);
+        $wpc_preload_until = wpc_copy_preload_until($buffer);
+        if ($wpc_preload_until !== 0 && !headers_sent()) {
+            wpc_drop_cache_control_overrides();
+            header_remove('Expires');
+            if (empty($GLOBALS['wpc_cc_guarded'])) {
+                wpc_send_header('Cache-Control: ' . WPC_CC_NO_STORE);
+            }
+        }
 
         // A render personalised by a cookie tells every upstream cache so from the send_headers
         // guard above (wpc_response_cache_guard: no-store, X-LiteSpeed-Cache-Control, X-WPC-CC),
@@ -2282,6 +2334,7 @@ class wps_cacheHtml
             // Stored for this origin only: private, no s-maxage, no Cache-Tag, so no shared cache
             // holds it and a browser revalidates on every view.
             wpc_send_header('Cache-Control: ' . WPC_CC_LOCAL_ONLY);
+            $wpc_dated_private = true;
             wpc_send_header('X-WPC-CC: local-only-' . $wpc_reason);
             if (function_exists('wpc_miss_note')) {
                 wpc_miss_note('cold');
@@ -2297,6 +2350,7 @@ class wps_cacheHtml
             // 2026-09-28): Cloudflare and LiteSpeed served the window render, still carrying
             // X-WPC-Update-Window: 1, as a HIT with s-maxage=86400 long after the window closed.
             wpc_send_header('Cache-Control: ' . WPC_CC_LOCAL_ONLY);
+            $wpc_dated_private = true;
             wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s') . ' GMT');
             wpc_send_header('X-WPC-CC: private-update-window');
             if (function_exists('wpc_miss_note')) {
@@ -2322,9 +2376,14 @@ class wps_cacheHtml
             if (function_exists('header_remove')) {
                 @header_remove('Pragma');
             }
-            wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s', time() + $wpc_html_max_age_s) . ' GMT');
-            wpc_send_header('Cache-Control: ' . wpc_cc_freshness($wpc_html_max_age_s, $wpc_edge_smaxage_s,
-                function_exists('wpc_edge_swr') ? wpc_edge_swr() : 0));
+            if ($wpc_preload_until === 0) {
+                $now = time();
+                $wpc_cc = wpc_cc_freshness($wpc_html_max_age_s, $wpc_edge_smaxage_s, function_exists('wpc_edge_swr') ? wpc_edge_swr() : 0);
+                wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s', $now + $wpc_html_max_age_s) . ' GMT');
+                wpc_send_header('Cache-Control: ' . $wpc_cc);
+            } else {
+                $wpc_dated_ages = [$wpc_html_max_age_s, $wpc_edge_smaxage_s];
+            }
             // v7.10.683 — RUM cache-layer truth for EDGE hits. A shared cache (CF, host proxy)
             // stores this render WITH its headers and replays them on every HIT — so a copy
             // minted by a fresh render carried no wpc-cache marker and every edge HIT counted
@@ -2340,7 +2399,7 @@ class wps_cacheHtml
             if ($wpc_cohort_stamp !== '') {
                 wpc_send_header('Server-Timing: wpc-coh;desc=' . $wpc_cohort_stamp, false);
             }
-            if (function_exists('wpc_link_headers_send') && function_exists('wpc_copy_link_header_stored') && wpc_copy_link_header_stored($buffer)) {
+            if ($wpc_preload_until === 0 && function_exists('wpc_link_headers_send') && function_exists('wpc_copy_link_header_stored') && wpc_copy_link_header_stored($buffer)) {
                 wpc_link_headers_send($buffer);
             }
             if (function_exists('wpc_views_24h_bump')) { wpc_views_24h_bump((string) $this->urlKey); }
@@ -2368,6 +2427,7 @@ class wps_cacheHtml
                     $preload_warmup->addError($post->ID, 'DONOTCACHEPAGE');
                 }
             }
+            self::wpc_name_store_refusal($wpc_reason === 'personal-cookie' ? 'cookie' : ($wpc_reason === 'query' ? 'query' : 'nostore-' . $wpc_reason));
             return $buffer;
         }
         $wpc_copy_family = function_exists('wpc_copy_family') ? wpc_copy_family($wpc_verdict) : '';
@@ -2420,8 +2480,18 @@ class wps_cacheHtml
             $prefix = $prefix . '_';
         }
 
+        if ($this->userFolder === '' && ($wpc_variant_cap = wps_ic_url_key::variantFolderOverCap(WPS_IC_CACHE, (string) $this->urlKey, wps_ic_url_key::cookieSuffix())) !== false) {
+            if (function_exists('wpc_cache_first_log') && function_exists('get_transient')
+                && !get_transient('wpc_variant_cap_seen_' . md5((string) $this->urlKey))) {
+                set_transient('wpc_variant_cap_seen_' . md5((string) $this->urlKey), 1, 120);
+                wpc_cache_first_log('variant-cap', (string) $this->urlKey, '', $wpc_variant_cap);
+            }
+            self::wpc_name_early_refusal('variant-cap');
+            return $buffer;
+        }
         // Same race as the constructor's: a concurrent writer may have created it first.
         if (!is_dir($this->cachePath) && !@mkdir(rtrim($this->cachePath, '/'), 0777, true) && !is_dir($this->cachePath)) {
+            self::wpc_name_store_refusal('nostore-mkdir-failed');
             return $buffer;
         }
         if (class_exists('wps_ic_cache_integrations', false)) {
@@ -2463,6 +2533,8 @@ class wps_cacheHtml
 
         if (function_exists('gzencode')) {
             $this->saveGzCache($buffer, $prefix, $wpc_copy_family, $wpc_reason, $wpc_cohort_stamp);
+        } else {
+            self::wpc_name_store_refusal('nostore-no-gzip');
         }
 
 
@@ -2576,6 +2648,12 @@ class wps_cacheHtml
             return true;
         }
         if ((string) $this->urlKey === '') {
+            self::wpc_name_store_refusal('nostore-no-url-key');
+            return $buffer;
+        }
+        $publish = wpc_page_copy_guard();
+        if (!$publish) {
+            self::wpc_name_store_refusal('nostore-save-generation');
             return $buffer;
         }
         $family = (string) $family;
@@ -2594,11 +2672,14 @@ class wps_cacheHtml
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('gz-drop-body-floor', '', '', ['variant' => (string) $prefix, 'len' => is_string($buffer) ? strlen($buffer) : -1]);
             }
+            self::wpc_name_store_refusal('nostore-body-floor');
             return $buffer;
         }
 
 
         $buffer = wpc_copy_mark($buffer);
+        $preloadUntil = wpc_copy_preload_until($buffer);
+        $wasDated = $preloadUntil !== 0;
         $wpc_stored = false;
         $wpc_names = wpc_copy_names($this->cachePath, (string) $prefix, $family);
         $final = $wpc_names['gzip'];
@@ -2606,21 +2687,24 @@ class wps_cacheHtml
         // html write; it may only be recreated by the land handler against the md5
         // sidecar written below. br present => paired, structurally.
         @unlink($wpc_names['br']);
+        @unlink($wpc_names['br'] . 'tail');
         $tmp   = $final . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
         $fp = @fopen($tmp, 'w+');
         if ($fp === false) {
             if (wpc_warm_request() && function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('warm-drop-fopen', '', '', ['variant' => (string) $prefix, 'path' => substr($final, -60)]);
             }
+            self::wpc_name_store_refusal('nostore-write-failed', 'fopen');
             return $buffer;
         }
-        fwrite($fp, gzencode($buffer, 8));
-        fclose($fp);
-        if (!@rename($tmp, $final)) {
+        $bytes = wpc_gzip_copy_bytes($tmp, $buffer, $preloadUntil);
+        $complete = is_string($bytes) && fwrite($fp, $bytes) === strlen($bytes);
+        if (!fclose($fp) || !$complete || !@rename($tmp, $final)) {
             @unlink($tmp);
             if (wpc_warm_request() && function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('warm-drop-rename', '', '', ['variant' => (string) $prefix, 'path' => substr($final, -60)]);
             }
+            self::wpc_name_store_refusal('nostore-write-failed', $complete ? 'rename' : 'write');
         } else {
             $wpc_stored = true;
             wpc_fs_put($wpc_names['md5'], md5($buffer));
@@ -2629,10 +2713,13 @@ class wps_cacheHtml
             if ($family === '' && $this->userFolder === '' && defined('WPC_CACHE_LOGGED_IN') && function_exists('wpc_cache_phase_on') && wpc_cache_phase_on('p4')) {
                 wpc_br_prestore($wpc_names['br'], $wpc_names['md5'], $buffer);
             }
-            if ($cohort === null) {
+            if ($wasDated && $preloadUntil === 0) {
+                $cohort = wpc_cohort_stamp_now('preload_measured_only');
+            } elseif ($cohort === null) {
                 $cohort = function_exists('wpc_cohort_stamp_now') ? wpc_cohort_stamp_now() : '';
             }
-            wpc_copy_settle($this->cachePath, (string) $prefix, $family, $reason, $this->userFolder === '' ? (string) $cohort : '', $this->userFolder === '' && function_exists('wpc_copy_link_header_stored') && wpc_copy_link_header_stored($buffer));
+            wpc_copy_settle($this->cachePath, (string) $prefix, $family, $reason, $this->userFolder === '' ? (string) $cohort : '',
+                $this->userFolder === '' && wpc_copy_link_header_stored($buffer));
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('copy-written', (string) $this->urlKey, '', [
                     'family' => $family === '' ? 'public' : 'localonly',
@@ -2640,7 +2727,7 @@ class wps_cacheHtml
                 ]);
             }
             if (wpc_warm_request() && function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('warm-wrote', '', '', ['variant' => (string) $prefix, 'bytes' => (int) @filesize($final)]);
+                wpc_cache_first_log('warm-wrote', '', '', ['variant' => (string) $prefix, 'bytes' => strlen($bytes)]);
             }
             // v7.21.288 — WRITE RECEIPT, every successful write (warm or visitor): the one
             // fact that splits "writes never happen" from "writes happen, reads miss"
@@ -2648,7 +2735,7 @@ class wps_cacheHtml
             if (function_exists('update_option')) {
                 update_option('wpc_cache_lastwrite288', [
                     't' => time(), 'key' => (string) $this->urlKey, 'variant' => (string) $prefix,
-                    'bytes' => (int) @filesize($final), 'path_tail' => substr($final, -80),
+                    'bytes' => strlen($bytes), 'path_tail' => substr($final, -80),
                 ], false);
             }
         }
@@ -2656,12 +2743,12 @@ class wps_cacheHtml
 
         $mirrorUri = $this->mirrorUri();
         if ($mirrorUri !== null) {
-            if ($family === '') {
+            if ($family === '' && $preloadUntil === 0) {
                 $this->writeStaticMirror($buffer, $prefix, $mirrorUri);
             } else {
                 // The mirror is served by the web server with the mirror's own public headers, so a
                 // local-only page has none, and an older public one for this URL must go.
-                $this->unlinkStaticMirrorCopy($prefix, $mirrorUri);
+                $this->unlinkStaticMirrorCopy($prefix, $mirrorUri, $family === '' ? 'preload-expiry' : 'localonly');
             }
         }
 
@@ -2782,7 +2869,7 @@ class wps_cacheHtml
     }
 
     /** Remove the static-mirror copy of the page $uri (mirrorUri()) for one device, if the mirror is on. */
-    private function unlinkStaticMirrorCopy($prefix, $uri)
+    private function unlinkStaticMirrorCopy($prefix, $uri, $reason = 'localonly')
     {
         if (!apply_filters('wpc_static_serve', defined('WPC_STATIC_SERVE') && WPC_STATIC_SERVE) || !defined('WPS_IC_CACHE')) {
             return;
@@ -2800,7 +2887,7 @@ class wps_cacheHtml
             }
         }
         if ($removed && function_exists('wpc_cache_first_log')) {
-            wpc_cache_first_log('mirror-unlinked', (string) $this->urlKey, '', ['reason' => 'localonly', 'device' => $device === '' ? 'desktop' : 'mobile']);
+            wpc_cache_first_log('mirror-unlinked', (string) $this->urlKey, '', ['reason' => $reason, 'device' => $device === '' ? 'desktop' : 'mobile']);
         }
     }
 
@@ -2808,6 +2895,10 @@ class wps_cacheHtml
     private function writeStaticMirror($buffer, $prefix, $uri)
     {
         if (!apply_filters('wpc_static_serve', defined('WPC_STATIC_SERVE') && WPC_STATIC_SERVE)) {
+            return;
+        }
+        $publish = wpc_page_copy_guard();
+        if (!$publish) {
             return;
         }
         // nginx ignores the .htaccess that governs mirror responses, so a mirror file there
@@ -2971,56 +3062,20 @@ class wps_cacheHtml
 
     public function getCache($prefix = '')
     {
-
-        if (wpc_warm_request()) {
-            return;
+        $copy = $this->cacheCopy;
+        if ($copy === null) {
+            return false;
         }
-        // A request carrying a personal cookie is never served a shared copy. Both in-WordPress
-        // serve paths (checkCache at init, checkCache_plugins_loaded) end here, so the rule sits
-        // in the one reader they share. Without it a shopper the drop-in had let past (cart
-        // cookies) was served the stored empty-cart page from here (rosella.com.co,
-        // anacletababy.com, babypinkworld.com).
-        if (self::wpc_matched_personal_cookie() !== '') {
-            return;
-        }
-        if (!empty($prefix)) {
-            $prefix = $prefix . '_';
-        }
-        $wpc_family = wpc_copy_family_on_disk($this->cachePath, $prefix);
-        $prefix .= $wpc_family;
-
-        $stalePlan = function_exists('wpc_stale_serve_plan') ? wpc_stale_serve_plan($this->cachePath, $prefix) : 'fresh';
-        $baseFileName = 'index.html';
-        if ($stalePlan === 'stale' && !@file_exists($this->cachePath . $prefix . 'index.html') && !@file_exists($this->cachePath . $prefix . 'index.html_gzip')) {
-            $baseFileName = 'stale.html';
-        }
-
-        if (function_exists('readgzfile')) {
-            $gzipFile = $this->cachePath . $prefix . $baseFileName . '_gzip';
-            if (file_exists($gzipFile) && is_readable($gzipFile)) {
-                $this->setupCacheHeaders($this->cachePath . $prefix . $baseFileName . '_gzip', $wpc_family);
-                wpc_hit_kick((string) $this->urlKey);
-                if ($stalePlan === 'stale' && wpc_serve_stale_copy($this->cachePath, $prefix, $this->userFolder !== '') && function_exists('wpc_cache_first_log')) {
-                    wpc_cache_first_log('stale-serve-rewarm', (string) $this->urlKey, '', ['variant' => (string) $prefix]);
-                }
-                if (function_exists('wpc_views_24h_bump')) { wpc_views_24h_bump((string) $this->urlKey); }
-                if (!wpc_send_gzip_copy($gzipFile)) {
-                    readgzfile($gzipFile);
-                }
-                die();
-            }
-        }
-
-        if (file_exists($this->cachePath . $prefix . $baseFileName) && is_readable($this->cachePath . $prefix . $baseFileName)) {
-            $this->setupCacheHeaders($this->cachePath . $prefix . $baseFileName, $wpc_family);
+        wpc_serve_cache_copy($copy + ['public' => $this->userFolder === ''], function () use ($copy) {
+            $ages = $this->setupCacheHeaders($copy['path'], $copy['family'], $copy);
             wpc_hit_kick((string) $this->urlKey);
-            if ($stalePlan === 'stale' && wpc_serve_stale_copy($this->cachePath, $prefix, $this->userFolder !== '') && function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('stale-serve-rewarm', (string) $this->urlKey, '', ['variant' => (string) $prefix]);
+            $private = $this->userFolder !== '' || ($copy['until'] !== 0 && $ages === null);
+            if ($copy['stale'] && wpc_serve_stale_copy($this->cachePath, $copy['prefix'], $private) && function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('stale-serve-rewarm', (string) $this->urlKey, '', ['variant' => $copy['prefix']]);
             }
             if (function_exists('wpc_views_24h_bump')) { wpc_views_24h_bump((string) $this->urlKey); }
-            readfile($this->cachePath . $prefix . $baseFileName);
-            die();
-        }
+            return $ages;
+        }, true);
     }
 
     /**
@@ -3056,9 +3111,13 @@ class wps_cacheHtml
      * holds it on the second request either — the file carries the verdict the render made.
      * A copy kept in a signed-in visitor's folder goes out the same way, whatever its family.
      */
-    public function setupCacheHeaders($cache_filepath, $family = '')
+    public function setupCacheHeaders($cache_filepath, $family = '', array $copy = [])
     {
         $wpc_signed_in_copy = $this->userFolder !== '';
+        $deadline = $copy['until'] ?? 0;
+        if ($deadline !== 0) {
+            wpc_drop_cache_control_overrides();
+        }
         // A session cookie (started by any plugin at boot) rides every PHP response and
         // makes CDNs refuse to store it — cached-file serves are anonymous by definition.
         // Same for the session engine's auto-sent Pragma: no-cache.
@@ -3067,7 +3126,7 @@ class wps_cacheHtml
             @header_remove('Set-Cookie');
             @header_remove('Pragma');
         }
-        wpc_send_header('Last-Modified: ' . gmdate('D, d M Y H:i:s', filemtime($cache_filepath)) . ' GMT');
+        wpc_send_header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $copy['mtime'] ?? filemtime($cache_filepath)) . ' GMT');
 
         if ((string) $family !== '' || $wpc_signed_in_copy) {
             wpc_send_header('Cache-Control: ' . WPC_CC_LOCAL_ONLY);
@@ -3083,9 +3142,11 @@ class wps_cacheHtml
 
         $browserMaxAge = max(0, (int) apply_filters('wpc_html_max_age', 300));
         $edgeMaxAge = function_exists('wpc_edge_smaxage') ? wpc_edge_smaxage() : 0;
-        wpc_send_header('Cache-Control: ' . wpc_cc_freshness($browserMaxAge, $edgeMaxAge,
-            function_exists('wpc_edge_swr') ? wpc_edge_swr() : 0));
-        wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s', time() + $browserMaxAge) . ' GMT');
+        if ($deadline === 0) {
+            $now = time();
+            wpc_send_header('Cache-Control: ' . wpc_cc_freshness($browserMaxAge, $edgeMaxAge, function_exists('wpc_edge_swr') ? wpc_edge_swr() : 0));
+            wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s', $now + $browserMaxAge) . ' GMT');
+        }
         if (!wpc_off_flag('off_wire_gzip')) {
             wpc_send_header('Vary: Accept-Encoding', false);
         }
@@ -3106,11 +3167,14 @@ class wps_cacheHtml
         if ($wpc_cohort_stamp !== '') {
             wpc_send_header('Server-Timing: wpc-coh;desc=' . $wpc_cohort_stamp, false);
         }
-        if (function_exists('wpc_link_headers_send_copy')) {
-            wpc_link_headers_send_copy($cache_filepath);
+        if ($deadline === 0 && function_exists('wpc_link_headers_send_copy')) {
+            wpc_link_headers_send_copy($cache_filepath, null, $copy);
         }
 
         wpc_send_header('X-Cache-By: Advanced Cache - Gzip');
+        if ($deadline !== 0) {
+            return [$browserMaxAge, $edgeMaxAge];
+        }
     }
 
     /**
@@ -3153,116 +3217,47 @@ class wps_cacheHtml
         }
 
         if (wpc_purge_scope_all($post_id)) {
-            // The journal must survive the event it records — a purge that wipes its own
-            // receipt makes every storm undiagnosable. Keep the last 64KB across the wipe.
-            $journalFile = function_exists('wpc_cflog_path') ? wpc_cflog_path() : '';
-            $journalTail = function_exists('wpc_cflog_tail') ? wpc_cflog_tail(1048576) : '';
-            // PURGE = page copies only. The derived asset stores (css/js/used-css) are
-            // CONTENT-ADDRESSED (hashed filenames; icv is a query-buster) — deleting them
-            // orphans every asset URL still referenced by LiteSpeed/CF/browser-cached HTML
-            // (naked-page class) and forces a full regeneration herd on a busy origin.
-            // They are collected by wpc_processed_copy_gc() (defines.php) instead.
+            $saving = wpc_settings_save_active();
+            $journalFile = !$saving && function_exists('wpc_cflog_path') ? wpc_cflog_path() : '';
+            $journalTail = $journalFile !== '' && function_exists('wpc_cflog_tail') ? wpc_cflog_tail(1048576) : '';
             $isSoftPurge = function_exists('wpc_purge_is_soft') && wpc_purge_is_soft($mode);
             if ($isSoftPurge) {
                 wpc_mark_site_stale();
                 self::wpc_stale_walk_after_response();
             } else {
-            $keepEntries = array_merge(['css', 'js', 'wpc-cflog.php'], wpc_flag_entries());
-            $cacheRoot = rtrim(WPS_IC_CACHE, '/');
-            // v7.10.530 — RENAME, THEN DELETE. The recursive unlink below blocks every
-            // concurrent render trying to WRITE into the same tree: receipted on the flagship as
-            // requests queueing ~44 s and draining together the instant the purge finished, with
-            // load 0.6 and zero HTTP — I/O contention, not CPU. A directory rename is atomic and
-            // costs microseconds, so renders see an empty tree immediately and the expensive
-            // unlink happens after the response is flushed. Same trick the sane cache layers use.
-            $tombstoneDir = '';
-            if (apply_filters('wpc_purge_rename_first', true)) {
-                foreach ((array) @scandir($cacheRoot) as $renameEntry) {
-                    if ($renameEntry === '.' || $renameEntry === '..' || in_array($renameEntry, $keepEntries, true)
-                        || strpos($renameEntry, '.purging-') === 0) {
-                        continue;
+                $keep = array_merge(['css', 'js', 'wpc-cflog.php'], wpc_flag_entries());
+                $root = rtrim(WPS_IC_CACHE, '/');
+                $retired = ($saving || apply_filters('wpc_purge_rename_first', true))
+                    && wpc_cache_retire_entries($root, $keep, true);
+                if (!$retired) {
+                    if ($saving) {
+                        wpc_settings_save_purge_failed('html');
+                        return false;
                     }
-                    $renameSource = $cacheRoot . '/' . $renameEntry;
-                    if (!@is_dir($renameSource)) {
-                        continue;
-                    }
-                    if ($tombstoneDir === '') {
-                        $tombstoneDir = $cacheRoot . '/.purging-' . substr(md5(uniqid('', true)), 0, 10);
-                        if (!@mkdir($tombstoneDir, 0777, true)) {
-                            $tombstoneDir = '';
-                            break;
+                    foreach ((array) @scandir($root) as $entry) {
+                        if ($entry === '.' || $entry === '..' || in_array($entry, $keep, true) || strpos($entry, '.purging-') === 0) {
+                            continue;
                         }
+                        $path = $root . '/' . $entry;
+                        is_dir($path) ? wpc_fs_remove_tree($path, true) : @unlink($path);
                     }
-                    // A failed rename simply leaves it for the ordinary unlink pass below.
-                    @rename($renameSource, $tombstoneDir . '/' . $renameEntry);
                 }
             }
-            foreach ((array) @scandir($cacheRoot) as $entry) {
-                if ($entry === '.' || $entry === '..' || in_array($entry, $keepEntries, true)) {
-                    continue;
+
+            $preload = WP_CONTENT_DIR . '/cache/wp-preload/';
+            if ($saving) {
+                if (!wpc_cache_retire_entries($preload, [], false, true)) {
+                    wpc_settings_save_purge_failed('html');
+                    return false;
                 }
-                if (strpos($entry, '.purging-') === 0) {
-                    continue; // tombstones are drained post-response, never inline
-                }
-                $entryPath = $cacheRoot . '/' . $entry;
-                is_dir($entryPath) ? wpc_fs_remove_tree($entryPath, true) : @unlink($entryPath);
+                wpc_settings_save_queue('used-template-markers');
             }
-            // Drain every tombstone (this one and any orphaned by a killed request) after the
-            // response is flushed, so a crash can never leak them permanently.
-            if (function_exists('register_shutdown_function')) {
-                register_shutdown_function(function () use ($cacheRoot) {
-                    if ((function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) { wpc_finish_request(); }
-                    if (function_exists('set_time_limit')) { @set_time_limit(120); }
-                    $drainedCount = 0;
-                    $seenTombstones = [];
-                    $GLOBALS['wpc_tombstone_drain_deadline'] = microtime(true) + 10.0;
-                    while (microtime(true) <= $GLOBALS['wpc_tombstone_drain_deadline']) {
-                        $foundTombstone = false;
-                        foreach ((array) @scandir($cacheRoot) as $tombstone) {
-                            if (strpos((string) $tombstone, '.purging-') !== 0 || isset($seenTombstones[$tombstone])) {
-                                continue;
-                            }
-                            $seenTombstones[$tombstone] = 1;
-                            if (microtime(true) > $GLOBALS['wpc_tombstone_drain_deadline']) {
-                                break 2;
-                            }
-                            $foundTombstone = true;
-                            $tombstonePath = $cacheRoot . '/' . $tombstone;
-                            foreach ((array) @scandir($tombstonePath) as $tombstoneChild) {
-                                if (strpos((string) $tombstoneChild, '.purging-') === 0) {
-                                    @rename($tombstonePath . '/' . $tombstoneChild, $cacheRoot . '/.purging-' . substr(md5(uniqid('', true)), 0, 10));
-                                }
-                            }
-                            wpc_fs_remove_tree($tombstonePath, true);
-                            $drainedCount++;
-                        }
-                        if (!$foundTombstone) {
-                            break;
-                        }
-                    }
-                    unset($GLOBALS['wpc_tombstone_drain_deadline']);
-                    if ($drainedCount && function_exists('wpc_cache_first_log')) {
-                        wpc_cache_first_log('purge-tombstone-drained', '', '', ['n' => $drainedCount]);
-                    }
-                });
+            if (!$isSoftPurge && function_exists('wpc_stale_hard_purge_done') && wpc_stale_hard_purge_done() === false) {
+                return false;
             }
-            if (function_exists('wpc_stale_hard_purge_done')) {
-                wpc_stale_hard_purge_done();
-            }
-            }
-            self::removeDirectory(WP_CONTENT_DIR . '/cache/wp-preload/');
-            // Template-keyed used-css is MUTABLE under the same key (no content version in
-            // the contract yet) — the pickup skips refetch on tpl match, so service-side
-            // artifact fixes never propagate. Purge resets the MARKERS only (files stay so
-            // cached pages keep valid URLs; refetch overwrites in place). hawkeye receipt:
-            // stored blob still pre-fix while service shelf carried the corrected artifact.
-            if (defined('WPS_IC_CRITICAL')) {
-                $usedTplMarkers = (array) @glob(rtrim(WPS_IC_CRITICAL, '/') . '/*/used_tpl.txt');
-                $usedTplRemoved = 0;
-                foreach ($usedTplMarkers as $usedTplMarker) {
-                    if ($usedTplRemoved >= 200) { break; }
-                    if (!@is_link(dirname($usedTplMarker)) && @unlink($usedTplMarker)) { $usedTplRemoved++; }
-                }
+            if (!$saving) {
+                self::removeDirectory($preload);
+                self::removeUsedTemplateMarkers();
             }
             if ($journalTail !== '' && $journalFile !== '') {
                 @mkdir(rtrim(WPS_IC_CACHE, '/'), 0777, true);
@@ -3301,6 +3296,28 @@ class wps_cacheHtml
         }
     }
 
+    public static function removeUsedTemplateMarkers()
+    {
+        if (!defined('WPS_IC_CRITICAL')) {
+            return true;
+        }
+        $removed = 0;
+        $ok = true;
+        foreach ((array) @glob(rtrim(WPS_IC_CRITICAL, '/') . '/*/used_tpl.txt') as $marker) {
+            if ($removed >= 200) {
+                break;
+            }
+            if (!@is_link(dirname($marker))) {
+                if (@unlink($marker)) {
+                    $removed++;
+                } elseif (is_file($marker)) {
+                    $ok = false;
+                }
+            }
+        }
+        return $ok;
+    }
+
     /**
      * Stale-marks one page: the copies of its folder (wpc_stale_mark_page_dir) and the static
      * mirror's copies of its address (retireStaticMirrorCopies), which the web server answers from
@@ -3329,14 +3346,9 @@ class wps_cacheHtml
         foreach ((array) $folders as $folder) {
             foreach (['', 'mobile_'] as $device) {
                 foreach (['', WPC_COPY_FAMILY_LOCALONLY] as $family) {
-                    $names = wpc_copy_names($folder, $device, $family);
-                    foreach (['html', 'gzip', 'stale_html', 'stale_gzip'] as $role) {
-                        if (@is_file($names[$role])) {
-                            if (wpc_stale_serve_plan($folder, $device . $family) !== 'miss') {
-                                return true;
-                            }
-                            break;
-                        }
+                    $plan = wpc_stale_serve_plan($folder, $device . $family);
+                    if ($plan !== 'miss' && wpc_admit_cached_page($folder, $device, $family, $plan === 'stale') !== null) {
+                        return true;
                     }
                 }
             }
@@ -3356,18 +3368,28 @@ class wps_cacheHtml
         if ($dir === '' || !@is_dir($dir) || (defined('WPS_IC_CACHE') && wpc_fs_link_below(WPS_IC_CACHE, $dir))) {
             return 0;
         }
+        $publish = wpc_page_copy_guard();
+        if (!$publish) {
+            return 0;
+        }
         // Both devices, both copy families: a local-only copy is stale-marked like any other and
         // keeps its family ('localonly_stale.html_gzip'), so the stale serve stays private.
         foreach (['', 'mobile_', WPC_COPY_FAMILY_LOCALONLY, 'mobile_' . WPC_COPY_FAMILY_LOCALONLY] as $copy_prefix) {
+            $rendered = 0;
             foreach (['index.html_br', 'index.html_gzip', 'index.html'] as $copy_file) {
                 $source_path = $dir . '/' . $copy_prefix . $copy_file;
+                $source_mtime = (int) @filemtime($source_path);
                 if (@is_file($source_path) && @rename($source_path, $dir . '/' . $copy_prefix . str_replace('index.html', 'stale.html', $copy_file))) {
                     try {
                         @touch($dir . '/' . $copy_prefix . str_replace('index.html', 'stale.html', $copy_file));
                     } catch (\Throwable $e) {
                     }
+                    $rendered = max($rendered, $source_mtime);
                     $n++;
                 }
+            }
+            if ($rendered > 0 && function_exists('wpc_stale_skip_newer_post_on') && wpc_stale_skip_newer_post_on()) {
+                @file_put_contents($dir . '/' . $copy_prefix . 'stale-rendered.txt', (string) $rendered);
             }
             @unlink($dir . '/' . $copy_prefix . 'index.html_md5');
         }
@@ -3420,6 +3442,9 @@ class wps_cacheHtml
 
     public static function wpc_stale_walk_after_response()
     {
+        if (wpc_settings_save_active()) {
+            return wpc_settings_save_queue('stale-walk', [time()]);
+        }
         static $armed = false;
         if ($armed || !function_exists('add_action')) {
             return false;
@@ -3544,6 +3569,22 @@ class wps_cacheHtml
         return $removed;
     }
 
+    public static function wipeCriticalKeepStores($dir)
+    {
+        $dir = rtrim((string) $dir, '/');
+        foreach ((array) @scandir($dir) as $entry) {
+            if ($entry === '.' || $entry === '..' || in_array($entry, ['used-css', 'inv2', '.kicklocks', 'sidecar', 'combined'], true)) {
+                continue;
+            }
+            $path = $dir . '/' . $entry;
+            if (is_dir($path) && !is_link($path)) {
+                self::removeDirectory($path);
+            } else {
+                @unlink($path);
+            }
+        }
+    }
+
     public static function removeDirectory($path)
     {
 
@@ -3622,7 +3663,7 @@ class wps_cacheHtml
             if (class_exists('wps_ic_cache_integrations') && method_exists('wps_ic_cache_integrations', 'wipeCriticalPreservingStores')) {
                 wps_ic_cache_integrations::wipeCriticalPreservingStores(WPS_IC_CRITICAL);
             } else {
-                self::removeDirectory(WPS_IC_CRITICAL);
+                self::wipeCriticalKeepStores(WPS_IC_CRITICAL);
             }
             global $wpdb;
             $options_table = $wpdb->options;

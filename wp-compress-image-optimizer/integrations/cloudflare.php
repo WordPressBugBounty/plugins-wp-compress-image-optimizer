@@ -91,7 +91,11 @@ class wps_ic_cloudflare extends wps_ic_integrations {
             wps_ic_cache::purgeEdgeHtmlUrls([home_url('/'), home_url()]);
             return;
         }
-        $cfapi->purgeCacheAsync($zone);
+        if (!empty($GLOBALS['wpc_settings_save_foreign_purge'])) {
+            wpc_settings_save_queue('edge-full');
+        } else {
+            $cfapi->purgeCacheAsync($zone);
+        }
     }
 
 }

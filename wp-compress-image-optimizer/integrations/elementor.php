@@ -82,7 +82,7 @@ class wps_ic_elementor
         $cache::purgeAll(false, false, false, false);
     }
 
-    public function runIntegration($html)
+    public function runIntegration($html, $imageReader = null)
     {
 
         // The overlay stamp is undone only by the delay-v3 loader. checkCache() returns early
@@ -90,14 +90,14 @@ class wps_ic_elementor
         // would become permanent. Defer only when something is actually going to undo the deferral.
         if (!(function_exists('is_user_logged_in') && is_user_logged_in())) {
 
-            $html = $this->delayBackgrounds($html);
+            $html = $this->delayBackgrounds($html, $imageReader);
 
         }
 
         return $html;
     }
 
-    public function delayBackgrounds($html)
+    public function delayBackgrounds($html, $imageReader = null)
     {
         // The first overlay(s) are the ATF hero — containing the hero overlay makes IT the
         // LCP, painted only at reveal. Keep the ATF overlay(s) eager; below-fold overlays
@@ -111,11 +111,24 @@ class wps_ic_elementor
         // inside an inline script cannot be followed by a class attribute before the next `>`.
         $skip = (int) apply_filters('wpc_delay_overlay_skip', 1);
         $n = 0;
+        $overlay = '<([a-z][a-z0-9-]*)\b[^>]*class="[^"]*\belementor-background-overlay\b[^"]*"[^>]*>';
+        $parked = $imageReader !== null && $imageReader->hasExcludedImages();
+        $plan = class_exists('wps_cdn_rewrite') ? wps_cdn_rewrite::wpc_cv_position_plan() : null;
+        $sections = $plan === null ? array() : wps_cdn_rewrite::wpc_cv_position_sections($html);
+        $cursor = 0;
         $out = preg_replace_callback(
-            '/<([a-z][a-z0-9-]*)\b[^>]*class="[^"]*\belementor-background-overlay\b[^"]*"[^>]*>/i',
-            function ($m) use (&$n, $skip) {
+            '/' . ($parked ? $imageReader->imageScanPattern($overlay, false) : $overlay) . '/i',
+            function ($m) use (&$n, &$cursor, $skip, $parked, $imageReader, $overlay, $plan, $sections, $html) {
+                $at = $plan === null ? false : strpos($html, $m[0], $cursor);
+                if ($at !== false) {
+                    $cursor = $at + 1;
+                }
+                if ($parked && !isset($m[1])) {
+                    $n += preg_match('/' . $overlay . '/i', $imageReader->imageTag($m[0])) ? 1 : 0;
+                    return $m[0];
+                }
                 $n++;
-                if ($n <= $skip || stripos($m[0], 'data-wpc-cv') !== false) {
+                if ($n <= $skip || stripos($m[0], 'data-wpc-cv') !== false || ($plan !== null && wps_cdn_rewrite::wpc_cv_position_overlay_skips($n, $at, $plan, $sections))) {
                     return $m[0];
                 }
                 return '<' . $m[1] . ' data-wpc-cv="1"' . substr($m[0], strlen($m[1]) + 1);

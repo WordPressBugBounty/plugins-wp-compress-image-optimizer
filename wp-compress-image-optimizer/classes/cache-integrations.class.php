@@ -122,17 +122,29 @@ class wps_ic_cache_integrations
         }
         $cache_dir = WPS_IC_COMBINE;
 
-        if (!$url_key) {
+        if (wpc_settings_save_active()) {
+            if (!wpc_settings_save_keep_bundles()) {
+                if (function_exists('wpc_cache_p1_on') && wpc_cache_p1_on()) {
+                    update_option('wpc_combine_stale_epoch', time(), false);
+                    wpc_settings_save_queue('combined-gc');
+                } elseif (!wpc_cache_retire_entries($cache_dir . ($url_key ?: ''), [], true, true)) {
+                    wpc_settings_save_purge_failed('integration');
+                    return false;
+                }
+            }
+        } elseif (!$url_key) {
             if (function_exists('wpc_cache_p1_on') && wpc_cache_p1_on()) {
-                self::removeFilesOlderThan($cache_dir, 48 * HOUR_IN_SECONDS);
+                if (!wpc_settings_save_keep_bundles()) {
+                    self::removeFilesOlderThan($cache_dir, 48 * HOUR_IN_SECONDS);
+                }
                 update_option('wpc_combine_stale_epoch', time(), false);
-            } else {
+            } elseif (!wpc_settings_save_keep_bundles()) {
                 self::removeDirectory($cache_dir);
             }
             // The parked-CSS bundles under critical/combined/ are not deleted here: every
             // site-wide caller sits beside a purge that may be serve-stale, and a stale copy
             // links them. wpc_delete_combined_bundles() owns that delete (defines.php).
-        } else {
+        } elseif (!wpc_settings_save_keep_bundles()) {
             self::removeDirectory($cache_dir . $url_key);
         }
 
@@ -156,6 +168,144 @@ class wps_ic_cache_integrations
     public static function removeDirectory($path)
     {
         wpc_fs_remove_tree($path);
+    }
+
+    public static function runLegacyDatedCopyMigration()
+    {
+        $root = rtrim(WPS_IC_CACHE, '/');
+        if (get_option('wpc_dated_copy_files')) {
+            return;
+        }
+        if (!@is_dir($root) && !@file_exists($root)) {
+            update_option('wpc_dated_copy_files', 1, false);
+            return;
+        }
+        $state = $root . '/wpc-flags/legacy-dated-copies';
+        if (!@is_dir(dirname($state))) {
+            @mkdir(dirname($state), 0777, true);
+        }
+        $claim = @fopen($state . '.lock', 'c');
+        if ($claim === false) {
+            return;
+        }
+        if (!@flock($claim, LOCK_EX | LOCK_NB)) {
+            fclose($claim);
+            return;
+        }
+        try {
+            $saved = json_decode((string) @file_get_contents($state), true);
+            if (($saved['done'] ?? false) || get_option('wpc_dated_copy_files')) {
+                update_option('wpc_dated_copy_files', 1, false);
+                return;
+            }
+            if (!wp_next_scheduled('wpc_purge_legacy_dated_copies')) {
+                wp_schedule_single_event(time() + 60, 'wpc_purge_legacy_dated_copies');
+            }
+            $cursor = is_array($saved['cursor'] ?? null) ? $saved['cursor'] : [];
+            $done = self::purgeLegacyDatedCopies($cursor);
+            $next = $state . '.next';
+            if (wpc_fs_put($next, json_encode(['cursor' => $cursor, 'done' => $done])) !== false && @rename($next, $state) && $done) {
+                update_option('wpc_dated_copy_files', 1, false);
+                wp_clear_scheduled_hook('wpc_purge_legacy_dated_copies');
+            }
+        } finally {
+            fclose($claim);
+        }
+    }
+
+    public static function purgeLegacyDatedCopies(array &$cursor = [])
+    {
+        $root = rtrim(WPS_IC_CACHE, '/');
+        if (!@is_dir($root)) {
+            return !@file_exists($root);
+        }
+        $deadline = microtime(true) + 0.2;
+        $remaining = 1000;
+        if ($cursor === []) {
+            $cursor[] = ['', 0, '', false];
+        }
+        $dirs = [];
+        while ($cursor !== [] && $remaining > 0 && microtime(true) < $deadline) {
+            $level = count($cursor) - 1;
+            [$relative, $offset, $anchor, $retire] = $cursor[$level];
+            $dir = $relative === '' ? $root : $root . '/' . $relative;
+            try {
+                if (!isset($dirs[$level])) {
+                    if ($relative !== '' && wpc_fs_link_below($root, $dir)) {
+                        array_pop($cursor);
+                        continue;
+                    }
+                    $dirs[$level] = new DirectoryIterator($dir);
+                    if ($offset > 0) {
+                        try {
+                            $dirs[$level]->seek($offset - 1);
+                        } catch (\OutOfBoundsException $e) {
+                        }
+                        if ($dirs[$level]->valid() && $dirs[$level]->getFilename() === $anchor) {
+                            $dirs[$level]->next();
+                        } else {
+                            $dirs[$level]->rewind();
+                            $cursor[$level][1] = 0;
+                            $cursor[$level][2] = '';
+                        }
+                    }
+                }
+            } catch (\UnexpectedValueException $e) {
+                if (@file_exists($dir)) {
+                    return false;
+                }
+                array_pop($cursor);
+                continue;
+            }
+
+            $entries = $dirs[$level];
+            if (!$entries->valid()) {
+                unset($dirs[$level]);
+                if ($retire && !@rmdir($dir) && @is_dir($dir)) {
+                    $cursor[$level] = [$relative, 0, '', true];
+                    return false;
+                }
+                array_pop($cursor);
+                if ($level > 0) {
+                    if (!$retire) {
+                        ++$cursor[$level - 1][1];
+                        $cursor[$level - 1][2] = basename($relative);
+                    }
+                    if (isset($dirs[$level - 1])) {
+                        $dirs[$level - 1]->next();
+                    }
+                }
+                continue;
+            }
+            --$remaining;
+            $name = $entries->getFilename();
+            $path = $entries->getPathname();
+            $keep = true;
+            if (!$entries->isDot() && ($level > 0 || !in_array($name, ['css', 'js', 'wpc-flags'], true))) {
+                $slot = preg_match('/^wpc-preload-[a-f0-9]{24}-[01]$/D', $name) === 1;
+                $copy = preg_match('/^(?:[a-z0-9_-]+_)?(?:index|stale)\.html(?:_gzip)?(?:\.tmp\.[0-9]+\.[a-f0-9]{8}\.link)?$/D', $name) === 1;
+                $stat = @lstat($path);
+                $type = $stat === false ? 0 : $stat['mode'] & 0170000;
+                if ($type === 0040000) {
+                    $cursor[] = [($relative === '' ? '' : $relative . '/') . $name, 0, '', $retire || $slot];
+                    continue;
+                }
+                $keep = $type !== 0;
+                if ($keep && ($retire || ($type === 0120000 && ($slot || $copy)))) {
+                    $removed = $type === 0120000 ? wpc_fs_remove_link($path) : @unlink($path);
+                    if (!$removed && @lstat($path) !== false) {
+                        return false;
+                    }
+                    $keep = false;
+                }
+            }
+            if ($keep) {
+                ++$cursor[$level][1];
+                $cursor[$level][2] = $name;
+            }
+            $entries->next();
+        }
+        return $cursor === [];
     }
 
     /**
@@ -271,11 +421,26 @@ class wps_ic_cache_integrations
         update_option(WPS_IC_OPTIONS, $options);
 
         // Purge internal cache files (preserve content-addressed optimized CSS/JS on plugin update)
-        self::purgeCacheFiles($url_key, $preserve_assets, $purge_mode);
+        if (self::purgeCacheFiles($url_key, $preserve_assets, $purge_mode) === false) {
+            if ($url_key === false) {
+                self::$purged['all'] = false;
+            } else {
+                unset(self::$purged['keys'][$url_key]);
+            }
+            return false;
+        }
 
         // Action hook for all integrations to clear their cache
         wpc_purge_foreign_caches($url_key, 'integrations');
 
+        if (wpc_settings_save_active()) {
+            return wpc_settings_save_queue('integration-purge', [$url_key, $varnish, $critSave, $purgeJS]);
+        }
+        self::finishPurge($url_key, $varnish, $critSave, $purgeJS);
+    }
+
+    public static function finishPurge($url_key, $varnish, $critSave, $purgeJS, $confirmed = false)
+    {
         // v7.22.16 — WP ENGINE IS A CACHE LAYER TOO. sproduce.com: plugin updated to 7.22.14,
         // origin rendering crit + measured lane, yet PSI (and every visitor) got the 7.21.28
         // copy for a day — WPE's page cache (x-cacheable: YES:86400) and the edge in front of
@@ -283,32 +448,39 @@ class wps_ic_cache_integrations
         // WpeCommon; purgeAll never did. Site-wide: varnish + memcached (+cdn) flush, throttled
         // 60s so a purge storm cannot hammer the platform API. Per-URL: WPE's own post purge
         // when the key resolves to a post (WPE purges on post save itself, so a miss is safe).
-        if (method_exists(__CLASS__, 'wpc_purge_wp_engine')) { self::wpc_purge_wp_engine($url_key); }
+        $ok = self::wpc_purge_wp_engine($url_key, $confirmed);
 
         if ($varnish) {
-            self::purgeVarnish(0, ($url_key === false));
+            $ok = self::purgeVarnish(0, ($url_key === false), '', $confirmed) && $ok;
         }
 
         // Final action hook after all purges
-        do_action('wps_ic_purge_all_complete', $url_key, $varnish, $critSave, $purgeJS);
+        if ($ok || !$confirmed) {
+            do_action('wps_ic_purge_all_complete', $url_key, $varnish, $critSave, $purgeJS);
+        }
+        return $ok;
     }
 
-    public static function wpc_purge_wp_engine($url_key = false)
+    public static function wpc_purge_wp_engine($url_key = false, $confirmed = false)
     {
         try {
             if (!class_exists('WpeCommon') || !apply_filters('wpc_purge_wpe', true)) {
-                return;
+                return true;
             }
             if ($url_key === false) {
-                if (function_exists('get_transient') && get_transient('wpc_wpe_flush116')) {
-                    return;
+                if (!$confirmed && function_exists('get_transient') && get_transient('wpc_wpe_flush116')) {
+                    return true;
                 }
-                if (function_exists('set_transient')) { set_transient('wpc_wpe_flush116', 1, 60); }
-                if (method_exists('WpeCommon', 'purge_memcached'))     { WpeCommon::purge_memcached(); }
-                if (method_exists('WpeCommon', 'purge_varnish_cache')) { WpeCommon::purge_varnish_cache(); }
-                if (method_exists('WpeCommon', 'clear_cdn_cache'))     { WpeCommon::clear_cdn_cache(); }
-                if (function_exists('wpc_cache_first_log')) { wpc_cache_first_log('wpe-purge', 'all', '', []); }
-                return;
+                $ok = true;
+                foreach (['purge_memcached', 'purge_varnish_cache', 'clear_cdn_cache'] as $method) {
+                    if (method_exists('WpeCommon', $method)) {
+                        $result = WpeCommon::$method();
+                        $ok = wpc_settings_save_operation_ok($result) && $ok;
+                    }
+                }
+                if ($ok && function_exists('set_transient')) { set_transient('wpc_wpe_flush116', 1, 60); }
+                if ($ok && function_exists('wpc_cache_first_log')) { wpc_cache_first_log('wpe-purge', 'all', '', []); }
+                return $ok;
             }
             $pid = 0;
             if (class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'getUrlFromKey') && function_exists('url_to_postid')) {
@@ -320,10 +492,14 @@ class wps_ic_cache_integrations
                 }
             }
             if ($pid > 0 && method_exists('WpeCommon', 'purge_varnish_cache')) {
-                WpeCommon::purge_varnish_cache($pid);
+                if (!wpc_settings_save_operation_ok(WpeCommon::purge_varnish_cache($pid))) {
+                    return false;
+                }
                 if (function_exists('wpc_cache_first_log')) { wpc_cache_first_log('wpe-purge', (string) $url_key, '', ['pid' => $pid]); }
             }
+            return true;
         } catch (\Throwable $e) {
+            return false;
         }
     }
 
@@ -493,9 +669,17 @@ class wps_ic_cache_integrations
                 }
                 return true;
             }
-            self::removeDirectoryExcept($cache_dir, array_merge(['css', 'js', 'wpc-cflog.php'], wpc_flag_entries()));
+            $keep = array_merge(['css', 'js', 'wpc-cflog.php'], wpc_flag_entries());
+            if (wpc_settings_save_active()) {
+                if (!wpc_cache_retire_entries($cache_dir, $keep)) {
+                    wpc_settings_save_purge_failed('integration');
+                    return false;
+                }
+            } else {
+                self::removeDirectoryExcept($cache_dir, $keep);
+            }
             if (function_exists('wpc_stale_hard_purge_done')) {
-                wpc_stale_hard_purge_done();
+                return wpc_stale_hard_purge_done() !== false;
             }
         } else {
             $mirror_url = '';
@@ -643,7 +827,7 @@ class wps_ic_cache_integrations
         wp_send_json_success();
     }
 
-    public static function purgeVarnish($post_id = 0, $full_site = false, $url = '')
+    public static function purgeVarnish($post_id = 0, $full_site = false, $url = '', $confirmed = false)
     {
         global $wpdb, $current_blog;
 
@@ -691,8 +875,6 @@ class wps_ic_cache_integrations
                 'X-Purge-Method' => $x_purge_method
             ]
         );
-
-
         //Filter the arguments passed to the Varnish purge request
         $args = apply_filters(
             'wps_ic_varnish_purge_request_args',
@@ -703,6 +885,10 @@ class wps_ic_cache_integrations
                 'headers'     => $headers,
             ]
         );
+        if ($confirmed) {
+            $args['blocking'] = true;
+            $args['timeout'] = $args['timeout'] ?? 5;
+        }
 
 
         $varnish_ips = apply_filters('wps_ic_varnish_ips', []);
@@ -725,7 +911,7 @@ class wps_ic_cache_integrations
             if (function_exists('wpc_belt_receipt')) {
                 wpc_belt_receipt('varnish-purge-skipped', ['why' => 'no-varnish', 'full' => $full_site ? 1 : 0], true, '');
             }
-            return false;
+            return $confirmed;
         }
 
         // Loopback fallback, but never blindly. Three receipted problems with appending a bare
@@ -744,11 +930,13 @@ class wps_ic_cache_integrations
             }
         }
         $wpc_lb_dead = function_exists('get_transient') ? (bool) get_transient('wpc_varnish_lb_dead') : false;
-        if (!$wpc_lb_has && !$wpc_lb_dead && apply_filters('wpc_varnish_loopback_fallback', true)) {
+        $optional_loopback = !$wpc_lb_has && !$wpc_lb_dead && apply_filters('wpc_varnish_loopback_fallback', true);
+        if ($optional_loopback) {
             $varnish_ips[] = '127.0.0.1';
         }
 
         // Send purge request to each Varnish IP
+        $ok = true;
         foreach ($varnish_ips as $ip) {
             $host = !empty($ip) ? $ip : $parseUrl['host'];
             $purge_url_main = $scheme . '://' . $host . $parseUrl['path'];
@@ -780,6 +968,9 @@ class wps_ic_cache_integrations
             try {
                 $wpc_lb_t0 = microtime(true);
                 $wpc_pr = wp_remote_request($purge_url, $ipArgs);
+                if ($confirmed && !($optional_loopback && $ip === '127.0.0.1') && !wpc_settings_save_http_ok($wpc_pr)) {
+                    $ok = false;
+                }
                 // Remember a dead loopback so the next purge does not pay for it again. Only the
                 // auto-appended bare IP is ever written off — a user-configured host stays.
                 if ($wpc_is_lb && $ip === '127.0.0.1' && function_exists('set_transient')
@@ -793,13 +984,14 @@ class wps_ic_cache_integrations
                         ]);
                     }
                 }
-            } catch (exception $e) {
-                // Continue to next IP on error
-                continue;
+            } catch (\Throwable $e) {
+                if ($confirmed && !($optional_loopback && $ip === '127.0.0.1')) {
+                    $ok = false;
+                }
             }
         }
 
-        return true;
+        return $ok;
     }
 
 

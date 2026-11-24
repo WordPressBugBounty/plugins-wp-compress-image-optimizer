@@ -303,6 +303,43 @@ class wps_ic_url_key
         return $segments ? $separator . implode($separator, $segments) : '';
     }
 
+    public static function variantFolderCap()
+    {
+        $cap = defined('WPC_VARIANT_FOLDER_CAP') ? (int) WPC_VARIANT_FOLDER_CAP : 24;
+        if (function_exists('apply_filters')) {
+            $cap = (int) apply_filters('wpc_variant_folder_cap', $cap);
+        }
+
+        return max(1, $cap);
+    }
+
+    /**
+     * The count and the cap when storing under $suffix would make a page key's anonymous variant
+     * folder past the cap; false when the store may go on (no suffix, the folder already exists, or
+     * room is left). Reads the cache root only, so it runs in the drop-in.
+     */
+    public static function variantFolderOverCap($cacheRoot, $urlKey, $suffix)
+    {
+        if ($suffix === '' || (string) $urlKey === '' || @is_dir($cacheRoot . $urlKey . $suffix)) {
+            return false;
+        }
+        $prefix = $urlKey . self::variantSeparator();
+        $count = 0;
+        $handle = @opendir($cacheRoot);
+        if ($handle === false) {
+            return false;
+        }
+        while (($name = readdir($handle)) !== false) {
+            if (strpos($name, $prefix) === 0 && @is_dir($cacheRoot . $name)) {
+                $count++;
+            }
+        }
+        closedir($handle);
+        $cap = self::variantFolderCap();
+
+        return $count >= $cap ? ['count' => $count, 'cap' => $cap] : false;
+    }
+
     public function setup($url = '')
     {
       if (empty($url)) {

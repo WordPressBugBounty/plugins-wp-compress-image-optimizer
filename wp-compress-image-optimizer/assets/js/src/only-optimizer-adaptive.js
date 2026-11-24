@@ -1,11 +1,91 @@
+function wpcSrcsetOffersOtherPicture(img) {
+    try {
+        var s = String(img.srcset), n = s.length, i = 0, ratios = [], u, d, ch, st, m, w, h;
+        while (i < n) {
+            while (i < n && /[\s,]/.test(s.charAt(i))) i++;
+            if (i >= n) break;
+            st = i;
+            while (i < n && !/\s/.test(s.charAt(i))) i++;
+            u = s.slice(st, i);
+            if (/,$/.test(u)) {
+                u = u.replace(/,+$/, "");
+            } else {
+                d = 0;
+                while (i < n) {
+                    ch = s.charAt(i);
+                    if (ch === "(") d++;
+                    else if (ch === ")") d = d > 0 ? d - 1 : 0;
+                    else if (ch === "," && !d) break;
+                    i++;
+                }
+            }
+            m = /-(\d+)x(\d+)(?:\.[a-z0-9]+){1,2}$/i.exec(u.replace(/[?#].*$/, ""));
+            if (m && (w = +m[1]) > 0 && (h = +m[2]) > 0) ratios.push(w / h);
+        }
+        var aw = +img.getAttribute("width"), ah = +img.getAttribute("height");
+        var base = aw > 0 && ah > 0 ? aw / ah : ratios[0];
+        for (i = 0; i < ratios.length; i++) {
+            if (!(Math.abs(ratios[i] / base - 1) <= .02)) return true;
+        }
+        return false;
+    } catch (e) {
+        return true;
+    }
+}
+
+function wpcLateCssPending() {
+    return !!document.querySelector("link[rel='wpc-late-stylesheet'],[type='wpc-late-stylesheet']");
+}
+
+var wpcAdaptiveDeferred = false;
+
+function runAdaptiveWhenStyled() {
+    if (!wpcLateCssPending()) {
+        runAdaptive();
+        return;
+    }
+    if (wpcAdaptiveDeferred) return;
+    wpcAdaptiveDeferred = true;
+    var fired = false;
+    var fire = function () {
+        if (fired) return;
+        fired = true;
+        wpcAdaptiveDeferred = false;
+        runAdaptive();
+    };
+    window.addEventListener("wpc-latecss-applied", fire, {once: true});
+    var wpcT0 = new Date().getTime();
+    (function wpcPoll() {
+        if (fired) return;
+        if (!wpcLateCssPending() || new Date().getTime() - wpcT0 > 12e3) {
+            fire();
+            return;
+        }
+        setTimeout(wpcPoll, 250);
+    })();
+}
+
 function runAdaptive() {
     var adaptiveImages = [].slice.call(document.querySelectorAll("img[data-wpc-loaded='true']"));
+    if (adaptiveImages.length === 0) return;
+    var viewportWidth = window.innerWidth || 1;
+    var measuredWidths = adaptiveImages.map(function (img) {
+        try {
+            return Math.round(parseInt(window.getComputedStyle(img).width)) || 0;
+        } catch (e) {
+            return 0;
+        }
+    });
 
-    adaptiveImages.forEach(function (entry) {
+    adaptiveImages.forEach(function (entry, imageIndex) {
         var adaptiveImage = entry;
 
         if (adaptiveImage.hasAttribute("data-excluded-adaptive")) {
             return; // skip this image
+        }
+        if (adaptiveImage.classList.contains("wpc-lcp-optimized") || adaptiveImage.getAttribute("fetchpriority") === "high") {
+            adaptiveImage.removeAttribute("data-wpc-loaded");
+            return;
         }
 
         // Integrations
@@ -35,12 +115,11 @@ function runAdaptive() {
 
             // Check and update the srcset attribute if data-srcset exists
             if (typeof adaptiveImage.dataset.srcset !== 'undefined' && adaptiveImage.dataset.srcset != '') {
-                newApiURLSrcset = adaptiveImage.dataset.srcset;
-                adaptiveImage.srcset = newApiURLSrcset;
+                wpcSetImageUrl(adaptiveImage, 'srcset', adaptiveImage.dataset.srcset);
             }
 
             newApiURL = newApiURL.replace(/w:(\d{1,5})/g, 'w:1');
-            adaptiveImage.src = newApiURL;
+            wpcSetImageUrl(adaptiveImage, 'src', newApiURL);
             adaptiveImage.classList.add("ic-fade-in");
             adaptiveImage.classList.add("wpc-remove-lazy");
             adaptiveImage.classList.remove("wps-ic-lazy-image");
@@ -61,11 +140,10 @@ function runAdaptive() {
         if (ngf298gh738qwbdh0s87v_vars.adaptive_enabled == 'false' || adaptiveImage.classList.toString().includes('logo')) {
             imgWidth = 1;
         } else {
-            imageStyle = window.getComputedStyle(adaptiveImage);
-            imgWidth = Math.round(parseInt(imageStyle.width));
+            imgWidth = measuredWidths[imageIndex];
 
             if (typeof imgWidth == 'undefined' || !imgWidth || imgWidth == 0 || isNaN(imgWidth)) {
-                imgWidth = window.innerWidth || 1;
+                imgWidth = viewportWidth;
             }
 
             if (listHas(adaptiveImage.classList, 'slide')) {
@@ -93,9 +171,9 @@ function runAdaptive() {
 
             newApiURL = SetupNewApiURL(newApiURL, imgWidth, adaptiveImage);
 
-            adaptiveImage.src = newApiURL;
+            wpcSetImageUrl(adaptiveImage, 'src', newApiURL);
             if (typeof adaptiveImage.dataset.srcset !== 'undefined' && adaptiveImage.dataset.src != '') {
-                adaptiveImage.srcset = adaptiveImage.dataset.srcset;
+                wpcSetImageUrl(adaptiveImage, 'srcset', adaptiveImage.dataset.srcset);
             }
 
             // Handle <picture> <source> lazy loading — promote lazy AVIF/WebP <source data-srcset>
@@ -103,7 +181,7 @@ function runAdaptive() {
             var parentPicture = adaptiveImage.closest('picture');
             if (parentPicture) {
                 parentPicture.querySelectorAll('source[data-srcset]').forEach(function(s) {
-                    s.srcset = s.dataset.srcset;
+                    wpcSetImageUrl(s, 'srcset', s.dataset.srcset, adaptiveImage);
                     s.removeAttribute('data-srcset');
                 });
             }
@@ -112,31 +190,24 @@ function runAdaptive() {
 
             newApiURL = SetupNewApiURL(newApiURL, imgWidth, adaptiveImage);
 
-            adaptiveImage.src = newApiURL;
+            wpcSetImageUrl(adaptiveImage, 'src', newApiURL);
             if (typeof adaptiveImage.dataset.srcset !== 'undefined' && adaptiveImage.dataset.src != '') {
-                adaptiveImage.srcset = adaptiveImage.dataset.srcset;
+                wpcSetImageUrl(adaptiveImage, 'srcset', adaptiveImage.dataset.srcset);
             }
         }
 
-        // Wire box-measurement to NATURAL srcsets. SetupNewApiURL only rewrites /w: TRANSFORM
-        // URLs — a no-op now that srcsets are natural (-WxH) — so the natural ladder kept the theme's stale
-        // sizes (e.g. "620px") and the browser over-fetched the biggest rung. Set sizes from the REAL
-        // measured box so the browser picks the right -WxH (DPR-aware → retina still gets 2x). Use a FRESH
-        // measurement (NOT imgWidth — it falls back to window.innerWidth for a 0-width/hidden image, which
-        // would over-fetch); skip unless it's a genuine laid-out width + a width-descriptor srcset is present.
-        var wpcBoxW = Math.round(parseInt(window.getComputedStyle(adaptiveImage).width)) || 0;
+        var wpcBoxW = measuredWidths[imageIndex];
         if (wpcBoxW > 1
             && !adaptiveImage.classList.contains('wpc-excluded-adaptive')
             && typeof adaptiveImage.srcset === 'string'
-            && /\d+w(\s|,|$)/.test(adaptiveImage.srcset)) {
-            adaptiveImage.sizes = wpcBoxW + 'px';
+            && /\d+w(\s|,|$)/.test(adaptiveImage.srcset)
+            && !wpcSrcsetOffersOtherPicture(adaptiveImage)) {
+            wpcSetImageUrl(adaptiveImage, 'sizes', wpcBoxW + 'px');
         }
 
         adaptiveImage.classList.add("ic-fade-in");
         adaptiveImage.classList.remove("wps-ic-lazy-image");
         adaptiveImage.removeAttribute('data-wpc-loaded');
-        adaptiveImage.removeAttribute('data-srcset');
-
         srcSetAPI = '';
         if (typeof adaptiveImage.srcset !== 'undefined' && adaptiveImage.srcset != '') {
             srcSetAPI = newApiURL = adaptiveImage.srcset;
@@ -149,7 +220,7 @@ function runAdaptive() {
 
             newApiURL = SetupNewApiURL(newApiURL, 0, adaptiveImage);
 
-            adaptiveImage.srcset = newApiURL;
+            wpcSetImageUrl(adaptiveImage, 'srcset', newApiURL);
         } else if (typeof adaptiveImage.dataset.srcset !== 'undefined' && adaptiveImage.dataset.srcset != '') {
             srcSetAPI = newApiURL = adaptiveImage.dataset.srcset;
             if (jsDebug) {
@@ -159,8 +230,9 @@ function runAdaptive() {
 
             newApiURL = SetupNewApiURL(newApiURL, 0, adaptiveImage);
 
-            adaptiveImage.srcset = newApiURL;
+            wpcSetImageUrl(adaptiveImage, 'srcset', newApiURL);
         }
+        adaptiveImage.removeAttribute('data-srcset');
 
 
     });
@@ -168,13 +240,20 @@ function runAdaptive() {
 }
 
 document.addEventListener("WPCContentLoaded", function () {
-    runAdaptive();
+    runAdaptiveWhenStyled();
 });
 
-wpcWatchInjected(runAdaptive, "img[data-wpc-loaded='true']");
+wpcWatchInjected(runAdaptiveWhenStyled, "img[data-wpc-loaded='true']");
+
+var wpcAdaptiveScrollQueued = false;
 
 function onScroll() {
-    runAdaptive();
+    if (wpcAdaptiveScrollQueued) return;
+    wpcAdaptiveScrollQueued = true;
+    requestAnimationFrame(function () {
+        wpcAdaptiveScrollQueued = false;
+        runAdaptiveWhenStyled();
+    });
 }
 
 // Attach the scroll event listener

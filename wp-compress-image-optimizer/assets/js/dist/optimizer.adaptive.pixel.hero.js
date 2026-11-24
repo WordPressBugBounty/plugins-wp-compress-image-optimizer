@@ -63,39 +63,6 @@ function checkMobile() {
 
 checkMobile();
 
-function wpcSrcsetOffersOtherPicture(img) {
-    try {
-        var s = String(img.srcset), n = s.length, i = 0, ratios = [], u, d, ch, st, m, w, h;
-        while (i < n) {
-            while (i < n && /[\s,]/.test(s.charAt(i))) i++;
-            if (i >= n) break;
-            st = i;
-            while (i < n && !/\s/.test(s.charAt(i))) i++;
-            u = s.slice(st, i);
-            if (/,$/.test(u)) {
-                u = u.replace(/,+$/, "");
-            } else {
-                d = 0;
-                while (i < n) {
-                    ch = s.charAt(i);
-                    if (ch === "(") d++; else if (ch === ")") d = d > 0 ? d - 1 : 0; else if (ch === "," && !d) break;
-                    i++;
-                }
-            }
-            m = /-(\d+)x(\d+)(?:\.[a-z0-9]+){1,2}$/i.exec(u.replace(/[?#].*$/, ""));
-            if (m && (w = +m[1]) > 0 && (h = +m[2]) > 0) ratios.push(w / h);
-        }
-        var aw = +img.getAttribute("width"), ah = +img.getAttribute("height");
-        var base = aw > 0 && ah > 0 ? aw / ah : ratios[0];
-        for (i = 0; i < ratios.length; i++) {
-            if (!(Math.abs(ratios[i] / base - 1) <= .02)) return true;
-        }
-        return false;
-    } catch (e) {
-        return true;
-    }
-}
-
 var wpcInjectedObserver = null;
 
 function wpcWatchInjected(rescan, sel) {
@@ -142,6 +109,20 @@ function wpcWatchInjected(rescan, sel) {
             childList: true,
             subtree: true
         });
+    } catch (e) {}
+}
+
+function wpcSetImageUrl(target, field, url, image) {
+    var previous = target[field];
+    target[field] = url;
+    if (target[field] === previous) return;
+    try {
+        image = image || target;
+        if (image.__wpcRtSwapped) return;
+        var rt = window.__wpcRt || (window.__wpcRt = {});
+        var how = window.wpcHeroPaintedHow;
+        rt.swaps = (rt.swaps || 0) + (how === "entry" || how === "swap" ? 0 : 1);
+        image.__wpcRtSwapped = 1;
     } catch (e) {}
 }
 
@@ -247,6 +228,39 @@ function listHas(list, keyword) {
     }
 }
 
+function wpcSrcsetOffersOtherPicture(img) {
+    try {
+        var s = String(img.srcset), n = s.length, i = 0, ratios = [], u, d, ch, st, m, w, h;
+        while (i < n) {
+            while (i < n && /[\s,]/.test(s.charAt(i))) i++;
+            if (i >= n) break;
+            st = i;
+            while (i < n && !/\s/.test(s.charAt(i))) i++;
+            u = s.slice(st, i);
+            if (/,$/.test(u)) {
+                u = u.replace(/,+$/, "");
+            } else {
+                d = 0;
+                while (i < n) {
+                    ch = s.charAt(i);
+                    if (ch === "(") d++; else if (ch === ")") d = d > 0 ? d - 1 : 0; else if (ch === "," && !d) break;
+                    i++;
+                }
+            }
+            m = /-(\d+)x(\d+)(?:\.[a-z0-9]+){1,2}$/i.exec(u.replace(/[?#].*$/, ""));
+            if (m && (w = +m[1]) > 0 && (h = +m[2]) > 0) ratios.push(w / h);
+        }
+        var aw = +img.getAttribute("width"), ah = +img.getAttribute("height");
+        var base = aw > 0 && ah > 0 ? aw / ah : ratios[0];
+        for (i = 0; i < ratios.length; i++) {
+            if (!(Math.abs(ratios[i] / base - 1) <= .02)) return true;
+        }
+        return false;
+    } catch (e) {
+        return true;
+    }
+}
+
 function wpcLateCssPending() {
     return !!document.querySelector("link[rel='wpc-late-stylesheet'],[type='wpc-late-stylesheet']");
 }
@@ -258,15 +272,11 @@ function runAdaptiveWhenStyled() {
         runAdaptive();
         return;
     }
-    if (wpcAdaptiveDeferred) {
-        return;
-    }
+    if (wpcAdaptiveDeferred) return;
     wpcAdaptiveDeferred = true;
     var fired = false;
     var fire = function() {
-        if (fired) {
-            return;
-        }
+        if (fired) return;
         fired = true;
         wpcAdaptiveDeferred = false;
         runAdaptive();
@@ -276,9 +286,7 @@ function runAdaptiveWhenStyled() {
     });
     var wpcT0 = new Date().getTime();
     (function wpcPoll() {
-        if (fired) {
-            return;
-        }
+        if (fired) return;
         if (!wpcLateCssPending() || new Date().getTime() - wpcT0 > 12e3) {
             fire();
             return;
@@ -289,9 +297,7 @@ function runAdaptiveWhenStyled() {
 
 function runAdaptive() {
     var adaptiveImages = [].slice.call(document.querySelectorAll("img[data-wpc-loaded='true']")).filter(wpcAdaptiveCanSwap);
-    if (adaptiveImages.length === 0) {
-        return;
-    }
+    if (adaptiveImages.length === 0) return;
     var viewportWidth = window.innerWidth || 1;
     var measuredWidths = adaptiveImages.map(function(img) {
         try {
@@ -328,11 +334,10 @@ function runAdaptive() {
                 newApiURL = adaptiveImage.src;
             }
             if (typeof adaptiveImage.dataset.srcset !== "undefined" && adaptiveImage.dataset.srcset != "") {
-                newApiURLSrcset = adaptiveImage.dataset.srcset;
-                adaptiveImage.srcset = newApiURLSrcset;
+                wpcSetImageUrl(adaptiveImage, "srcset", adaptiveImage.dataset.srcset);
             }
             newApiURL = newApiURL.replace(/w:(\d{1,5})/g, "w:1");
-            adaptiveImage.src = newApiURL;
+            wpcSetImageUrl(adaptiveImage, "src", newApiURL);
             adaptiveImage.classList.add("ic-fade-in");
             adaptiveImage.classList.add("wpc-remove-lazy");
             adaptiveImage.classList.remove("wps-ic-lazy-image");
@@ -366,33 +371,32 @@ function runAdaptive() {
         if (typeof adaptiveImage.dataset.src !== "undefined" && adaptiveImage.dataset.src != "") {
             newApiURL = adaptiveImage.dataset.src;
             newApiURL = SetupNewApiURL(newApiURL, imgWidth, adaptiveImage);
-            adaptiveImage.src = newApiURL;
+            wpcSetImageUrl(adaptiveImage, "src", newApiURL);
             if (typeof adaptiveImage.dataset.srcset !== "undefined" && adaptiveImage.dataset.src != "") {
-                adaptiveImage.srcset = adaptiveImage.dataset.srcset;
+                wpcSetImageUrl(adaptiveImage, "srcset", adaptiveImage.dataset.srcset);
             }
             var parentPicture = adaptiveImage.closest("picture");
             if (parentPicture) {
                 parentPicture.querySelectorAll("source[data-srcset]").forEach(function(s) {
-                    s.srcset = s.dataset.srcset;
+                    wpcSetImageUrl(s, "srcset", s.dataset.srcset, adaptiveImage);
                     s.removeAttribute("data-srcset");
                 });
             }
         } else if (typeof adaptiveImage.src !== "undefined" && adaptiveImage.src != "") {
             newApiURL = adaptiveImage.src;
             newApiURL = SetupNewApiURL(newApiURL, imgWidth, adaptiveImage);
-            adaptiveImage.src = newApiURL;
+            wpcSetImageUrl(adaptiveImage, "src", newApiURL);
             if (typeof adaptiveImage.dataset.srcset !== "undefined" && adaptiveImage.dataset.src != "") {
-                adaptiveImage.srcset = adaptiveImage.dataset.srcset;
+                wpcSetImageUrl(adaptiveImage, "srcset", adaptiveImage.dataset.srcset);
             }
         }
         var wpcBoxW = measuredWidths[imageIndex];
         if (wpcBoxW > 1 && !adaptiveImage.classList.contains("wpc-excluded-adaptive") && typeof adaptiveImage.srcset === "string" && /\d+w(\s|,|$)/.test(adaptiveImage.srcset) && !wpcSrcsetOffersOtherPicture(adaptiveImage)) {
-            adaptiveImage.sizes = wpcBoxW + "px";
+            wpcSetImageUrl(adaptiveImage, "sizes", wpcBoxW + "px");
         }
         adaptiveImage.classList.add("ic-fade-in");
         adaptiveImage.classList.remove("wps-ic-lazy-image");
         adaptiveImage.removeAttribute("data-wpc-loaded");
-        adaptiveImage.removeAttribute("data-srcset");
         srcSetAPI = "";
         if (typeof adaptiveImage.srcset !== "undefined" && adaptiveImage.srcset != "") {
             srcSetAPI = newApiURL = adaptiveImage.srcset;
@@ -402,7 +406,7 @@ function runAdaptive() {
                 console.log(newApiURL);
             }
             newApiURL = SetupNewApiURL(newApiURL, 0, adaptiveImage);
-            adaptiveImage.srcset = newApiURL;
+            wpcSetImageUrl(adaptiveImage, "srcset", newApiURL);
         } else if (typeof adaptiveImage.dataset.srcset !== "undefined" && adaptiveImage.dataset.srcset != "") {
             srcSetAPI = newApiURL = adaptiveImage.dataset.srcset;
             if (jsDebug) {
@@ -410,8 +414,9 @@ function runAdaptive() {
                 console.log(newApiURL);
             }
             newApiURL = SetupNewApiURL(newApiURL, 0, adaptiveImage);
-            adaptiveImage.srcset = newApiURL;
+            wpcSetImageUrl(adaptiveImage, "srcset", newApiURL);
         }
+        adaptiveImage.removeAttribute("data-srcset");
     });
 }
 
@@ -424,9 +429,7 @@ wpcWatchInjected(runAdaptiveWhenStyled, "img[data-wpc-loaded='true']");
 var wpcAdaptiveScrollQueued = false;
 
 function onScroll() {
-    if (wpcAdaptiveScrollQueued) {
-        return;
-    }
+    if (wpcAdaptiveScrollQueued) return;
     wpcAdaptiveScrollQueued = true;
     requestAnimationFrame(function() {
         wpcAdaptiveScrollQueued = false;

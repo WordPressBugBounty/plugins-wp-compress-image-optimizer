@@ -70,6 +70,11 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
         die(esc_html__('No privileges to save options!', WPS_IC_TEXTDOMAIN));
     }
 
+    $wpcFormFence = wpc_settings_save_begin();
+    if (!$wpcFormFence) {
+        $GLOBALS['wpc_settings_save_failed'] = true;
+    } else {
+    try {
     update_option(WPS_IC_PRESET, sanitize_text_field($_POST['wpc_preset_mode']));
 
     $submittedOptions = $_POST['options'];
@@ -124,8 +129,6 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
     $options = $options_class->setMissingSettings($submittedOptions);
 
 
-    $wpc_livecdn_old = (string) (get_option(WPS_IC_SETTINGS)['live-cdn'] ?? '');
-
     if (isset($options['serve'])) {
         $options['live-cdn'] = WPC_Negotiated_Delivery::serve_lane_on($options) ? '1' : '0';
     }
@@ -134,28 +137,22 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
     $purgeList = $options_class->getPurgeList($options);
 
     // For Lite Settings
-    if (!empty($options['generate_adaptive']) && !empty($options['retina']) && !empty($options['generate_webp'])) {
+    if (!isset($submittedOptions['imagesPreset']) && !empty($options['generate_adaptive']) && !empty($options['retina']) && !empty($options['generate_webp'])) {
         $options['imagesPreset'] = '1';
     }
 
     // For Lite Settings
-    if (!empty($options['css']) || !empty($options['js']) || !empty($options['fonts']) || !empty($options['serve']['jpg']) && !empty($options['serve']['gif']) || !empty($options['serve']['png']) || !empty($options['serve']['svg'])) {
+    if (!isset($submittedOptions['cdnAll']) && (!empty($options['css']) || !empty($options['js']) || !empty($options['fonts']) || !empty($options['serve']['jpg']) && !empty($options['serve']['gif']) || !empty($options['serve']['png']) || !empty($options['serve']['svg']))) {
         $options['cdnAll'] = '1';
     }
 
     unset($options['permissions']);
+    $wpcFormBefore = (array) get_option(WPS_IC_SETTINGS);
     update_option(WPS_IC_SETTINGS, $options);
     if (!empty($_POST['wpc_role_grants_form']) && class_exists('wps_ic_users')) {
         wps_ic_users::saveGrants(isset($submittedOptions['permissions']) ? $submittedOptions['permissions'] : []);
     }
-    $cache::purgeAll(false, false, false, false, true);
-
-
-    // Varnish but NOT the CF edge directly (the fan-out lags a just-changed state). Fire the full
-
-    if ($wpc_livecdn_old !== (string) ($options['live-cdn'] ?? '') && class_exists('wps_ic_ajax')) {
-        wps_ic_ajax::wpc_fleet_frontend_purge('settings save');
-    }
+    wpc_settings_save_effects($wpcFormBefore, [], true);
 
     //To edit what setting purges what, go to wps_ic_options->__construct()
     if (in_array('combine', $purgeList)) {
@@ -167,9 +164,7 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
     }
 
     if (in_array('cdn', $purgeList)) {
-        $cacheLogic = new wps_ic_cache();
-        $cacheLogic->purgeCDN(false);
-        //$cache::purgePreloads();
+        wpc_settings_save_queue('cdn-purge');
     }
 
 
@@ -211,6 +206,15 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
 
 
     $htacces->syncWebpReplace($options);
+    } finally {
+        wpc_settings_save_end();
+    }
+    }
+    if (empty($GLOBALS['wpc_settings_save_failed'])) {
+        wpc_clear_state_notice('settings_save');
+    } else {
+        wpc_set_state_notice('settings_save', 'error', __('Save incomplete. Retry', WPS_IC_TEXTDOMAIN));
+    }
 
 }
 
@@ -406,36 +410,20 @@ if (!empty($cf)) {
                 $cf_has_error = true;
             }
 
-            // Update settings with successful changes
-            $cf = get_option(WPS_IC_CF);
-            $cf['settings'] = $new_cf_settings;
-            update_option(WPS_IC_CF, $cf);
-
-            // Rule: the cache rules converge AFTER the new panel settings are stored, because
-            // desired() reads the stored panel mode. Converging before this line would restore the
-            // old mode's HTML rule (and remove the new one) right after keys switched the mode.
-            if (!empty($cf['zone']) && class_exists('wps_ic_cf_rules') && wps_ic_cf_rules::needs_converge($cf['zone'])) {
-                wps_ic_cf_rules::converge($cf['zone'], 'cf-settings-save');
-            }
-
-            $cache::purgeAll(false, true, false, false, true);
-
-
-            if (empty($cf_config_failed) && !empty($cf['token']) && !empty($cf['zone'])) {
-                if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) {
-                    @include_once WPS_IC_DIR . '/addons/cf-sdk/cf-sdk.php';
-                }
-                if (class_exists('WPC_CloudflareAPI')) {
-                    $cfapiPurge = new WPC_CloudflareAPI($cf['token']);
-                    if ($cfapiPurge) {
-                        $cfPurgeRes = $cfapiPurge->purgeCache($cf['zone']);
-                        $plog = get_option('wpc_purge_debug_log', []);
-                        if (!is_array($plog)) $plog = [];
-                        $plog[] = date('Y-m-d H:i:s') . ' | CF toggle save: '
-                            . ((function_exists('is_wp_error') && is_wp_error($cfPurgeRes)) ? 'cf-edge-FAIL' : 'cf-edge');
-                        update_option('wpc_purge_debug_log', array_slice($plog, -20), false);
+            if (wpc_settings_save_begin()) {
+                try {
+                    if (wpc_settings_save_cf_changes($new_cf_settings)) {
+                        wpc_settings_save_cf_invalidate();
                     }
+                } finally {
+                    wpc_settings_save_end();
                 }
+            } else {
+                $GLOBALS['wpc_settings_save_failed'] = true;
+            }
+            if (!empty($GLOBALS['wpc_settings_save_failed'])) {
+                $cf_error_message = esc_html__('Save incomplete. Retry', WPS_IC_TEXTDOMAIN);
+                $cf_has_error = true;
             }
 
             // A raw dump: only with the hidden menus on (Support's switch), never for a site's own admin.
@@ -644,7 +632,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                     </div>
                 </div>
                 <!-- Header End -->
-                <?php if (function_exists('wpc_render_state_notices')) { wpc_render_state_notices(); } ?>
+                <?php if (function_exists('wpc_render_state_notices')) { wpc_render_state_notices(true); } ?>
                 <!-- Body Start -->
                 <div class="wpc-settings-body">
                     <div class="wpc-settings-tabs">

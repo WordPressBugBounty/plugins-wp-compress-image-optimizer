@@ -356,6 +356,11 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         });
     }
 
+    function wpc_v2_config_sync_busy($result)
+    {
+        return is_array($result) && empty($result['ok']) && in_array($result['reason'] ?? '', ['busy', 'claim_lost'], true);
+    }
+
     function wpc_v2_config_sync_with_claim(?array $claim, callable $sync)
     {
         $acquire = $claim === null;
@@ -989,14 +994,15 @@ if (!function_exists('wpc_v2_config_sync_lazy_enabled')) {
 if (!function_exists('wpc_v2_schedule_config_sync')) {
     function wpc_v2_schedule_config_sync()
     {
-        $have_cron = function_exists('wp_next_scheduled') && function_exists('wp_schedule_single_event');
-        if ($have_cron) {
-            if (!wp_next_scheduled('wpc_v2_deferred_config_sync')) {
-                wp_schedule_single_event(time(), 'wpc_v2_deferred_config_sync');
-            }
+        if (wpc_settings_save_active() || wpc_settings_save_request()) {
+            return wpc_settings_save_queue('config-sync');
         }
-
-
+        $have_cron = function_exists('wp_next_scheduled') && function_exists('wp_schedule_single_event');
+        $scheduled = false;
+        if ($have_cron) {
+            $scheduled = wp_next_scheduled('wpc_v2_deferred_config_sync')
+                || wp_schedule_single_event(time(), 'wpc_v2_deferred_config_sync');
+        }
         if (function_exists('admin_url')
             && function_exists('set_transient') && function_exists('get_transient')
             && !get_transient('wpc_v2_provision_loopback_sent')) {
@@ -1137,9 +1143,15 @@ if (!function_exists('wpc_v2_run_deferred_config_sync')) {
         if (!function_exists('wpc_v2_get_zone_id') || !function_exists('wpc_v2_config_sync_lazy_enabled')) {
             return;
         }
-
+        if (wpc_settings_save_active() || wpc_settings_save_request()) {
+            wpc_v2_schedule_config_sync();
+            return;
+        }
 
         if (function_exists('get_transient') && get_transient('wpc_v2_deferred_sync_lock')) {
+            if (get_option('wpc_v2_settings_sync_pending') && !wp_next_scheduled('wpc_v2_deferred_config_sync')) {
+                wp_schedule_single_event(time() + 65, 'wpc_v2_deferred_config_sync');
+            }
             return;
         }
         $claim = wpc_policy_config_claim();
@@ -1151,19 +1163,33 @@ if (!function_exists('wpc_v2_run_deferred_config_sync')) {
             return;
         }
 
+        $settings_sync = get_option('wpc_v2_settings_sync_pending');
+        $retry_at = 0;
+        if ($settings_sync && !wp_next_scheduled('wpc_v2_deferred_config_sync')) {
+            $retry_at = time() + 120;
+            wp_schedule_single_event($retry_at, 'wpc_v2_deferred_config_sync');
+        }
         try {
             if (function_exists('set_transient')) {
                 set_transient('wpc_v2_deferred_sync_lock', 1, 60);
+            }
+            if ($settings_sync && wpc_v2_get_zone_id() === '') {
+                wpc_v2_resolve_zone_id();
             }
             $zid = wpc_v2_sync_zone_identity();
             if ($zid === '') {
                 if (wpc_v2_sync_is_zoneless() && function_exists('wpc_v2_get_apikey') && (string) wpc_v2_get_apikey() !== '') {
                     $zoneless_before = (int) get_option('wpc_v2_config_synced_at', 0);
-                    wpc_v2_config_sync_zones([], true, $claim);
+                    $result = wpc_v2_config_sync_zones([], true, $claim);
+                    if ($settings_sync) {
+                        wpc_v2_settings_sync_settle($settings_sync, $retry_at, !empty($result['ok']));
+                    }
                     if ((int) get_option('wpc_v2_config_synced_at', 0) > $zoneless_before) {
                         delete_option('wpc_v2_force_provision');
                         delete_option('wpc_v2_force_provision_fails');
                     }
+                } elseif ($settings_sync) {
+                    wpc_v2_settings_sync_settle($settings_sync, $retry_at, true);
                 }
                 return;
             }
@@ -1174,6 +1200,9 @@ if (!function_exists('wpc_v2_run_deferred_config_sync')) {
                 function_exists('wpc_v2_get_lazy_enabled') ? wpc_v2_get_lazy_enabled() : false,
                 $claim
             );
+            if ($settings_sync) {
+                wpc_v2_settings_sync_settle($settings_sync, $retry_at, !empty($result['ok']));
+            }
 
             if ((int) get_option('wpc_v2_config_synced_at', 0) > $before) {
                 if (!function_exists('wpc_cf_cname_sync_owed') || !wpc_cf_cname_sync_owed()) {
@@ -1196,6 +1225,28 @@ if (!function_exists('wpc_v2_run_deferred_config_sync')) {
     }
 }
 add_action('wpc_v2_deferred_config_sync', 'wpc_v2_run_deferred_config_sync');
+
+function wpc_v2_settings_sync_settle($pending, $retry_at, $ok)
+{
+    wp_cache_delete('wpc_v2_settings_sync_pending', 'options');
+    if (get_option('wpc_v2_settings_sync_pending') !== $pending) {
+        return;
+    }
+    if ($ok) {
+        delete_option('wpc_v2_settings_sync_pending');
+        $cname = get_option('wpc_cf_cname_synced');
+        if (is_array($cname) && array_key_exists('witness', $cname) && $cname['witness'] === null
+            && ($cname['cname'] ?? '') === wpc_cf_cname_emit_host() && (int) ($cname['asks'] ?? 0) < 5) {
+            return;
+        }
+    }
+    if ($retry_at && ($ok || get_transient('wpc_v2_zone_resolve_backoff'))) {
+        wp_unschedule_event($retry_at, 'wpc_v2_deferred_config_sync');
+        if (!$ok) {
+            wp_schedule_single_event(time() + 6 * HOUR_IN_SECONDS, 'wpc_v2_deferred_config_sync');
+        }
+    }
+}
 
 
 if (!function_exists('wpc_v2_zone_unprovisioned')) {
@@ -1310,17 +1361,17 @@ if (!function_exists('wpc_v2_cf_cname_reverify')) {
 
 
 if (!function_exists('wpc_v2_get_zone_id')) {
-    function wpc_v2_get_zone_id()
+    function wpc_v2_get_zone_id(&$inputs = null)
     {
 
 
-        $z = (string) get_option('wpc_v2_zone_id', '');
+        $z = (string) wpc_delivery_read_option($inputs, 'wpc_v2_zone_id', '');
         if ($z !== '') return $z;
 
 
         $legacy_keys = ['wpc_zone_id', 'wpc_cdn_zone_id', 'wps_ic_zone_id'];
         foreach ($legacy_keys as $k) {
-            $v = (string) get_option($k, '');
+            $v = (string) wpc_delivery_read_option($inputs, $k, '');
             if ($v !== '') return $v;
         }
 
@@ -1330,22 +1381,22 @@ if (!function_exists('wpc_v2_get_zone_id')) {
 
 
 if (!function_exists('wpc_v2_orch_witness_cname_keys')) {
-    function wpc_v2_orch_witness_cname_keys()
+    function wpc_v2_orch_witness_cname_keys(&$inputs = null)
     {
         if (!function_exists('get_option')) return [];
         $cands = [];
 
         // CF cname-save identity — the verified CF emit host.
         if (defined('WPS_IC_CF_CNAME')) {
-            $cf = trim((string) get_option(WPS_IC_CF_CNAME));
+            $cf = trim((string) wpc_delivery_read_option($inputs, WPS_IC_CF_CNAME));
             if ($cf !== '') $cands[] = $cf;
         }
         // Deferred-sync identity (wpc_v2_run_deferred_config_sync).
-        $cc = trim((string) get_option('ic_custom_cname'));
+        $cc = trim((string) wpc_delivery_read_option($inputs, 'ic_custom_cname'));
         if ($cc !== '') {
             $cands[] = $cc;
         } else {
-            $zn = trim((string) get_option('ic_cdn_zone_name'));
+            $zn = trim((string) wpc_delivery_read_option($inputs, 'ic_cdn_zone_name'));
             if ($zn !== '') $cands[] = $zn;
         }
 
@@ -1355,15 +1406,15 @@ if (!function_exists('wpc_v2_orch_witness_cname_keys')) {
 
 
 if (!function_exists('wpc_v2_zone_cdn_disabled')) {
-    function wpc_v2_zone_cdn_disabled()
+    function wpc_v2_zone_cdn_disabled(&$inputs = null)
     {
         if (!function_exists('get_option') || !function_exists('wpc_v2_get_zone_id')) return false;
         $sk = function_exists('sanitize_key');
         // PRIMARY: numeric Bunny PZ / legacy zone_id. A numeric-PZ zone matches here and NEVER reaches
         // the cname fallback. Read returns the stored disabled value.
-        $zone = (string) wpc_v2_get_zone_id();
+        $zone = (string) wpc_v2_get_zone_id($inputs);
         if ($zone !== '') {
-            $v = get_option('wpc_v2_orch_cdn_disabled_' . ($sk ? sanitize_key($zone) : $zone), null);
+            $v = wpc_delivery_read_option($inputs, 'wpc_v2_orch_cdn_disabled_' . ($sk ? sanitize_key($zone) : $zone), null);
             // A present primary witness is authoritative (incl. an explicit '0') — do NOT fall through.
             if ($v !== null) {
                 return ($v === '1' || $v === 1 || $v === true);
@@ -1372,8 +1423,8 @@ if (!function_exists('wpc_v2_zone_cdn_disabled')) {
 
 
         if (function_exists('wpc_v2_orch_witness_cname_keys')) {
-            foreach (wpc_v2_orch_witness_cname_keys() as $cn) {
-                $v = get_option('wpc_v2_orch_cdn_disabled_' . ($sk ? sanitize_key($cn) : $cn), null);
+            foreach (wpc_v2_orch_witness_cname_keys($inputs) as $cn) {
+                $v = wpc_delivery_read_option($inputs, 'wpc_v2_orch_cdn_disabled_' . ($sk ? sanitize_key($cn) : $cn), null);
                 if ($v !== null) {
                     return ($v === '1' || $v === 1 || $v === true);
                 }
@@ -1406,7 +1457,7 @@ if (!function_exists('wpc_v2_zone_src_hints')) {
 
 
 if (!function_exists('wpc_v2_auto_disable_enabled')) {
-    function wpc_v2_auto_disable_enabled()
+    function wpc_v2_auto_disable_enabled(&$inputs = null)
     {
         // Hard opt-out for resource-constrained hosts (tiny VPS, low max_children) — define in
         // wp-config: define('WPC_DISABLE_AUTO_RESILIENCE', true); kills the probe + override entirely.
@@ -1414,19 +1465,25 @@ if (!function_exists('wpc_v2_auto_disable_enabled')) {
         if (!function_exists('get_site_option')) return false;
 
 
-        return (bool) apply_filters('wpc_cdn_auto_disable', (bool) get_site_option('wpc_cdn_auto_disable', false));
+        $stored = get_site_option('wpc_cdn_auto_disable', false);
+        $enabled = (bool) apply_filters('wpc_cdn_auto_disable', (bool) $stored);
+        if ($inputs !== null) {
+            wpc_delivery_record_option($inputs, 'wpc_cdn_auto_disable', $stored, null, true);
+            wpc_delivery_record_decision($inputs, 'wpc_cdn_auto_disable', (bool) $stored, $enabled);
+        }
+        return $enabled;
     }
 }
 
 if (!function_exists('wpc_v2_zone_auto_disabled')) {
     /** True when the liveness state machine has demoted this zone to origin-only ("down"). */
-    function wpc_v2_zone_auto_disabled()
+    function wpc_v2_zone_auto_disabled(&$inputs = null)
     {
-        if (!wpc_v2_auto_disable_enabled() || !function_exists('wpc_v2_get_zone_id')) return false;
-        $zone = (string) wpc_v2_get_zone_id();
+        if (!wpc_v2_auto_disable_enabled($inputs) || !function_exists('wpc_v2_get_zone_id')) return false;
+        $zone = (string) wpc_v2_get_zone_id($inputs);
         if ($zone === '') return false;
         $key = 'wpc_v2_auto_disable_' . (function_exists('sanitize_key') ? sanitize_key($zone) : $zone);
-        return get_option($key, 'up') === 'down';
+        return wpc_delivery_read_option($inputs, $key, 'up') === 'down';
     }
 }
 
@@ -1467,72 +1524,95 @@ if (!function_exists('wpc_cdn_zone_naming_affinity_ok')) {
 
 if (!function_exists('wpc_cdn_zone_is_foreign')) {
 
-    function wpc_cdn_zone_is_foreign()
+    function wpc_cdn_zone_is_foreign(&$inputs = null)
     {
         if (!function_exists('get_option') || !function_exists('home_url')) return false;
-        $zone = strtolower(trim((string) get_option('ic_cdn_zone_name', '')));
+        $zone = strtolower(trim((string) wpc_delivery_read_option($inputs, 'ic_cdn_zone_name', '')));
         if ($zone === '' || !preg_match('/\.zapwp\.(?:com|net)$/', $zone)) return false;
-        if (trim((string) get_option('ic_custom_cname', '')) !== '') return false;
-        $cfc = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
-        $cf  = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
+        if (trim((string) wpc_delivery_read_option($inputs, 'ic_custom_cname', '')) !== '') return false;
+        $cfc = defined('WPS_IC_CF_CNAME') ? trim((string) wpc_delivery_read_option($inputs, WPS_IC_CF_CNAME, '')) : '';
+        $cf  = defined('WPS_IC_CF') ? wpc_delivery_read_option($inputs, WPS_IC_CF) : false;
         if ($cfc !== '' && is_array($cf) && !empty($cf['settings']['cdn'])) return false;
-        if (!apply_filters('wpc_zone_affinity_check', true, $zone)) return false;
+        $check = (bool) apply_filters('wpc_zone_affinity_check', true, $zone);
+        if ($inputs !== null) wpc_delivery_record_decision($inputs, 'wpc_zone_affinity_check', true, $check);
+        if (!$check) return false;
         $host_raw = strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST));
         if ($host_raw === '') return false;
-        $stamp = wpc_cdn_norm_host((string) get_option('ic_cdn_zone_name_host', ''));
+        $stamp = wpc_cdn_norm_host((string) wpc_delivery_read_option($inputs, 'ic_cdn_zone_name_host', ''));
         if ($stamp !== '') return ($stamp !== wpc_cdn_norm_host($host_raw));
         return !wpc_cdn_zone_naming_affinity_ok($zone, $host_raw);
     }
 }
 
+if (!function_exists('wpc_cf_cname_wait')) {
+    /**
+     * Whether the CDN waits for the Cloudflare cname: a CF-direct zone (the customer's own cdn.*
+     * host on their Cloudflare zone) emits that host only once the orchestrator has answered
+     * cname_verified for it, so until then the zone is suppressed and pages serve origin URLs.
+     * The wait has no end of its own: a cname whose DNS record was never created answers false at
+     * every sync for as long as the record is missing (mahala.rs, ticket 25276).
+     */
+    function wpc_cf_cname_wait(&$inputs = null)
+    {
+        $read = function ($name, ...$fallback) use (&$inputs) {
+            return function_exists('wpc_delivery_read_option') ? wpc_delivery_read_option($inputs, $name, ...$fallback) : get_option($name, ...$fallback);
+        };
+        $cfc = (defined('WPS_IC_CF_CNAME') && function_exists('get_option')) ? trim((string) $read(WPS_IC_CF_CNAME, '')) : '';
+        $cf  = (defined('WPS_IC_CF') && function_exists('get_option')) ? $read(WPS_IC_CF) : false;
+        $ver = function_exists('get_option') ? $read('wpc_cf_cname_verified') : '1';
+        return ($cfc !== '' && is_array($cf) && !empty($cf['settings']['cdn']) && $ver !== '1' && $ver !== 1);
+    }
+}
+
 if (!function_exists('wpc_v2_zone_cdn_suppressed')) {
 
-    function wpc_v2_zone_cdn_suppressed()
+    function wpc_v2_zone_cdn_suppressed(&$inputs = null)
     {
         if (isset($_GET['cdn']) && (string) $_GET['cdn'] === '0' && isset($_GET['wpcnc'])) {
             return true;
         }
-        return wpc_v2_zone_cdn_suppressed_site();
+        return wpc_v2_zone_cdn_suppressed_site($inputs);
     }
 }
 
 if (!function_exists('wpc_v2_zone_cdn_suppressed_site')) {
 
-    function wpc_v2_zone_cdn_suppressed_site()
+    function wpc_v2_zone_cdn_suppressed_site(&$inputs = null)
     {
-        if (function_exists('wpc_policy_serve') && wpc_policy_serve() === 'origin') {
+        if (function_exists('wpc_policy_serve') && wpc_policy_serve($inputs) === 'origin') {
             return true;
         }
 
 
         static $account_cdn_off = null;
+        static $account_inputs = [];
         if ($account_cdn_off === null) {
-            $allow_live = function_exists('get_option') ? get_option('wps_ic_allow_live', 'unset') : 'unset';
+            $allow_live = function_exists('get_option') ? wpc_delivery_read_option($account_inputs, 'wps_ic_allow_live', 'unset') : 'unset';
             $account_cdn_off = ($allow_live !== 'unset' && !$allow_live);
         }
+        if ($inputs !== null) $inputs = array_merge($inputs, $account_inputs);
         if ($account_cdn_off) return true;
 
 
-        // A CF-direct zone (customer's CDN is their own cdn.* Cloudflare cname) whose cname is not yet
-
-
         static $cfwait = null;
+        static $cf_inputs = [];
         if ($cfwait === null) {
-            $cfc = (defined('WPS_IC_CF_CNAME') && function_exists('get_option')) ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
-            $cf  = (defined('WPS_IC_CF') && function_exists('get_option')) ? get_option(WPS_IC_CF) : false;
-            $ver = function_exists('get_option') ? get_option('wpc_cf_cname_verified') : '1';
-            $cfwait = ($cfc !== '' && is_array($cf) && !empty($cf['settings']['cdn']) && $ver !== '1' && $ver !== 1);
+            $cfwait = wpc_cf_cname_wait($cf_inputs);
         }
+        if ($inputs !== null) $inputs = array_merge($inputs, $cf_inputs);
         if ($cfwait) return true;
 
 
         static $foreign = null;
+        static $foreign_inputs = [];
         if ($foreign === null) {
-            $foreign = (function_exists('wpc_cdn_zone_is_foreign') && wpc_cdn_zone_is_foreign());
+            $foreign = (function_exists('wpc_cdn_zone_is_foreign') && wpc_cdn_zone_is_foreign($foreign_inputs));
         }
+        if ($inputs !== null) $inputs = array_merge($inputs, $foreign_inputs);
         if ($foreign) return true;
-        return (function_exists('wpc_v2_zone_cdn_disabled') && wpc_v2_zone_cdn_disabled())
-            || (function_exists('wpc_v2_zone_auto_disabled') && wpc_v2_zone_auto_disabled());
+        if (class_exists('WPC_Delivery_Resolver') && !WPC_Delivery_Resolver::zone_ready($inputs)) return true;
+        return (function_exists('wpc_v2_zone_cdn_disabled') && wpc_v2_zone_cdn_disabled($inputs))
+            || (function_exists('wpc_v2_zone_auto_disabled') && wpc_v2_zone_auto_disabled($inputs));
     }
 }
 
@@ -2027,53 +2107,6 @@ if (!function_exists('wpc_v2_get_lazy_enabled')) {
 }
 
 
-if (!function_exists('wpc_v2_ajax_lazy_cdn_toggle')) {
-    function wpc_v2_ajax_lazy_cdn_toggle()
-    {
-        if (!current_user_can('manage_wpc_settings')
-            || !wp_verify_nonce($_POST['nonce'] ?? '', 'wps_ic_nonce_action')) {
-            wp_send_json_error(['msg' => 'forbidden'], 403);
-        }
-
-        $zone_id = wpc_v2_get_zone_id();
-        if ($zone_id === '') {
-            wp_send_json_error([
-                'msg' => 'No zone_id configured for this site. Reconnect your API key in Settings → Connect to register the zone.',
-                'reason' => 'no_zone_id',
-            ], 400);
-        }
-
-        $enabled = !empty($_POST['enabled']) && $_POST['enabled'] !== '0';
-
-
-        if ($enabled) {
-            $current_pull_enabled = (bool) get_site_option('wpc_v2_pull_enabled', false);
-            if (!$current_pull_enabled) {
-                update_site_option('wpc_v2_pull_enabled', 1);
-                error_log('[WPC ConfigSync] auto-enabled wpc_v2_pull_enabled because lazy_cdn was turned on for zone=' . $zone_id);
-            }
-        }
-
-        $result  = wpc_v2_config_sync_lazy_enabled($zone_id, $enabled);
-
-        if (empty($result['ok'])) {
-            wp_send_json_error([
-                'msg' => sprintf(
-                    'Could not sync to orchestrator (%s). Please retry; if it persists, contact support.',
-                    isset($result['reason']) ? $result['reason'] : 'unknown'
-                ),
-                'http_code' => isset($result['http_code']) ? $result['http_code'] : 0,
-            ], 502);
-        }
-
-        wp_send_json_success([
-            'zone_id' => $zone_id,
-            'enabled' => $enabled,
-        ]);
-    }
-}
-
-
 /**
  * WP-CLI command: `wp wpc lazy-cdn enable` / `wp wpc lazy-cdn disable` /
  * `wp wpc lazy-cdn status`. For operators + canary customers + E2E testing
@@ -2132,6 +2165,12 @@ if (defined('WP_CLI') && WP_CLI && !class_exists('WPC_V2_LazyCDN_CLI')) {
                     isset($res['http_code']) ? $res['http_code'] : '2xx',
                     $enabled ? 1 : 0
                 ));
+            } elseif (wpc_v2_config_sync_busy($res)) {
+                \WP_CLI::warning(sprintf(
+                    'Re-sync busy, retry: a policy pull holds the shared claim (%s), so lazy_enabled=%s was not sent this time.',
+                    $res['reason'],
+                    $enabled ? '1' : '0'
+                ));
             } else {
                 \WP_CLI::error(sprintf(
                     'Re-sync did NOT land (orch %s / %s) — the orch never received lazy_enabled=%s. Retry, or check connectivity to the orchestrator.',
@@ -2183,136 +2222,12 @@ if (defined('WP_CLI') && WP_CLI && !class_exists('WPC_V2_LazyCDN_CLI')) {
 }
 
 
-if (!function_exists('wpc_v2_lazy_cdn_admin_notice')) {
-    function wpc_v2_lazy_cdn_admin_notice()
-    {
-        if (!current_user_can('manage_wpc_settings')) return;
-
-
-        $screen = function_exists('get_current_screen') ? get_current_screen() : null;
-        if (!$screen || !isset($screen->id)) return;
-        $allowed_screens = ['dashboard', 'plugins'];
-        if (!in_array((string) $screen->id, $allowed_screens, true)) return;
-
-        // Suppress if user has dismissed
-        $dismissed = (int) get_user_meta(get_current_user_id(), 'wpc_v2_lazy_cdn_notice_dismissed', true);
-        if ($dismissed) return;
-
-        $zone_id = wpc_v2_get_zone_id();
-        $enabled = wpc_v2_get_lazy_enabled();
-        $nonce   = wp_create_nonce('wps_ic_nonce_action');
-
-        $status_label = $enabled ? 'Enabled' : 'Disabled';
-        $action_label = $enabled ? 'Disable' : 'Enable';
-        $next_state   = $enabled ? '0' : '1';
-        $css_class    = $enabled ? 'notice-success' : 'notice-info';
-
-        $not_configured = ($zone_id === '');
-
-
-        $brand_name = function_exists('wpc_get_plugin_name')
-            ? wpc_get_plugin_name()
-            : __('WP Compress', 'wp-compress-image-optimizer');
-
-        // Stacked layout (not flex-row) so the title stays width-resilient on narrow admin chrome.
-        ?>
-        <div class="notice <?php echo esc_attr($css_class); ?> is-dismissible" data-wpc-v2-lazy-cdn-notice style="padding:14px 16px;">
-            <div style="margin:0 0 6px;font-size:14px;">
-                <strong style="font-size:14px;"><?php echo esc_html($brand_name); ?> — Lazy Backfill</strong>
-                <span style="color:#646970;margin-left:8px;">Status: <strong style="color:<?php echo $enabled ? '#00855a' : '#646970'; ?>;"><?php echo esc_html($status_label); ?></strong></span>
-            </div>
-            <p style="margin:0 0 10px;color:#3c434a;">
-                Optimized variants are generated on first browser request and cached for everyone. Saves storage on unused image sizes.
-            </p>
-            <p style="margin:0;">
-                <?php if ($not_configured) : ?>
-                    <em style="color:#646970;">Not configured — please reconnect your API key in <strong>Settings → Connect</strong> to register this site's zone.</em>
-                <?php else : ?>
-                    <button type="button"
-                            class="button button-primary"
-                            data-wpc-v2-lazy-cdn-toggle
-                            data-next-state="<?php echo esc_attr($next_state); ?>"
-                            data-nonce="<?php echo esc_attr($nonce); ?>">
-                        <?php echo esc_html($action_label); ?> Lazy Backfill
-                    </button>
-                <?php endif; ?>
-            </p>
-        </div>
-        <script>
-        (function(){
-            var btn = document.querySelector('[data-wpc-v2-lazy-cdn-toggle]');
-            if (!btn) return;
-            btn.addEventListener('click', function(e){
-                e.preventDefault();
-                btn.disabled = true;
-                var orig = btn.textContent;
-                btn.textContent = 'Saving…';
-                var fd = new FormData();
-                fd.append('action', 'wpc_v2_lazy_cdn_toggle');
-                fd.append('nonce', btn.dataset.nonce);
-                fd.append('enabled', btn.dataset.nextState);
-                fetch(ajaxurl, { method: 'POST', body: fd, credentials: 'same-origin' })
-                    .then(function(r){ return r.json(); })
-                    .then(function(j){
-                        if (j && j.success) {
-                            // Reload so notice re-renders with new state
-                            window.location.reload();
-                        } else {
-                            var msg = (j && j.data && j.data.msg) ? j.data.msg : 'Toggle failed. Please retry.';
-                            alert(msg);
-                            btn.disabled = false;
-                            btn.textContent = orig;
-                        }
-                    })
-                    .catch(function(){
-                        alert('Network error. Please retry.');
-                        btn.disabled = false;
-                        btn.textContent = orig;
-                    });
-            });
-            // Dismiss → remember in user meta via AJAX
-            var notice = document.querySelector('[data-wpc-v2-lazy-cdn-notice]');
-            if (notice) {
-                notice.addEventListener('click', function(e){
-                    if (e.target && e.target.classList && e.target.classList.contains('notice-dismiss')) {
-                        var fd = new FormData();
-                        fd.append('action', 'wpc_v2_lazy_cdn_notice_dismiss');
-                        fd.append('nonce', btn ? btn.dataset.nonce : '');
-                        fetch(ajaxurl, { method: 'POST', body: fd, credentials: 'same-origin' });
-                    }
-                });
-            }
-        })();
-        </script>
-        <?php
-    }
-}
-
-
-/**
- * AJAX endpoint for dismissing the lazy_cdn admin notice. Per-user
- * dismissal stored in user_meta so future page loads don't re-show.
- */
-if (!function_exists('wpc_v2_ajax_lazy_cdn_notice_dismiss')) {
-    function wpc_v2_ajax_lazy_cdn_notice_dismiss()
-    {
-        if (!current_user_can('manage_wpc_settings')
-            || !wp_verify_nonce($_POST['nonce'] ?? '', 'wps_ic_nonce_action')) {
-            wp_send_json_error(['msg' => 'forbidden'], 403);
-        }
-        update_user_meta(get_current_user_id(), 'wpc_v2_lazy_cdn_notice_dismissed', 1);
-        wp_send_json_success(['dismissed' => true]);
-    }
-}
-add_action('wp_ajax_wpc_v2_lazy_cdn_notice_dismiss', 'wpc_v2_ajax_lazy_cdn_notice_dismiss');
-
-
 if (!function_exists('wpc_v2_maybe_sync_image_config')) {
     function wpc_v2_maybe_sync_image_config($old_value = null, $new_value = null)
     {
 
 
-        $admin_ctx = (function_exists('is_admin') && is_admin())
+        $admin_ctx = wpc_settings_save_active() || (function_exists('is_admin') && is_admin())
             || (defined('WP_CLI') && WP_CLI)
             || (defined('DOING_CRON') && DOING_CRON);
         if (!$admin_ctx) {
@@ -2321,26 +2236,6 @@ if (!function_exists('wpc_v2_maybe_sync_image_config')) {
         if (!function_exists('wpc_v2_get_zone_id')) {
             return;
         }
-        $zone_id = wpc_v2_get_zone_id();
-        if ($zone_id === '' && function_exists('wpc_v2_resolve_zone_id')) {
-            $zone_id = wpc_v2_resolve_zone_id();
-        }
-
-
-        // A CF-direct zone has no numeric pull-zone id and is identified by its CF host alone;
-        // skipping it here left a settings save unable to deliver that host (09-18 report).
-        $cf_direct_host = function_exists('wpc_cf_cname_emit_host') ? wpc_cf_cname_emit_host() : '';
-        if (($zone_id === '' || !ctype_digit((string) $zone_id)) && $cf_direct_host === '') {
-            if ($zone_id !== '') {
-                error_log('[WPC ConfigSync] skip sync: zone_id not a numeric Bunny PZ (' . $zone_id . ')');
-            } else {
-
-                error_log('[WPC ConfigSync] skip sync: zone_id empty (not provisioned — the /v2/zone healer resolves it on the next admin page load)');
-            }
-            return;
-        }
-
-
         $cfg     = wpc_v2_local_image_config();
         $del     = wpc_v2_delivery_config();
         $new_sig = wpc_v2_image_config_signature($cfg, $del);
@@ -2359,7 +2254,16 @@ if (!function_exists('wpc_v2_maybe_sync_image_config')) {
         if ($new_sig === $last && !$lazy_changed && !$sync_pending && !$cname_owed) {
             return;
         }
-
+        $zone_id = wpc_v2_get_zone_id();
+        $cf_direct_host = function_exists('wpc_cf_cname_emit_host') ? wpc_cf_cname_emit_host() : '';
+        if (!ctype_digit((string) $zone_id) && $cf_direct_host === ''
+            && ($zone_id !== '' || !wpc_v2_get_apikey())) {
+            return;
+        }
+        if (wpc_settings_save_active() || $zone_id === '') {
+            update_option('wpc_v2_settings_sync_pending', wp_generate_password(20, false, false), false);
+            wpc_cache_first_log('config-sync-queued', '', '', ['resolve_zone' => $zone_id === '' ? 1 : 0]);
+        }
 
         if ($lazy_now && !$lazy_was && !get_site_option('wpc_v2_pull_enabled', false)) {
             update_site_option('wpc_v2_pull_enabled', 1);
@@ -2721,6 +2625,7 @@ add_action('admin_init', function () {
 
     if (function_exists('wp_doing_ajax') && wp_doing_ajax()) return;
     if (!function_exists('wpc_v2_get_zone_id')) return;
+    if (get_option('wpc_v2_settings_sync_pending')) return;
     $z = (string) wpc_v2_get_zone_id();
     // Resolve when missing OR non-numeric: Bunny PZ ids are integers; a non-numeric value (test-mirror
 
@@ -2808,21 +2713,26 @@ function wpc_v2_config_heartbeat()
 add_action('admin_init', 'wpc_v2_config_heartbeat', 22);
 
 
-add_action('admin_init', function () {
+function wpc_v2_admin_cname_reverify($confirmed = false)
+{
     // Rule: outside WPC_CF_CNAME_GATE_LEGACY the emit gate answers from the orchestrator's
     // witness alone, so this probe has nothing to promote. It ran anyway: a 3 s request every
     // 2 minutes for an admin while the cname was unverified, whose only results were a receipt
     // and the challenge witness (Connect, Refresh and the Cloudflare save still write that one).
     // wpc_v2_cf_cname_reverify() stopped probing outside the switch in 7.24.43; this is its copy.
-    if (!wpc_cf_cname_gate_legacy()) return;
-    if (get_option('wpc_cf_cname_verified')) return;
+    if (!wpc_cf_cname_gate_legacy()) return true;
+    if (get_option('wpc_cf_cname_verified')) return true;
     $cfc = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME)) : '';
-    if ($cfc === '') return;
+    if ($cfc === '') return true;
     $cf = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
-    if (!is_array($cf) || empty($cf['settings']['cdn']) || empty($cf['token'])) return;
-    if (function_exists('get_transient') && get_transient('wpc_cf_reverify_bk')) return;
+    if (!is_array($cf) || empty($cf['settings']['cdn']) || empty($cf['token'])) return true;
+    if (!$confirmed && function_exists('get_transient') && get_transient('wpc_cf_reverify_bk')) return;
     $last_reverify_at = (int) get_option('wpc_cf_reverify_at');
-    if (time() - $last_reverify_at < 120) return;
+    if (!$confirmed && time() - $last_reverify_at < 120) return;
+    if (wpc_settings_save_request()) {
+        wpc_settings_save_queue('cname-reverify');
+        return;
+    }
     update_option('wpc_cf_reverify_at', time(), false);
     if (function_exists('set_transient')) {
         set_transient('wpc_cf_reverify_bk', 1, 120);
@@ -2830,12 +2740,16 @@ add_action('admin_init', function () {
     if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) {
         @include_once WPS_IC_DIR . '/addons/cf-sdk/cf-sdk.php';
     }
-    if (!class_exists('WPC_CloudflareAPI')) return;
+    if (!class_exists('WPC_CloudflareAPI')) return false;
     $wpc_cf_api = new WPC_CloudflareAPI($cf['token']);
     if ($wpc_cf_api && $wpc_cf_api->verifyCfCnameLive($cfc, 1, 3)) {
         update_option('wpc_cf_cname_verified', 1, false); // PROMOTE — emit-gate now serves the CF cname
         update_option('wpc_v2_force_provision', 1, false);
-        if (function_exists('wpc_v2_schedule_config_sync')) {
+        $queued = true;
+        if ($confirmed) {
+            update_option('wpc_v2_config_sync_pending', 1, false);
+            $queued = wpc_settings_save_queue('config-sync');
+        } elseif (function_exists('wpc_v2_schedule_config_sync')) {
             wpc_v2_schedule_config_sync();
         }
         // Purge on CF-cname PROMOTE: the emitted markup flips origin→cname, so the cached HTML must be
@@ -2845,8 +2759,11 @@ add_action('admin_init', function () {
         } elseif (function_exists('do_action')) {
             wpc_purge_foreign_caches(false, 'config-sync');
         }
+        return $queued;
     }
-}, 23);
+    return false;
+}
+add_action('admin_init', 'wpc_v2_admin_cname_reverify', 23);
 
 
 add_action('admin_init', function () {

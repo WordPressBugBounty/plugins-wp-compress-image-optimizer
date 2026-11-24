@@ -13,6 +13,11 @@ if (!function_exists('wpc_v2_natural_url_buffer_cb')) {
         }
         // Shed render (the pipeline never ran): keep the natural-URL guarantee on the raw buffer.
         $out = $html;
+        $excluded = [];
+        if (class_exists('wps_rewriteLogic')) {
+            $out = wps_rewriteLogic::maskExcludedImageTags($out, $excluded);
+        }
+        $input = $out;
         if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'plain_image_urls')) {
             $plain = wps_rewriteLogic::plain_image_urls($out);
             if (is_string($plain) && $plain !== '') {
@@ -37,12 +42,21 @@ if (!function_exists('wpc_v2_natural_url_buffer_cb')) {
             // A shed render never ran the pipeline, so enqueue-time transform URLs would reach the
             // visitor; this buffer naturalizes them and adds the failover. Never sampled: a shed is
             // the event. Written here because output buffers close after the shutdown hooks.
-            if ($out !== $html && function_exists('wpc_render_belt_note') && function_exists('wpc_render_belt_flush')) {
+            if ($out !== $input && function_exists('wpc_render_belt_note') && function_exists('wpc_render_belt_flush')) {
                 wpc_render_belt_note('natural-buffer-shed', ['naturalized' => $naturalized ? 1 : 0, 'failover' => $out !== $beforeFailover ? 1 : 0]);
                 wpc_render_belt_flush();
             }
         }
-        return $out;
+        if (class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_srcset_defect_pass')) {
+            $cleaned = wps_cdn_rewrite::wpc_srcset_defect_pass($out);
+            if (is_string($cleaned) && $cleaned !== $out) {
+                $out = $cleaned;
+                if (function_exists('wpc_render_belt_flush')) {
+                    wpc_render_belt_flush();
+                }
+            }
+        }
+        return $excluded === [] ? $out : strtr($out, $excluded);
     }
 }
 

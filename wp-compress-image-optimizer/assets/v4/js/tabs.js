@@ -477,7 +477,8 @@ jQuery(document).ready((function($) {
         e.preventDefault();
         var $btn = $(this);
         var $pill = $(".save-button");
-        var btnOrigHTML = $btn.html();
+        var btnOrigHTML = $btn.data("wpc-save-label") || $btn.html();
+        $btn.data("wpc-save-label", btnOrigHTML);
         if ($btn.hasClass("saving")) return false;
         $btn.addClass("saving");
         $btn.addClass("wpc-saving").css("pointer-events", "none");
@@ -586,28 +587,19 @@ jQuery(document).ready((function($) {
         var modeTo = String($("#wpcOptimizationMode").val() || "");
         var offerUnviewed = changeKeys.indexOf("wpc_optimization_mode") !== -1 && modeFrom.indexOf("lazy") === 0 && modeTo === "legacy";
         var saveStartTime = Date.now();
-        $.ajax({
-            url: ajaxurl,
-            type: "POST",
-            timeout: 12e4,
-            data: {
-                action: "wps_ic_ajax_v2_checkbox_batch",
-                changes: JSON.stringify(changes),
-                wps_ic_nonce: wpc_ajaxVar.nonce,
-                apikey: wpc_ajaxVar.apikey || ""
-            },
-            success: function() {
-                onAllSaved();
-            },
-            error: function() {
-                hadError = true;
-                onAllSaved();
-            }
+        window.wpcSubmitSettingsSave(ajaxurl, {
+            action: "wps_ic_ajax_v2_checkbox_batch",
+            changes: JSON.stringify(changes),
+            wps_ic_nonce: wpc_ajaxVar.nonce,
+            apikey: wpc_ajaxVar.apikey || ""
+        }, onAllSaved, function () {
+            hadError = true;
+            onAllSaved();
         });
         function onAllSaved() {
             if (hadError) {
                 $btn.removeClass("wpc-saving saving").css("pointer-events", "");
-                $btn.html(btnOrigHTML);
+                $btn.text(wpc_ajaxVar.settingsSaveRetry || "Save incomplete. Retry");
                 $(".wpc-settings-body").css("pointer-events", "").css("opacity", "");
                 return;
             }
@@ -639,18 +631,13 @@ jQuery(document).ready((function($) {
                     }
                 }
             }));
-            $.post(ajaxurl, {
-                action: "wps_ic_purge_after_save",
-                wps_ic_nonce: wpc_ajaxVar.nonce,
-                changed_keys: changeKeys
-            });
             if (offerUnviewed) wpcOfferUnviewedImages();
             var elapsed = Date.now() - saveStartTime;
             var savingDelay = Math.max(0, 800 - elapsed);
             setTimeout((function() {
                 $btn.removeClass("wpc-saving").addClass("wpc-saved");
                 $btn.html('<span class="wpc-save-pill-check-ico"></span> ' + (wpc_ajaxVar.saved || "Saved") + "!");
-                var cfReloadSettings = [ "cf,cdn", "cf,assets", "status,show_admin_bar_title", "wpc_nextgen", "wpc_delivery_override" ];
+                var cfReloadSettings = [ "cf,cdn", "cf,assets", "cf,edge-cache", "status,show_admin_bar_title", "wpc_nextgen", "wpc_delivery_override" ];
                 var needsReload = changeKeys.some((function(k) {
                     return cfReloadSettings.indexOf(k) !== -1;
                 }));

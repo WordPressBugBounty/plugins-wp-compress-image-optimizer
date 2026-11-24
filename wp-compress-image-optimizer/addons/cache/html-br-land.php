@@ -53,15 +53,20 @@ if (!function_exists('wpc_land_html_brotli_copy')) {
             $page_dir = rtrim(WPS_IC_CACHE, '/') . '/' . $url_key . '/';
             $copy = wpc_copy_names($page_dir, $device_prefix, '');
             $device_note = $device_prefix === '' ? [] : ['device' => 'mobile'];
+            $publish = wpc_page_copy_guard();
+            if (!$publish) {
+                wp_send_json_success(['mode' => 'stale-discard'] + $device_note);
+            }
+            $gzip = wpc_current_gzip_copy($copy['gzip']);
             $sidecar_md5 = strtolower(trim((string) @file_get_contents($copy['md5'])));
-            if (!@is_file($copy['gzip']) || $sidecar_md5 !== $html_md5) {
+            if ($gzip === null || $gzip['until'] !== 0 || $sidecar_md5 !== $html_md5) {
                 if (function_exists('wpc_cache_first_log')) {
                     wpc_cache_first_log('br-stale-discard', $url_key, '', $device_note);
                 }
                 wp_send_json_success(['mode' => 'stale-discard'] + $device_note);
             }
             $brotli_bytes = base64_decode($brotli_base64, true);
-            $gzip_size = (int) @filesize($copy['gzip']);
+            $gzip_size = $gzip['size'];
             if ($brotli_bytes === false || strlen($brotli_bytes) < 512
                 || strlen($brotli_bytes) > 2097152 || ($gzip_size > 0 && strlen($brotli_bytes) >= $gzip_size)) {
                 wp_send_json_error('size');
@@ -74,6 +79,7 @@ if (!function_exists('wpc_land_html_brotli_copy')) {
             }
             // html_br is not an image: the image default is widened explicitly, and the
             // root is pinned to the cache tree so no url_key can place bytes outside it.
+            @unlink($copy['br'] . 'tail');
             $store_result = wpc_v2_store_bytes($brotli_bytes, $copy['br'], [
                 'root' => WPS_IC_CACHE,
                 'exts' => ['html_br'],
@@ -83,7 +89,8 @@ if (!function_exists('wpc_land_html_brotli_copy')) {
             }
             // R1 belt: re-check AFTER the write — a render that raced us rewrote the
             // sidecar; our blob pairs with the OLD html and must not survive.
-            if (strtolower(trim((string) @file_get_contents($copy['md5']))) !== $html_md5) {
+            $gzip = wpc_current_gzip_copy($copy['gzip']);
+            if ($gzip === null || $gzip['until'] !== 0 || strtolower(trim((string) @file_get_contents($copy['md5']))) !== $html_md5) {
                 @unlink($copy['br']);
                 wp_send_json_success(['mode' => 'race-discard'] + $device_note);
             }

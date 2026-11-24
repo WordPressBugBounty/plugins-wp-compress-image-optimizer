@@ -15,7 +15,7 @@ if (!class_exists('wps_ic_doctor_crit')) {
         const NAME = 'crit';
         const TITLE = 'Critical CSS';
         const SYMPTOMS = 'unstyled first paint; crit missing, late or never lands; Remove Critical did nothing; regenerates all the time';
-        const EVENTS = ['gen-', 'saved-page', 'crit-', 'kick-', 'render-kick', 'land-', 'repull-', 'derived-', 'manifest-', 'wire-', 'whk-', 'watchdog-',
+        const EVENTS = ['gen-', 'saved-page', 'crit-', 'kick-', 'render-kick', 'land-', 'repull-', 'derived-', 'manifest-', 'wire-', 'whk-',
             'dispatch-', 'push-corpus', 'page-saved', 'page-wanted', 'bypass-', 'pointer-', 'uuid-', 'status-poll-', 'callback-',
             'selftest', 'v2-latest-', 'ucss-', 'used-css-', 'sheets-manifest-'];
 
@@ -66,6 +66,8 @@ if (!class_exists('wps_ic_doctor_crit')) {
 
             $stale = self::file_state($dir . 'stale.txt', $now);
             $facts[] = self::fact('stale mark', $stale === null ? 'none' : ['since' => self::at((int) self::read_text($dir . 'stale.txt', 32)), 'age_s' => $stale['age_s']], 'file:' . self::relative($dir) . 'stale.txt');
+            $nearLast = function_exists('wpc_near_expiry_last') ? wpc_near_expiry_last($key) : null;
+            $facts[] = self::fact('last near-expiry regen decision', $nearLast === null ? self::unavailable('wpc_near_expiry_last') : ($nearLast === [] ? 'none' : ['why' => $nearLast[0], 'at' => self::at($nearLast[1])]), 'transient:wpc_nexp_why_<md5>');
             $bypass = function_exists('wpc_crit_bypass_read') ? wpc_crit_bypass_read($key, $now) : null;
             $facts[] = self::fact('bypass window', $bypass === null ? self::unavailable('wpc_crit_bypass_read')
                 : ['state' => $bypass['state'], 'scope' => $bypass['scope'], 'armed' => self::at($bypass['armed_at']), 'age_s' => $bypass['armed_at'] > 0 ? $now - $bypass['armed_at'] : 0],

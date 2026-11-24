@@ -482,8 +482,24 @@ class WPC_CloudflareAPI
     // Single recorder for all six. Sits in the SDK because that is the one point every
     // purge must pass through — instrumenting call sites misses whichever one nobody
     // remembers, which is exactly how the doubled purges went unseen locally.
+    public static function authRefusal($result)
+    {
+        if (!is_wp_error($result)) {
+            return false;
+        }
+        foreach ((array) $result->get_error_data() as $e) {
+            if (is_array($e) && in_array((int) ($e['code'] ?? 0), [10000, 9109, 9106, 9103, 6003, 6103, 6111], true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private function wpc_ledger($method, $scope, $count, $response, $sample)
     {
+        if (!empty($GLOBALS['wpc_settings_save_running']) && self::authRefusal($response)) {
+            $GLOBALS['wpc_settings_save_auth_refused'] = true;
+        }
         if (!function_exists('wpc_purge_ledger_add')) {
             return;
         }

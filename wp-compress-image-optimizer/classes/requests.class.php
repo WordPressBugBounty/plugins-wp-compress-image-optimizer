@@ -88,13 +88,13 @@ class wps_ic_requests
    * `cdn_setcname`, its `step` (`zone_lookup`, `cname_invalid`, `registered_on_other_zone`,
    * `verify_failed`; keys wrote nothing) are returned on their own so the caller can say why.
    *
-   * @return array ['ok' => bool, 'data' => object|null, 'why' => ''|'timeout'|'transport:<msg>'|'http:<code>'|'non-json'|'no-data'|'refused:<code|step|msg>', 'code' => string, 'step' => string, 'ms' => int]
+   * @return array ['ok' => bool, 'data' => object|null, 'why' => ''|'timeout'|'transport:<msg>'|'http:<code>'|'non-json'|'no-data'|'refused:<code|step|msg>', 'code' => string, 'step' => string, 'empty' => bool (a status other than 200 came with an empty body), 'ms' => int]
    */
   public function keys($action, array $params, $timeout = 8) {
     $t0   = microtime(true);
     $url  = add_query_arg(array_merge(['action' => $action], $params), WPS_IC_KEYSURL);
     $call = wp_remote_get($url, ['timeout' => (int) $timeout, 'sslverify' => wpc_service_sslverify($url), 'user-agent' => WPS_IC_API_USERAGENT]);
-    $out  = ['ok' => false, 'data' => null, 'why' => '', 'code' => '', 'step' => '', 'ms' => 0];
+    $out  = ['ok' => false, 'data' => null, 'why' => '', 'code' => '', 'step' => '', 'empty' => false, 'ms' => 0];
     if (is_wp_error($call)) {
       $msg = $call->get_error_message();
       $out['why'] = (stripos($msg, 'timed out') !== false || stripos($msg, 'timeout') !== false) ? 'timeout' : 'transport:' . substr($msg, 0, 60);
@@ -102,6 +102,7 @@ class wps_ic_requests
       $code = (int) wp_remote_retrieve_response_code($call);
       if ($code !== 200) {
         $out['why'] = 'http:' . $code;
+        $out['empty'] = trim((string) wp_remote_retrieve_body($call)) === '';
       } else {
         $body = json_decode(wp_remote_retrieve_body($call));
         if (!is_object($body)) {

@@ -62,7 +62,10 @@ class wps_ic_siteground extends wps_ic_integrations {
 
         // 1. Official all-layers purge (Dynamic + File + Memcached) — the correct single call.
         if (function_exists('sg_cachepress_purge_cache')) {
-            sg_cachepress_purge_cache();
+            $result = sg_cachepress_purge_cache();
+            if (!empty($GLOBALS['wpc_settings_save_foreign_purge']) && !wpc_settings_save_operation_ok($result)) {
+                return false;
+            }
             self::bust_object_cache();
             return 'sg-plugin-api';
         }
@@ -71,7 +74,10 @@ class wps_ic_siteground extends wps_ic_integrations {
         //    flush Memcached, so we bust the object cache explicitly below (no early return before it).
         if (class_exists('\SiteGround_Optimizer\Supercacher\Supercacher') &&
             method_exists('\SiteGround_Optimizer\Supercacher\Supercacher', 'purge_cache')) {
-            \SiteGround_Optimizer\Supercacher\Supercacher::purge_cache();
+            $result = \SiteGround_Optimizer\Supercacher\Supercacher::purge_cache();
+            if (!empty($GLOBALS['wpc_settings_save_foreign_purge']) && !wpc_settings_save_operation_ok($result)) {
+                return false;
+            }
             self::bust_object_cache();
             return 'supercacher';
         }
@@ -80,7 +86,10 @@ class wps_ic_siteground extends wps_ic_integrations {
         if (isset($GLOBALS['sg_cachepress_supercacher']) &&
             $GLOBALS['sg_cachepress_supercacher'] instanceof \SG_CachePress_Supercacher &&
             method_exists($GLOBALS['sg_cachepress_supercacher'], 'purge_cache')) {
-            $GLOBALS['sg_cachepress_supercacher']->purge_cache();
+            $result = $GLOBALS['sg_cachepress_supercacher']->purge_cache();
+            if (!empty($GLOBALS['wpc_settings_save_foreign_purge']) && !wpc_settings_save_operation_ok($result)) {
+                return false;
+            }
             self::bust_object_cache();
             return 'legacy-supercacher';
         }
@@ -92,9 +101,9 @@ class wps_ic_siteground extends wps_ic_integrations {
         }
 
         // 5. Last resort: delete file cache directly + bust object cache.
-        self::purge_file_cache();
+        $files = self::purge_file_cache();
         self::bust_object_cache();
-        return 'file-fallback';
+        return $files ? 'file-fallback' : false;
     }
 
 
@@ -145,6 +154,7 @@ class wps_ic_siteground extends wps_ic_integrations {
         if ( false === $fp ) {
             return false;
         }
+        stream_set_timeout($fp, 5);
 
         // SG uses JSON_FORCE_OBJECT flag
         fwrite( $fp, json_encode( $request, JSON_FORCE_OBJECT ) . "\n" );
@@ -154,7 +164,7 @@ class wps_ic_siteground extends wps_ic_integrations {
         $result = @json_decode( $response, true );
 
         // Check for errors (matches SG's own error handling)
-        if ( false === $result || isset( $result['err_code'] ) ) {
+        if ( !is_array($result) || isset( $result['err_code'] ) ) {
             return false;
         }
 
@@ -168,9 +178,7 @@ class wps_ic_siteground extends wps_ic_integrations {
     private static function purge_file_cache() {
         $cache_dir = WP_CONTENT_DIR . '/cache/sgo-cache/';
 
-        if ( is_dir( $cache_dir ) && class_exists( 'wps_ic_cache_integrations' ) ) {
-            wps_ic_cache_integrations::removeDirectory( $cache_dir );
-        }
+        return !is_dir($cache_dir) || wpc_fs_remove_tree($cache_dir);
     }
 
 }

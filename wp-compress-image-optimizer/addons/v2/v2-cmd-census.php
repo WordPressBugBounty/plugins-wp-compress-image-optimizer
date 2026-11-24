@@ -130,6 +130,27 @@ if (!function_exists('wpc_cmd_signature_state')) {
     }
 }
 
+if (!function_exists('wpc_server_door_authed')) {
+    /**
+     * The server door this request passed the authentication of and that is answering it, or ''.
+     * Set once, by wpc_cmd_census(), which every key-authorised door calls after its own check
+     * passed (the comms key, the criticalDone signature, the callback secret, the lever signature,
+     * the debug tokens). A request carrying a door's query arguments whose check failed, or never
+     * ran, answers ''. A request that reached the page render (template_redirect) answers '' as
+     * well: a door that answers does so before it, and a request that renders the page (a signed
+     * lever-test render, a door that falls through to the theme) renders it as a visitor sees it.
+     */
+    function wpc_server_door_authed($door = null)
+    {
+        $authed = isset($GLOBALS['wpc_server_door_authed']) && is_string($GLOBALS['wpc_server_door_authed']) ? $GLOBALS['wpc_server_door_authed'] : '';
+        if ($door !== null && $authed === '') {
+            $authed = (string) $door !== '' ? (string) $door : 'door';
+            $GLOBALS['wpc_server_door_authed'] = $authed;
+        }
+        return (function_exists('did_action') && did_action('template_redirect')) ? '' : $authed;
+    }
+}
+
 if (!function_exists('wpc_cmd_census')) {
     /**
      * Records that a key-authorised door was called: the door, how the caller authenticated
@@ -137,10 +158,13 @@ if (!function_exists('wpc_cmd_census')) {
      * time seen. Option wpc_cmd_census, at most 100 doors, rewritten only when something is new or an
      * hour has passed. Returns the signature state.
      */
-    function wpc_cmd_census($door, $auth)
+    function wpc_cmd_census($door, $auth, $renders_page = false)
     {
         $door = substr(strtolower(preg_replace('/[^A-Za-z0-9_:.\-\/]/', '', (string) $door)), 0, 64);
         $auth = substr(preg_replace('/[^a-z0-9\-]/', '', strtolower((string) $auth)), 0, 16);
+        if (!$renders_page) {
+            wpc_server_door_authed($door !== '' ? $door : 'door');
+        }
         $state = wpc_cmd_signature_state($door);
         if ($door === '' || !function_exists('get_option')) {
             return $state;

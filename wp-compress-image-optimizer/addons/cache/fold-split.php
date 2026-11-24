@@ -47,13 +47,14 @@ if (!function_exists('wpc_fs_stamper_js')) {
     // request's only trace is the host's access log. The service's STAMPER_JS wants the same change.
     function wpc_fs_stamper_js()
     {
-        return <<<'WPCFS'
+        $report = 'try{navigator.sendBeacon&&navigator.sendBeacon("/wpc-fs-beacon",new Blob(["stamp="+encodeURIComponent(btoa(unescape(encodeURIComponent(String(e&&e.message||e).slice(0,300)))))],{type:"application/x-www-form-urlencoded"}))}catch(_){}';
+        $script = <<<'WPCFS'
 <script id="wpc-fs">(function(){var done=0;
 function stamp(){if(done)return;done=1;
  try{var ts=document.querySelectorAll("template.wpc-rest");
   for(var i=0;i<ts.length;i++){var t=ts[i];if(t.content){t.parentNode.replaceChild(t.content,t);}else{var d=document.createElement("div");d.innerHTML=t.innerHTML;while(d.firstChild)t.parentNode.insertBefore(d.firstChild,t);t.parentNode.removeChild(t);}}
   document.dispatchEvent(new CustomEvent("wpc:rest-loaded"));
- }catch(e){try{navigator.sendBeacon&&navigator.sendBeacon("/wpc-fs-beacon",new Blob(["stamp="+encodeURIComponent(btoa(unescape(encodeURIComponent(String(e&&e.message||e).slice(0,300)))))],{type:"application/x-www-form-urlencoded"}))}catch(_){}}}
+ }catch(e){%REPORT%}}
 function splitVisible(){try{var t=document.querySelector("template.wpc-rest");if(!t)return true;
  var p=t.previousElementSibling;if(!p)return true;
  return p.getBoundingClientRect().bottom < innerHeight + 50;}catch(e){return true}}
@@ -65,6 +66,7 @@ else{
  setTimeout(stamp,2500);
 }})();</script>
 WPCFS;
+        return str_replace('%REPORT%', $report, $script);
     }
 
     // inRanges  sha1:4f9de7fdb807 — pos strictly inside a range.
@@ -311,6 +313,9 @@ WPCFS;
             $bodyEnd = strrpos($buffer, '</body>');
             if ($bodyEnd !== false && $offset < $bodyEnd && function_exists('wpc_css_contains_opt_out')
                 && wpc_css_contains_opt_out(substr($buffer, $offset, $bodyEnd - $offset), wpc_css_opt_out_parents($buffer))) {
+                if (function_exists('wpc_render_belt_note')) {
+                    wpc_render_belt_note('fold-split-withheld', ['why' => 'opt-out-below-anchor']);
+                }
                 return $buffer;
             }
             $r = wpc_fs_build_template_document($buffer, [

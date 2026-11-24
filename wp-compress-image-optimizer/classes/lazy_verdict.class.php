@@ -24,7 +24,7 @@
  *   lcpIdentity($document)                            the page's LCP as the fetchpriority rule reads it (known, type, file keys)
  *   keepsHigh($tag, $url, $anotherHigh)               whether a tag or a preload may carry fetchpriority="high" (WHO KEEPS)
  *   listMatches($tag, $url)                           the exclude list's matcher
- *   listMatchesMarkup($markup)                        the same list over arbitrary markup (video)
+ *   listMatchesMarkup($markup, $class)                the same list over arbitrary markup (video); #class entries read $class
  *   receipt($uri)                                     the one lazy-verdict receipt of the render
  *
  * PRECEDENCE, first match wins: (1) lazy and native lazy both off: keep; (2) another plugin owns
@@ -49,6 +49,9 @@
  */
 final class wps_ic_lazy_verdict
 {
+    /** A teaser is small when its measured painted area times this is at most the measured hero's painted area. */
+    const TEASER_AREA_DIVISOR = 4;
+
     /** Author markers: an image carrying one of these class words is never lazy (rule 5). */
     const MARKER_CLASS_WORDS = ['skip-lazy', 'notlazy', 'nolazy', 'show-on-hover'];
 
@@ -146,35 +149,67 @@ final class wps_ic_lazy_verdict
 
     /** @var array Original image tags available to readers while their occurrence tokens protect writers. */
     private $sliderImages = [];
-    private $sliderReadImages = [];
+    private $excludedImages = [];
+    private $imageReadMarkup = [];
     private $sliderTokenPattern = '';
+    private $excludedTokenPattern = '';
     private $sliderNegotiated = [];
 
     /** Share this render's parked occurrences with document readers. */
     public function setSliderImages(array $images)
     {
         $this->sliderImages = $images;
-        $this->sliderReadImages = [];
+        $this->imageReadMarkup = [];
         $this->sliderNegotiated = [];
         $this->sliderTokenPattern = $images === [] ? '' : preg_quote(preg_replace('/[0-9]+___$/', '', (string) key($images)), '~') . '[0-9]+___';
+    }
+
+    public function setExcludedImages(array $images)
+    {
+        $this->excludedImages = $images;
+        $this->excludedTokenPattern = $images === [] ? '' : preg_quote(preg_replace('/[0-9]+>$/', '', (string) key($images)), '~') . '[0-9]+>';
+    }
+
+    public function hasParkedImages()
+    {
+        return $this->sliderImages !== [] || $this->excludedImages !== [];
+    }
+
+    public function hasExcludedImages()
+    {
+        return $this->excludedImages !== [];
     }
 
     /** Resolve an occurrence for a reader without putting its tag into the writer's buffer. */
     public function imageTag($tag)
     {
-        return isset($this->sliderImages[$tag]) ? $this->sliderImages[$tag] : $tag;
+        return $this->sliderImages[$tag] ?? $this->excludedImages[$tag] ?? $tag;
     }
 
     /** The current image facts of an occurrence, available only to readers. */
     public function imageReaderTag($tag)
     {
-        return isset($this->sliderReadImages[$tag]) ? $this->sliderReadImages[$tag] : $this->imageTag($tag);
+        if (!isset($this->imageReadMarkup[$tag])) {
+            return $this->imageTag($tag);
+        }
+        $markup = $this->imageReadMarkup[$tag];
+        if (stripos($markup, '<picture') === 0 && preg_match(self::imageTagPattern(), $markup, $image)) {
+            return $image[0];
+        }
+        return $markup;
     }
 
     /** Retain decisions from a writer's read-only walk without changing the parked tag. */
     public function noteImageRead($token, $facts)
     {
-        if (!isset($this->sliderImages[$token]) || !is_array($facts)) { return; }
+        if (isset($this->excludedImages[$token])) {
+            $markup = is_array($facts) ? ($facts['markup'] ?? null) : $facts;
+            if (is_string($markup) && preg_match('/^<(?:img|picture)\b/i', $markup)) {
+                $this->imageReadMarkup[$token] = $markup;
+                return;
+            }
+        }
+        if ($this->imageTag($token) === $token || !is_array($facts)) { return; }
         $tag = $this->imageReaderTag($token);
         foreach (['loading', 'fetchpriority'] as $name) {
             if (!array_key_exists($name, $facts)) { continue; }
@@ -190,27 +225,55 @@ final class wps_ic_lazy_verdict
                 }, $tag, 1);
             }
         }
-        $this->sliderReadImages[$token] = $tag;
+        $this->noteImageReadTag($token, $tag);
     }
 
     /** Retain a pure tag transform for readers while the original stays parked. */
     public function noteImageReadTag($token, $tag)
     {
-        if (isset($this->sliderImages[$token]) && is_string($tag) && preg_match('/^<img\b/i', $tag)) {
-            $this->sliderReadImages[$token] = $tag;
+        if ($this->imageTag($token) !== $token && is_string($tag) && preg_match('/^<img\b/i', $tag)) {
+            $markup = $this->imageReadMarkup[$token] ?? '';
+            $this->imageReadMarkup[$token] = stripos($markup, '<picture') === 0
+                ? preg_replace_callback(self::imageTagPattern(), static function () use ($tag) { return $tag; }, $markup, 1) ?? $markup
+                : $tag;
         }
     }
 
     /** Include parked occurrences in a document-order scan. The caller supplies the regex body. */
-    public function imageScanPattern($pattern)
+    public function imageScanPattern($pattern, $includeSliderImages = true)
     {
-        return $this->sliderTokenPattern === '' ? $pattern : '(?:' . $this->sliderTokenPattern . '|' . $pattern . ')';
+        if ($includeSliderImages && $this->sliderTokenPattern !== '') {
+            $pattern = '(?:' . $this->sliderTokenPattern . '|' . $pattern . ')';
+        }
+        return $this->excludedTokenPattern === '' ? $pattern : '(?:' . $this->excludedTokenPattern . '|' . $pattern . ')';
     }
 
     /** A read-only view of the current document with every parked image in its original position. */
-    public function imageReadDocument($html)
+    public function imageReadDocument($html, $includeSliderImages = true)
     {
-        return $this->sliderImages === [] ? $html : strtr($html, $this->sliderReadImages + $this->sliderImages);
+        if (!$includeSliderImages) {
+            return $this->excludedImages === [] ? $html
+                : strtr($html, array_intersect_key($this->imageReadMarkup, $this->excludedImages) + $this->excludedImages);
+        }
+        return $this->hasParkedImages() ? strtr($html, $this->imageReadMarkup + $this->sliderImages + $this->excludedImages) : $html;
+    }
+
+    public function transformExcludedImageReads($html, callable $transform, $outsidePictures = false)
+    {
+        if ($this->excludedTokenPattern === '' || !preg_match_all('~' . $this->excludedTokenPattern . '~', $html, $tokens)) {
+            return;
+        }
+        foreach ($tokens[0] as $token) {
+            if (!isset($this->excludedImages[$token])
+                || ($outsidePictures && stripos($this->imageReadMarkup[$token] ?? '', '<picture') === 0)) {
+                continue;
+            }
+            $tag = $this->imageReaderTag($token);
+            $rewritten = $transform($tag);
+            if ($rewritten !== $tag) {
+                $this->noteImageReadTag($token, $rewritten);
+            }
+        }
     }
 
     /** Reserve the slots Negotiated Delivery read for an owned occurrence. */
@@ -227,14 +290,23 @@ final class wps_ic_lazy_verdict
     }
 
     /** Image addresses carried by an owned tag, including the slider's own data attributes. */
-    public static function sliderImgUrls($tag)
+    public static function sliderImgUrls($tag, array $attributes = [])
     {
         $urls = [];
         foreach (wps_rewriteLogic::tagAttributes($tag) as $attribute) {
-            if ($attribute['raw'] === null) { continue; }
+            if ($attribute['raw'] === null || ($attributes !== [] && !in_array(strtolower($attribute['name']), $attributes, true))) { continue; }
             $value = html_entity_decode(trim($attribute['raw']), ENT_QUOTES);
             $addresses = stripos($attribute['name'], 'srcset') !== false ? wpc_srcset_urls($value) : [$value];
             foreach ($addresses as $address) {
+                if ($attributes !== []) {
+                    $address = trim($address);
+                    $parts = parse_url($address);
+                    if (isset($parts['path']) && $parts['path'] !== ''
+                        && (!isset($parts['scheme']) || in_array(strtolower($parts['scheme']), ['http', 'https'], true))) {
+                        $urls[$address] = true;
+                    }
+                    continue;
+                }
                 if (preg_match('~^(?:(?:https?:)?/|[^\s<>]+\.(?:jpe?g|png|webp|avif|gif|svg)(?:[?#]|$))~i', $address)) {
                     $urls[$address] = true;
                 }
@@ -245,7 +317,7 @@ final class wps_ic_lazy_verdict
 
     /** Every reason a verdict can carry, in the receipt's order. */
     const REASONS = ['list', 'marker', 'logo', 'theme-priority', 'measured-lcp', 'theme-eager', 'slot',
-        'past-count', 'device-hidden', 'below-fold', 'lib-owned', 'off', 'override', 'measured-above', 'fold-below', 'hidden-slide', 'slide-below', 'listing-img-lazy', 'loading-fill-lazy'];
+        'past-count', 'device-hidden', 'below-fold', 'lib-owned', 'off', 'override', 'measured-above', 'fold-below', 'hidden-slide', 'slide-below', 'listing-img-lazy', 'loading-fill-lazy', 'measured-first-screen', 'wc-gallery-main'];
 
     const SLIDE_LAZY_MARK = 'data-wpc-slide-lazy';
 
@@ -373,6 +445,730 @@ final class wps_ic_lazy_verdict
             'overridden' => $haveRewrite && !empty(wps_cdn_rewrite::$lazy_override),
             'leadingCount' => $haveRewrite ? wps_cdn_rewrite::lazy_leading_count() : (!empty($settings['lazySkipCount']) ? (int) $settings['lazySkipCount'] : 4),
         ]);
+    }
+
+    /** Original element identities and authored priorities for the plan's render. */
+    private $planTargets = [];
+    private $planAuthorHigh = [];
+    private $planPriorityReceipts = [];
+    private $planPrioritySkipped = 0;
+    private $planPriorityScoped = false;
+    private $planPrioritySetting = false;
+    private $measuredPriorityOnly = false;
+    private $planOriginal = null;
+    private $planOriginalImages = [];
+    private $planOriginalNodes = [];
+    private $planElements = [];
+    private $recordElements = [];
+    private $planRenderedHtml = null;
+    private $planRenderedElements = [];
+    /** @var array Pre-buffer picture priorities, in occurrence order for each built IMG. */
+    private static $planBuiltPriorities = [];
+    private static $planBuiltPrioritiesUsed = false;
+
+    /** Retain the authorship of priorities written before the render's pristine buffer exists. */
+    public static function notePlanBuiltPriority($markup, $original)
+    {
+        if ((!wps_ic_atf_observation::planOn() && (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('preload_lcp_only') !== 1))
+            || self::planRenderOwner() !== null
+            || !preg_match('/' . wps_rewriteLogic::IMG_TAG . '/i', $markup, $image)
+            || strtolower(self::listingAttribute($image[0], 'fetchpriority')) !== 'high') { return; }
+        if (self::$planBuiltPrioritiesUsed) { self::$planBuiltPriorities = []; self::$planBuiltPrioritiesUsed = false; }
+        self::$planBuiltPriorities[$image[0]][] = strtolower(self::listingAttribute($original, 'fetchpriority')) === 'high';
+    }
+
+    /** The current render's plan owner, including callers without a context argument. */
+    private static function planRenderOwner()
+    {
+        if (!class_exists('wps_ic_atf_observation') || (!wps_ic_atf_observation::planOn()
+            && !(function_exists('wpc_policy_cohort') && wpc_policy_cohort('preload_lcp_only') === 1))
+            || !class_exists('wps_ic_render_pipeline', false)) { return null; }
+        $ctx = wps_ic_render_pipeline::currentContext();
+        return $ctx !== null && $ctx->lazyVerdict instanceof self ? $ctx->lazyVerdict : null;
+    }
+
+    /** The effective priority verb; only an absent priority may follow an image preload. */
+    public static function planPriority($device)
+    {
+        $verbs = wps_ic_atf_observation::plan($device);
+        $priority = $verbs['priority'];
+        if ($priority['state'] === 'absent' && $priority['why'] !== 'killed' && $verbs['preload']['state'] === 'obj' && $verbs['preload']['value']['kind'] === 'img') {
+            $priority = $verbs['preload'];
+            $priority['seen'] = 0;
+            $priority['why'] = 'follow_preload';
+        }
+        return $priority;
+    }
+
+    /** Executable image tags, with source offsets and a stable original-document index. */
+    private static function planImages($html, &$nodes = null)
+    {
+        if (function_exists('do_action')) { do_action('wpc_plan_document_scan'); }
+        $images = [];
+        $picture = false;
+        $sources = [];
+        $nodes = [];
+        $stack = [];
+        $slides = [];
+        $cursor = 0;
+        while (preg_match('/<!--.*?-->|<(script|noscript|title|textarea|xmp|iframe|noembed|noframes)\b[^>]*>.*?<\/\1\s*>|(?<tpl><template\b[^>]*+>(?:(?&tpl)|[^<]++|<(?!\/?template\b))*+<\/template\s*>)|<plaintext\b[^>]*>.*+|<style\b[^>]*>.*?<\/style\s*>|(?:<p>[^<]*+<\/p>\s*+)++|<\/?[a-z][\w:-]*\b' . wps_rewriteLogic::TAG_TAIL . '/is', $html, $matches, PREG_OFFSET_CAPTURE, $cursor)) {
+            $match = $matches[0];
+            $cursor = $match[1] + strlen($match[0]);
+            if (strlen($match[0]) > 3 && stripos($match[0], '<p>') === 0) { continue; }
+            $later = $stack !== [] ? $stack[count($stack) - 1]['later'] : false;
+            if (preg_match('/^<\/([a-z][\w:-]*)\b/i', $match[0], $close)) {
+                for ($n = count($stack) - 1; $n >= 0; $n--) {
+                    if ($stack[$n]['name'] === strtolower($close[1])) { $stack = array_slice($stack, 0, $n); break; }
+                }
+            }
+            if (preg_match('/^<(?!script\b|noscript\b|template\b|title\b|textarea\b|xmp\b|iframe\b|noembed\b|noframes\b|plaintext\b)([a-z][\w:-]*)\b/i', $match[0], $name)) {
+                preg_match('/^<[a-z][\w:-]*\b' . wps_rewriteLogic::TAG_TAIL . '/is', $match[0], $opening);
+                $tag = $opening[0];
+                $classes = self::listingAttribute($tag, 'class');
+                $group = $stack !== [] ? $stack[count($stack) - 1]['group'] : 'document';
+                $container = in_array(strtolower($name[1]), ['rs-module', 'sr7-module'], true)
+                    || preg_match('/(?:^|\s)(?:slider|swiper(?:-container|-wrapper)?|slick-(?:slider|list|track)|splide(?:__track|__list)?|glide(?:__track|__slides)?|n2-ss-slider(?:-\d+)?|carousel(?:-inner)?|fl-slideshow-container|slides|flexslider|metaslider)(?:\s|$)/i', $classes);
+                if ($container) { $group = (string) $match[1]; }
+                $slide = in_array(strtolower($name[1]), ['rs-slide', 'sr7-slide'], true)
+                    || preg_match('/(?:^|\s)(?:slide|swiper-slide|slick-slide|splide__slide|glide__slide|carousel-item|fl-slideshow-image|n2-ss-slide)(?:\s|$)/i', $classes);
+                if ($slide) { $later = $later || isset($slides[$group]) || self::listingAttribute($tag, 'aria-hidden') === 'true'
+                    || preg_match('/(?:^|;)\s*display\s*:\s*none\b/i', self::listingAttribute($tag, 'style')); $slides[$group] = true; }
+                $css = strtolower($name[1]) === 'style' ? substr($match[0], strlen($tag), strripos($match[0], '</style') - strlen($tag)) : self::listingAttribute($tag, 'style');
+                $backgrounds = [];
+                $css = preg_replace('~/\*.*?\*/~s', '', html_entity_decode($css, ENT_QUOTES));
+                if (preg_match_all('/\bbackground(?:-image)?\s*:[^;}]+/i', $css, $declarations)) {
+                    foreach ($declarations[0] as $declaration) {
+                        if (preg_match_all('/url\(\s*(["\']?)(.*?)\1\s*\)/i', $declaration, $urls)) { $backgrounds = array_merge($backgrounds, $urls[2]); }
+                    }
+                }
+                if ($backgrounds !== [] || preg_match('/\s(?:id|class|rel|data-settings)\s*=/i', $tag)) {
+                    $nodes[] = ['tag' => $tag, 'at' => $match[1], 'index' => count($nodes), 'backgrounds' => $backgrounds, 'later' => (bool) $later];
+                }
+                if (!in_array(strtolower($name[1]), ['img', 'source', 'link', 'meta', 'input', 'br', 'hr', 'wbr', 'area', 'base', 'embed', 'param', 'track', 'col', 'style'], true)
+                    && substr($tag, -2) !== '/>') { $stack[] = ['name' => strtolower($name[1]), 'later' => $later, 'group' => $group]; }
+            }
+            if (stripos($match[0], '<picture') === 0) { $picture = true; $sources = []; }
+            elseif (stripos($match[0], '</picture') === 0) { $picture = false; $sources = []; }
+            elseif ($picture && stripos($match[0], '<source') === 0) { $sources[] = $match[0]; }
+            elseif (stripos($match[0], '<img') === 0) { $images[] = ['tag' => $match[0], 'at' => $match[1], 'index' => count($images), 'sources' => $picture ? $sources : [], 'later' => (bool) $later]; }
+        }
+        return $images;
+    }
+
+    /** Original live nodes from the shared image, plan and background matching pass. */
+    public static function originalNodes($html)
+    {
+        $owner = self::planRenderOwner();
+        return $owner !== null && $owner->planOriginal === $html ? $owner->planOriginalNodes : null;
+    }
+
+    /** Observe whole-document matching fallbacks through the existing test walk seam. */
+    public static function noteMatchScan($html)
+    {
+        $ctx = class_exists('wps_ic_render_pipeline', false) ? wps_ic_render_pipeline::currentContext() : null;
+        if ($ctx !== null && $ctx->lazyVerdict instanceof self && $ctx->lazyVerdict->planOriginal !== null
+            && stripos($html, '<html') !== false && function_exists('do_action')) { do_action('wpc_plan_document_scan'); }
+    }
+
+    /** Project a whole-document presence question onto its indexed live file candidates. */
+    public static function renderedFileMarkup($html, $url)
+    {
+        $ctx = class_exists('wps_ic_render_pipeline', false) ? wps_ic_render_pipeline::currentContext() : null;
+        $owner = $ctx !== null && $ctx->lazyVerdict instanceof self ? $ctx->lazyVerdict : null;
+        return $owner === null || $owner->planOriginal === null ? null : self::backgroundElementMarkup($html, $owner->planOriginal, $url);
+    }
+
+    /** Whether this render already owns its original matching index. */
+    public static function hasMatchDocument()
+    {
+        $ctx = class_exists('wps_ic_render_pipeline', false) ? wps_ic_render_pipeline::currentContext() : null;
+        return $ctx !== null && $ctx->lazyVerdict instanceof self && $ctx->lazyVerdict->planOriginal !== null;
+    }
+
+    /** The live head is a bounded source for CSS added after original element binding. */
+    private static function matchHead($html)
+    {
+        $at = stripos($html, '<head');
+        $end = $at === false ? false : stripos($html, '</head', $at);
+        if ($end === false) { return ''; }
+        return preg_replace('/<!--.*?-->|<(script|noscript|template)\b[^>]*>.*?<\/\1\s*>/is', '', substr($html, $at, $end - $at));
+    }
+
+    /** Relevant indexed images, backgrounds and foreign preload targets for the legacy slots. */
+    public static function preloadMarkup($html, array $keys, $readImages)
+    {
+        $ctx = wps_ic_render_pipeline::currentContext();
+        $owner = $ctx !== null && $ctx->lazyVerdict instanceof self ? $ctx->lazyVerdict : null;
+        if ($owner === null || $owner->planOriginal === null) { return null; }
+        foreach ($owner->planOriginalNodes as $node) {
+            if (stripos($node['tag'], '<link') !== 0 || strtolower(self::listingAttribute($node['tag'], 'rel')) !== 'preload'
+                || strtolower(self::listingAttribute($node['tag'], 'as')) !== 'image') { continue; }
+            foreach (array_merge([self::listingAttribute($node['tag'], 'href')], wpc_srcset_urls(self::listingAttribute($node['tag'], 'imagesrcset'))) as $url) { $keys[] = wps_ic_image_preload_set::imageKey($url); }
+        }
+        $wanted = array_fill_keys($keys, true);
+        $pending = $wanted;
+        $head = self::matchHead($html);
+        $pieces = [$head => true];
+        foreach ($owner->planOriginalImages as $image) {
+            $named = false;
+            foreach (array_merge([$image['tag']], $image['sources']) as $tag) {
+                foreach (self::imageAddresses($tag) as $url) { if (isset($pending[wps_ic_image_preload_set::imageKey($url)])) { $named = true; break 2; } }
+            }
+            if (!$named) { continue; }
+            $fragment = self::planElementMarkup($html, $image, []);
+            if ($fragment === '') { continue; }
+            $pieces[$fragment] = true;
+            foreach (call_user_func($readImages, $fragment) as $key => $value) { if (!$value['lazy']) { unset($pending[$key]); } }
+        }
+        foreach ($owner->planOriginalNodes as $node) {
+            $urls = array_merge($node['backgrounds'], wps_ic_image_preload_set::builderBackgroundUrls($node['tag']));
+            $named = false;
+            foreach ($urls as $url) { if (isset($wanted[wps_ic_image_preload_set::imageKey($url)])) { $named = true; break; } }
+            if (!$named) { continue; }
+            $fragment = self::renderedNode($html, $node);
+            if ($fragment !== '' && strpos($head, $fragment) === false) { $pieces[$fragment] = true; }
+        }
+        return implode('', array_keys($pieces));
+    }
+
+    /** A current tag or style block selected by its original node token. */
+    private static function renderedNode($html, array $node)
+    {
+        $at = self::markedOffset($html, 'data-wpc-plan-node="node_' . $node['index'] . '"');
+        if ($at === false) { return ''; }
+        $start = strrpos(substr($html, 0, $at), '<');
+        return $start !== false && preg_match('/\G(?:<style\b[^>]*>.*?<\/style\s*>|<[a-z][\w:-]*\b' . wps_rewriteLogic::TAG_TAIL . ')/is', $html, $tag, 0, $start) ? $tag[0] : '';
+    }
+
+    /** Slide and gallery membership recorded during the original document's matching walk. */
+    public static function originalLaterSlide($url, $selector)
+    {
+        $owner = self::planRenderOwner();
+        if ($owner === null || $owner->planOriginal === null) { return null; }
+        foreach ($owner->planOriginalImages as $image) {
+            if (!$image['later']) { continue; }
+            foreach (array_merge([$image['tag']], $image['sources']) as $tag) {
+                foreach (self::imageAddresses($tag) as $address) { if (wps_ic_image_preload_set::recordFileMatches($url, $address)) { return true; } }
+            }
+        }
+        foreach ($owner->planOriginalNodes as $node) {
+            if ($node['later']) {
+                if (wps_ic_image_preload_set::selectorInMarkup($node['tag'], $selector)) { return true; }
+                foreach ($node['backgrounds'] as $address) { if (wps_ic_image_preload_set::recordFileMatches($url, $address)) { return true; } }
+            }
+            $settings = json_decode(self::listingAttribute($node['tag'], 'data-settings'), true);
+            foreach (is_array($settings) ? ($settings['background_slideshow_gallery'] ?? []) : [] as $index => $slide) {
+                if ($index > 0 && is_array($slide) && !empty($slide['url']) && wps_ic_image_preload_set::recordFileMatches($url, $slide['url'])) { return true; }
+            }
+        }
+        return false;
+    }
+
+    /** Rendered CSS fragments for a file explicitly painted in the original document. */
+    public static function backgroundElementMarkup($html, $original, $url, $selector = '')
+    {
+        $nodes = self::originalNodes($original);
+        if ($nodes === null) { return $html; }
+        $head = self::matchHead($html);
+        $fragments = [];
+        foreach ($nodes as $node) {
+            if ($selector !== '' && !self::planSelectorMatches($node['tag'], $selector)) { continue; }
+            foreach ($node['backgrounds'] as $address) {
+                $fragment = self::renderedNode($html, $node);
+                if (!wps_ic_image_preload_set::recordFileMatches($url, $address)
+                    && !wps_ic_image_preload_set::backgroundInDocument($fragment, $url)) { continue; }
+                if ($fragment !== '' && strpos($head, $fragment) === false) { $fragments[] = $fragment; }
+                break;
+            }
+        }
+        if ($fragments === [] && $selector !== '') { return null; }
+        if ($fragments === []) {
+            $entry = ['url' => $url];
+            $image = self::recordElement($original, $entry);
+            if ($image !== null) { $fragments[] = self::planElementMarkup($html, $image, $entry); }
+        }
+        return $head . implode('', $fragments);
+    }
+
+    /** Exact original file equality; delivery rendition matching remains the URL owner's job. */
+    private static function planNames($tag, $url)
+    {
+        $sources = [self::listingAttribute($tag, 'src')];
+        $sources = array_merge($sources, wpc_srcset_urls(self::listingAttribute($tag, 'srcset')));
+        if (self::planJsOwned($tag)) {
+            $sources[] = self::listingAttribute($tag, 'data-src');
+            $sources[] = self::listingAttribute($tag, 'data-lazy-src');
+            foreach (['data-srcset', 'data-lazy-srcset'] as $field) { $sources = array_merge($sources, wpc_srcset_urls(self::listingAttribute($tag, $field))); }
+        }
+        $target = parse_url($url);
+        foreach ($sources as $source) {
+            if ($source === '' || stripos($source, 'data:') === 0) { continue; }
+            $parts = parse_url(html_entity_decode($source, ENT_QUOTES));
+            if (!is_array($parts) || !isset($parts['path']) || !is_array($target)) { continue; }
+            $host = strtolower($parts['host'] ?? (string) parse_url(home_url(), PHP_URL_HOST));
+            if ($host === strtolower($target['host'] ?? '') && rawurldecode($parts['path']) === rawurldecode($target['path'] ?? '')
+                && ($parts['query'] ?? '') === ($target['query'] ?? '') && ($parts['port'] ?? null) === ($target['port'] ?? null)) { return true; }
+        }
+        return false;
+    }
+
+    /** A supported selector is a tie-break between exact original file matches. */
+    public static function planElement($html, array $entry, &$why = null)
+    {
+        $owner = self::planRenderOwner();
+        $key = serialize([$entry['url'], $entry['sel'] ?? '']);
+        $original = $owner !== null && $owner->planOriginal === $html;
+        if ($original && array_key_exists($key, $owner->planElements)) { list($element, $why) = $owner->planElements[$key]; return $element; }
+        $matches = [];
+        foreach ($original ? $owner->planOriginalImages : self::planImages($html) as $image) {
+            $named = self::planNames($image['tag'], $entry['url']);
+            foreach ($image['sources'] as $source) { $named = $named || self::planNames($source, $entry['url']); }
+            if ($named) { $matches[] = $image; }
+        }
+        $renditionAmbiguous = false;
+        if ($matches === []) {
+            $bound = self::recordElement($html, ['url' => $entry['url'], 'sel' => ''], $boundWhy);
+            if ($bound !== null) { $matches = [$bound]; }
+            $renditionAmbiguous = $boundWhy === 'ambiguous_source';
+        }
+        if (!empty($entry['sel'])) {
+            $matches = array_values(array_filter($matches, function ($image) use ($entry) { return self::planSelectorMatches($image['tag'], $entry['sel']); }));
+        }
+        $element = count($matches) === 1 ? $matches[0] : null;
+        $why = count($matches) > 1 || ($renditionAmbiguous && $element === null && empty($entry['sel'])) ? 'ambiguous_source' : ($element === null ? 'no_element' : '');
+        if ($original) { $owner->planElements[$key] = [$element, $why]; }
+        return $element;
+    }
+
+    /** Delivered measurements bind by the URL owner's rendition; plans retain exact URLs. */
+    public static function recordElement($html, array $entry, &$why = null)
+    {
+        $owner = self::planRenderOwner();
+        $key = serialize([$entry['url'], $entry['sel'] ?? '']);
+        $original = $owner !== null && $owner->planOriginal === $html;
+        if ($original && array_key_exists($key, $owner->recordElements)) { list($element, $why) = $owner->recordElements[$key]; return $element; }
+        $files = [];
+        $renditions = [];
+        foreach ($original ? $owner->planOriginalImages : self::planImages($html) as $image) {
+            $width = wps_ic_image_sizing::tagPixels($image['tag'], 'width');
+            $height = wps_ic_image_sizing::tagPixels($image['tag'], 'height');
+            foreach (array_merge([$image['tag']], $image['sources']) as $tag) {
+                foreach (self::imageAddresses($tag) as $url) {
+                    if (wps_ic_image_preload_set::recordFileMatches($entry['url'], $url)) {
+                        $files[$image['index']][$url] = $image;
+                    } elseif (wps_ic_image_preload_set::recordRenditionMatches($entry['url'], $url, $width, $height)) {
+                        $renditions[$image['index']][$url] = $image;
+                    }
+                }
+            }
+        }
+        $matches = [];
+        $formats = [];
+        foreach ($files ?: $renditions as $index => $addresses) {
+            $matches[$index] = reset($addresses);
+            foreach (array_keys($addresses) as $address) {
+                $format = wps_ic_image_preload_set::recordOriginalFormat($address);
+                if ($format !== '') { $formats[$format] = true; }
+            }
+        }
+        $ambiguousFormat = count($formats) > 1 && wps_ic_image_preload_set::recordOriginalFormat($entry['url']) === '';
+        if (count($matches) > 1 && !empty($entry['sel']) && !$ambiguousFormat) {
+            $selected = array_values(array_filter($matches, function ($image) use ($entry) { return self::planSelectorMatches($image['tag'], $entry['sel']); }));
+            if (count($selected) === 1) { $matches = $selected; }
+        }
+        $element = !$ambiguousFormat && count($matches) === 1 ? reset($matches) : null;
+        $why = $ambiguousFormat || count($matches) > 1 ? 'ambiguous_source' : ($element === null ? 'not_in_page' : '');
+        if ($original) { $owner->recordElements[$key] = [$element, $why]; }
+        return $element;
+    }
+
+    /** File candidates explicitly listed by an image or picture source. */
+    private static function imageAddresses($tag)
+    {
+        $urls = [];
+        foreach (['src', 'data-src', 'data-lazy-src', 'data-wpc-qw-src', 'data-wpc-lazy-src'] as $field) { $urls[] = self::listingAttribute($tag, $field); }
+        foreach (['srcset', 'data-srcset', 'data-lazy-srcset'] as $field) { $urls = array_merge($urls, wpc_srcset_urls(self::listingAttribute($tag, $field))); }
+        return array_values(array_filter($urls, function ($url) { return $url !== '' && stripos($url, 'data:') !== 0; }));
+    }
+
+    public static function planSelectorMatches($tag, $selector)
+    {
+        if (!preg_match('/^([a-z][a-z0-9-]*)?(#[a-zA-Z_][\w-]*|(?:\.[a-zA-Z_][\w-]*)+)$/D', (string) $selector, $parts)) { return false; }
+        if ($parts[1] !== '' && !preg_match('/^<' . preg_quote($parts[1], '/') . '(?=[\s\/>])/i', (string) $tag)) { return false; }
+        if ($parts[2][0] === '#') { return self::listingAttribute($tag, 'id') === substr($parts[2], 1); }
+        $classes = preg_split('/\s+/', self::listingAttribute($tag, 'class'));
+        foreach (explode('.', substr($parts[2], 1)) as $class) { if (!in_array($class, $classes, true)) { return false; } }
+        return true;
+    }
+
+    /** Whether an indexed token is outside inert markup in the rendered document. */
+    private static function liveMarkupAt($html, $at)
+    {
+        $before = substr($html, 0, $at);
+        foreach (['script', 'style', 'noscript', 'template'] as $name) {
+            $open = strripos($before, '<' . $name);
+            $close = strripos($before, '</' . $name);
+            if ($open !== false && ($close === false || $close < $open)) { return false; }
+        }
+        $open = strrpos($before, '<!--');
+        $close = strrpos($before, '-->');
+        return $open === false || ($close !== false && $close > $open);
+    }
+
+    /** Locate the live occurrence of a private render token, ignoring inert copies. */
+    private static function markedOffset($html, $token)
+    {
+        $from = 0;
+        while (($at = strpos($html, $token, $from)) !== false) {
+            $start = strrpos(substr($html, 0, $at), '<');
+            if ($start !== false && self::liveMarkupAt($html, $start)) { return $at; }
+            $from = $at + strlen($token);
+        }
+        return false;
+    }
+
+    /** The selected original element's rendered tag or picture, before preload resolution. */
+    public static function planElementMarkup($html, array $element, array $entry)
+    {
+        $owner = self::planRenderOwner();
+        if ($owner !== null) {
+            if ($owner->planRenderedHtml !== $html) { $owner->planRenderedHtml = $html; $owner->planRenderedElements = []; }
+            if (isset($owner->planRenderedElements[$element['index']])) { return $owner->planRenderedElements[$element['index']]; }
+            $token = 'data-wpc-plan-image="image_' . $element['index'] . '"';
+            $at = self::markedOffset($html, $token);
+            if ($at === false) { return ''; }
+            $start = strrpos(substr($html, 0, $at), '<');
+            if ($start === false || !preg_match('/\G' . wps_rewriteLogic::IMG_TAG . '/i', $html, $hit, 0, $start)) { return ''; }
+            $tag = $hit[0];
+            $picture = strripos(substr($html, 0, $start), '<picture');
+            $closed = strripos(substr($html, 0, $start), '</picture');
+            if ($picture !== false && ($closed === false || $closed < $picture)) {
+                if (!self::liveMarkupAt($html, $picture)) { return ''; }
+                $end = stripos($html, '</picture', $start);
+                if ($end !== false && ($close = strpos($html, '>', $end)) !== false) { $tag = substr($html, $picture, $close + 1 - $picture); }
+            }
+            $owner->planRenderedElements[$element['index']] = $tag;
+            return $tag;
+        }
+        $tag = '';
+        foreach (self::planImages($html) as $image) {
+            if (self::planTagIndex($image['tag']) === $element['index']) { $tag = $image['tag']; break; }
+        }
+        if ($tag === '') {
+            $found = self::planElement($html, $entry);
+            if ($found !== null) { $tag = $found['tag']; }
+        }
+        if ($tag !== '' && preg_match_all('/<picture\b[^>]*>.*?<\/picture\s*>/is', $html, $pictures)) {
+            foreach ($pictures[0] as $picture) { if (strpos($picture, $tag) !== false) { return $picture; } }
+        }
+        return $tag;
+    }
+
+    /** Bind service targets to original tags before delivery rewrites their attributes. */
+    public function startPlanPriority($html, array $devices)
+    {
+        $preloadOnly = function_exists('wpc_policy_cohort') && wpc_policy_cohort('preload_lcp_only') === 1;
+        if (!wps_ic_atf_observation::planOn() && !$preloadOnly) { return $html; }
+        $this->measuredPriorityOnly = $preloadOnly;
+        $this->planTargets = [];
+        $this->planAuthorHigh = [];
+        $this->planPriorityReceipts = [];
+        $this->planPrioritySkipped = 0;
+        $this->planPriorityScoped = false;
+        $settings = get_option(WPS_IC_SETTINGS);
+        $this->planPrioritySetting = is_array($settings) && isset($settings['fetchpriority-high']) && (string) $settings['fetchpriority-high'] === '1';
+        $this->planOriginal = $html;
+        $this->planOriginalImages = self::planImages($html, $this->planOriginalNodes);
+        $this->planElements = [];
+        $this->recordElements = [];
+        $scopes = [];
+        $mark = $preloadOnly || wps_ic_atf_observation::planOn();
+        $markNodes = $mark;
+        foreach ($devices as $device) {
+            $verb = self::planPriority($device);
+            $targetWhy = '';
+            $target = $verb['state'] === 'obj' ? self::planElement($html, $verb['value'], $targetWhy) : null;
+            $measurement = $preloadOnly ? wps_ic_atf_observation::preloadLcp($device, $html) : null;
+            $measuredIndex = $measurement['element']['index'] ?? null;
+            $index = in_array($verb['state'], ['obj', 'null'], true) ? ($target['index'] ?? null) : $measuredIndex;
+            $this->planTargets[$device] = ['verb' => $verb, 'index' => $index, 'measured' => $measuredIndex, 'why' => $targetWhy];
+            $scopes[] = $verb['state'] . ':' . ($index ?? '');
+            $preload = wps_ic_atf_observation::plan($device)['preload'];
+            $mark = $mark || in_array($verb['state'], ['obj', 'null'], true) || $preload['state'] === 'obj';
+            $markNodes = $markNodes || ($preload['state'] === 'obj' && $preload['value']['kind'] === 'bg');
+        }
+        $this->planPriorityScoped = count($devices) > 1 && count(array_unique($scopes)) > 1;
+        if (!$this->planPrioritySetting || $this->planPriorityScoped) {
+            $mark = $preloadOnly || wps_ic_atf_observation::planOn();
+            foreach ($devices as $device) {
+                $preload = wps_ic_atf_observation::plan($device)['preload'];
+                $mark = $mark || $preload['state'] === 'obj';
+            }
+        }
+        self::$planBuiltPrioritiesUsed = true;
+        if (!$mark && !$markNodes) { return $html; }
+        $images = $this->planOriginalImages;
+        $edits = [];
+        $built = [];
+        foreach ($images as $image) {
+            $tag = $image['tag'];
+            $occurrence = $built[$tag] ?? 0;
+            $built[$tag] = $occurrence + 1;
+            $this->planAuthorHigh[$image['index']] = self::$planBuiltPriorities[$tag][$occurrence] ?? null;
+        }
+        $controlled = $this->planHighAllowed('') !== null;
+        foreach ($mark ? $images : [] as $image) {
+            $tag = $image['tag'];
+            $attribute = wps_rewriteLogic::tagAttribute($tag, 'fetchpriority');
+            $this->planAuthorHigh[$image['index']] = strtolower(self::listingAttribute($tag, 'fetchpriority')) === 'high'
+                && $this->planAuthorHigh[$image['index']] !== false
+                && self::listingAttribute($tag, 'data-wpc-plan-written') !== '1' && $attribute !== null
+                ? substr($tag, $attribute['start'], $attribute['end'] - $attribute['start']) : '';
+            $tag = self::stripPlanIdentity($tag);
+            $tag = preg_replace('/^<img\b/i', '<img data-wpc-plan-image="image_' . $image['index'] . '"', $tag, 1);
+            if ($this->planTagChosen($tag, true)) { $tag = self::writePlanHigh($tag); }
+            elseif ($controlled && !$this->planTagChosen($tag) && empty($this->planAuthorHigh[$image['index']]) && strtolower(self::listingAttribute($tag, 'fetchpriority')) === 'high') {
+                $tag = preg_replace('/\sfetchpriority\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $tag);
+                $this->planPrioritySkipped++;
+            }
+            $edits[$image['at']] = [$tag, strlen($image['tag'])];
+        }
+        foreach ($markNodes ? $this->planOriginalNodes : [] as $node) {
+            if (stripos($node['tag'], '<link') === 0 || (stripos($node['tag'], '<picture') === 0 && $node['backgrounds'] === [])) { continue; }
+            $tag = $edits[$node['at']][0] ?? $node['tag'];
+            $tag = preg_replace('/^<([a-z][\w:-]*)\b/i', '<$1 data-wpc-plan-node="node_' . $node['index'] . '"', $tag, 1);
+            $edits[$node['at']] = [$tag, strlen($node['tag'])];
+        }
+        ksort($edits);
+        $out = ''; $from = 0;
+        foreach ($edits as $at => $edit) { $out .= substr($html, $from, $at - $from) . $edit[0]; $from = $at + $edit[1]; }
+        return $out . substr($html, $from);
+    }
+
+    private function planTagChosen($tag, $directed = false)
+    {
+        if (!$this->planPrioritySetting) { return false; }
+        $index = self::planTagIndex($tag);
+        if ($index === null) { return false; }
+        if ($this->planPriorityScoped) {
+            if ($directed || !$this->measuredPriorityOnly) { return false; }
+            foreach ($this->planTargets as $target) {
+                if ($target['measured'] !== $index) { return false; }
+            }
+            return true;
+        }
+        foreach ($this->planTargets as $target) {
+            if ($index === $target['index'] && (!$directed || $target['verb']['state'] === 'obj')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Null means the plan leaves the current priority rule in charge. */
+    public function planHighAllowed($tag)
+    {
+        $owner = self::planRenderOwner();
+        if ($owner !== null && $owner !== $this) { return $owner->planHighAllowed($tag); }
+        if ($this->measuredPriorityOnly) { return $this->planTagChosen($tag); }
+        if (!$this->planPrioritySetting || $this->planPriorityScoped) { return null; }
+        if ($this->planTargets !== []) {
+            foreach ($this->planTargets as $target) {
+                if (in_array($target['verb']['state'], ['obj', 'null'], true)) { return $this->planTagChosen($tag); }
+            }
+            return null;
+        }
+        return null;
+    }
+
+    private static function writePlanHigh($tag)
+    {
+        $owned = self::planJsOwned($tag);
+        $tag = preg_replace('/\s' . ($owned ? 'fetchpriority' : '(?:fetchpriority|loading)') . '\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $tag);
+        return preg_replace('/^<img\b/i', '<img fetchpriority="high"' . ($owned ? '' : ' loading="eager"'), $tag, 1);
+    }
+
+    /** A lazy loader's URL attributes remain owned by that loader. */
+    public static function planJsOwned($tag)
+    {
+        foreach (['data-src', 'data-lazy-src', 'data-srcset', 'data-lazy-srcset'] as $field) {
+            if (self::listingAttribute($tag, $field) !== '') {
+                $src = self::listingAttribute($tag, 'src');
+                return $src === '' || stripos($src, 'data:') === 0 || stripos($src, 'placeholder') !== false
+                    || stripos($src, 'blank') !== false || self::srcIsSpacerFile($src) || self::libraryMarked($tag, self::classOf($tag));
+            }
+        }
+        return false;
+    }
+
+    /** A directed priority on a JS-owned image changes only fetchpriority. */
+    public function planKeepsLoading($tag)
+    {
+        $owner = self::planRenderOwner() ?? $this;
+        return $owner->planTagChosen($tag, true) && self::planJsOwned($tag);
+    }
+
+    /** Close the render's identity window, including inert markup and stopped/AMP renders. */
+    public static function stripPlanIdentity($html)
+    {
+        if (!is_string($html) || stripos($html, 'data-wpc-plan-') === false) { return $html; }
+        $strip = function ($tag) {
+            return preg_replace('/\sdata-wpc-plan-(?:image|node|written|keep|script)(?:\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+))?(?=[\s\/>])/i', '', $tag);
+        };
+        $inert = function ($text) {
+            return preg_replace('/\sdata-wpc-plan-(?:image="image_[0-9]+"|node="node_[0-9]+"|script="[0-9]+"|keep="1"|written="1")/', '', $text);
+        };
+        $out = preg_replace_callback('~<!--.*?-->|(<(script|style|textarea|title|xmp|iframe|noembed|noframes)\b(?:"[^"]*"|\'[^\']*\'|[^>"\'])*+>)(.*?)(?=<\/\2\s*>|$)|<[a-z][\w:-]*\b(?:"[^"]*"|\'[^\']*\'|[^>"\'])*+>~is', function ($m) use ($strip, $inert) {
+            if (strpos($m[0], '<!--') === 0) { return $inert($m[0]); }
+            return isset($m[1]) && $m[1] !== '' ? $strip($m[1]) . $inert($m[3]) : $strip($m[0]);
+        }, $html);
+        return is_string($out) ? $out : $html;
+    }
+
+    /** A nonempty wire token for the original element's zero-based index. */
+    private static function planTagIndex($tag)
+    {
+        $value = self::listingAttribute($tag, 'data-wpc-plan-image');
+        return preg_match('/^image_([0-9]+)$/D', $value, $index) ? (int) $index[1] : null;
+    }
+
+    /** The priority owner's final write; authored highs are preserved and counted separately. */
+    public function finishPlanPriority($html, array $devices)
+    {
+        $applied = []; $jsOwned = []; $skipped = $this->planPrioritySkipped; $passthrough = 0;
+        $controlled = $this->planHighAllowed('') !== null;
+        $wanted = [];
+        $edits = [];
+        if ($controlled) {
+            foreach ($this->planTargets as $target) { if ($target['index'] !== null) { $wanted[$target['index']] = true; } }
+            foreach ($this->planAuthorHigh as $index => $attribute) { if ($attribute !== '') { $wanted[$index] = true; } }
+        }
+        foreach (array_keys($wanted) as $index) {
+            $at = self::markedOffset($html, 'data-wpc-plan-image="image_' . $index . '"');
+            if ($at === false) { continue; }
+            $start = strrpos(substr($html, 0, $at), '<');
+            if ($start === false || !preg_match('/\G' . wps_rewriteLogic::IMG_TAG . '/i', $html, $match, 0, $start)) { continue; }
+            $tag = $match[0];
+            if ($this->planTagChosen($tag, true)) {
+                $tag = self::writePlanHigh($tag);
+                $applied[$index] = true;
+                if (self::planJsOwned($tag)) { $jsOwned[$index] = true; }
+            } elseif (!empty($this->planAuthorHigh[$index])) {
+                if (strtolower(self::listingAttribute($tag, 'fetchpriority')) !== 'high') {
+                    $tag = preg_replace('/\sfetchpriority\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $tag);
+                    $tag = substr_replace($tag, ' ' . $this->planAuthorHigh[$index], 4, 0);
+                }
+                $passthrough++;
+            }
+            $edits[$start] = [$tag, strlen($match[0])];
+        }
+        krsort($edits);
+        foreach ($edits as $at => $edit) { $html = substr_replace($html, $edit[0], $at, $edit[1]); }
+        foreach ($devices as $device) {
+            $target = $this->planTargets[$device] ?? ['verb' => self::planPriority($device), 'index' => null];
+            $verb = $target['verb'];
+            $count = $target['index'] !== null && isset($applied[(string) $target['index']]) ? 1 : 0;
+            $why = $verb['state'] === 'obj' && !$count ? (!empty($target['why']) ? $target['why'] : 'no_element') : $verb['why'];
+            if (in_array($verb['state'], ['obj', 'null'], true)) {
+                if (!$this->planPrioritySetting) { $why = 'setting_off'; }
+                elseif ($this->planPriorityScoped) { $why = 'device_scope'; }
+                elseif ($count && isset($jsOwned[(string) $target['index']])) { $why = 'js_owned'; }
+            }
+            $this->planPriorityReceipts[$device] = wps_ic_atf_observation::planReceipt($verb, $count, $skipped, $why) + ['passthrough' => $passthrough];
+        }
+        return $html;
+    }
+
+    public function planPriorityReceipts()
+    {
+        return $this->planPriorityReceipts;
+    }
+
+    public function applyPlanLazy($html, wps_ic_plan_rules $rules, wps_ic_image_preload_set $preloads)
+    {
+        if (!$rules->active(['lazy'])) { return $html; }
+        $elements = [];
+        $rules->setDocumentBase($this->planOriginal);
+        foreach ($this->planOriginalImages as $image) {
+            $attribute = wps_rewriteLogic::tagAttribute($image['tag'], 'src');
+            $src = $rules->absoluteElementUrl(wps_rewriteLogic::stableAttributeText($attribute['raw'] ?? ''), $image['at']);
+            $elements[$image['index']] = $image + ['urls' => [$src]];
+        }
+        $rules->setDocumentBase($html);
+        $rendered = [];
+        foreach (wps_ic_plan_rules::tags($html, 'img') as $at => $image) {
+            $index = self::planTagIndex($image['tag']);
+            if (!isset($elements[$index])) { continue; }
+            $rendered[$index][$at] = $image;
+            $elements[$index]['urls'][] = $rules->elementSource($image, $at, 'src');
+        }
+        $targets = $rules->targets('lazy', $elements, 'src');
+        if ($targets === []) { return $html; }
+        $firstScreen = [];
+        $protected = [];
+        $measured = true;
+        foreach ($rules->devices() as $device) {
+            $facts = wps_ic_atf_observation::freshFirstScreen($device, true);
+            $measured = $measured && !empty($facts['fresh']) && !wps_ic_atf_observation::lcpUnknown($device)
+                && !wps_ic_atf_observation::lcpHeld($device, true);
+            $names = $facts['lcp'] ?? [];
+            foreach ($facts['required'] ?? [] as $row) { $names = array_merge($names, $row['names']); }
+            $hero = wps_ic_atf_observation::lcpElement($device, true, true);
+            foreach (['stem', 'url', 'src', 'net_url', 'painted_url'] as $field) {
+                if (!empty($hero[$field]) && is_string($hero[$field])) { $names[] = $hero[$field]; }
+            }
+            foreach ($names as $url) {
+                $key = self::listingFileKey($url);
+                if ($key !== '') { $firstScreen[$key] = true; }
+            }
+            $plan = wps_ic_atf_observation::plan($device);
+            foreach ([$plan['preload'], self::planPriority($device)] as $verb) {
+                if ($verb['state'] !== 'obj' || ($verb['value']['kind'] ?? 'img') !== 'img') { continue; }
+                $image = self::planElement($this->planOriginal, $verb['value']);
+                if ($image !== null) { $protected[$image['index']] = true; }
+            }
+        }
+        $edits = [];
+        foreach ($targets as $index => $legs) {
+            $found = $rendered[$index] ?? [];
+            if (count($found) !== 1) {
+                $rules->record('lazy', $legs, $found === [] ? 'not_in_page' : 'ambiguous');
+                continue;
+            }
+            $at = key($found);
+            $image = $found[$at];
+            $original = $elements[$index];
+            $settingWhy = !$this->lazyLoadingOn() ? 'setting_off'
+                : (self::listMatches($original['tag'], (string) ($original['urls'][0] ?? ''), $this->excludeList) || self::carriesMarker($original['tag']) || self::elementNoLazy($original['tag']) ? 'excluded'
+                : (self::pageWroteEager($original['tag']) || self::pageWroteEager($image['tag']) ? 'author_loading'
+                : (in_array(strtolower(self::listingAttribute($original['tag'], 'fetchpriority')), ['high', 'low'], true) ? 'author_priority'
+                : ($this->countPinned() && $index < $this->leadingCount ? 'leading_count' : ''))));
+            if ($settingWhy !== '') { $rules->record('lazy', $legs, $settingWhy); continue; }
+            $addresses = self::imageAddresses($image['tag']);
+            foreach (array_merge([$original['tag']], $original['sources']) as $tag) {
+                $addresses = array_merge($addresses, self::imageAddresses($tag));
+            }
+            $guard = isset($protected[$index]) || self::listingAttribute($image['tag'], 'data-wpc-plan-written') === '1'
+                || (strtolower(self::listingAttribute($image['tag'], 'fetchpriority')) === 'high' && empty($this->planAuthorHigh[$index]));
+            foreach ($addresses as $url) {
+                if (isset($firstScreen[self::listingFileKey($url)]) || $preloads->namesImage($url)) { $guard = true; break; }
+            }
+            if ($guard) { $rules->record('lazy', $legs, 'first_screen'); continue; }
+            if (!$measured) { $rules->record('lazy', $legs, 'no_measure'); continue; }
+            $attrs = $image['attrs'];
+            if (isset($attrs['src'], $attrs['data-src']) && $attrs['src'] === $attrs['data-src']
+                && wps_rewriteLogic::tagAttribute($original['tag'], 'data-src') === null) {
+                unset($attrs['data-src']);
+            }
+            if (self::loadingFillJsLazy($attrs, false) || !wps_ic_plan_rules::address($rules->elementSource($image, $at, 'src'), true)) {
+                $rules->record('lazy', $legs, 'js_owned');
+                continue;
+            }
+            $tag = $this->applyLoading($image['tag'], self::verdict('lazy', 'plan-lazy'));
+            $edits[$at] = [strlen($image['tag']), $tag];
+            $rules->record('lazy', $legs);
+        }
+        return wps_ic_plan_rules::edit($html, $edits);
     }
 
     /** The AMP squash turns viewport lazy off for the render; native lazy stays as it was. */
@@ -580,6 +1376,10 @@ final class wps_ic_lazy_verdict
      */
     public function forTag($tag, $imageUrl, $withinLeadingCount, $hiddenReason = null, $boxReserved = false, $listingContext = null)
     {
+        $owner = self::planRenderOwner() ?? $this;
+        if ($owner->planTagChosen($tag, true)) {
+            return self::verdict(self::planJsOwned($tag) ? 'keep' : 'eager', self::planJsOwned($tag) ? 'lib-owned' : 'measured-above', 'high');
+        }
         $tag = (string) $tag;
         $imageUrl = (string) $imageUrl;
         if ($this->listingEnabled && $listingContext === null) { $this->rememberListingImage($tag, $imageUrl); }
@@ -632,6 +1432,9 @@ final class wps_ic_lazy_verdict
         if ($this->foldVerdict($tag, $imageUrl) === 'above') {
             return self::verdict('eager', 'measured-above');
         }
+        if (wps_ic_atf_observation::discoverOn() && !$this->countPinned() && $this->aboveOnServedDevice($tag, $imageUrl)) {
+            return self::verdict('eager', 'measured-first-screen');
+        }
         if ($withinLeadingCount) {
             return $this->trustedFoldBelow($tag, $imageUrl) ? self::verdict('lazy', 'fold-below') : self::verdict('eager', 'slot');
         }
@@ -659,6 +1462,9 @@ final class wps_ic_lazy_verdict
         }
         if (self::pageWroteEager($tag)) {
             return self::verdict('eager', 'theme-eager');
+        }
+        if (wps_ic_atf_observation::discoverOn() && !$owner->countPinned() && $owner->aboveOnServedDevice($tag, (string) $imageUrl)) {
+            return self::verdict('eager', 'measured-first-screen');
         }
         return self::isLogo($class, (string) $imageUrl) ? self::verdict('keep', 'logo') : self::verdict('lazy', 'past-count');
     }
@@ -944,7 +1750,8 @@ final class wps_ic_lazy_verdict
         $class = isset($attrs['class']) ? (string) $attrs['class'] : '';
         if (!$this->viewportLazy || !$this->nativeLazy || $this->overridden || $this->countPinned() || array_intersect(self::classWords($class), self::MARKER_CLASS_WORDS)
             || array_intersect(self::classWords($class), ['no-lazy', 'no-lazyload'])
-            || array_key_exists('data-wpc-skip', $attrs) || array_key_exists('data-no-lazy', $attrs) || array_key_exists('data-skip-lazy', $attrs)) { return true; }
+            || array_key_exists('data-wpc-skip', $attrs) || array_key_exists('data-no-lazy', $attrs) || array_key_exists('data-skip-lazy', $attrs)
+            || self::elementNoLazy('<img id="' . str_replace('"', '&quot;', (string) ($attrs['id'] ?? '')) . '" class="' . str_replace('"', '&quot;', $class) . '">')) { return true; }
         if ($this->fillExcludes === null) {
             $excludes = function_exists('get_option') ? get_option('wpc-excludes') : [];
             $cdn = is_array($excludes) && isset($excludes['cdn']) ? self::normaliseList($excludes['cdn']) : [];
@@ -1330,7 +2137,7 @@ final class wps_ic_lazy_verdict
         $pEnds = array_fill_keys(['address', 'article', 'aside', 'blockquote', 'details', 'div', 'dl', 'fieldset', 'figcaption', 'figure', 'footer', 'form',
             'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul'], true);
         $stack = []; $pos = 0; $tags = 0;
-        $root = ['grid' => null, 'slider' => false, 'inert' => false, 'foreign' => false,
+        $root = ['grid' => null, 'slider' => false, 'carrier' => false, 'inert' => false, 'foreign' => false,
             'masonry' => false, 'loadmore' => false, 'header' => false, 'picture' => null, 'tablist' => false];
         $pattern = '~' . $this->imageScanPattern('<') . '~';
         while (preg_match($pattern, $html, $next, PREG_OFFSET_CAPTURE, $pos)) {
@@ -1454,6 +2261,7 @@ final class wps_ic_lazy_verdict
             $parent = $stack ? $stack[count($stack) - 1] : $root;
             $grid = $parent['grid'];
             $slider = $parent['slider'] || self::sliderContainer($name, $attrs, $parent['tablist']);
+            $carrier = $parent['carrier'] || ($fill && self::carrierContainer($name, $attrs, $parent['tablist']));
             $tablist = $parent['tablist'] || (isset($attrs['role']) && strtolower(trim((string) $attrs['role'])) === 'tablist');
             $holds = $fill ? self::gridContainer($class, $attrs) : ['masonry' => false, 'loadmore' => false];
             $fillMasonry = $parent['masonry'] || $holds['masonry'];
@@ -1544,7 +2352,7 @@ final class wps_ic_lazy_verdict
             }
             if ($name === 'img' && ($fill || (!$inert && !$parent['foreign'] && strpos($class, 'dynamic-image') !== false))) {
                 if (count($out['images']) >= 4096) { $out['why'] = 'cap-images'; break; }
-                $image = ['at' => $at, 'len' => $pos - $at, 'grid' => $grid, 'slider' => $slider, 'index' => $index,
+                $image = ['at' => $at, 'len' => $pos - $at, 'grid' => $grid, 'slider' => $slider, 'carrier' => $carrier, 'index' => $index,
                     'masonry' => $fillMasonry, 'loadmore' => $fillLoadmore, 'header' => $header, 'picture' => $picture,
                     'inert' => $inert || $parent['foreign'], 'attrs' => $fill ? $attrs : [], 'parked' => $parked];
                 if ($fill) { $image['js_lazy'] = $elementorLazy || self::loadingFillJsLazy($attrs, $overrodeWp); }
@@ -1589,7 +2397,7 @@ final class wps_ic_lazy_verdict
             if (count($out['present']) > 4096) { $out['why'] = 'cap-images'; break; }
             if (!isset($void[$name]) && !$selfClosed) {
                 if (count($stack) >= 256) { $out['why'] = 'cap-depth'; break; }
-                $frame = ['name' => $name, 'grid' => $grid, 'slider' => $slider, 'inert' => $inert, 'foreign' => $foreign,
+                $frame = ['name' => $name, 'grid' => $grid, 'slider' => $slider, 'carrier' => $carrier, 'inert' => $inert, 'foreign' => $foreign,
                     'masonry' => $fillMasonry, 'loadmore' => $fillLoadmore, 'header' => $header, 'picture' => $picture, 'tablist' => $tablist];
                 if ($elementorLazy) { $frame['elementorLazy'] = true; }
                 if ($overrodeWp) { $frame['at'] = $at; }
@@ -1650,6 +2458,62 @@ final class wps_ic_lazy_verdict
         return $out;
     }
 
+    /** The <img> tags of $html inside an element carrierContainer names, as a tag => true map; null when the scan stopped at a cap, $why then names the cap. */
+    public function carrierTags($html, &$why = null, &$count = null)
+    {
+        $scan = $this->listingContainers($html, true);
+        if ($scan['why'] !== '') {
+            $why = $scan['why'];
+            return null;
+        }
+        $set = [];
+        $count = 0;
+        foreach ($scan['images'] as $image) {
+            if (!empty($image['carrier'])) {
+                $set[substr($html, $image['at'], $image['len'])] = true;
+                $count++;
+            }
+        }
+
+        return $set;
+    }
+
+    /** A slider or logo-strip element itself: never html, head or body, and a has-/is-/with-/no- class word only says what a wrapper holds. */
+    private static function carrierContainer($name, array $attrs, $inTablist)
+    {
+        if ($name === 'html' || $name === 'head' || $name === 'body') {
+            return false;
+        }
+        $kept = [];
+        foreach (preg_split('/\s+/', strtolower(isset($attrs['class']) ? (string) $attrs['class'] : ''), -1, PREG_SPLIT_NO_EMPTY) as $word) {
+            if (!preg_match('/^(?:has|is|with|without|no)[-_]/', $word)) {
+                $kept[] = $word;
+            }
+        }
+        $own = $attrs;
+        $own['class'] = implode(' ', $kept);
+        if (self::sliderContainer($name, $own, $inTablist)) {
+            return true;
+        }
+        foreach ($attrs as $attribute => $value) {
+            if (preg_match('/^(?:data-)?uk-(?:slideshow|slider)/', (string) $attribute)) {
+                return true;
+            }
+        }
+        $strip = '/(?:^|[-_])(?:logos|clients|brands|partners|sponsors|slideshow|rotator)(?:[-_]|$)|(?:^|[-_])(?:client|brand|partner|sponsor)[-_]logo|(?:^|[-_])logo[-_](?:strip|carousel|slider|grid|row|wall|cloud|bar|band|marquee|scroller|list)|(?:^|[-_])trusted[-_]by(?:[-_]|$)/';
+        $words = $kept;
+        if (isset($attrs['id']) && !preg_match('/^(?:has|is|with|without|no)[-_]/i', (string) $attrs['id'])) {
+            $words[] = strtolower(trim((string) $attrs['id']));
+        }
+        foreach ($words as $word) {
+            if (preg_match($strip, $word)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /** Slider classes, elements and declarative engine attributes shared by both final loading passes. */
     private static function sliderContainer($name, array $attrs, $inTablist)
     {
@@ -1708,6 +2572,16 @@ final class wps_ic_lazy_verdict
         $src = preg_match('/\ssrc\s*=\s*(["\'])(.*?)\1/is', $tag, $srcMatch) ? $srcMatch[2] : '';
         return $src === '' || stripos($src, 'data:') === 0 || stripos($src, 'placeholder') !== false || stripos($src, 'blank') !== false
             || self::srcIsSpacerFile($src);
+    }
+
+    /** Whether a JS lazy loader owns this tag's image slot: a data-src behind a placeholder src or a library mark, a data-lazy-src (Rocket, Jetpack), or the vanilla `lazy` class on a data-src whatever its src. */
+    public static function loaderOwnsSlot($tag)
+    {
+        $tag = (string) $tag;
+        if (self::dataSrcIsLazySlot($tag) || preg_match('/\sdata-lazy-src\s*=\s*(["\'])[^"\']+\1/i', $tag)) {
+            return true;
+        }
+        return preg_match('/\sdata-src\s*=\s*(["\'])[^"\']+\1/i', $tag) && in_array('lazy', self::classWords(self::classOf($tag)), true);
     }
 
     private static function srcIsSpacerFile($src)
@@ -1818,11 +2692,60 @@ final class wps_ic_lazy_verdict
         return (string) preg_replace('/(-\d+x\d+|-\d{2,5}w|-scaled|@\dx)+$/', '', $address);
     }
 
+    private const IMAGE_EXTENSIONS = 'jpe?g|png|gif|webp|avif';
+    private const IMAGE_EXTENSION_SUFFIX = '\.(' . self::IMAGE_EXTENSIONS . ')$';
+    private const NEXT_GEN_EXTENSION = '^(?:webp|avif)$';
+    private const IMAGE_FORMAT_URL = '^(https?://[^/?#]+/[^?#]*[^/?#])\.(' . self::IMAGE_EXTENSIONS . ')(?:\?([^#]*))?(#.*)?$';
+    private const IMAGE_SIZE_SUFFIX = '([^/])(?:-\d+x\d+|-\d{2,5}w|-scaled|@\dx)+$';
+    private const IMAGE_REWRITE_QUERY = '^(?:src=(?:' . self::IMAGE_EXTENSIONS . ')|wpc_o=1|(?:v|icv)=(?:[a-f0-9]{8}|[a-f0-9]{10}|[0-9]+\.[0-9.]+|5021|0))$';
+    public const IMAGE_ZONE_SOURCE = '^/(?:[a-z][a-z0-9_-]*:[^/?#]*/)*?(?:u|a):((?:https?:)?//[^/?#]+(?:[/?#].*)?)$';
+    public const DEFERRED_IMAGE_SRC = ['data-wpc-qw-src', 'data-src', 'data-lazy-src', 'data-cp-src'];
+
     /** The file key of an address: its name after -scaled, -WxH and the extension. A next-gen copy written beside the original under its full name (hero.jpg.webp, hero-768x384.png.avif) is the original's file (crit, hub 152). */
     private static function fileKey($address)
     {
         $key = self::stemOf($address);
-        return preg_match('/\.(?:jpe?g|png|gif|webp|avif)$/', $key) ? self::stemOf($key) : $key;
+        return preg_match('~' . self::IMAGE_EXTENSION_SUFFIX . '~', $key) ? self::stemOf($key) : $key;
+    }
+
+    public static function imageFormatRules()
+    {
+        return [
+            'url' => self::IMAGE_FORMAT_URL,
+            'suffix' => self::IMAGE_EXTENSION_SUFFIX,
+            'nextGen' => self::NEXT_GEN_EXTENSION,
+            'size' => self::IMAGE_SIZE_SUFFIX,
+            'rewriteQuery' => self::IMAGE_REWRITE_QUERY,
+            'zoneSource' => self::IMAGE_ZONE_SOURCE,
+        ];
+    }
+
+    private static function imageFormatParts($url)
+    {
+        if (!preg_match('~' . self::IMAGE_FORMAT_URL . '~iD', $url, $parts)) {
+            return null;
+        }
+        $path = $parts[1];
+        $nextGen = (bool) preg_match('~' . self::NEXT_GEN_EXTENSION . '~iD', $parts[2]);
+        $appended = $nextGen && preg_match('~' . self::IMAGE_EXTENSION_SUFFIX . '~iD', $path, $suffix);
+        $source = $nextGen ? '' : strtolower($parts[2]);
+        if ($appended) {
+            $path = substr($path, 0, -strlen($suffix[0]));
+            $source = strtolower($suffix[1]);
+        }
+        $path = (string) preg_replace('~' . self::IMAGE_SIZE_SUFFIX . '~iD', '$1', $path);
+        $query = array_filter(explode('&', $parts[3] ?? ''), function ($parameter) {
+            return $parameter !== '' && !preg_match('~' . self::IMAGE_REWRITE_QUERY . '~iD', $parameter);
+        });
+        return [$path . ($query === [] ? '' : '?' . implode('&', $query)) . ($parts[4] ?? ''), $source, $appended];
+    }
+
+    public static function imageFormatTwins($first, $second)
+    {
+        $a = self::imageFormatParts($first);
+        $b = self::imageFormatParts($second);
+        return $a !== null && $b !== null && $a[0] === $b[0]
+            && ((!$a[2] && !$b[2]) || $a[1] === '' || $b[1] === '' || $a[1] === $b[1]);
     }
 
     /**
@@ -1867,7 +2790,7 @@ final class wps_ic_lazy_verdict
     /** The per-site switch of the hero-only fetch priority (policy.fetchpriority_hero). */
     public function heroPriorityOn()
     {
-        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('fetchpriority_hero') === 1;
+        return (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('fetchpriority_hero') === 1);
     }
 
     /**
@@ -1880,8 +2803,10 @@ final class wps_ic_lazy_verdict
      * preload list, a theme's attribute) alone. A measured-below image is never 'high'.
      * $verdict is what forTag() answered for the tag.
      */
-    public function priorityFor($tag, $imageUrl, $firstImage, array $verdict)
+    public function priorityFor($tag, $imageUrl, $firstImage, array $verdict, $withPlan = true)
     {
+        $plan = $withPlan ? $this->planHighAllowed($tag) : null;
+        if ($plan !== null) { return $plan ? 'high' : ''; }
         if (!$this->heroPriorityOn()) {
             return '';
         }
@@ -1891,7 +2816,7 @@ final class wps_ic_lazy_verdict
         if ($this->foldVerdict($tag, $imageUrl) === 'below') {
             return '';
         }
-        return $this->keepsHigh($tag, $imageUrl, !$firstImage) ? 'high' : '';
+        return $this->keepsHigh($tag, $imageUrl, !$firstImage, $withPlan) ? 'high' : '';
     }
 
     /** True when the fold verdict for the image is 'below': a writer of fetchpriority="high" refuses it. */
@@ -2002,6 +2927,74 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
+    /**
+     * True when the measurement puts the image on the first screen of every device this render serves as a teaser of the hero (cohort img_after_hero, switch off_img_hold_teasers): it is listed
+     * and named the LCP of none (listedFirstScreen), the measured LCP element states its painted box and the hero's own first-screen row on that device gives the box's top (heroBoxTop), the image's measured top is at or under the bottom of that box, and its painted area is at most
+     * 1/TEASER_AREA_DIVISOR of the hero's. An entry without a top or a size, an LCP without a box (text, video, unknown), an image used more than once on the page with any use outside that, is false.
+     */
+    public function teaserBelowHero($tag, $imageUrl = '')
+    {
+        if (!$this->listedFirstScreen($tag, $imageUrl)) {
+            return false;
+        }
+        $url = (string) $imageUrl;
+        if ($url === '' || stripos($url, 'data:') === 0) {
+            $url = $this->tagUrl((string) $tag);
+        }
+        $key = self::fileKey($url);
+        foreach (self::servedDevices() as $device) {
+            $element = wps_ic_atf_observation::lcpElement($device, true);
+            $heroW = isset($element['css_w']) && is_numeric($element['css_w']) ? (float) $element['css_w'] : 0.0;
+            $heroH = isset($element['css_h']) && is_numeric($element['css_h']) ? (float) $element['css_h'] : 0.0;
+            if ($heroW <= 0 || $heroH <= 0) {
+                return false;
+            }
+            $rows = wps_ic_atf_observation::rows(wps_ic_atf_observation::SCOPE_ATF, $device);
+            $heroTop = self::heroBoxTop($element, $rows, $heroW, $heroH);
+            if ($heroTop === null) {
+                return false;
+            }
+            $heroBottom = $heroTop + $heroH;
+            $seen = 0;
+            foreach ($rows as $row) {
+                if (self::fileKey((string) $row['stem']) !== $key) {
+                    continue;
+                }
+                $seen++;
+                if (!isset($row['top'], $row['css_w'], $row['css_h']) || !is_numeric($row['top']) || !is_numeric($row['css_w']) || !is_numeric($row['css_h'])
+                    || (float) $row['css_w'] <= 0 || (float) $row['css_h'] <= 0
+                    || (float) $row['top'] < $heroBottom || (float) $row['css_w'] * (float) $row['css_h'] * self::TEASER_AREA_DIVISOR > $heroW * $heroH) {
+                    return false;
+                }
+            }
+            if ($seen === 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The top of the measured LCP element's box on one device: the lowest top among the hero's own first-screen rows that state the element's box; null when the element names no picture or no such row exists. */
+    private static function heroBoxTop(array $element, array $rows, $heroW, $heroH)
+    {
+        $name = isset($element['stem']) && is_string($element['stem']) && $element['stem'] !== '' ? $element['stem'] : (isset($element['url']) && is_string($element['url']) ? $element['url'] : '');
+        $heroKey = self::fileKey($name);
+        if ($heroKey === '') {
+            return null;
+        }
+        $top = null;
+        foreach ($rows as $row) {
+            if (self::fileKey((string) $row['stem']) !== $heroKey || !isset($row['top'], $row['css_w'], $row['css_h'])
+                || !is_numeric($row['top']) || !is_numeric($row['css_w']) || !is_numeric($row['css_h'])
+                || abs((float) $row['css_w'] - $heroW) > 1 || abs((float) $row['css_h'] - $heroH) > 1) {
+                continue;
+            }
+            $top = $top === null ? max(0.0, (float) $row['top']) : max($top, (float) $row['top']);
+        }
+
+        return $top;
+    }
+
     private function foldAnswer($device, $key, $trusted = false, $exact = false)
     {
         $facts = wps_ic_atf_observation::foldFacts($device, $trusted, $exact);
@@ -2031,10 +3024,34 @@ final class wps_ic_lazy_verdict
         return 'below';
     }
 
+    /** True when the <img> or <iframe> tag matches an entry of the element list no_lazy_sel (a tag name, #id and .classes compound). */
+    public static function elementNoLazy($tag)
+    {
+        $entries = function_exists('wpc_element_list') ? wpc_element_list('no_lazy_sel') : [];
+        if ($entries === [] || !preg_match('/^<([a-z][a-z0-9]*)(?=[\s\/>])/i', (string) $tag, $name)) {
+            return false;
+        }
+        $id = self::listingAttribute($tag, 'id');
+        $have = preg_split('/\s+/', self::listingAttribute($tag, 'class'), -1, PREG_SPLIT_NO_EMPTY);
+        foreach ($entries as $entry) {
+            if (!preg_match('/^([a-z][a-z0-9]*)?(?:#([A-Za-z_][A-Za-z0-9_-]*))?((?:\.-?[A-Za-z_][A-Za-z0-9_-]*)*)$/D', $entry, $want)) {
+                continue;
+            }
+            if (($want[1] !== '' && $want[1] !== strtolower($name[1])) || ($want[2] !== '' && $want[2] !== $id)) {
+                continue;
+            }
+            $classes = $want[3] === '' ? [] : explode('.', substr($want[3], 1));
+            if (array_diff($classes, $have) === []) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Rule 5: the exclude list, an author marker class. '' when none. */
     private function authorEagerReason($tag, $class, $imageUrl)
     {
-        if (self::listMatches($tag, $imageUrl, $this->excludeList)) {
+        if (self::listMatches($tag, $imageUrl, $this->excludeList) || self::elementNoLazy($tag)) {
             return 'list';
         }
         if (array_intersect(self::classWords($class), self::MARKER_CLASS_WORDS)) {
@@ -2075,11 +3092,77 @@ final class wps_ic_lazy_verdict
         } elseif (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_is_measured_lcp_match')
             && wps_rewriteLogic::wpc_is_measured_lcp_match((string) $imageUrl)) {
             $reason = 'measured-lcp';
+        } elseif ($this->wcGalleryMainTag((string) $tag)) {
+            $reason = 'wc-gallery-main';
         }
         if ($reason !== '' && function_exists('apply_filters') && !apply_filters('wpc_lcp_force_eager', true, $imageUrl)) {
             return '';
         }
         return $reason;
+    }
+
+    public static function wcGalleryMainOn()
+    {
+        return !function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_wc_gallery_main_eager') !== 1;
+    }
+
+    const WC_GALLERY_SLOT = '~<[a-z][^>]*\bclass\s*=\s*(["\'])[^"\']*(?<![\w-])woocommerce-product-gallery__image(?![\w-])[^"\']*\1[^>]*>~i';
+
+    /** @var array|null  [document, the first WooCommerce gallery <img> of it or ''], read once per render document. */
+    private static $wcMainMemo = null;
+
+    /** The first <img> inside the first .woocommerce-product-gallery__image of the render's document, when it is the product's main image (data-large_image or class wp-post-image). */
+    private static function wcGalleryMainOf($document)
+    {
+        if (self::$wcMainMemo !== null && self::$wcMainMemo[0] === $document) {
+            return self::$wcMainMemo[1];
+        }
+        $main = '';
+        if (strpos($document, 'woocommerce-product-gallery__image') !== false
+            && preg_match(self::WC_GALLERY_SLOT, $document, $slot, PREG_OFFSET_CAPTURE)) {
+            $after = substr($document, $slot[0][1] + strlen($slot[0][0]), 6000);
+            $end = strlen($after);
+            $depth = 1;
+            if (preg_match_all('~<div\b|</div>~i', $after, $divs, PREG_OFFSET_CAPTURE)) {
+                foreach ($divs[0] as $div) {
+                    $depth += $div[0][1] === '/' ? -1 : 1;
+                    if ($depth === 0) {
+                        $end = $div[1];
+                        break;
+                    }
+                }
+            }
+            if (preg_match('~<img\b[^>]*>~i', substr($after, 0, $end), $img)
+                && (stripos($img[0], 'data-large_image') !== false || preg_match('/(?<![\w-])wp-post-image(?![\w-])/i', self::classOf($img[0])))) {
+                $main = $img[0];
+            }
+        }
+        self::$wcMainMemo = [$document, $main];
+        return $main;
+    }
+
+    /** True for the product's main gallery image unless the page's measured LCP is a different one. */
+    public function wcGalleryMainTag($tag)
+    {
+        $document = self::$identityDocument;
+        if ($document === null || $tag === '' || !self::wcGalleryMainOn()) {
+            return false;
+        }
+        $main = self::wcGalleryMainOf($document);
+        if ($main === '') {
+            return false;
+        }
+        if ($tag !== $main) {
+            if (strpos($document, $tag) !== false) {
+                return false;
+            }
+            $keys = $this->tagKeys($main, '');
+            if ($keys === [] || (stripos($tag, 'data-large_image') === false && !preg_match('/(?<![\w-])wp-post-image(?![\w-])/i', self::classOf($tag))) || array_intersect($keys, $this->tagKeys($tag, '')) === []) {
+                return false;
+            }
+        }
+        $identity = $this->lcpIdentity();
+        return !$identity['known'] || array_intersect($this->tagKeys($main, ''), $identity['keys']) !== [];
     }
 
     /** The page wrote loading="eager" on the tag. */
@@ -2264,6 +3347,11 @@ final class wps_ic_lazy_verdict
     {
         self::$identityDocument = (is_string($html) && $html !== '') ? $html : null;
         self::$identityMemo = null;
+        self::$wcMainMemo = null;
+        if ($html === null) {
+            self::$planBuiltPriorities = [];
+            self::$planBuiltPrioritiesUsed = false;
+        }
     }
 
     /**
@@ -2374,7 +3462,7 @@ final class wps_ic_lazy_verdict
     private function tagKeys($tag, $url, $listing = false)
     {
         $addresses = [(string) $url];
-        if (preg_match_all('/\s(src|data-src|data-cp-src|data-wpc-fb|srcset|data-srcset)\s*=\s*(["\'])(.*?)\2/is', (string) $tag, $attributes, PREG_SET_ORDER)) {
+        if (preg_match_all('/\s(src|data-src|data-cp-src|data-wpc-fb|data-lazy-src|srcset|data-srcset|data-lazy-srcset)\s*=\s*(["\'])(.*?)\2/is', (string) $tag, $attributes, PREG_SET_ORDER)) {
             foreach ($attributes as $attribute) {
                 if (stripos($attribute[1], 'srcset') === false) {
                     $addresses[] = $attribute[3];
@@ -2413,7 +3501,20 @@ final class wps_ic_lazy_verdict
      * lane, which passes that tag through unbuilt, while the CDN lane gave the high to the background
      * preload (fixture A/B, 2026-10-28). With the one-high rule off, any image while no other high is known.
      */
-    public function keepsHigh($tag, $url = '', $anotherHigh = false)
+    public function keepsHigh($tag, $url = '', $anotherHigh = false, $withPlan = true)
+    {
+        $plan = $withPlan ? $this->planHighAllowed($tag) : null;
+        if ($plan !== null) { return $plan; }
+        return $this->highGrant($tag, $url, $anotherHigh, true);
+    }
+
+    /** keepsHigh() without taking the grant: the answer for $tag as the page's high stands now. A tag naming no file cannot take it. */
+    public function highFree($tag, $url = '')
+    {
+        return $this->highGrant($tag, $url, false, false);
+    }
+
+    private function highGrant($tag, $url, $anotherHigh, $record)
     {
         $identity = $this->lcpIdentity();
         if ($identity['known']) {
@@ -2437,6 +3538,9 @@ final class wps_ic_lazy_verdict
         if (self::isLogo(self::classOf($tag), $address) || self::iconSized($tag, $address)) {
             return false;
         }
+        if (!$record) {
+            return self::fileKey($address) !== '';
+        }
         self::$grantedKey = self::fileKey($address);
         if ($counter) {
             wps_rewriteLogic::$firstNHighGiven = true;
@@ -2445,15 +3549,17 @@ final class wps_ic_lazy_verdict
     }
 
     /** Whether this eager first-N image may carry fetchpriority=high: never one the trusted fold made lazy; every one with the one-high rule off; else keepsHigh(). */
-    public function highAllowed($tag, $imageUrl, $alreadyGiven)
+    public function highAllowed($tag, $imageUrl, $alreadyGiven, $withPlan = true)
     {
+        $plan = $withPlan ? $this->planHighAllowed($tag) : null;
+        if ($plan !== null) { return $plan; }
         if ($this->slotTrimmed($tag, $imageUrl)) {
             return false;
         }
         if (!self::firstNTrimOn()) {
             return true;
         }
-        return $this->keepsHigh($tag, $imageUrl, $alreadyGiven);
+        return $this->keepsHigh($tag, $imageUrl, $alreadyGiven, $withPlan);
     }
 
     /**
@@ -2535,7 +3641,7 @@ final class wps_ic_lazy_verdict
             $out = preg_replace('/^<img\b/i', '$0 loading="lazy"', $tag, 1);
             return is_string($out) ? $out : $tag;
         }
-        if ($verdict['why'] === 'listing-img-lazy' && class_exists('wps_rewriteLogic')) {
+        if (in_array($verdict['why'], ['listing-img-lazy', 'plan-lazy'], true) && class_exists('wps_rewriteLogic')) {
             $loading = [];
             foreach (wps_rewriteLogic::tagAttributes($tag) as $attribute) {
                 if (strcasecmp($attribute['name'], 'loading') === 0) { $loading[] = $attribute; }
@@ -2612,8 +3718,7 @@ final class wps_ic_lazy_verdict
         $class = strtolower(self::classOf($tag));
         foreach ($list as $entry) {
             if ($entry[0] === '#') {
-                $className = substr($entry, 1);
-                if ($className !== '' && $class !== '' && strpos($class, $className) !== false) {
+                if (self::matchesExcludedClass($class, $entry)) {
                     return true;
                 }
                 continue;
@@ -2625,23 +3730,26 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /**
-     * The same list over arbitrary markup: any entry but a `#class` one, as a case-insensitive
-     * substring. The keep decision for a <video> asks it, so an author can keep a video's source
-     * by naming its file, as the old lazy option let them.
-     */
-    public static function listMatchesMarkup($markup)
+    /** Case-insensitive substring matching in markup, with #class entries matched in the class value. */
+    public static function listMatchesMarkup($markup, $class)
     {
         $markup = strtolower((string) $markup);
         if ($markup === '') {
             return false;
         }
+        $class = strtolower((string) $class);
         foreach (self::excludeList() as $entry) {
-            if ($entry[0] !== '#' && strpos($markup, $entry) !== false) {
+            if ($entry[0] === '#' ? self::matchesExcludedClass($class, $entry) : strpos($markup, $entry) !== false) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static function matchesExcludedClass($class, $entry)
+    {
+        $className = substr($entry, 1);
+        return $className !== '' && $class !== '' && strpos($class, $className) !== false;
     }
 
     /** The one exclude list: wpc-excludes['lazy'], site-wide, normalised. */

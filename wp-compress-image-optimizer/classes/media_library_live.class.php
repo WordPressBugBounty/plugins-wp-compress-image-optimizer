@@ -288,13 +288,10 @@ class wps_ic_media_library_live extends wps_ic
                     return;
                 }
                 add_action('restrict_manage_posts', [$this, 'add_wps_ic_filters']);
+                add_action('restrict_manage_posts', [$this, 'render_queue_receipt'], 10, 2);
                 wp_enqueue_script('wps-ic-filters', WPS_IC_URI . '/assets/js/admin/media-filters.min.js', ['media-editor', 'media-views']);
                 wp_localize_script('wps-ic-filters', 'WpsIcFilters', ['filters' => $this->get_filters(), 'filter_all' => __('Optimization Filters', WPS_IC_TEXTDOMAIN)]);
                 add_filter('ajax_query_attachments_args', [$this, 'do_wps_ic_ajax_filters']);
-
-                // Bulk actions disabled — queue processor not yet implemented
-                // $this->add_bulk_actions_list();
-                add_action('admin_notices', [$this, 'custom_bulk_admin_notices']);
             } else {
                 add_action('pre_current_active_plugins', [$this, 'wps_ic_hide_compress_plugin_list']);
             }
@@ -531,76 +528,6 @@ class wps_ic_media_library_live extends wps_ic
         $output .= '</div>';
 
         #echo $output;
-    }
-
-    public function add_bulk_actions_list()
-    {
-        if (isset($_GET['wps-ic-filters'])) {
-            $filter = sanitize_title(wp_unslash($_GET['wps-ic-filters']));
-        } else {
-            $filter = '';
-        }
-
-        //Uncompressed view
-        if ($filter == 'uncompressed' || $filter == 'all' || !isset($_GET['wps-ic-filters'])) {
-            add_filter('bulk_actions-upload', function ($bulk_actions) {
-                $bulk_actions['wps_ic_compress_in_background'] = __('Compress Images', 'wp-compress-image-optimizer');
-                return $bulk_actions;
-            });
-            add_filter('handle_bulk_actions-upload', [$this, 'start_bulk_in_background'], 10, 3);
-        }
-
-        //Queue view
-        if ($filter == 'in_queue' || $filter == 'all' || !isset($_GET['wps-ic-filters'])) {
-            add_filter('bulk_actions-upload', function ($bulk_actions) {
-                $bulk_actions['wps_ic_remove_from_queue'] = __('Remove from Queue', 'wp-compress-image-optimizer');
-                return $bulk_actions;
-            });
-            add_filter('handle_bulk_actions-upload', [$this, 'remove_from_queue'], 10, 3);
-        }
-
-    }
-
-    public function remove_from_queue($redirect_url, $action, $post_ids)
-    {
-        if ($action == 'wps_ic_remove_from_queue') {
-
-            $removed_images = 0;
-            $queue = get_option('wps-ic-background-compress-queue');
-
-            foreach ($post_ids as $imageID) {
-                if (isset($queue[$imageID])) {
-                    unset($queue[$imageID]);
-                    $removed_images++;
-                }
-                delete_post_meta($imageID, 'ic_status');
-            }
-
-            $redirect_url = add_query_arg(['wps-ic-action' => 'removed_from_queue', 'wps-ic-count' => $removed_images], $redirect_url);
-            update_option('wps-ic-background-compress-queue', $queue, false);
-        }
-        return $redirect_url;
-    }
-
-    public function start_bulk_in_background($redirect_url, $action, $post_ids)
-    {
-        if ($action == 'wps_ic_compress_in_background') {
-
-            $added_images = 0;
-            $queue = get_option('wps-ic-background-compress-queue');
-
-            foreach ($post_ids as $imageID) {
-                if (!isset($queue[$imageID])) {
-                    $queue[$imageID] = 'in_queue';
-                    $added_images++;
-                }
-                update_post_meta($imageID, 'ic_status', 'in_queue');
-            }
-
-            $redirect_url = add_query_arg(['wps-ic-action' => 'added_to_queue', 'wps-ic-count' => $added_images], $redirect_url);
-            update_option('wps-ic-background-compress-queue', $queue, false);
-        }
-        return $redirect_url;
     }
 
     /**
@@ -1525,16 +1452,21 @@ class wps_ic_media_library_live extends wps_ic
         return $actions;
     }
 
-    public function custom_bulk_admin_notices()
+    public function render_queue_receipt($post_type = '', $which = 'top')
     {
-        global $post_type, $pagenow;
-        if ($pagenow == 'upload.php' && isset($_REQUEST['wps-ic-action']) && $_REQUEST['wps-ic-action'] == 'added_to_queue') {
-            $message = sprintf(_n('Image added to queue', '%s images added to queue.', $_REQUEST['wps-ic-count']), number_format_i18n($_REQUEST['wps-ic-count']));
-            echo "<div class=\"updated\"><p>{$message}</p></div>";
-        } else if ($pagenow == 'upload.php' && isset($_REQUEST['wps-ic-action']) && $_REQUEST['wps-ic-action'] == 'removed_from_queue') {
-            $message = sprintf(_n('Image removed from queue', '%s images removed from queue.', $_REQUEST['wps-ic-count']), number_format_i18n($_REQUEST['wps-ic-count']));
-            echo "<div class=\"updated\"><p>{$message}</p></div>";
+        if (($GLOBALS['pagenow'] ?? '') !== 'upload.php' || $which !== 'top') {
+            return;
         }
+        $count = isset($_REQUEST['wps-ic-count']) && is_scalar($_REQUEST['wps-ic-count']) ? max(0, (int) $_REQUEST['wps-ic-count']) : 0;
+        $action = $_REQUEST['wps-ic-action'] ?? '';
+        if ($action === 'added_to_queue') {
+            $message = _n('Image added to queue', '%s images added to queue.', $count, WPS_IC_TEXTDOMAIN);
+        } elseif ($action === 'removed_from_queue') {
+            $message = _n('Image removed from queue', '%s images removed from queue.', $count, WPS_IC_TEXTDOMAIN);
+        } else {
+            return;
+        }
+        echo wps_ic_admin_notice::render_inline('info', sprintf($message, number_format_i18n($count)));
     }
 
 }

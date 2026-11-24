@@ -53,16 +53,18 @@ class wps_ic_godaddy extends wps_ic_integrations {
         update_option('gd_system_last_cache_flush', time());
 
         // Purge Varnish with BAN method
-        wp_remote_request(
+        $verify = !empty($GLOBALS['wpc_settings_save_foreign_purge']);
+        $response = wp_remote_request(
             esc_url_raw($url),
             [
                 'method'   => 'BAN',
-                'blocking' => false,
+                'blocking' => $verify,
                 'headers'  => [
                     'Host' => $host,
                 ],
             ]
         );
+        return !$verify || wpc_settings_save_http_ok($response);
     }
 
     private function get_url_from_key($url_key) {

@@ -47,7 +47,7 @@ if (!function_exists('wpc_cron_lane_load_core')) {
 foreach ([
     'wpc_v2_pull_cron', 'wpc_szt_drain79', 'wpc_landed_purge_drain88', 'wpc_landed_pages_drain26', 'wpc_policy23_resync', 'wpc_policy23_poll', 'wpc_policy23_materialize',
     'wpc_v2_variant_forget23', 'wpc_twin_floor_run', 'wpc_variant_identity_sweep', 'wpc_variant_identity_purge', 'wpc_variant_identity_quarantine', 'wpc_v2_journal_drain_cron',
-    'wpc_v2_deferred_config_sync', 'wpc_origin_reach_act', 'wpc_origin_reach_verify',
+    'wpc_v2_deferred_config_sync', 'wpc_zone_ready_probe', 'wpc_origin_reach_act', 'wpc_origin_reach_verify',
     'wpc_upgrade_remote_lane', 'wpc_ladder_gen_cron', 'wpc_regen_sweep12', 'wpc_regen_thumbs', 'wpc_sweep_stale_backfill_locks',
     'wpc_v2_clock_check', 'wpc_v2_signed_header_refresh',
     'wpc_v2_postupdate_purge', 'wpc_v2_cdn_liveness_cron', 'wpc_autopurge_sweep', 'wpc_natural_converge_hook', 'wpc_sd_restore_release', 'wpc_v2_master_protected_release',
@@ -97,6 +97,13 @@ add_action('wpc_update_hash_retry922', function () {
     if (class_exists('wps_ic_cache', false)) {
         wps_ic_cache::updateCSSHash();
         wps_ic_cache::purgeCDNUpdate();
+    }
+});
+
+add_action('wpc_purge_legacy_dated_copies', function () {
+    wpc_cron_lane_load_core();
+    if (class_exists('wps_ic_cache_integrations', false)) {
+        wps_ic_cache_integrations::runLegacyDatedCopyMigration();
     }
 });
 
@@ -209,12 +216,26 @@ add_action('wpc_hero_land_scan', function ($key) {
     }
 }, 10, 1);
 
+add_action('wpc_hero_land_arm_walk', function () {
+    wpc_cron_lane_load_core();
+    if (class_exists('wps_ic_hero_land')) {
+        wps_ic_hero_land::armWalk();
+    }
+});
+
 add_action('wpc_hero_land_tick', function ($id, $file, $phase) {
     wpc_cron_lane_load_core();
     if (class_exists('wps_ic_hero_land')) {
         wps_ic_hero_land::tick($id, $file, $phase);
     }
 }, 10, 3);
+
+add_action('wpc_si_reserve_drain', function () {
+    wpc_cron_lane_load_core();
+    if (class_exists('wps_ic_si_reserve')) {
+        wps_ic_si_reserve::drain();
+    }
+});
 
 add_filter('cron_schedules', function ($schedules) {
     if (!isset($schedules['wpc_v2_5min'])) {

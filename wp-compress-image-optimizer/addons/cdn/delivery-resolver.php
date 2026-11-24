@@ -11,6 +11,7 @@ class WPC_Delivery_Resolver
 
     /** Cached resolution state: ['sig'=>string,'verify'=>array,'at'=>int,'fails'=>int]. */
     const STATE_OPTION = 'wpc_delivery_state';
+    const OBSERVED_TIER_OPTION = 'wpc_delivery_observed_tier';
     /** Re-verify after this many seconds even if the signature is unchanged. */
     const VERIFY_TTL = 43200; // 12h
     /**
@@ -30,6 +31,15 @@ class WPC_Delivery_Resolver
     const UPDATE_WINDOW_OPTION = 'wpc_update_window_until';
     const UPDATE_WINDOW_END_OPTION = 'wpc_update_window_ended';
     const UPDATE_WINDOW_GRACE = 300;
+
+    const ZONE_READY_OPTION = 'wpc_zone_ready';
+    const ZONE_READY_EVENT = 'wpc_zone_ready_probe';
+    const ZONE_READY_FAIL_OPEN = 1800;
+    const ZONE_READY_BACKOFF_FIRST = 30;
+    const ZONE_READY_BACKOFF_MAX = 300;
+    const ZONE_READY_CLAIM_OPTION = 'wpc_zone_ready_claim';
+    const ZONE_READY_SERVED_OPTION = 'wpc_zone_ready_served';
+    private static $zone_ready_ignored = false;
 
     /** The ONE user-facing control: 'auto' (best — AVIF→WebP→JPEG) | 'webp' | 'off'. Default auto. */
     const NEXTGEN_OPTION = 'wpc_nextgen';
@@ -54,20 +64,24 @@ class WPC_Delivery_Resolver
         return isset($n[$tier]) ? $n[$tier] : 'unknown';
     }
 
-    /** The tier name the stored state and the applied fingerprint record; reads two options, no resolution, no I/O. */
     public static function stored_tier($state = null)
     {
         if (!is_array($state)) {
             $state = get_option(self::STATE_OPTION, []);
             if (!is_array($state)) $state = [];
         }
-        $fingerprint = get_option('wpc_delivery_applied_fp', '');
-        $tier = is_string($fingerprint) && preg_match('/^([0-3]):[01]:(?:off|webp|avif)(?::(?:plain|names))?$/D', $fingerprint, $match)
-            ? self::tier_name((int) $match[1]) : 'unknown';
         if (isset($state['tier']) && is_int($state['tier']) && in_array($state['tier'], [0, 1, 2, 3], true)) {
-            $tier = self::tier_name($state['tier']);
+            return self::tier_name($state['tier']);
         }
-        return $tier;
+        $observed = get_option(self::OBSERVED_TIER_OPTION, '');
+        return self::tier_name(is_scalar($observed) && in_array((string) $observed, ['0', '1', '2', '3'], true)
+            ? (int) $observed : self::fingerprint_tier(get_option('wpc_delivery_applied_fp', '')));
+    }
+
+    private static function fingerprint_tier($fingerprint)
+    {
+        return is_string($fingerprint) && preg_match('/^([0-3]):[01]:(?:off|webp|avif)(?::(?:plain|names))?$/D', $fingerprint, $match)
+            ? (int) $match[1] : -1;
     }
 
     public static function stored_summary()
@@ -158,7 +172,7 @@ class WPC_Delivery_Resolver
         return $probe_class === 'legacy' && ($format === 'webp' || $format === 'avif');
     }
 
-    public static function evaluate_cdn_probes($probes)
+    public static function evaluate_cdn_probes($probes, &$inputs = null)
     {
         $out = ['ok' => false, 'classes' => [], 'vary' => false, 'detail' => '', 'pending_orch' => false, 'inconsistent' => false];
         $want = ['avif' => ['avif', 'webp', 'jpeg'], 'webp' => ['webp', 'jpeg'], 'legacy' => ['jpeg', 'png']];
@@ -274,8 +288,8 @@ class WPC_Delivery_Resolver
             $distinct_fmts = count(array_unique(array_values($out['classes'])));
 
 
-            $cfc_w    = (defined('WPS_IC_CF_CNAME') && function_exists('get_option')) ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
-            $cf_set_w = (defined('WPS_IC_CF') && function_exists('get_option')) ? get_option(WPS_IC_CF) : false;
+            $cfc_w    = (defined('WPS_IC_CF_CNAME') && function_exists('get_option')) ? trim((string) wpc_delivery_read_option($inputs, WPS_IC_CF_CNAME, '')) : '';
+            $cf_set_w = (defined('WPS_IC_CF') && function_exists('get_option')) ? wpc_delivery_read_option($inputs, WPS_IC_CF) : false;
             $is_cf    = ($cfc_w !== '' && is_array($cf_set_w) && !empty($cf_set_w['settings']['cdn']));
             if ($distinct_fmts > 1 && !$is_cf) {
                 $vary_seen = true;
@@ -543,7 +557,7 @@ class WPC_Delivery_Resolver
         return $gw ? 'avif' : 'off';
     }
 
-    public static function effective_ceiling($settings)
+    public static function effective_ceiling($settings, &$inputs = null)
     {
         static $reading = false;
         $s = is_array($settings) ? $settings : [];
@@ -558,13 +572,13 @@ class WPC_Delivery_Resolver
         }
         $reading = true;
         try {
-            if (!self::ceiling_reader_on() || !function_exists('wpc_setting_chosen')) {
+            if (!self::ceiling_reader_on($inputs) || !function_exists('wpc_setting_chosen')) {
                 return $ceiling;
             }
-            if (!$gw && wpc_setting_chosen('generate_webp')) {
+            if (!$gw && wpc_setting_chosen('generate_webp', $inputs)) {
                 return 'off';
             }
-            if ($ceiling === 'avif' && !$pa && wpc_setting_chosen('picture_avif')) {
+            if ($ceiling === 'avif' && !$pa && wpc_setting_chosen('picture_avif', $inputs)) {
                 return 'webp';
             }
         } finally {
@@ -573,19 +587,24 @@ class WPC_Delivery_Resolver
         return $ceiling;
     }
 
-    public static function cohort_ceiling($settings = null)
+    public static function cohort_ceiling($settings = null, &$inputs = null)
     {
-        if (!self::ceiling_reader_on()) {
+        if (!self::ceiling_reader_on($inputs)) {
             return '';
         }
-        $s = is_array($settings) ? $settings : (function_exists('get_option') && defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : []);
+        if ($inputs !== null && is_array($settings) && defined('WPS_IC_SETTINGS')) {
+            wpc_delivery_record_option($inputs, WPS_IC_SETTINGS, $settings,
+                [self::NEXTGEN_OPTION => true, 'generate_webp' => true, 'picture_avif' => true]);
+        }
+        $s = is_array($settings) ? $settings : (function_exists('get_option') && defined('WPS_IC_SETTINGS')
+            ? wpc_delivery_read_option($inputs, WPS_IC_SETTINGS) : []);
         $s = is_array($s) ? $s : [];
         $mode_set = isset($s[self::NEXTGEN_OPTION]) && $s[self::NEXTGEN_OPTION] !== '';
         $gw = !empty($s['generate_webp']) && (string) $s['generate_webp'] === '1';
-        if (!$mode_set && !$gw && !(function_exists('wpc_setting_chosen') && wpc_setting_chosen('generate_webp'))) {
+        if (!$mode_set && !$gw && !(function_exists('wpc_setting_chosen') && wpc_setting_chosen('generate_webp', $inputs))) {
             return '';
         }
-        return self::effective_ceiling($s);
+        return self::effective_ceiling($s, $inputs);
     }
 
     public static function cohort_mode($settings)
@@ -595,9 +614,9 @@ class WPC_Delivery_Resolver
         return isset($map[$c]) ? $map[$c] : '';
     }
 
-    public static function format_barred($format, $settings = null)
+    public static function format_barred($format, $settings = null, &$inputs = null)
     {
-        $c = self::cohort_ceiling($settings);
+        $c = self::cohort_ceiling($settings, $inputs);
         if ($c === '') {
             return false;
         }
@@ -755,13 +774,15 @@ class WPC_Delivery_Resolver
         return false;
     }
 
-    public static function ceiling_reader_on()
+    public static function ceiling_reader_on(&$inputs = null)
     {
         if (defined('WPC_NEXTGEN_CEILING_READER_OFF') && WPC_NEXTGEN_CEILING_READER_OFF) {
             return false;
         }
-        $on = function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('nextgen_ceiling_reader') === 1;
-        return function_exists('apply_filters') ? (bool) apply_filters('wpc_nextgen_ceiling_reader', $on) : $on;
+        $on = function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('nextgen_ceiling_reader', $inputs) === 1;
+        $enabled = function_exists('apply_filters') ? (bool) apply_filters('wpc_nextgen_ceiling_reader', $on) : $on;
+        if ($inputs !== null) wpc_delivery_record_decision($inputs, 'wpc_nextgen_ceiling_reader', $on, $enabled);
+        return $enabled;
     }
 
     public static function ceiling_widens_nextgen($settings)
@@ -793,13 +814,20 @@ class WPC_Delivery_Resolver
         return in_array($o, ['picture', 'htaccess', 'cdn', 'edge'], true) ? $o : 'auto';
     }
 
-    public static function single_url_format_mode($settings = null)
+    public static function single_url_format_mode($settings = null, &$inputs = null)
     {
-        $s = $settings === null && defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : $settings;
+        $s = $settings === null && defined('WPS_IC_SETTINGS') ? wpc_delivery_read_option($inputs, WPS_IC_SETTINGS) : $settings;
+        if ($inputs !== null && $settings !== null && defined('WPS_IC_SETTINGS')) {
+            wpc_delivery_record_option($inputs, WPS_IC_SETTINGS, $settings, ['single-url-image-format' => true]);
+        }
         $mode = is_array($s) && isset($s['single-url-image-format']) && is_string($s['single-url-image-format']) ? $s['single-url-image-format'] : 'auto';
-        if (!in_array($mode, ['auto', 'same-ext', 'webp', 'avif'], true)) $mode = 'auto';
+        $modes = ['auto', 'same-ext', 'webp', 'avif'];
+        if (!in_array($mode, $modes, true)) $mode = 'auto';
+        $baseline = $mode;
         $mode = apply_filters('wpc_single_url_image_format', $mode);
-        return in_array($mode, ['auto', 'same-ext', 'webp', 'avif'], true) ? $mode : 'auto';
+        $mode = in_array($mode, $modes, true) ? $mode : 'auto';
+        if ($inputs !== null) wpc_delivery_record_decision($inputs, 'wpc_single_url_image_format', $baseline, $mode);
+        return $mode;
     }
 
     /**
@@ -816,15 +844,15 @@ class WPC_Delivery_Resolver
      * The block writer (wps_ic_htaccess::syncWebpReplace) is the one caller that turns this into
      * headers; the settings save, the agency relay and the Cloudflare converge all reach it there.
      */
-    public static function negotiated_cache_policy(&$why = null)
+    public static function negotiated_cache_policy(&$why = null, &$inputs = null)
     {
-        $settings = function_exists('get_option') && defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : [];
+        $settings = function_exists('get_option') && defined('WPS_IC_SETTINGS') ? wpc_delivery_read_option($inputs, WPS_IC_SETTINGS) : [];
         if (is_array($settings) && isset($settings[WPC_NEGOTIATED_PUBLIC_SETTING])
             && (string) $settings[WPC_NEGOTIATED_PUBLIC_SETTING] === '1') {
             $why = 'setting';
             return 'shared-ok';
         }
-        if (self::cf_vary_images_witnessed()) {
+        if (self::cf_vary_images_witnessed($inputs)) {
             $why = 'cf-vary-images';
             return 'shared-ok';
         }
@@ -837,17 +865,18 @@ class WPC_Delivery_Resolver
      * A witness for another zone (the site was reconnected elsewhere) or with no connection left
      * proves nothing about the edge in front of the site now. WPC_CF_VARY_IMAGES_OFF ignores it.
      */
-    public static function cf_vary_images_witnessed()
+    public static function cf_vary_images_witnessed(&$inputs = null)
     {
         if (defined('WPC_CF_VARY_IMAGES_OFF') && WPC_CF_VARY_IMAGES_OFF) return false;
         if (!function_exists('get_option') || !defined('WPS_IC_CF')) return false;
-        $witness = get_option(WPC_CF_VARY_IMAGES_OPTION);
-        $cf = get_option(WPS_IC_CF);
+        $witness = wpc_delivery_read_option($inputs, WPC_CF_VARY_IMAGES_OPTION);
+        $cf = wpc_delivery_read_option($inputs, WPS_IC_CF);
         if (!is_array($witness) || !is_array($cf) || empty($cf['token']) || empty($cf['zone'])
             || !isset($witness['zone']) || (string) $witness['zone'] !== (string) $cf['zone']) {
             return false;
         }
         $maxAge = (int) apply_filters('wpc_cf_vary_witness_max_age', self::CF_VARY_WITNESS_MAX_AGE);
+        if ($inputs !== null) wpc_delivery_record_decision($inputs, 'wpc_cf_vary_witness_max_age', self::CF_VARY_WITNESS_MAX_AGE, $maxAge);
         $age = time() - (int) ($witness['t'] ?? 0);
         return $maxAge > 0 && (int) ($witness['t'] ?? 0) > 0 && $age >= -300 && $age <= $maxAge;
     }
@@ -929,40 +958,38 @@ class WPC_Delivery_Resolver
 
 
     /** Gather environment capabilities (no network). */
-    public static function gather_capabilities()
+    public static function gather_capabilities(&$stored_settings = null, &$inputs = null)
     {
         self::capture_server_software();
-        $settings = defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : [];
+        $stored_settings = defined('WPS_IC_SETTINGS') ? wpc_delivery_read_option($inputs, WPS_IC_SETTINGS) : null;
+        $settings = $stored_settings;
         if (!is_array($settings)) $settings = [];
         $host = function_exists('parse_url') ? (string) parse_url(self::site_url(), PHP_URL_HOST) : '';
         // ONE control drives format: ceiling = off | webp | avif. Mechanism is resolver-owned.
-        $ceiling = self::effective_ceiling($settings);
+        $ceiling = self::effective_ceiling($settings, $inputs);
         $nextgen_on = ($ceiling !== 'off');
         return [
             'cdn_on'            => self::is_cdn_on($settings),
-            'edge_available'    => self::is_edge_available(),
+            'edge_available'    => self::is_edge_available($inputs),
             'edge_origin_opt_in'=> (!empty($settings[self::EDGE_ORIGIN_OPTION]) && (string) $settings[self::EDGE_ORIGIN_OPTION] === '1'),
-            'orch_native_accept_vary' => self::orch_nav_signal(),
-            'cdn_disabled'      => (function_exists('wpc_v2_zone_cdn_disabled') && wpc_v2_zone_cdn_disabled())
-                || (function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed()),
-            'auto_disabled'     => (function_exists('wpc_v2_zone_auto_disabled') && wpc_v2_zone_auto_disabled()),
-            'is_apache'         => self::is_apache(),
+            'orch_native_accept_vary' => self::orch_nav_signal($inputs),
+            'cdn_disabled'      => (function_exists('wpc_v2_zone_cdn_disabled') && wpc_v2_zone_cdn_disabled($inputs))
+                || (function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed($inputs)),
+            'auto_disabled'     => (function_exists('wpc_v2_zone_auto_disabled') && wpc_v2_zone_auto_disabled($inputs)),
+            'is_apache'         => self::is_apache(null, $inputs),
             'htaccess_writable' => self::htaccess_writable(),
             'has_variants'      => $nextgen_on,
 
 
-            'picture_allowed'   => apply_filters(
-                'wpc_picture_allowed',
-                $nextgen_on && (string) get_option('wpc_picture_compat', '1') !== '0'
-            ),
+            'picture_allowed'   => self::picture_allowed($nextgen_on, $inputs),
             'generate_webp'     => $nextgen_on,
             'ceiling'           => $ceiling,
-            'format_mode'       => self::single_url_format_mode($settings),
+            'format_mode'       => self::single_url_format_mode($settings, $inputs),
             'plain_paths'       => function_exists('wpc_image_plain_on') && wpc_image_plain_on(),
             'avif_enabled'      => ($ceiling === 'avif'),
             'host'              => $host,
-            'cf_unkeyed'        => self::cf_edge_closed(),
-            'image_host'        => self::image_cdn_host(),
+            'cf_unkeyed'        => self::cf_edge_closed($inputs),
+            'image_host'        => self::image_cdn_host($inputs),
         ];
     }
 
@@ -971,32 +998,40 @@ class WPC_Delivery_Resolver
         return function_exists('site_url') ? site_url() : '';
     }
 
+    private static function picture_allowed($nextgen_on, &$inputs)
+    {
+        $baseline = $nextgen_on && (string) wpc_delivery_read_option($inputs, 'wpc_picture_compat', '1') !== '0';
+        $allowed = apply_filters('wpc_picture_allowed', $baseline);
+        if ($inputs !== null) wpc_delivery_record_decision($inputs, 'wpc_picture_allowed', $baseline, (bool) $allowed);
+        return $allowed;
+    }
+
     /**
      * Does Cloudflare deliver the images directly with nothing saying its edge keys a body by Accept
      * (negotiated_cache_policy: the owner's opt-out or the Vary for Images witness)? The one answer
      * behind the capability cf_unkeyed; whoever turns a single URL's format into one body per
      * Accept asks it too (wps_rewriteLogic::wpc_single_url_format).
      */
-    public static function cf_edge_closed()
+    public static function cf_edge_closed(&$inputs = null)
     {
-        return self::cf_delivers_images() && self::negotiated_cache_policy() !== 'shared-ok';
+        return self::cf_delivers_images($inputs) && self::negotiated_cache_policy($why, $inputs) !== 'shared-ok';
     }
 
     /** Do the images ride the Cloudflare cname: Cloudflare's CDN switch on and a cname stored (defines.php, loaded by every lane). */
-    private static function cf_delivers_images()
+    private static function cf_delivers_images(&$inputs = null)
     {
-        return function_exists('wpc_cf_cname_emit_host') && wpc_cf_cname_emit_host() !== '';
+        return function_exists('wpc_cf_cname_emit_host') && wpc_cf_cname_emit_host($inputs) !== '';
     }
 
     /** The host the image URLs are emitted on ('' when none is configured). */
-    private static function image_cdn_host()
+    private static function image_cdn_host(&$inputs)
     {
         if (!class_exists('WPC_Negotiated_Delivery') && defined('WPS_IC_DIR')
             && @file_exists(WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php')) {
             require_once WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php';
         }
         return (class_exists('WPC_Negotiated_Delivery') && method_exists('WPC_Negotiated_Delivery', 'cdn_host'))
-            ? (string) WPC_Negotiated_Delivery::cdn_host() : '';
+            ? (string) WPC_Negotiated_Delivery::cdn_host($inputs) : '';
     }
 
     private static function is_cdn_on($settings)
@@ -1010,22 +1045,22 @@ class WPC_Delivery_Resolver
      * zone name or custom CNAME is configured — what makes "edge negotiates, origin serves bytes"
      * possible with live-cdn off.
      */
-    private static function is_edge_available()
+    private static function is_edge_available(&$inputs)
     {
         if (!function_exists('get_option')) return false;
-        return !empty(get_option('ic_cdn_zone_name')) || !empty(get_option('ic_custom_cname'));
+        return !empty(wpc_delivery_read_option($inputs, 'ic_cdn_zone_name')) || !empty(wpc_delivery_read_option($inputs, 'ic_custom_cname'));
     }
 
 
-    public static function orch_nav_signal()
+    public static function orch_nav_signal(&$inputs = null)
     {
         if (!function_exists('get_option') || !function_exists('wpc_v2_get_zone_id')) return null;
         $sk = function_exists('sanitize_key');
 
 
-        $zone = (string) wpc_v2_get_zone_id();
+        $zone = (string) wpc_v2_get_zone_id($inputs);
         if ($zone !== '') {
-            $v = get_option('wpc_v2_orch_nav_' . ($sk ? sanitize_key($zone) : $zone), null);
+            $v = wpc_delivery_read_option($inputs, 'wpc_v2_orch_nav_' . ($sk ? sanitize_key($zone) : $zone), null);
             if ($v !== null && $v !== false && $v !== '') {
                 return ($v === '1' || $v === 1 || $v === true);
             }
@@ -1033,8 +1068,8 @@ class WPC_Delivery_Resolver
 
 
         if (function_exists('wpc_v2_orch_witness_cname_keys')) {
-            foreach (wpc_v2_orch_witness_cname_keys() as $cn) {
-                $v = get_option('wpc_v2_orch_nav_' . ($sk ? sanitize_key($cn) : $cn), null);
+            foreach (wpc_v2_orch_witness_cname_keys($inputs) as $cn) {
+                $v = wpc_delivery_read_option($inputs, 'wpc_v2_orch_nav_' . ($sk ? sanitize_key($cn) : $cn), null);
                 if ($v !== null && $v !== false && $v !== '') {
                     return ($v === '1' || $v === 1 || $v === true);
                 }
@@ -1043,14 +1078,15 @@ class WPC_Delivery_Resolver
         return null;
     }
 
-    private static function is_apache()
+    private static function is_apache($software = null, &$inputs = null)
     {
-        $sw = isset($_SERVER['SERVER_SOFTWARE']) ? strtolower((string) $_SERVER['SERVER_SOFTWARE']) : '';
-
-
-        if ($sw === '' && function_exists('get_option')) {
-            $sw = strtolower((string) get_option('wpc_server_software', ''));
+        if ($software === null) {
+            $software = (string) ($_SERVER['SERVER_SOFTWARE'] ?? '');
+            if ($software === '' && function_exists('get_option')) {
+                $software = (string) wpc_delivery_read_option($inputs, 'wpc_server_software', '');
+            }
         }
+        $sw = strtolower($software);
         // LiteSpeed honors .htaccess/mod_rewrite, so it counts as "apache-like" here.
         if (strpos($sw, 'apache') !== false || strpos($sw, 'litespeed') !== false || strpos($sw, 'lsws') !== false) {
             return true;
@@ -1147,10 +1183,10 @@ class WPC_Delivery_Resolver
     }
 
     /** Run the live verifications for whichever optimistic tiers are applicable. */
-    public static function run_verifications($caps)
+    public static function run_verifications($caps, &$inputs = null)
     {
         $verify = ['cdn' => null, 'htaccess' => null];
-        $test = self::pick_test_image();
+        $test = self::pick_test_image($inputs);
         if (!$test) return $verify;
 
         if (self::edge_usable(is_array($caps) ? $caps : []) && !empty($test['cdn_webp_url'])
@@ -1168,7 +1204,7 @@ class WPC_Delivery_Resolver
                 'avif'   => self::probe($probe_url, 'image/avif,image/webp,*/*'),
                 'webp'   => self::probe($probe_url, 'image/webp,*/*'),
                 'legacy' => self::probe($probe_url, 'image/*,*/*'),
-            ]);
+            ], $inputs);
 
 
             if (empty($test['local_variant']) && is_array($verify['cdn']) && !empty($verify['cdn']['ok'])) {
@@ -1191,13 +1227,21 @@ class WPC_Delivery_Resolver
      * Find one real attachment that has the sibling files we need to probe against.
      * Returns ['origin_jpg_url'=>…, 'cdn_webp_url'=>…] or null. Best-effort, cached per request.
      */
-    public static function pick_test_image()
+    public static function pick_test_image(&$inputs = null)
     {
         static $cache = false;
-        if ($cache !== false) return $cache;
-        $cache = null;
-        if (!function_exists('get_posts')) return $cache;
+        static $probe_inputs = [];
+        if ($cache === false) {
+            $cache = null;
+            $cache = self::find_test_image($probe_inputs);
+        }
+        if ($inputs !== null) $inputs = array_merge($inputs, $probe_inputs);
+        return $cache;
+    }
 
+    private static function find_test_image(&$inputs)
+    {
+        if (!function_exists('get_posts')) return null;
 
         if (!class_exists('WPC_Negotiated_Delivery') && defined('WPS_IC_DIR')
             && @file_exists(WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php')) {
@@ -1209,11 +1253,10 @@ class WPC_Delivery_Resolver
         $st = self::wpc_ensure_selftest_image();
         if (is_array($st) && !empty($st['url'])
             && class_exists('WPC_Negotiated_Delivery') && method_exists('WPC_Negotiated_Delivery', 'build_probe_url')) {
-            $st_webp = (string) WPC_Negotiated_Delivery::build_probe_url('wpc-selftest.png', ['file' => 'wpc-selftest.png']);
+            $st_webp = (string) WPC_Negotiated_Delivery::build_probe_url('wpc-selftest.png', ['file' => 'wpc-selftest.png'], $inputs);
             if (!self::cdn_probe_url_negotiable($st_webp)) $st_webp = '';
             if ($st_webp !== '' && $st_webp !== $st['url']) {
-                $cache = ['attachment_id' => 0, 'origin_jpg_url' => $st['url'], 'cdn_webp_url' => $st_webp, 'local_variant' => false, 'selftest' => true];
-                return $cache;
+                return ['attachment_id' => 0, 'origin_jpg_url' => $st['url'], 'cdn_webp_url' => $st_webp, 'local_variant' => false, 'selftest' => true];
             }
             $origin_only = ['attachment_id' => 0, 'origin_jpg_url' => $st['url'], 'cdn_webp_url' => '', 'local_variant' => false, 'selftest' => true];
         }
@@ -1243,7 +1286,7 @@ class WPC_Delivery_Resolver
             if (class_exists('WPC_Negotiated_Delivery') && method_exists('WPC_Negotiated_Delivery', 'build_probe_url')) {
                 $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($id) : [];
                 if (is_array($meta) && !empty($meta['file'])) {
-                    $cdn_webp = WPC_Negotiated_Delivery::build_probe_url(basename((string) $meta['file']), $meta);
+                    $cdn_webp = WPC_Negotiated_Delivery::build_probe_url(basename((string) $meta['file']), $meta, $inputs);
                 }
             }
             if (!self::cdn_probe_url_negotiable($cdn_webp)) $cdn_webp = '';
@@ -1276,15 +1319,14 @@ class WPC_Delivery_Resolver
                 if ($origin_only === null) $origin_only = $entry;
                 continue;
             }
-            if ($has_local) { $cache = $entry; return $cache; }
+            if ($has_local) return $entry;
 
 
             if ($fallback === null) $fallback = $entry;
         }
         if ($fallback !== null) break;
         }
-        $cache = $fallback !== null ? $fallback : $origin_only;
-        return $cache;
+        return $fallback !== null ? $fallback : $origin_only;
     }
 
 
@@ -1393,11 +1435,20 @@ class WPC_Delivery_Resolver
 
     public static function resolve_verbose($force = false)
     {
-        $caps = self::gather_capabilities();
-        $settings = defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : [];
+        $fingerprint_context = (function_exists('is_admin') && is_admin())
+            || (defined('WP_CLI') && WP_CLI)
+            || (defined('DOING_CRON') && DOING_CRON)
+            || (defined('REST_REQUEST') && REST_REQUEST);
+        $initial_rows = $fingerprint_context ? wpc_delivery_stored_options([WPC_POLICY_OPTION, self::STATE_OPTION]) : null;
+        $legacy_fingerprint = (int) ($initial_rows[WPC_POLICY_OPTION]['cohorts']['off_fp_settled_only'] ?? 0) === 1;
+        $inputs = $fingerprint_context && !$legacy_fingerprint ? [] : null;
+        $caps = self::gather_capabilities($cap_settings, $inputs);
+        $settings = defined('WPS_IC_SETTINGS') ? wpc_delivery_read_option($inputs, WPS_IC_SETTINGS) : [];
         $override = self::override_mechanism(is_array($settings) ? $settings : []);
         $sig  = self::env_signature($caps);
-        $state = self::state_for_signature(function_exists('get_option') ? get_option(self::STATE_OPTION) : null, $caps, $sig);
+        $prior_state = function_exists('get_option') ? get_option(self::STATE_OPTION) : null;
+        $state_settled = $initial_rows !== null && $prior_state === ($initial_rows[self::STATE_OPTION] ?? false);
+        $state = self::state_for_signature($prior_state, $caps, $sig);
         $fresh = is_array($state)
             && isset($state['sig']) && $state['sig'] === $sig
             && isset($state['at']) && (self::now() - (int) $state['at']) < self::VERIFY_TTL;
@@ -1406,7 +1457,7 @@ class WPC_Delivery_Resolver
         // that is being emptied and re-warmed, not this site's delivery: a probe minutes after an
         // upgrade answered webp on all three Accept variants and pinned the verdict false for the
         // whole TTL, dropping every page to <picture>. Keep the last verdict, verify afterwards.
-        if (($force || !$fresh) && self::update_window_settles_at() > self::now()) {
+        if (($force || !$fresh) && self::update_window_settles_at($inputs) > self::now()) {
             self::schedule_verify_after_update_window();
             // A probe inside the update window reads an edge our own purge is emptying, so the
             // last verdict is kept and the verification moves past the window. Sampled: every
@@ -1422,12 +1473,22 @@ class WPC_Delivery_Resolver
             $is_cron      = defined('DOING_CRON') && DOING_CRON;
             $cold_pending = is_array($state) && isset($state['sig']) && $state['sig'] === $sig && !empty($state['cold']);
             if ($force || (self::can_verify_inline() && ($is_cron || !$cold_pending))) {
-                $fresh_verify = self::run_verifications($caps);
+                $fresh_verify = self::run_verifications($caps, $inputs);
                 // Demote-hysteresis: don't drop a proven tier on a single failed probe.
                 $persist = self::persist_after_verify($sig, $state, $fresh_verify);
                 $persist['sig_version'] = 1;
                 $persist['ihost'] = isset($caps['image_host']) ? (string) $caps['image_host'] : '';
                 $verify  = $persist['verify'];
+                if ($inputs !== null && self::has_verification($verify)) {
+                    $plain = wpc_image_plain_resolve('stored_inputs');
+                    $settled = wpc_delivery_context_settled() && $state_settled && $plain !== null
+                        && self::fingerprint_stored_inputs(array_merge($inputs, $plain['options'])) !== null;
+                    if (!$settled || (!empty($state['fp_unsettled']) && $verify !== $fresh_verify)) {
+                        $persist['fp_unsettled'] = true;
+                    } else {
+                        unset($persist['fp_unsettled']);
+                    }
+                }
                 $decided = self::resolve_tier_from($caps, $verify, $override);
                 $persist['tier'] = $decided['tier'];
                 $persist['reason'] = (string) $decided['reason'];
@@ -1463,22 +1524,136 @@ class WPC_Delivery_Resolver
         $out['signature'] = $sig;
 
 
-        self::maybe_purge_on_delivery_change($out['tier'], $verify, $caps);
+        if ($fingerprint_context) {
+            self::maybe_purge_on_delivery_change($out['tier'], $verify, $caps, $settings === $cap_settings ? $settings : null,
+                $inputs, $state_settled, $legacy_fingerprint);
+        }
         return $out;
     }
 
-
-    private static function maybe_purge_on_delivery_change($tier, $verify, $caps)
+    private static function fingerprint_stored_inputs(array $inputs, array $names = [])
     {
+        $network_names = [];
+        $transients = [];
+        $multisite = function_exists('is_multisite') && is_multisite();
+        foreach ($inputs as $input) {
+            if (isset($input['filter'])) {
+                if ($input['value'] !== $input['baseline']) return null;
+            } elseif (isset($input['transient'])) {
+                $transients[$input['transient']][] = $input['value'];
+            } elseif ($multisite && $input['network']) {
+                $network_names[] = $input['option'];
+            } else {
+                $names[] = $input['option'];
+            }
+        }
+        $cached_transients = $transients && function_exists('wp_using_ext_object_cache') && wp_using_ext_object_cache();
+        if (!$cached_transients) {
+            foreach ($transients as $key => $values) {
+                $names[] = '_transient_' . $key;
+                $names[] = '_transient_timeout_' . $key;
+            }
+        }
+        $stored = wpc_delivery_stored_options($names);
+        $network = $network_names ? wpc_delivery_stored_options($network_names, true) : [];
+        if ($stored === null || $network === null) return null;
 
+        foreach ($inputs as $input) {
+            if (!isset($input['option'])) continue;
+            $name = $input['option'];
+            $rows = $multisite && $input['network'] ? $network : $stored;
+            if (!array_key_exists($name, $rows)) return null;
+            $raw = $rows[$name];
+            if ($input['keys'] !== null && is_array($raw)) $raw = array_intersect_key($raw, $input['keys']);
+            if (!wpc_delivery_option_values_match($input['value'], $raw)) return null;
+        }
+        foreach ($transients as $key => $values) {
+            $raw = wpc_delivery_stored_transient($key, $stored, $cached_transients);
+            if (!in_array($raw, ['ok', 'down'], true)) return null;
+            foreach ($values as $value) {
+                if ($value !== $raw) return null;
+            }
+        }
+        return $stored;
+    }
 
-        $admin_ctx = (function_exists('is_admin') && is_admin())
-            || (defined('WP_CLI') && WP_CLI)
-            || (defined('DOING_CRON') && DOING_CRON)
-            || (defined('REST_REQUEST') && REST_REQUEST);
-        if (!$admin_ctx) return;
+    private static function has_verification($verify)
+    {
+        return is_bool($verify['cdn']['ok'] ?? null) || is_bool($verify['htaccess']['ok'] ?? null);
+    }
+
+    private static function fingerprint_inputs_settled($tier, $verify, $caps, $settings, array $inputs, &$previous)
+    {
+        if (!wpc_delivery_context_settled() || !is_array($settings) || !isset($settings['live-cdn'])
+            || (!isset($settings['generate_webp']) && !in_array(strtolower((string) ($settings[self::NEXTGEN_OPTION] ?? '')), ['auto', 'webp', 'off'], true))
+            || !function_exists('wpc_policy')
+            || !function_exists('wpc_image_plain_resolve')
+            || !function_exists('wpc_v2_zone_cdn_suppressed')) {
+            return false;
+        }
+
+        $effective = wpc_policy(false, $inputs);
+        $plain = wpc_image_plain_resolve('stored_inputs');
+        if ($plain === null || $plain['on'] !== $caps['plain_paths']) return false;
+        $inputs = array_merge($inputs, $plain['options']);
+        $stored = self::fingerprint_stored_inputs($inputs, [self::STATE_OPTION, 'wpc_delivery_applied_fp',
+            'wpc_server_software', 'wps_ic_allow_live']);
+        if ($stored === null) return false;
+
+        $policy = $stored[WPC_POLICY_OPTION] ?? null;
+        if (!in_array($policy['serve'] ?? null, ['edge', 'origin'], true) || ($effective['source'] ?? '') !== 'orchestrator') {
+            return false;
+        }
+        $local = $stored[WPC_POLICY_LOCAL_OPTION] ?? null;
+        $serve = ($local['serve'] ?? '') === 'origin' ? 'origin' : $policy['serve'];
+        if (($effective['serve'] ?? null) !== $serve) return false;
+        foreach (['plain_paths', 'nextgen_ceiling_reader'] as $name) {
+            if ((int) ($effective['cohorts'][$name] ?? 0) !== (int) ($policy['cohorts'][$name] ?? 0)) return false;
+        }
+
+        if ($plain['cohort'] !== (int) ($policy['cohorts']['plain_paths'] ?? 0)) return false;
+        if (empty($_SERVER['SERVER_SOFTWARE']) && !function_exists('apache_get_modules')) {
+            $software = $stored['wpc_server_software'] ?? null;
+            if (!is_string($software) || $software === '') return false;
+        }
+        if (!empty($caps['cdn_on']) || !empty($caps['edge_origin_opt_in'])) {
+            if (empty($caps['image_host'])) return false;
+            if ($serve === 'edge' && !isset($stored['wps_ic_allow_live'])) return false;
+        }
+
+        $cdn_ok = $verify['cdn']['ok'] ?? null;
+        $htaccess_ok = $verify['htaccess']['ok'] ?? null;
+        if (($tier !== self::TIER_JPEG || $caps['ceiling'] !== 'off')
+            && ((self::edge_usable($caps) && !is_bool($cdn_ok))
+                || (!empty($caps['is_apache']) && !empty($caps['htaccess_writable']) && !is_bool($htaccess_ok)))) {
+            return false;
+        }
+        if (self::has_verification($verify) && (!empty($stored[self::STATE_OPTION]['fp_unsettled'])
+            || ($stored[self::STATE_OPTION]['verify'] ?? null) !== $verify)) return false;
+        $previous = $stored['wpc_delivery_applied_fp'] ?? null;
+        return true;
+    }
+
+    private static function sync_observed_tier($tier, $applied)
+    {
+        $observed = get_option(self::OBSERVED_TIER_OPTION, '');
+        if (self::fingerprint_tier($applied) === $tier) {
+            if ($observed !== '') delete_option(self::OBSERVED_TIER_OPTION);
+        } elseif (!wpc_delivery_option_values_match($observed, $tier)) {
+            update_option(self::OBSERVED_TIER_OPTION, (string) $tier, false);
+        }
+    }
+
+    private static function maybe_purge_on_delivery_change($tier, $verify, $caps, $settings, $inputs, $state_settled, $legacy)
+    {
         if (function_exists('apply_filters') && !apply_filters('wpc_delivery_tier_purge_enabled', true)) return;
         if (!function_exists('get_option') || !function_exists('update_option')) return;
+        if ($legacy) {
+            $prev = get_option('wpc_delivery_applied_fp', null);
+        } elseif (!$state_settled || !self::fingerprint_inputs_settled($tier, $verify, $caps, $settings, $inputs, $prev)) {
+            self::sync_observed_tier($tier, get_option('wpc_delivery_applied_fp', ''));
+            return;
+        }
 
         $cdn_ok      = (isset($verify['cdn']['ok']) && $verify['cdn']['ok'] === true) ? '1' : '0';
         $ceiling     = isset($caps['ceiling']) ? (string) $caps['ceiling'] : 'off';
@@ -1486,24 +1661,336 @@ class WPC_Delivery_Resolver
             . ((function_exists('wpc_image_plain_on') && wpc_image_plain_on()) ? ':plain'
                 : ((function_exists('wpc_image_names_nw') && wpc_image_names_nw()) ? ':names' : ''));
 
-        $prev = get_option('wpc_delivery_applied_fp', null);
-        if ($prev === null || $prev === false || $prev === '') {
-            // First observation — record the current mode WITHOUT purging (nothing to invalidate yet).
-            update_option('wpc_delivery_applied_fp', $fingerprint, false);
+        if ((string) $prev === $fingerprint) {
+            self::sync_observed_tier($tier, $prev);
             return;
         }
-        if ((string) $prev === $fingerprint) return;
 
-        // Effective delivery mode genuinely changed → emitted markup differs → purge once + record.
-        update_option('wpc_delivery_applied_fp', $fingerprint, false);
+        $written = update_option('wpc_delivery_applied_fp', $fingerprint, false);
+        if ($written) self::sync_observed_tier($tier, $fingerprint);
+        if ((!$written && !$legacy) || $prev === null || $prev === false || $prev === '') return;
+        self::purge_pages_for_delivery();
+        if (function_exists('error_log')) {
+            error_log(sprintf('[WPC DeliveryTierPurge] delivery mode %s -> %s — full HTML cache purge', (string) $prev, $fingerprint));
+        }
+    }
+
+    private static function purge_pages_for_delivery()
+    {
         if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'removeHtmlCacheFiles')) {
             wps_ic_cache::removeHtmlCacheFiles('all');
         } elseif (function_exists('do_action')) {
             wpc_purge_foreign_caches(false, 'delivery-resolver');
         }
-        if (function_exists('error_log')) {
-            error_log(sprintf('[WPC DeliveryTierPurge] delivery mode %s -> %s — full HTML cache purge', (string) $prev, $fingerprint));
+    }
+
+    public static function zone_ready_state(&$inputs = null)
+    {
+        if (!function_exists('get_option')) return null;
+        $state = get_option(self::ZONE_READY_OPTION, false);
+        if ($state !== false) wpc_delivery_record_option($inputs, self::ZONE_READY_OPTION, $state);
+        return is_array($state) && isset($state['zone'], $state['seen_at']) ? $state : null;
+    }
+
+    public static function zone_ready_wanted(&$inputs = null)
+    {
+        if (!function_exists('get_option') || !defined('WPS_IC_SETTINGS')) return false;
+        $settings = wpc_delivery_read_option($inputs, WPS_IC_SETTINGS, []);
+        if (!is_array($settings) || empty($settings['live-cdn']) || $settings['live-cdn'] != '1') return false;
+        $allowed = wpc_delivery_read_option($inputs, 'wps_ic_allow_live', 'unset');
+        return $allowed === 'unset' || (bool) $allowed;
+    }
+
+    public static function zone_ready(&$inputs = null)
+    {
+        if (!function_exists('get_option') || self::$zone_ready_ignored) return true;
+        $ready = true;
+        $cohort = function_exists('wpc_policy_cohort') ? (int) wpc_policy_cohort('off_zone_ready_gate', $inputs) : 0;
+        $gate = !function_exists('apply_filters') || (bool) apply_filters('wpc_zone_ready_gate', true);
+        wpc_delivery_record_decision($inputs, 'wpc_zone_ready_gate', true, $gate);
+        if ($cohort !== 1 && $gate) {
+            $zone = self::zone_ready_norm(wpc_delivery_read_option($inputs, 'ic_cdn_zone_name', ''));
+            $state = self::zone_ready_state($inputs);
+            if ($zone !== '' && $state !== null && (string) $state['zone'] === $zone
+                && empty($state['ready_at']) && self::now() < (int) $state['seen_at'] + self::ZONE_READY_FAIL_OPEN
+                && self::zone_ready_wanted($inputs)) {
+                $ready = false;
+            }
         }
+        return $ready;
+    }
+
+    private static function zone_ready_gate_enabled()
+    {
+        return (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_zone_ready_gate') !== 1)
+            && (!function_exists('apply_filters') || (bool) apply_filters('wpc_zone_ready_gate', true));
+    }
+
+    public static function zone_ready_holds_alone()
+    {
+        if (self::zone_ready()) return false;
+        self::$zone_ready_ignored = true;
+        try {
+            $other = function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed();
+        } finally {
+            self::$zone_ready_ignored = false;
+        }
+        return !$other;
+    }
+
+    public static function zone_ready_backoff($failures)
+    {
+        $failures = max(1, (int) $failures);
+        return (int) min(self::ZONE_READY_BACKOFF_MAX, self::ZONE_READY_BACKOFF_FIRST * pow(2, min($failures - 1, 8)));
+    }
+
+    public static function zone_ready_norm($zone)
+    {
+        $zone = preg_replace('#^[a-z][a-z0-9+.-]*://#i', '', trim((string) $zone));
+        return strtolower(trim((string) strtok($zone, '/')));
+    }
+
+    public static function zone_ready_note_added($option, $value = '')
+    {
+        self::zone_ready_note($value);
+    }
+
+    public static function zone_ready_note_updated($old = '', $value = '')
+    {
+        $old = self::zone_ready_norm($old);
+        $new = self::zone_ready_norm($value);
+        if ($old === $new) return;
+        if ($old !== '') self::zone_ready_remember_served($old);
+        self::zone_ready_note($new);
+    }
+
+    public static function zone_ready_note_deleted($option = '')
+    {
+        if ($option !== 'ic_cdn_zone_name') return;
+        $old = self::zone_ready_norm(function_exists('get_option') ? get_option('ic_cdn_zone_name', '') : '');
+        if ($old !== '') self::zone_ready_remember_served($old);
+    }
+
+    private static function zone_ready_served()
+    {
+        $served = function_exists('get_option') ? get_option(self::ZONE_READY_SERVED_OPTION, []) : [];
+        return is_array($served) ? array_values(array_filter(array_map('strval', $served))) : [];
+    }
+
+    private static function zone_ready_known($zone)
+    {
+        if (in_array($zone, self::zone_ready_served(), true)) return true;
+        $canary = (string) get_option('wpc_v2_cdn_canary', '');
+        return $canary !== '' && self::zone_ready_norm($canary) === $zone;
+    }
+
+    private static function zone_ready_pending($state, $zone = '')
+    {
+        return $state !== null && (string) $state['zone'] === $zone
+            && empty($state['ready_at']) && self::now() < (int) $state['seen_at'] + self::ZONE_READY_FAIL_OPEN;
+    }
+
+    private static function zone_ready_remember_served($zone)
+    {
+        if (!function_exists('update_option') || $zone === '') return;
+        if (self::zone_ready_pending(self::zone_ready_state(), $zone)) return;
+        $served = self::zone_ready_served();
+        if (in_array($zone, $served, true)) return;
+        $served[] = $zone;
+        update_option(self::ZONE_READY_SERVED_OPTION, array_slice($served, -8), true);
+    }
+
+    private static function zone_ready_note($zone)
+    {
+        if (!function_exists('update_option')) return;
+        $zone = self::zone_ready_norm($zone);
+        if ($zone === '') return;
+        if (self::zone_ready_known($zone)) return;
+        $state = self::zone_ready_state();
+        if ($state !== null && (string) $state['zone'] === $zone) return;
+        $now = self::now();
+        $next = [
+            'zone' => $zone, 'seen_at' => $now, 'ver' => defined('WPC_PLUGIN_VERSION') ? (string) WPC_PLUGIN_VERSION : '',
+            'tries' => 0, 'ready_at' => 0, 'code' => 0, 'via' => '',
+        ];
+        if ($state !== null && empty($state['ready_at']) && $now < (int) $state['seen_at'] + self::ZONE_READY_FAIL_OPEN) {
+            $held = (int) ($state['held_from'] ?? 0);
+            $next['held_from'] = $held > 0 ? min($held, (int) $state['seen_at']) : (int) $state['seen_at'];
+        }
+        if (function_exists('delete_option')) delete_option(self::ZONE_READY_CLAIM_OPTION);
+        update_option(self::ZONE_READY_OPTION, $next, true);
+        if (self::zone_ready_wanted()) self::zone_ready_schedule($now);
+    }
+
+    public static function zone_ready_wake()
+    {
+        if (!function_exists('get_option')) return;
+        $zone = self::zone_ready_norm(get_option('ic_cdn_zone_name', ''));
+        if ($zone === '' || !self::zone_ready_wanted()) return;
+        if (!self::zone_ready_pending(self::zone_ready_state(), $zone)) return;
+        self::zone_ready_schedule(self::now());
+    }
+
+    private static function zone_ready_schedule($at)
+    {
+        if (!function_exists('wp_next_scheduled') || !function_exists('wp_schedule_single_event')) return;
+        if (!wp_next_scheduled(self::ZONE_READY_EVENT)) {
+            wp_schedule_single_event((int) $at, self::ZONE_READY_EVENT);
+        }
+    }
+
+    public static function zone_ready_object()
+    {
+        $zone = function_exists('get_option') ? self::zone_ready_norm(get_option('ic_cdn_zone_name', '')) : '';
+        if ($zone === '') return null;
+        $upload = self::zone_ready_upload_url();
+        $path = $upload === '' ? null : parse_url($upload, PHP_URL_PATH);
+        if (!is_string($path) || $path === '' || $path[0] !== '/') return null;
+        return ['url' => 'https://' . $zone . $path];
+    }
+
+    private static function zone_ready_upload_url()
+    {
+        $canary = (string) get_option('wpc_v2_cdn_canary', '');
+        if ($canary !== '' && preg_match('#^https?://[^/]+/m:0/a:(https?://.+)$#', $canary, $m)) {
+            $local = function_exists('wpc_nextgen_url_to_path') ? (string) wpc_nextgen_url_to_path($m[1]) : '';
+            if ($local !== '' && @is_file($local)) return $m[1];
+        }
+        if (!function_exists('get_posts') || !function_exists('wp_get_attachment_url')) return '';
+        $ids = get_posts(['post_type' => 'attachment', 'post_mime_type' => 'image', 'numberposts' => 20, 'fields' => 'ids', 'orderby' => 'ID', 'order' => 'ASC', 'suppress_filters' => true]);
+        foreach ((array) $ids as $id) {
+            $file = function_exists('get_attached_file') ? get_attached_file($id) : '';
+            $url = $file && @is_file($file) ? wp_get_attachment_url($id) : '';
+            if ($url) return (string) $url;
+        }
+        return '';
+    }
+
+    private static function zone_ready_fetch($url)
+    {
+        $res = ['code' => 0, 'ctype' => '', 'len' => 0, 'body' => ''];
+        if (!function_exists('wp_remote_get')) return $res;
+        $resp = wp_remote_get($url, [
+            'timeout'             => 5,
+            'redirection'         => 0,
+            'sslverify'           => function_exists('wpc_service_sslverify') ? wpc_service_sslverify($url) : false,
+            'limit_response_size' => 8192,
+            'headers'             => ['Accept' => '*/*'],
+        ]);
+        if (function_exists('is_wp_error') && is_wp_error($resp)) return $res;
+        $body = (string) wp_remote_retrieve_body($resp);
+        $res['code']  = (int) wp_remote_retrieve_response_code($resp);
+        $res['ctype'] = strtolower(trim((string) wp_remote_retrieve_header($resp, 'content-type')));
+        $res['len']   = strlen($body);
+        $res['body']  = substr($body, 0, 8192);
+        return $res;
+    }
+
+    public static function zone_ready_proof(array $res)
+    {
+        return (int) $res['code'] === 200 && (int) $res['len'] >= 1 && strpos((string) $res['ctype'], 'image/') === 0;
+    }
+
+    private static function zone_ready_reload()
+    {
+        if (function_exists('wp_cache_delete')) {
+            wp_cache_delete(self::ZONE_READY_OPTION, 'options');
+            wp_cache_delete('alloptions', 'options');
+        }
+        return self::zone_ready_state();
+    }
+
+    private static function zone_ready_same($state, array $other)
+    {
+        return $state !== null && (string) $state['zone'] === (string) $other['zone'] && (int) $state['seen_at'] === (int) $other['seen_at'];
+    }
+
+    public static function cron_zone_ready()
+    {
+        $state = self::zone_ready_state();
+        if ($state === null || !empty($state['ready_at'])) return false;
+        $zone = self::zone_ready_norm(get_option('ic_cdn_zone_name', ''));
+        if ($zone === '' || (string) $state['zone'] !== $zone || !self::zone_ready_wanted()) return false;
+        $now = self::now();
+        $object = self::zone_ready_object();
+        $res = ['code' => 0, 'ctype' => '', 'len' => 0, 'body' => ''];
+        if ($object !== null) $res = self::zone_ready_fetch($object['url']);
+        $fresh = self::zone_ready_reload();
+        if (!self::zone_ready_same($fresh, $state) || !empty($fresh['ready_at'])) return false;
+        $state = $fresh;
+        $state['tries'] = (int) ($state['tries'] ?? 0) + 1;
+        $state['code'] = (int) $res['code'];
+        $state['ctype'] = (string) $res['ctype'];
+        $state['len'] = (int) $res['len'];
+        $via = '';
+        if ($object !== null && self::zone_ready_proof($res)) {
+            $via = 'probe';
+        } elseif ($now >= (int) $state['seen_at'] + self::ZONE_READY_FAIL_OPEN) {
+            $via = 'fail_open';
+        }
+        if ($via === '') {
+            update_option(self::ZONE_READY_OPTION, $state, true);
+            $delay = self::zone_ready_backoff((int) $state['tries']);
+            $delay = min($delay, max(1, (int) $state['seen_at'] + self::ZONE_READY_FAIL_OPEN - $now));
+            self::zone_ready_schedule($now + $delay);
+            return false;
+        }
+        return self::zone_ready_settle($state, $via, $now);
+    }
+
+    public static function zone_ready_lane()
+    {
+        if (!function_exists('get_option')) return false;
+        $zone = self::zone_ready_norm(get_option('ic_cdn_zone_name', ''));
+        if ($zone === '') return false;
+        $state = self::zone_ready_state();
+        if ($state === null) {
+            self::zone_ready_remember_served($zone);
+            return false;
+        }
+        if (!empty($state['ready_at']) || (string) $state['zone'] !== $zone || !self::zone_ready_wanted()) return false;
+        $now = self::now();
+        if ($now >= (int) $state['seen_at'] + self::ZONE_READY_FAIL_OPEN) {
+            return self::zone_ready_settle($state, 'fail_open', $now);
+        }
+        self::zone_ready_schedule($now);
+        return false;
+    }
+
+    private static function zone_ready_settle(array $state, $via, $now)
+    {
+        if (!function_exists('add_option') || !function_exists('update_option')) return false;
+        $fresh = self::zone_ready_reload();
+        if (!self::zone_ready_same($fresh, $state) || !empty($fresh['ready_at'])) return false;
+        $mark = (string) $state['zone'] . '|' . (int) $state['seen_at'];
+        if (!add_option(self::ZONE_READY_CLAIM_OPTION, $mark, '', 'no')) return false;
+        $state['ready_at'] = $now;
+        $state['via'] = (string) $via;
+        update_option(self::ZONE_READY_OPTION, $state, true);
+        if (function_exists('wpc_cache_first_log')) {
+            wpc_cache_first_log('zone_ready_at', '', '', ['zone' => (string) $state['zone'], 'tries' => (int) ($state['tries'] ?? 0), 'via' => (string) $via, 'after' => $now - (int) $state['seen_at']]);
+        }
+        if (self::zone_ready_gate_enabled() && function_exists('wpc_used_css_zoneify_stored')) {
+            $since = (int) $state['seen_at'];
+            if ((int) ($state['held_from'] ?? 0) > 0) $since = min($since, (int) $state['held_from']);
+            $walk = wpc_used_css_zoneify_stored($since);
+            if (is_array($walk) && function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('zone_ready_css', '', '', ['zone' => (string) $state['zone'], 'since' => $since, 'rewritten' => (int) $walk['rewritten'], 'capped' => (bool) $walk['capped']]);
+            }
+        }
+        self::purge_pages_for_delivery();
+        if (function_exists('wp_next_scheduled') && function_exists('wp_schedule_single_event') && !wp_next_scheduled('wpc_v2_deferred_config_sync')) {
+            wp_schedule_single_event($now + 5, 'wpc_v2_deferred_config_sync');
+        }
+        return true;
+    }
+
+    public static function zone_ready_summary()
+    {
+        $state = self::zone_ready_state();
+        $zone = function_exists('get_option') ? self::zone_ready_norm(get_option('ic_cdn_zone_name', '')) : '';
+        if ($state === null || (string) $state['zone'] !== $zone) return ['zone' => $zone, 'at' => 0, 'tries' => 0];
+        return ['zone' => (string) $state['zone'], 'at' => (int) ($state['ready_at'] ?? 0), 'tries' => (int) ($state['tries'] ?? 0)];
     }
 
 
@@ -1630,7 +2117,8 @@ class WPC_Delivery_Resolver
     private static function can_verify_inline()
     {
         if (defined('DOING_CRON') && DOING_CRON) return true;
-        if (function_exists('is_admin') && is_admin() && !(defined('DOING_AJAX') && DOING_AJAX)) return true;
+        if (function_exists('is_admin') && is_admin()
+            && !(function_exists('wp_doing_ajax') ? wp_doing_ajax() : (defined('DOING_AJAX') && DOING_AJAX))) return !get_option('wpc_settings_delivery_verify');
         return false;
     }
 
@@ -1647,16 +2135,16 @@ class WPC_Delivery_Resolver
      * or UPDATE_WINDOW_GRACE past the end purge of the one that just closed. 0 when neither ran
      * recently, which is the normal state.
      */
-    public static function update_window_settles_at()
+    public static function update_window_settles_at(&$inputs = null)
     {
         if (!function_exists('get_option')) return 0;
         $settles_at = 0;
-        $window_until = (int) get_option(self::UPDATE_WINDOW_OPTION, 0);
+        $window_until = (int) wpc_delivery_read_option($inputs, self::UPDATE_WINDOW_OPTION, 0);
         // A value further out than any legitimate open is corrupt state, not a window.
         if ($window_until > self::now() && $window_until < self::now() + 3600) {
             $settles_at = $window_until + self::UPDATE_WINDOW_GRACE;
         }
-        $window_ended = (int) get_option(self::UPDATE_WINDOW_END_OPTION, 0);
+        $window_ended = (int) wpc_delivery_read_option($inputs, self::UPDATE_WINDOW_END_OPTION, 0);
         if ($window_ended > 0 && $window_ended <= self::now() && $window_ended + self::UPDATE_WINDOW_GRACE > $settles_at) {
             $settles_at = $window_ended + self::UPDATE_WINDOW_GRACE;
         }
@@ -1678,10 +2166,38 @@ class WPC_Delivery_Resolver
         wp_schedule_single_event($run_at, 'wpc_delivery_verify');
     }
 
+    public static function queue_settings_verify()
+    {
+        update_option('wpc_settings_delivery_verify', wp_generate_password(20, false, false), false);
+        wpc_set_state_notice('delivery_verify', 'info', __('Checking delivery', WPS_IC_TEXTDOMAIN));
+        return wpc_settings_save_queue('delivery-verify');
+    }
+
     /** Cron/manual hook target: force a fresh verification + cache write. */
     public static function cron_verify()
     {
+        $pending = get_option('wpc_settings_delivery_verify');
+        if (!$pending && !empty($GLOBALS['wpc_settings_save_running'])) {
+            return true;
+        }
+        $retry = 0;
+        if ($pending && empty($GLOBALS['wpc_settings_save_running']) && !wp_next_scheduled('wpc_delivery_verify')) {
+            $retry = time() + 120;
+            wp_schedule_single_event($retry, 'wpc_delivery_verify');
+        }
         self::resolve_verbose(true);
+        if ($pending && self::update_window_settles_at() <= self::now()
+            && !empty(get_option(self::STATE_OPTION)['sig'])) {
+            wp_cache_delete('wpc_settings_delivery_verify', 'options');
+            if (get_option('wpc_settings_delivery_verify') === $pending) {
+                delete_option('wpc_settings_delivery_verify');
+                wpc_clear_state_notice('delivery_verify');
+                if ($retry) {
+                    wp_unschedule_event($retry, 'wpc_delivery_verify');
+                }
+            }
+        }
+        return !get_option('wpc_settings_delivery_verify');
     }
 
     private static function now()
@@ -1692,8 +2208,23 @@ class WPC_Delivery_Resolver
 
 if (function_exists('add_action')) {
     add_action('wpc_delivery_verify', ['WPC_Delivery_Resolver', 'cron_verify']);
+    add_action(WPC_Delivery_Resolver::ZONE_READY_EVENT, ['WPC_Delivery_Resolver', 'cron_zone_ready']);
+    add_action('add_option_ic_cdn_zone_name', ['WPC_Delivery_Resolver', 'zone_ready_note_added'], 10, 2);
+    add_action('update_option_ic_cdn_zone_name', ['WPC_Delivery_Resolver', 'zone_ready_note_updated'], 10, 2);
+    add_action('delete_option', ['WPC_Delivery_Resolver', 'zone_ready_note_deleted'], 10, 1);
+    foreach ([defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings', 'wps_ic_allow_live'] as $wpc_zr_option) {
+        add_action('add_option_' . $wpc_zr_option, ['WPC_Delivery_Resolver', 'zone_ready_wake'], 10, 0);
+        add_action('update_option_' . $wpc_zr_option, ['WPC_Delivery_Resolver', 'zone_ready_wake'], 10, 0);
+    }
+    unset($wpc_zr_option);
     // Overdue single event: spawn on admin visits, throttled.
     add_action('admin_init', function () {
+        if (function_exists('wpc_settings_save_request') && wpc_settings_save_request()) {
+            return;
+        }
+        if (function_exists('current_user_can') && (current_user_can('manage_wpc_settings') || current_user_can('manage_options'))) {
+            WPC_Delivery_Resolver::zone_ready_lane();
+        }
         $wpc_dvts = function_exists('wp_next_scheduled') ? wp_next_scheduled('wpc_delivery_verify') : false;
         if ($wpc_dvts && $wpc_dvts < time() - 600 && function_exists('spawn_cron') && !get_transient('wpc_dv_spawned')) {
             set_transient('wpc_dv_spawned', 1, 600);

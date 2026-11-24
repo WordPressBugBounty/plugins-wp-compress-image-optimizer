@@ -2024,6 +2024,9 @@ if (!function_exists('wpc_v2_pull_cron_run')) {
         if (function_exists('wpc_bulk_process_active')) {
             wpc_bulk_process_active();
         }
+        if (function_exists('wpc_dispatch_after_response_cron')) {
+            wpc_dispatch_after_response_cron();
+        }
         if (!function_exists('wpc_v2_pull_enabled') || !wpc_v2_pull_enabled()) {
             if (function_exists('wpc_v2_pull_state_note')) {
                 wpc_v2_pull_state_note('cron', ['reason' => 'pull_disabled']);
@@ -2067,16 +2070,16 @@ if (!function_exists('wpc_v2_pull_cron_ensure')) {
     }
 }
 if (!function_exists('wpc_v2_pull_cron_sync')) {
-    /**
-     * The event stays scheduled while the pull is on, while an image is on the status watch and
-     * while receipts wait in the landed spool for a service that takes them and a key to send them
-     * with; with none of the three it is cleared.
-     */
+    /** Keeps the carrier scheduled for image pull, status watch, pending landed receipts, or DAR. */
     function wpc_v2_pull_cron_sync()
     {
+        if (function_exists('wpc_dispatch_after_response_queue_removal')) {
+            wpc_dispatch_after_response_queue_removal();
+        }
         $wpc_status_watch = get_option('wpc_v2_status_watch', []);
         if ((!function_exists('wpc_v2_pull_enabled') || !wpc_v2_pull_enabled()) && empty($wpc_status_watch)
-            && !(function_exists('wpc_v2_landed_pending') && wpc_v2_landed_pending())) {
+            && !(function_exists('wpc_v2_landed_pending') && wpc_v2_landed_pending())
+            && !(function_exists('wpc_dispatch_after_response_on') && wpc_dispatch_after_response_on())) {
             if (function_exists('wp_next_scheduled') && wp_next_scheduled('wpc_v2_pull_cron')) {
                 wp_clear_scheduled_hook('wpc_v2_pull_cron');
             }

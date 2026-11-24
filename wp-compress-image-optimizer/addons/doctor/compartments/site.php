@@ -116,7 +116,7 @@ if (!class_exists('wps_ic_doctor_site')) {
 
             // The box.
             $box = self::box($now);
-            $facts[] = self::fact('box', $box['box'], 'fn:wpc_cpu_capacity, sys_getloadavg, wpc_memory_pressure');
+            $facts[] = self::fact('box', $box['box'], 'fn:wpc_cpu_capacity, wpc_load_average, wpc_cpu_throttle_ratio, wpc_memory_pressure');
             $facts[] = self::fact('opcache', $box['opcache'], 'ini:opcache.*; fn:opcache_get_status');
             $facts[] = self::fact('WP-Cron backlog', $box['cron'], 'fn:_get_cron_array; const:DISABLE_WP_CRON');
             $facts[] = self::fact('object cache', function_exists('wp_using_ext_object_cache') && wp_using_ext_object_cache() ? 'external' : 'none: every transient is an options-table row', 'fn:wp_using_ext_object_cache');
@@ -166,21 +166,24 @@ if (!class_exists('wps_ic_doctor_site')) {
         /**
          * The box as wpc_box_debug_report() reads it, bounded: cores and load, memory, opcache,
          * the WP-Cron backlog. 'hot' names the governor's rule when it holds (memory near the
-         * ceiling, or load above the threshold times known cores), '' otherwise.
+         * ceiling, host load, or CPU throttling), '' otherwise.
          */
         private static function box($now)
         {
             $capacity = function_exists('wpc_cpu_capacity') ? wpc_cpu_capacity() : ['visible' => 0, 'known' => false];
-            $cores = (int) $capacity['visible'];
             $coresKnown = (bool) $capacity['known'];
+            $cores = $coresKnown ? $capacity['visible'] : 0;
             $load = function_exists('wpc_load_average') ? wpc_load_average() : (function_exists('sys_getloadavg') ? @sys_getloadavg() : false);
+            $throttled = function_exists('wpc_cpu_throttle_ratio') ? wpc_cpu_throttle_ratio() : null;
             $memoryHot = function_exists('wpc_memory_pressure') ? (bool) wpc_memory_pressure() : false;
             $threshold = (float) apply_filters('wpc_pressure_threshold', 1.5);
             $hot = '';
             if ($memoryHot) {
                 $hot = 'PHP is near its memory ceiling';
-            } elseif (is_array($load) && isset($load[0]) && $coresKnown && $cores > 0 && (float) $load[0] > $cores * $threshold) {
+            } elseif (is_array($load) && isset($load[0]) && $coresKnown && (float) $load[0] > $cores * $threshold) {
                 $hot = sprintf('load %.2f on %d cores (over %.1f per core)', (float) $load[0], $cores, $threshold);
+            } elseif ($throttled !== null && wpc_cpu_throttle_hot($throttled)) {
+                $hot = sprintf('CPU throttled in %.0f%% of cgroup periods', $throttled * 100);
             }
             $memoryRaise = 'on';
             if (function_exists('wpc_memory_raise_allowed') ? !wpc_memory_raise_allowed() : (defined('WPC_DISABLE_MEMORY_RAISE') && WPC_DISABLE_MEMORY_RAISE)) {
@@ -196,6 +199,8 @@ if (!class_exists('wps_ic_doctor_site')) {
             $box = [
                 'cores'        => $cores > 0 ? $cores : 'unknown',
                 'cores_known'  => $coresKnown,
+                'cpu_quota'    => $capacity['quota'] ?? null,
+                'throttled'    => $throttled,
                 'load'         => is_array($load) ? array_map(function ($value) { return round((float) $value, 2); }, array_slice($load, 0, 3)) : 'unavailable',
                 'memory_limit' => (string) ini_get('memory_limit'),
                 'memory_raise' => $memoryRaise,

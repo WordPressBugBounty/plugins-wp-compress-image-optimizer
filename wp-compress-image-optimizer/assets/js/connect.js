@@ -47,26 +47,35 @@ jQuery(document).ready(function ($) {
         var save = $('.cdn-popup-save-btn', modes_popup);
         var loading = $('.cdn-popup-loading', modes_popup);
         var content = $('.cdn-popup-content', modes_popup);
+        var error = $('.wpc-mode-save-error', modes_popup);
+        var label = save.find('.wpc-mode-save-label');
         var nonce = $('input[name="wpc_save_mode_nonce"]', modes_popup).val();
+        var saving = false;
 
-        $(save).on('click', function (e) {
+        save.on('click', function (e) {
             e.preventDefault();
-            $(content).hide();
-            $(loading).show();
+            if (saving) return false;
+            saving = true;
+            error.hide();
+            content.hide();
+            loading.show();
 
-            var selected_mode = $('div.wpc-active', modes_popup).data('mode');
-            var cdn = $('.form-check-input', modes_popup).prop('checked');
-
-            $.post(wpc_ajaxVar.ajaxurl, {
-                action: 'wps_ic_save_mode', mode: selected_mode, cdn: cdn, nonce: nonce, activation: true
-            }, function (response) {
-                if (response.success) {
-                    window.location.reload();
-                } else {
-                    //error?
-                }
+            window.wpcSubmitSettingsSave(wpc_ajaxVar.ajaxurl, {
+                action: 'wps_ic_save_mode',
+                mode: $('div.wpc-active', modes_popup).data('mode'),
+                cdn: $('.form-check-input', modes_popup).prop('checked'),
+                nonce: nonce,
+                activation: true
+            }, function () {
+                window.location.reload();
+            }, function () {
+                saving = false;
+                loading.hide();
+                content.show();
+                error.show();
+                label.text(label.data('retry'));
+                save.trigger('focus');
             });
-
             return false;
         });
     }

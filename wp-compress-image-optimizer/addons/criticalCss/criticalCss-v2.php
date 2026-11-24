@@ -29,6 +29,8 @@ class wps_criticalCss
     public $serverRequest;
     public $url_key_class;
     public $lastPointer = [];
+    public $landRefusal = '';
+    public $withheldWhy = '';
     /**
      * Normalize a URL to use the public-facing hostname from home_url().
      * On reverse proxy / Kinsta sites, HTTP_HOST and get_permalink() return the
@@ -664,6 +666,11 @@ $return['mobile_path'] = $mobileFilePath;
                 }
                 set_transient($wpc_sf_human, time(), 15);
                 update_option($wpc_sf, time(), false);
+            } elseif (function_exists('wpc_gen_repush_holds') && wpc_gen_repush_holds($url_key)) {
+                if (function_exists('wpc_cache_first_log')) {
+                    wpc_cache_first_log('gen-single-flight', $url_key, '', ['skip' => 1, 'repush' => 1]);
+                }
+                return true;
             } elseif (!add_option($wpc_sf, time(), '', 'no')) {
                 $wpc_sf_at = (int) get_option($wpc_sf);
                 if ($wpc_sf_at && (time() - $wpc_sf_at) < 120) {
@@ -798,8 +805,9 @@ $return['mobile_path'] = $mobileFilePath;
         $mobileAt = 0;
         $desktopLanes = [];
         $mobileLanes = [];
-        $html = function_exists('wpc_saved_page_read') ? wpc_saved_page_read($urlKey, false, $htmlAt, $desktopLanes) : '';
-        $mobile = function_exists('wpc_saved_page_read') ? wpc_saved_page_read($urlKey, true, $mobileAt, $mobileLanes) : '';
+        $anonymous = wpc_dispatch_after_response_on();
+        $html = function_exists('wpc_saved_page_read') ? wpc_saved_page_read($urlKey, false, $htmlAt, $desktopLanes, $anonymous) : '';
+        $mobile = function_exists('wpc_saved_page_read') ? wpc_saved_page_read($urlKey, true, $mobileAt, $mobileLanes, $anonymous) : '';
         $cap = (int) apply_filters('wpc_push_corpus_cap', 8388608);
         $receipt = ['src' => 'saved', 'html_b' => strlen($html), 'html_m_b' => 0, 'css_b' => 0];
         $miss = $html === '' ? 'no-page' : '';
@@ -859,6 +867,18 @@ $return['mobile_path'] = $mobileFilePath;
                     + array_intersect_key($receipt, ['gone_first' => 1, 'gone_kept' => 1, 'dropped' => 1]));
             }
             return $args;
+        }
+        if ($mobile === '' && function_exists('wpc_device_conditional_marker') && function_exists('wpc_phone_wait_step')
+            && !(function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_phone_copy_defer') === 1)
+            && ($phoneMarker = wpc_device_conditional_marker($html)) !== '') {
+            $receipt['phone_wait'] = function_exists('wpc_gen_dispatch_class') && wpc_gen_dispatch_class() !== 'automatic'
+                ? 'human'
+                : wpc_phone_wait_step($urlKey, isset($args['url']) ? (string) $args['url'] : '', $phoneMarker);
+            if ($receipt['phone_wait'] === 'pending') {
+                unset($args['html'], $args['html_mobile'], $args['css'], $args['corpus_id']);
+                $args['phone_pending'] = 1;
+                return $args;
+            }
         }
         $args['html'] = $html;
         $used = strlen($html);
@@ -925,6 +945,12 @@ $return['mobile_path'] = $mobileFilePath;
         if ($desktopLanes !== []) { $lanes['desktop'] = ['saved_at' => $htmlAt] + $desktopLanes; }
         if (isset($args['html_mobile']) && $mobileLanes !== []) { $lanes['mobile'] = ['saved_at' => $mobileAt] + $mobileLanes; }
         if (count($lanes) > 1 && $used + strlen((string) json_encode($lanes)) <= $cap) { $args['css_lanes'] = $lanes; }
+        if (function_exists('wpc_menu_candidates_on') && wpc_menu_candidates_on() && class_exists('wps_ic_js_delay_v3')) {
+            $candidates = wps_ic_js_delay_v3::wpc_menu_push_candidates($urlKey, $html, isset($args['html_mobile']) ? $mobile : '');
+            if ($candidates !== [] && $used + strlen((string) json_encode($candidates)) <= $cap) {
+                $args['menu_toggle_candidates'] = $candidates;
+            }
+        }
         if (function_exists('wpc_cache_first_log')) {
             $receipt['html_m_b'] = isset($args['html_mobile']) ? strlen($args['html_mobile']) : 0;
             $receipt['html_device'] = isset($args['html_device']) ? $args['html_device'] : '';
@@ -1297,6 +1323,12 @@ $return['mobile_path'] = $mobileFilePath;
 
         if (apply_filters('wpc_gen_single_flight', true) && empty($_GET['forceCritical']) && !empty($this->urlKey)) {
             $wpc_ksf = 'wpc_gen_sf_' . $this->urlKey;
+            if (!$wpc_forced_by_human && function_exists('wpc_gen_repush_holds') && wpc_gen_repush_holds((string) $this->urlKey)) {
+                if (function_exists('wpc_cache_first_log')) {
+                    wpc_cache_first_log('gen-single-flight', (string) $this->urlKey, '', ['path' => 'kick', 'skip' => 1, 'repush' => 1]);
+                }
+                return ['sent' => false, 'refused' => 'single-flight'];
+            }
             if (!add_option($wpc_ksf, time(), '', 'no')) {
                 $wpc_ksf_at = (int) get_option($wpc_ksf);
                 if ($wpc_ksf_at && (time() - $wpc_ksf_at) < ($wpc_forced_by_human ? 15 : 120)) {
@@ -1416,8 +1448,8 @@ $return['mobile_path'] = $mobileFilePath;
 
 
         // A dispatch that got no usable ack (code=0/5xx, empty body) must NOT hold the full
-        // 120s single-flight lock — an admin waiting on a fresh purge, or the land watchdog,
-        // needs to retry within ~20s. Backdate the lock instead of clearing it (clearing would
+        // 120s single-flight lock — an admin waiting on a fresh purge needs to retry within
+        // ~20s. Backdate the lock instead of clearing it (clearing would
         // let every visitor hammer a down backend); success clears it fully in saveCriticalCss.
         $dispatch_code = is_wp_error($call) ? 0 : (int) wp_remote_retrieve_response_code($call);
         if ($wpc_interactive && !empty($this->urlKey) && ($dispatch_code === 0 || $dispatch_code >= 500) && strlen((string) $body) < 32) {
@@ -1508,6 +1540,31 @@ $return['mobile_path'] = $mobileFilePath;
     // The key is whatever wpc_crit_pointer_key() computes — the service's own canonicalisation
     // (latest-artifacts.js canonicalizeForKey), which folds the trailing slash on a non-root
     // path. Building it by hand here asked for a pointer object no inner page ever had.
+    private function pullRefused($urlKey, $uuid, $uuidSource, $why, array $ptr = [])
+    {
+        $uuid = preg_replace('/[^a-f0-9-]/i', '', (string) $uuid);
+        if ($uuidSource === 'pointer' && strlen($uuid) >= 8 && function_exists('wpc_crit_pull_refused')) {
+            if ($ptr === [] && (string) ($this->lastPointer['crit_uuid'] ?? '') === $uuid) {
+                $ptr = $this->lastPointer;
+            }
+            wpc_crit_pull_refused((string) $urlKey, $uuid, $why, $ptr);
+        }
+        return false;
+    }
+
+    private function saveRefusalWhy($saved)
+    {
+        $saved = is_array($saved) ? $saved : [];
+        if ($this->landRefusal !== '') {
+            return $this->landRefusal;
+        }
+        $map = ['purge-stale-kept' => 'stale_home_kept', 'duplicate' => 'duplicate', 'older-skipped' => 'older_skipped'];
+        if (isset($map[(string) ($saved['critical-css'] ?? '')])) {
+            return $map[(string) $saved['critical-css']];
+        }
+        return !empty($saved['critical-failed']['shape']) ? 'refused_shape' : 'land_not_written';
+    }
+
     public function fetchLatestPointerUuid($urlKey)
     {
         $this->lastPointer = [];
@@ -1544,16 +1601,23 @@ $return['mobile_path'] = $mobileFilePath;
         }
         $r = wp_remote_get($ptr, ['timeout' => 3, 'user-agent' => WPS_IC_API_USERAGENT]);
         if (is_wp_error($r) || (int) wp_remote_retrieve_response_code($r) !== 200) {
+            if (!is_wp_error($r) && (int) wp_remote_retrieve_response_code($r) === 404 && function_exists('wpc_warm_home_pointer_note')) {
+                wpc_warm_home_pointer_note($urlKey, false);
+            }
             return '';
         }
         $j = json_decode((string) wp_remote_retrieve_body($r), true);
         if (!is_array($j)) {
             return '';
         }
+        if (function_exists('wpc_warm_home_pointer_note')) {
+            wpc_warm_home_pointer_note($urlKey, !empty($j['crit_uuid']));
+        }
         if (function_exists('wpc_crit_latest_key_foreign') && wpc_crit_latest_key_foreign($j, $u)) {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('crit-latest-key-mismatch', (string) $urlKey, (string) $u, ['via' => 'pointer']);
             }
+            $this->pullRefused($urlKey, preg_replace('/[^a-f0-9-]/i', '', (string) ($j['crit_uuid'] ?? '')), 'pointer', 'key_mismatch', ['pull_refused' => !empty($j['pull_refused']) ? 1 : 0, 'at' => (int) ($j['at'] ?? 0)]);
             return '';
         }
         // v7.10.524 — capture the service's generator epoch floor. Two dials by the crit
@@ -1581,6 +1645,9 @@ $return['mobile_path'] = $mobileFilePath;
         $this->lastPointer = [
             'obs' => preg_replace('/[^a-f0-9-]/i', '', (string) ($j['obs_uuid'] ?? '')),
             'sha' => (isset($j['rest_sha256']) && is_array($j['rest_sha256'])) ? $j['rest_sha256'] : [],
+            'crit_uuid' => preg_replace('/[^a-f0-9-]/i', '', (string) ($j['crit_uuid'] ?? '')),
+            'pull_refused' => !empty($j['pull_refused']) ? 1 : 0,
+            'at' => (int) ($j['at'] ?? 0),
         ];
         if (function_exists('wpc_used_css_observation_on') && wpc_used_css_observation_on()) {
             $this->lastPointer = wpc_used_css_observation_opts($this->lastPointer, $j);
@@ -1609,10 +1676,11 @@ $return['mobile_path'] = $mobileFilePath;
         if (@is_file($cd . 'stale.txt')) {
             $force = true;
             if (function_exists('wpc_crit_purge_stale_home') && wpc_crit_purge_stale_home((string) $urlKey)) {
-                return false;
+                return $this->pullRefused($urlKey, $uuid, (($channel['via'] ?? '') === 'pointer') ? 'pointer' : 'caller', 'stale_home_kept');
             }
         }
         if (!$force && @filesize($cd . 'critical_desktop.css') > 64 && @filesize($cd . 'critical_mobile.css') > 64) {
+            $this->pullRefused($urlKey, (string) ($this->lastPointer['crit_uuid'] ?? ''), 'pointer', 'pull_not_forced_files_present');
             return true; // already landed
         }
         // Where the uuid came from, for the service's judgement before the land and its receipt:
@@ -1689,7 +1757,7 @@ $return['mobile_path'] = $mobileFilePath;
         // the breaker stops dispatch, never pickup (brightvibes receipt: artifacts waited
         // on the shelf while a failed re-gen's backoff blocked collection)
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
-            return false;
+            return $this->pullRefused($urlKey, $uuid, $uuidSource, 'under_pressure');
         }
         // The CDN shelf and the storage pointer are static objects: they serve any uuid, and no
         // service-side removal can refuse a pull from them. Removal is the service's decision,
@@ -1700,7 +1768,7 @@ $return['mobile_path'] = $mobileFilePath;
         // compares no epoch.
         $askService = ($channel['via'] ?? '') !== 'webhook';
         if ($askService && $this->serviceWithholdsGeneration((string) $urlKey, $uuid, $uuidSource, $channel, $cd)) {
-            return false;
+            return $this->pullRefused($urlKey, $uuid, $uuidSource, $this->withheldWhy);
         }
         $askedUuid = $uuid;
         $base = (function_exists('wpc_crit_artifact_href') ? wpc_crit_artifact_href($uuid, '') : 'https://critical-css-mc.b-cdn.net/' . substr($uuid, 0, 4) . '/' . $uuid);
@@ -1715,29 +1783,33 @@ $return['mobile_path'] = $mobileFilePath;
             // never block collection (staging b8ef631a loop: dead uuid rehydrated forever).
             $pointerUuidAfterMiss = $this->fetchLatestPointerUuid($urlKey);
             if ($pointerUuidAfterMiss === '' || $pointerUuidAfterMiss === $uuid) {
-                return false;
+                return $this->pullRefused($urlKey, $pointerUuidAfterMiss !== '' ? $pointerUuidAfterMiss : $uuid, $pointerUuidAfterMiss !== '' ? 'pointer' : $uuidSource, 'mobile_head_miss');
             }
             $base = (function_exists('wpc_crit_artifact_href') ? wpc_crit_artifact_href($pointerUuidAfterMiss, '') : 'https://critical-css-mc.b-cdn.net/' . substr($pointerUuidAfterMiss, 0, 4) . '/' . $pointerUuidAfterMiss);
             $head = wp_remote_head($base . '-mobile.css' . $cacheBust, ['timeout' => 3, 'user-agent' => WPS_IC_API_USERAGENT]);
             if (is_wp_error($head) || (int) wp_remote_retrieve_response_code($head) !== 200) {
-                return false;
+                return $this->pullRefused($urlKey, $pointerUuidAfterMiss, 'pointer', 'mobile_head_miss');
             }
             $uuid = $pointerUuidAfterMiss;
             $uuidSource = 'pointer';
         }
         if ($askService && $uuid !== $askedUuid && $this->serviceWithholdsGeneration((string) $urlKey, $uuid, $uuidSource, $channel, $cd)) {
-            return false;
+            return $this->pullRefused($urlKey, $uuid, $uuidSource, $this->withheldWhy);
         }
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('crit-db-free-pull', (string) $urlKey, '', ['uuid' => substr($uuid, 0, 8)]);
         }
         // $channel names who delivered this generation (via) and the epoch it reported, for the
         // land receipt only.
-        $this->saveCriticalCss($urlKey, array_intersect_key($channel, ['via' => 1, 'epoch' => 1]) + [
+        $this->landRefusal = '';
+        $saved = $this->saveCriticalCss($urlKey, array_intersect_key($channel, ['via' => 1, 'epoch' => 1]) + [
             'url'  => ['desktop' => $base . '-desktop.css' . $cacheBust, 'mobile' => $base . '-mobile.css' . $cacheBust],
             'uuid' => $uuid,
             'wire_rev' => (int) $rev,
         ], 'meta');
+        if (trim((string) @file_get_contents($cd . 'land_uuid.txt')) !== $uuid) {
+            $this->pullRefused($urlKey, $uuid, $uuidSource, $this->saveRefusalWhy($saved));
+        }
         $landedDesktop = @filesize($cd . 'critical_desktop.css') > 64;
         if ($landedDesktop && !@is_readable($cd . 'used_tpl.txt')
             && function_exists('wpc_lcp_repull_handler') && function_exists('get_transient')
@@ -1786,12 +1858,15 @@ $return['mobile_path'] = $mobileFilePath;
         $why = '';
         if (function_exists('wpc_crit_removal_unacked') && wpc_crit_removal_unacked($urlKey)) {
             $why = 'unacked-removal';
+            $this->withheldWhy = 'withheld_unacked_removal';
         } else {
             $removed = $this->serviceRemovedGeneration($urlKey, $uuid, $source, $channel, $critDir);
             if ($removed !== null) {
+                $this->withheldWhy = 'superseded';
                 return $removed;
             }
             $why = 'status-unreachable';
+            $this->withheldWhy = 'withheld_status_unreachable';
         }
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('crit-land-withheld', $urlKey, '', ['uuid' => substr($uuid, 0, 8), 'why' => $why, 'via' => $source]);
@@ -2009,14 +2084,15 @@ $return['mobile_path'] = $mobileFilePath;
         $mobile = wp_remote_get($json['url']['mobile'], ['headers' => ['user-agent' => WPS_IC_API_USERAGENT]]);
 
 
-        $wpc_land_fail = function ($why, $detail) use ($urlKey, $pageUrl) {
+        $wpc_land_fail = function ($why, $detail, $side) use ($urlKey, $pageUrl) {
+            $this->landRefusal = 'fetch_fail_' . $side . '_' . $why;
             // A3 (incident report 2026-07-20): a per-URL land failure (404/wrong-type = THIS
             // artifact) must never arm the SITE-WIDE backoff — one stale-uuid page halted
             // every URL's generation for the whole staging site. Only 'fetch' (CDN itself
             // unreachable — genuinely global) escalates globally; the per-URL landless park
             // and the scheduled repull below already own the per-page consequence.
             if ($why === 'fetch' && function_exists('wpc_gen_note_failure')) {
-                wpc_gen_note_failure('land-' . $why);
+                wpc_gen_note_failure('land-' . $why, (string) $urlKey);
             }
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('land-fail-' . $why, (string) $urlKey, (string) $pageUrl, ['d' => substr((string) $detail, 0, 120)]);
@@ -2027,31 +2103,31 @@ $return['mobile_path'] = $mobileFilePath;
             }
         };
         if (is_wp_error($desktop) || is_wp_error($mobile)) {
-            $wpc_land_fail('fetch', is_wp_error($desktop) ? $desktop->get_error_message() : $mobile->get_error_message());
+            $wpc_land_fail('fetch', is_wp_error($desktop) ? $desktop->get_error_message() : $mobile->get_error_message(), is_wp_error($desktop) ? 'desktop' : 'mobile');
             return ['critical-failed' => array('desktop' => is_wp_error($desktop), 'mobile' => is_wp_error($mobile))];
         }
 
         $response_code = wp_remote_retrieve_response_code($desktop);
         if ($response_code !== 200) {
-            $wpc_land_fail('http', 'desktop=' . $response_code);
+            $wpc_land_fail('http', 'desktop=' . $response_code, 'desktop');
             return ['critical-failed' => array('desktop' => '404')];
         }
 
         $response_code = wp_remote_retrieve_response_code($mobile);
         if ($response_code !== 200) {
-            $wpc_land_fail('http', 'mobile=' . $response_code);
+            $wpc_land_fail('http', 'mobile=' . $response_code, 'mobile');
             return ['critical-failed' => array('mobile' => '404')];
         }
 
         $content_type = wp_remote_retrieve_header( $desktop, 'content-type' );
         if ( strpos( $content_type, 'text/css' ) === false ) {
-            $wpc_land_fail('ctype', 'desktop=' . $content_type);
+            $wpc_land_fail('ctype', 'desktop=' . $content_type, 'desktop');
             return ['critical-failed' => array('desktop' => 'not-css')];
         }
 
         $content_type = wp_remote_retrieve_header( $mobile, 'content-type' );
         if ( strpos( $content_type, 'text/css' ) === false ) {
-            $wpc_land_fail('ctype', 'mobile=' . $content_type);
+            $wpc_land_fail('ctype', 'mobile=' . $content_type, 'mobile');
             return ['critical-failed' => array('desktop' => 'not-css')];
         }
 
@@ -2222,10 +2298,6 @@ $return['mobile_path'] = $mobileFilePath;
                     $landLayers += wpc_crit_corpus_echo($critical_path, isset($json['corpus_id']) ? $json['corpus_id'] : '', (string) $wpc_uid_fresh, $corpusPairing['by'] !== '');
                     wpc_cache_first_log('land-saved', (string) $urlKey, (string) $pageUrl, $landLayers);
                 }
-                // The evidence for deleting the init watchdog: a land nothing but its kick asked for.
-                if (function_exists('wpc_watchdog_rescue_note')) {
-                    wpc_watchdog_rescue_note((string) $urlKey, (int) $wpc_dispatch_ts);
-                }
                 if ($landChangedServed) {
                     if (function_exists('wpc_cache_first_enabled') && wpc_cache_first_enabled()
                         && method_exists('wps_ic_cache_integrations', 'purgeUrlHtml')) {
@@ -2235,6 +2307,9 @@ $return['mobile_path'] = $mobileFilePath;
                             wpc_cache_first_log('land-purge-legacy', (string) $urlKey, (string) $pageUrl, []);
                         }
                         $cache::purgeAll($urlKey, false, true, false);
+                        if (function_exists('wpc_landing_check_arm')) {
+                            wpc_landing_check_arm($urlKey, 'crit-land');
+                        }
                     }
                 }
                 $wpc_mirror_purged = $landChangedServed && function_exists('wpc_land_purge_mirror') ? wpc_land_purge_mirror($urlKey, $pageUrl) : [];

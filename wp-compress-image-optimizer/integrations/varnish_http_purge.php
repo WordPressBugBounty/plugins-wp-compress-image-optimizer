@@ -57,17 +57,19 @@ class wps_ic_varnish_http_purge extends wps_ic_integrations {
             $purgeme = $schema . $p['host'] . $path . $pregex;
         }
 
-        wp_remote_request(
+        $verify = !empty($GLOBALS['wpc_settings_save_foreign_purge']);
+        $response = wp_remote_request(
             $purgeme,
             [
                 'method' => 'PURGE',
-                'blocking' => false,
+                'blocking' => $verify,
                 'headers' => [
                     'host' => $p['host'],
                     'X-Purge-Method' => 'regex',
                 ],
             ]
         );
+        return !$verify || wpc_settings_save_http_ok($response);
     }
 
 }

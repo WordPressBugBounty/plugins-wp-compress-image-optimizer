@@ -24,6 +24,13 @@ class wps_ic_combine_js
     public $no_content_excludes;
     public $file_count;
     public $current_section;
+    private $dependency_files;
+    private $write_failed = false;
+    private $reuse = null;
+
+    const SCRIPT_PATTERN = '/<script\b[^>]*>(.*?)<\/script>/si';
+    const DEPENDENCY_FILE_PREFIX = 'wpc-dependencies-';
+    const DEPENDENCY_MANIFEST = 'wpc-dependencies.json';
 
     /**
      * @var void
@@ -75,20 +82,37 @@ class wps_ic_combine_js
 
     public function combine_exists()
     {
-        $exists = is_dir($this->combined_dir);
-        if ($exists) {
-            $exists = (new \FilesystemIterator($this->combined_dir))->valid();
+        if (is_dir($this->combined_dir)) {
+            foreach (new \FilesystemIterator($this->combined_dir) as $file) {
+                if (strpos($file->getFilename(), self::DEPENDENCY_FILE_PREFIX) !== 0) {
+                    return true;
+                }
+            }
         }
-
-        return $exists;
+        return false;
     }
 
     public function write_file_and_next()
     {
-        if ($this->current_file != '') {
-            $file_name = 'wps_' . $this->current_section . '_' . $this->file_count . '.js';
-            wpc_fs_put($this->combined_dir . $file_name, $this->current_file);
-            $this->wpc_written_files[] = $file_name;
+        if ($this->current_file != '' && $this->reuse === null) {
+            if ($this->dependency_files === null) {
+                $file_name = 'wps_' . $this->current_section . '_' . $this->file_count . '.js';
+                wpc_fs_put($this->combined_dir . $file_name, $this->current_file);
+                $this->wpc_written_files[] = $file_name;
+            } else {
+                $file_name = self::DEPENDENCY_FILE_PREFIX . $this->current_section . '_' . $this->file_count . '_' . hash('sha256', $this->current_file) . '.js';
+                $path = $this->combined_dir . $file_name;
+                if (!is_file($path)) {
+                    $temp = @tempnam($this->combined_dir, self::DEPENDENCY_FILE_PREFIX);
+                    if ($temp === false || wpc_fs_put($temp, $this->current_file) === false || !@rename($temp, $path)) {
+                        if ($temp !== false) {
+                            @unlink($temp);
+                        }
+                        $this->write_failed = true;
+                    }
+                }
+                $this->dependency_files[] = $file_name;
+            }
         }
         $this->file_count++;
         $this->current_file = '';
@@ -123,6 +147,9 @@ class wps_ic_combine_js
             if ($stale_epoch > 0) {
                 $newest_mtime = 0;
                 foreach ((array) @glob($this->combined_dir . '*.js') as $file) {
+                    if (strpos(basename($file), self::DEPENDENCY_FILE_PREFIX) === 0) {
+                        continue;
+                    }
                     $newest_mtime = max($newest_mtime, (int) @filemtime($file));
                 }
                 return $newest_mtime > 0 && $newest_mtime < $stale_epoch;
@@ -158,198 +185,288 @@ class wps_ic_combine_js
     public function maybe_do_combine($html)
     {
         if ($this->combine_exists() && !$this->wpc_combine_is_stale()) {
-
             $this->no_content_excludes = $this->read_no_content_excludes();
-
-            $html = $this->replace($html);
-            return $html;
+            return $this->replace($html);
         }
-        @unlink(rtrim(WPS_IC_COMBINE . $this->urlKey, '/') . '/.wpc-stale');
-
-        $this->no_content_excludes = [];
-
-        $this->current_file = '';
-        $this->file_count = 1;
-
-        $this->setup_dirs();
-
-        $this->current_section = 'header';
-        $html = preg_replace_callback('/<head(.*?)<\/head>/si', [$this, 'combine'], $html);
-
-        $this->write_file_and_next();
-        $this->current_section = 'footer';
-        $this->file_count = 1;
-        $html = preg_replace_callback('/<\/head>(.*?)<\/body>/si', [$this, 'combine'], $html);
-
-        $this->write_file_and_next();
-        $this->wpc_sweep_unwritten_combined_files();
-
-        $this->write_no_content_excludes();
-        $html = $this->insert_combined_scripts($html);
-
-        return $html;
+        return $this->build($html);
     }
 
-    public function combine($html)
+    private function build($html)
     {
-        $html = $html[0];
-        $html = preg_replace_callback('/<script\b[^>]*>(.*?)<\/script>/si', [$this, 'script_combine_and_replace'], $html);
-        return $html;
+        $this->no_content_excludes = [];
+        $this->current_file = '';
+        $this->dependency_files = null;
+        $this->write_failed = false;
+        $this->wpc_written_files = [];
+        $this->reuse = null;
+        if (!is_dir($this->combined_dir)) {
+            $this->setup_dirs();
+        }
+        $fingerprint = $this->input_fingerprint($html);
+        $recorded = $this->read_dependency_manifest();
+        if ($recorded !== null && $recorded['fp'] === $fingerprint && $this->dependency_files_exist($recorded['files'])) {
+            $this->reuse = $recorded;
+        }
+        $combined = $this->combine([$html], true);
+        if ($this->reuse !== null && $this->dependency_files === null) {
+            $this->reuse = null;
+            $this->no_content_excludes = [];
+            $this->current_file = '';
+            $combined = $this->combine([$html], true);
+        }
+        $reused = $this->reuse !== null;
+        if ($reused) {
+            $this->dependency_files = $this->reuse['files'];
+            $this->no_content_excludes = $this->reuse['excludes'];
+            $this->reuse = null;
+        }
+        if ($this->write_failed || !is_dir($this->combined_dir)) {
+            return $html;
+        }
+        if ($this->dependency_files !== null && !$reused) {
+            $this->write_dependency_manifest($fingerprint);
+        }
+        if ($this->dependency_files === null) {
+            @unlink(rtrim(WPS_IC_COMBINE . $this->urlKey, '/') . '/.wpc-stale');
+            $this->wpc_sweep_unwritten_combined_files();
+            $this->write_no_content_excludes();
+        }
+        return $this->insert_combined_scripts($combined);
+    }
+
+    private function dependency_manifest_file()
+    {
+        return rtrim(WPS_IC_COMBINE . $this->urlKey, '/') . '/' . self::DEPENDENCY_MANIFEST;
+    }
+
+    private function read_dependency_manifest()
+    {
+        $stored = json_decode((string) @file_get_contents($this->dependency_manifest_file()), true);
+        if (!is_array($stored) || !isset($stored['fp'], $stored['files'], $stored['excludes']) || !is_string($stored['fp'])
+            || !is_array($stored['files']) || !is_array($stored['excludes'])) {
+            return null;
+        }
+        return $stored;
+    }
+
+    private function write_dependency_manifest($fingerprint)
+    {
+        $json = json_encode(['fp' => $fingerprint, 'files' => array_values((array) $this->dependency_files), 'excludes' => array_values((array) $this->no_content_excludes)], JSON_INVALID_UTF8_SUBSTITUTE);
+        if (!is_string($json)) {
+            return;
+        }
+        $file = $this->dependency_manifest_file();
+        $temp = $file . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
+        if (wpc_fs_put($temp, $json) === false || !@rename($temp, $file)) {
+            @unlink($temp);
+        }
+    }
+
+    private function dependency_files_exist(array $files)
+    {
+        foreach ($files as $file) {
+            if (!is_string($file) || strpos($file, self::DEPENDENCY_FILE_PREFIX) !== 0 || !is_file($this->combined_dir . $file)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private function input_fingerprint($html)
+    {
+        if ($this->combine_external) {
+            return '';
+        }
+        $parts = [(int) (bool) current_user_can('manage_wpc_settings'), (int) $this->combine_inline_scripts, (string) $this->filesize_cap,
+            md5(json_encode($this->all_excludes)), (int) $this->hmwpReplace, (string) $this->zone_name];
+        preg_match_all(self::SCRIPT_PATTERN, $html, $tags);
+        foreach ($tags[0] as $tag) {
+            $parts[] = $tag;
+            $src = $this->script_src($tag);
+            if ($src !== null && !$this->url_key_class->is_external($src)) {
+                $path = $this->local_path($src);
+                $parts[] = $path !== '' && is_file($path) ? (int) @filesize($path) . ':' . (int) @filemtime($path) : '-';
+            }
+        }
+        return hash('sha256', implode("\x00", $parts));
+    }
+
+    public function combine($section, $whole_page = false)
+    {
+        $html = $section[0];
+        $sections = $whole_page ? $this->sections($html) : [$this->current_section => [[$html, 0]]];
+        $moves = [];
+        $scripts = [];
+        foreach ($sections as $name => $matches) {
+            foreach ($matches as $match) {
+                list($part, $start) = $match;
+                $end = $start + strrpos($part, '</');
+                if (!$whole_page || $end < $start) {
+                    $end = $start + strlen($part);
+                }
+                preg_match_all(self::SCRIPT_PATTERN, $part, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+                foreach ($tags as $tag) {
+                    list($original, $at) = $tag[0];
+                    $offset = $start + $at;
+                    $body = $this->combine_body($original);
+                    if ($body !== null) {
+                        $scripts[$name][$offset] = [[$original, $offset], $body];
+                        $moves[$offset] = [wps_ic_script_graph::PARSE, $end];
+                    }
+                }
+            }
+        }
+        $protected = wps_ic_script_graph::for_request()->protected_tags($html, $moves);
+        if ($whole_page && $protected !== []) {
+            $this->dependency_files = [];
+        }
+        $tags = [];
+        $edits = [];
+        foreach ($sections as $name => $matches) {
+            if ($whole_page) {
+                $this->current_section = $name;
+                $this->file_count = 1;
+            }
+            foreach (array_diff_key($scripts[$name] ?? [], $protected) as $offset => $script) {
+                $tags[] = [$script[0]];
+                $edits[$offset] = '';
+                $this->append_script($script[1]);
+            }
+            if ($whole_page) {
+                $this->write_file_and_next();
+            }
+        }
+        return wps_ic_script_graph::replace_tags($html, $tags, $edits);
+    }
+
+    private function sections($html)
+    {
+        preg_match_all('/<head(.*?)<\/head>/si', $html, $head, PREG_OFFSET_CAPTURE);
+        preg_match_all('/<\/head>(.*?)<\/body>/si', $html, $body, PREG_OFFSET_CAPTURE);
+        return ['header' => $head[0], 'footer' => $body[0]];
+    }
+
+    private function script_src($tag)
+    {
+        preg_match('/<script(.*?)>/si', $tag, $opening);
+        return preg_match('/src=["|\'](.*?)["|\']/si', $opening[0] ?? '', $src) ? str_replace(['src=', "'", '"'], '', $src[0]) : null;
     }
 
     public function script_combine_and_replace($tag)
     {
-        $tag = $tag[0];
-        $src = '';
-
-        if (self::$excludes->strInArray($tag, $this->all_excludes) || current_user_can('manage_wpc_settings')) {
-            return $tag;
-            #return print_r(array($tag),true);
+        $body = $this->combine_body($tag[0]);
+        if ($body === null) {
+            return $tag[0];
         }
+        $this->append_script($body);
+        return '';
+    }
 
-
-        preg_match('/<script(.*?)>/si', $tag, $tag_start);
-        $tag_start = $tag_start[0];
-        $is_src_set = preg_match('/src=["|\'](.*?)["|\']/si', $tag_start, $src);
-
-        #return print_r(array($src),true);
-
-        if ($is_src_set == 1) {
-
-            $src = str_replace('src=', '', $src);
-            $src = str_replace(["'", '"'], "", $src);
-            $src = $src[0];
-
-            #return print_r(array($src,$this->url_key_class->is_external($src)),true);
-
-
-            if (!$this->combine_external && $this->url_key_class->is_external($src)) {
-                return $tag;
-            } else if ($this->combine_external && $this->url_key_class->is_external($src)) {
-                $content = $this->getRemoteContent($src);
-            } else {
-                $content = $this->getLocalContent($src);
+    private function combine_body($tag)
+    {
+        if (self::$excludes->strInArray($tag, $this->all_excludes) || current_user_can('manage_wpc_settings')) {
+            return null;
+        }
+        $src = $this->script_src($tag);
+        if ($src !== null) {
+            $external = $this->url_key_class->is_external($src);
+            if ($external && !$this->combine_external) {
+                return null;
             }
-
-
+            if ($this->reuse !== null && !$external) {
+                $content = in_array($src, $this->reuse['excludes'], true) ? false : '/**/';
+            } else {
+                $content = $external ? $this->getRemoteContent($src) : $this->getLocalContent($src);
+            }
             if (!$content) {
                 $this->no_content_excludes[] = $src;
-                return $tag;
+                return null;
             }
-
-        } else if ($this->combine_inline_scripts) {
-
-            // TODO: Testing
-            //return $tag;
-
+        } elseif ($this->combine_inline_scripts) {
             $src = 'Inline Script';
-            $content = $tag;
-            $content = preg_replace('/<script(.*?)>/', '', $content);
-            $content = preg_replace('/<\/script>/', '', $content);
-            $content = trim($content);
+            $content = trim(preg_replace(['/\<script(.*?)\>/', '/<\/script>/'], '', $tag));
             if (strpos($content, '<') === 0 || strpos($content, '{') === 0) {
                 $this->no_content_excludes[] = $tag;
-                return $tag;
+                return null;
             }
         } else {
-            return $tag;
+            return null;
         }
 
+        return "/* SCRIPT : $src */" . PHP_EOL . preg_replace('/^[\pZ\pC]+|[\pZ\pC]+$/u', '', $content) . PHP_EOL;
+    }
 
-        $content = preg_replace('/^[\pZ\pC]+|[\pZ\pC]+$/u', '', $content);
-
-        $this->current_file .= "/* SCRIPT : $src */" . PHP_EOL;
-        $this->current_file .= $content . PHP_EOL;
-
+    private function append_script($body)
+    {
+        $this->current_file .= $body;
         if (mb_strlen($this->current_file, '8bit') >= $this->filesize_cap) {
             $this->write_file_and_next();
         }
-
-        return '';
     }
 
     public function replace($html)
     {
-
-        $html = preg_replace_callback('/<script\b[^>]*>(.*?)<\/script>/si', [$this, 'remove_scripts'], $html);
-        $html = $this->insert_combined_scripts($html);
-
-        return $html;
+        $sections = $this->sections($html);
+        $head = $sections['header'][0] ?? null;
+        $body = $sections['footer'][0] ?? null;
+        $headEnd = $head === null ? -1 : $head[1] + strripos($head[0], '</head>');
+        $bodyEnd = $body === null ? -1 : $body[1] + strripos($body[0], '</body>');
+        preg_match_all(self::SCRIPT_PATTERN, $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $moves = [];
+        $edits = [];
+        foreach ($tags as $tag) {
+            list($original, $offset) = $tag[0];
+            if ($this->remove_scripts([$original]) !== '') {
+                continue;
+            }
+            $edits[$offset] = '';
+            if (!self::$excludes->strInArray($original, $this->all_excludes)) {
+                $moves[$offset] = [wps_ic_script_graph::PARSE, $offset < $headEnd ? $headEnd : ($bodyEnd >= 0 ? $bodyEnd : PHP_INT_MAX)];
+            }
+        }
+        if (wps_ic_script_graph::for_request()->protected_tags($html, $moves) !== []) {
+            return $this->build($html);
+        }
+        return $this->insert_combined_scripts(wps_ic_script_graph::replace_tags($html, $tags, $edits));
     }
 
     public function remove_scripts($tag)
     {
         $tag = $tag[0];
-        $src = '';
-
-        if (self::$excludes->strInArray($tag, $this->all_excludes) || current_user_can('manage_wpc_settings')) {
-            #return $tag;
-            #return print_r(array($tag),true);
-        }
-
         if (self::$excludes->strInArray($tag, $this->no_content_excludes) || current_user_can('manage_wpc_settings')) {
-
             return $tag;
         }
-
-
-        preg_match('/<script(.*?)>/si', $tag, $tag_start);
-        $tag_start = $tag_start[0];
-        $is_src_set = preg_match('/src=["|\'](.*?)["|\']/si', $tag_start, $src);
-
-        #return print_r(array($src),true);
-
-        if ($is_src_set == 1) {
-
-            $src = str_replace('src=', '', $src);
-            $src = str_replace(["'", '"'], "", $src);
-            $src = $src[0];
-
-            #return print_r(array($src,$this->url_key_class->is_external($src)),true);
-
-
-            if (!$this->combine_external && $this->url_key_class->is_external($src)) {
-                return $tag;
-            }
-
-        } else if ($this->combine_inline_scripts) {
-
-            // TODO: Testing
-            //return $tag;
-
-            $src = 'Inline Script';
-            $content = $tag;
-            $content = preg_replace('/<script(.*?)>/', '', $content);
-            $content = preg_replace('/<\/script>/', '', $content);
-        } else {
+        $src = $this->script_src($tag);
+        if ($src === null ? !$this->combine_inline_scripts : (!$this->combine_external && $this->url_key_class->is_external($src))) {
             return $tag;
         }
-
-
         return '';
     }
 
     public function insert_combined_scripts($html)
     {
-
-        $combined_files = new \FilesystemIterator($this->combined_dir);
+        $files = $this->dependency_files;
+        if ($files === null) {
+            $files = [];
+            foreach (new \FilesystemIterator($this->combined_dir) as $file) {
+                if (strpos($file->getFilename(), self::DEPENDENCY_FILE_PREFIX) !== 0) {
+                    $files[] = $file->getFilename();
+                }
+            }
+        }
         $header_links = '';
         $footer_links = '';
-
-        foreach ($combined_files as $file) {
-            $url = $this->combined_url_base . basename($file);
-
-            if (strpos($file, 'wps_header') !== false) {
-                $header_links .= '<script type="text/javascript" src="' . self::$rewrite->adjust_src_url($url) . '"></script>' . PHP_EOL;
+        foreach ($files as $file) {
+            $link = '<script type="text/javascript" src="' . self::$rewrite->adjust_src_url($this->combined_url_base . $file) . '"></script>' . PHP_EOL;
+            if (strpos($file, 'wps_header') !== false || strpos($file, self::DEPENDENCY_FILE_PREFIX . 'header_') === 0) {
+                $header_links .= $link;
             } else {
-                $footer_links .= '<script type="text/javascript" src="' . self::$rewrite->adjust_src_url($url) . '"></script>' . PHP_EOL;
+                $footer_links .= $link;
             }
-
         }
 
         if ($this->hmwpReplace) {
             $table = $this->hmwp_table();
-
             foreach ($table['from'] as $key => $value) {
                 if (!isset($table['to'][$key])) {
                     continue;
@@ -360,13 +477,8 @@ class wps_ic_combine_js
             }
         }
 
-
         $html = preg_replace('/<\/head>/', $header_links . '</head>', $html);
-        //$html = preg_replace( '/<head>/', '<head>' . $header_links, $html );
-        //footer
-        $html = preg_replace('/<\/body>/', $footer_links . '</body>', $html);
-
-        return $html;
+        return preg_replace('/<\/body>/', $footer_links . '</body>', $html);
     }
 
     // v7.10.659 — twin of combine_css::wpc_looks_like_html_doc (B1). A real script is never
@@ -422,6 +534,23 @@ class wps_ic_combine_js
 
     public function getLocalContent($url)
     {
+        $fullPath = $this->local_path($url);
+
+        if ($fullPath === '' || !is_file($fullPath)) {
+            return false;
+        }
+
+        $content = @file_get_contents($fullPath);
+
+        if (!$content) {
+            return false;
+        }
+
+        return $content;
+    }
+
+    private function local_path($url)
+    {
 
         $tableBuilt = false;
         if ($this->hmwpReplace) {
@@ -476,19 +605,7 @@ class wps_ic_combine_js
         }
 
         $path = urldecode($path);
-        $fullPath = strtolower(substr($path, -3)) === '.js' ? wpc_install_file_real(ABSPATH . $path) : '';
-
-        if ($fullPath === '' || !is_file($fullPath)) {
-            return false;
-        }
-
-        $content = @file_get_contents($fullPath);
-
-        if (!$content) {
-            return false;
-        }
-
-        return $content;
+        return strtolower(substr($path, -3)) === '.js' ? (string) wpc_install_file_real(ABSPATH . $path) : '';
     }
 
     public function setup_dirs()

@@ -3,6 +3,50 @@
 // data-wpc-lz marks what has already been claimed.
 var wpcBgObserver = null;
 var wpcLazyObserver = null;
+var wpcLazyOnEntries = null;
+var wpcLazyLaneOpen = false;
+var wpcLazyLaneArmed = false;
+var wpcLazyLaneHeld = [];
+var wpcLazyLaneStarted = Date.now();
+
+function wpcLazyLaneRelease() {
+    if (wpcLazyLaneOpen) return;
+    wpcLazyLaneOpen = true;
+    var held = wpcLazyLaneHeld;
+    wpcLazyLaneHeld = [];
+    if (!held.length || !wpcLazyOnEntries) return;
+    held.sort(function (a, b) {
+        return a.compareDocumentPosition(b) & 4 ? -1 : 1;
+    });
+    wpcLazyOnEntries(held.map(function (img) {
+        return {isIntersecting: true, target: img};
+    }));
+}
+
+function wpcLazyLaneArm() {
+    wpcLazyLaneArmed = true;
+    setTimeout(wpcLazyLaneRelease, Math.max(0, 2500 - (Date.now() - wpcLazyLaneStarted)));
+    try {
+        new PerformanceObserver(function (list) {
+            if (list.getEntries().length) wpcLazyLaneRelease();
+        }).observe({type: "largest-contentful-paint", buffered: true});
+    } catch (e) {
+    }
+    if (typeof window.wpcHeroPaintedHow === "string") {
+        wpcLazyLaneRelease();
+    } else if (typeof window.wpcHeroPainted === "function") {
+        window.wpcHeroPainted(wpcLazyLaneRelease);
+    }
+}
+
+function wpcLazyLaneHolds(img) {
+    if (ngf298gh738qwbdh0s87v_vars.lazy_lane_after_lcp != "1" || wpcLazyLaneOpen) return false;
+    if (!wpcLazyLaneArmed) wpcLazyLaneArm();
+    if (wpcLazyLaneOpen) return false;
+    if (img.hasAttribute("data-excluded-adaptive") || img.classList.contains("wpc-lcp-optimized") || img.getAttribute("fetchpriority") === "high") return false;
+    if (wpcLazyLaneHeld.indexOf(img) < 0) wpcLazyLaneHeld.push(img);
+    return true;
+}
 
 function runLazy() {
     var lazyImages = [].slice.call(document.querySelectorAll("img[data-wpc-loaded='true']:not([data-wpc-lz])"));
@@ -20,10 +64,11 @@ function runLazy() {
         }, {rootMargin: "500px"});
 
 
-        wpcLazyObserver = wpcLazyObserver || new IntersectionObserver(function (entries, observer) {
+        wpcLazyOnEntries = wpcLazyOnEntries || function (entries, observer) {
             entries.forEach(function (entry) {
                 if (entry.isIntersecting) {
                     var lazyImage = entry.target;
+                    if (wpcLazyLaneHolds(lazyImage)) return;
 
                     // Integrations
                     masonry = lazyImage.closest(".masonry");
@@ -51,24 +96,23 @@ function runLazy() {
                         }
 
                         // Check and update the srcset attribute if data-srcset exists
-                        if (typeof adaptiveImage.dataset.srcset !== 'undefined' && adaptiveImage.dataset.srcset != '') {
-                            newApiURLSrcset = adaptiveImage.dataset.srcset;
-                            adaptiveImage.srcset = newApiURLSrcset;
+                        if (lazyImage.dataset.srcset) {
+                            wpcSetImageUrl(lazyImage, 'srcset', lazyImage.dataset.srcset);
                         }
 
                         newApiURL = newApiURL.replace(/w:(\d{1,5})/g, 'w:1');
-                        lazyImage.src = newApiURL;
+                        wpcSetImageUrl(lazyImage, 'src', newApiURL);
                         lazyImage.classList.add("ic-fade-in");
                         lazyImage.classList.add("wpc-remove-lazy");
                         lazyImage.classList.remove("wps-ic-lazy-image");
 
                         // Remove Dataset
-                        if (typeof adaptiveImage.dataset.src !== 'undefined' && adaptiveImage.dataset.src != '') {
-                            adaptiveImage.removeAttribute('data-src'); // Remove dataset.src
+                        if (lazyImage.dataset.src) {
+                            lazyImage.removeAttribute('data-src');
                         }
 
-                        if (typeof adaptiveImage.dataset.srcset !== 'undefined' && adaptiveImage.dataset.srcset != '') {
-                            adaptiveImage.removeAttribute('data-srcset');
+                        if (lazyImage.dataset.srcset) {
+                            lazyImage.removeAttribute('data-srcset');
                         }
 
                         return;
@@ -111,9 +155,9 @@ function runLazy() {
 
                         newApiURL = SetupNewApiURL(newApiURL, imgWidth, lazyImage);
 
-                        lazyImage.src = newApiURL;
+                        wpcSetImageUrl(lazyImage, 'src', newApiURL);
                         if (typeof lazyImage.dataset.srcset !== 'undefined' && lazyImage.dataset.src != '') {
-                            lazyImage.srcset = lazyImage.dataset.srcset;
+                            wpcSetImageUrl(lazyImage, 'srcset', lazyImage.dataset.srcset);
                         }
 
                         // Handle <picture> <source> lazy loading — promote the lazy AVIF/WebP
@@ -122,7 +166,7 @@ function runLazy() {
                         var parentPicture = lazyImage.closest('picture');
                         if (parentPicture) {
                             parentPicture.querySelectorAll('source[data-srcset]').forEach(function(s) {
-                                s.srcset = s.dataset.srcset;
+                                wpcSetImageUrl(s, 'srcset', s.dataset.srcset, lazyImage);
                                 s.removeAttribute('data-srcset');
                             });
                         }
@@ -131,9 +175,9 @@ function runLazy() {
 
                         newApiURL = SetupNewApiURL(newApiURL, imgWidth, lazyImage);
 
-                        lazyImage.src = newApiURL;
+                        wpcSetImageUrl(lazyImage, 'src', newApiURL);
                         if (typeof lazyImage.dataset.srcset !== 'undefined' && lazyImage.dataset.src != '') {
-                            lazyImage.srcset = lazyImage.dataset.srcset;
+                            wpcSetImageUrl(lazyImage, 'srcset', lazyImage.dataset.srcset);
                         }
                     }
 
@@ -141,8 +185,6 @@ function runLazy() {
                     lazyImage.classList.remove("wps-ic-lazy-image");
 
                     //lazyImage.removeAttribute('data-src'); => Had issues with Woo Zoom
-                    lazyImage.removeAttribute('data-srcset');
-
                     srcSetAPI = '';
                     if (typeof lazyImage.srcset !== 'undefined' && lazyImage.srcset != '') {
                         srcSetAPI = newApiURL = lazyImage.srcset;
@@ -155,7 +197,7 @@ function runLazy() {
 
                         newApiURL = SetupNewApiURL(newApiURL, imgWidth, lazyImage);
 
-                        lazyImage.srcset = newApiURL;
+                        wpcSetImageUrl(lazyImage, 'srcset', newApiURL);
                     } else if (typeof lazyImage.dataset.srcset !== 'undefined' && lazyImage.dataset.srcset != '') {
                         srcSetAPI = newApiURL = lazyImage.dataset.srcset;
                         if (jsDebug) {
@@ -165,14 +207,16 @@ function runLazy() {
 
                         newApiURL = SetupNewApiURL(newApiURL, imgWidth, lazyImage);
 
-                        lazyImage.srcset = newApiURL;
+                        wpcSetImageUrl(lazyImage, 'srcset', newApiURL);
                     }
+                    lazyImage.removeAttribute('data-srcset');
 
                     //lazyImage.classList.remove("lazy");
                     wpcLazyObserver.unobserve(lazyImage);
                 }
             });
-        }, {rootMargin:"500px"});
+        };
+        wpcLazyObserver = wpcLazyObserver || new IntersectionObserver(wpcLazyOnEntries, {rootMargin:"500px"});
 
         LazyBackgrounds.forEach(function (lazyImage) {
             lazyImage.setAttribute("data-wpc-lz", "1");

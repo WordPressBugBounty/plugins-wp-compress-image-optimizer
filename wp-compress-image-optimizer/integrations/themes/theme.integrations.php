@@ -21,7 +21,7 @@ class ThemeIntegrations extends wps_cdn_rewrite
   }
 
 
-  public function getIntegration($html) {
+  public function getIntegration($html, $imageReader = null) {
 
     self::$settings = parent::$settings;
     self::$page_excludes = parent::$page_excludes;
@@ -33,13 +33,13 @@ class ThemeIntegrations extends wps_cdn_rewrite
 
       if (class_exists($className)) {
         $class = new $className();
-        return $class->runIntegration($html);
+        return $class->runIntegration($html, $imageReader);
       }
 
     } else if (defined('ELEMENTOR_VERSION')) {
 
 	    $elementor = new wps_ic_elementor();
-			return $elementor->runIntegration($html);
+			return $elementor->runIntegration($html, $imageReader);
     } else {
       return $html;
     }

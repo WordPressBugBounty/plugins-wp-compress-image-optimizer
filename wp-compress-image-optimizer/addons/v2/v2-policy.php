@@ -3,31 +3,6 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-if (!function_exists('wpc_policy_defaults')) {
-    function wpc_policy_defaults()
-    {
-        $s = function_exists('get_option') ? get_option(WPS_IC_SETTINGS, []) : [];
-        $s = is_array($s) ? $s : [];
-        $live = !empty($s['live-cdn']) && (string) $s['live-cdn'] === '1';
-        $ceiling = 'avif';
-        if (class_exists('WPC_Delivery_Resolver') && method_exists('WPC_Delivery_Resolver', 'mode_ceiling')) {
-            $c = (string) WPC_Delivery_Resolver::mode_ceiling($s);
-            if ($c === 'webp' || $c === 'avif' || $c === 'off') {
-                $ceiling = $c;
-            }
-        }
-        return [
-            'serve'   => $live ? 'edge' : 'origin',
-            'land'    => 'on',
-            'scope'   => 'site',
-            'formats' => $ceiling,
-            'budget'  => 0,
-            'version' => 0,
-            'source'  => 'derived',
-        ];
-    }
-}
-
 if (!function_exists('wpc_policy_normalize')) {
     function wpc_policy_normalize($p)
     {
@@ -100,18 +75,42 @@ if (!function_exists('wpc_policy_normalize')) {
 if (!function_exists('wpc_policy_reserved_keys')) {
     function wpc_policy_reserved_keys()
     {
-        return ['serve', 'land', 'scope', 'formats', 'budget', 'version', 'source', 'received_at', 'cohorts', 'wpc_levers', 'wpc_lists', 'wpc_trial'];
+        return ['serve', 'land', 'scope', 'formats', 'budget', 'version', 'source', 'received_at', 'cohorts', 'wpc_levers', 'wpc_lists', 'wpc_trial', 'wins'];
+    }
+}
+
+if (!function_exists('wpc_policy_wins_normalize')) {
+    function wpc_policy_wins_normalize($wins)
+    {
+        if (!is_array($wins) || ($wins['metric'] ?? null) !== 'psi_mobile_median3'
+            || !in_array($wins['parity'] ?? null, ['pass', 'fail', 'unknown'], true)) {
+            return null;
+        }
+        $out = ['metric' => $wins['metric']];
+        foreach (['off' => 100, 'on' => 100, 'days' => 365, 'checked_at' => current_time('timestamp', true)] as $key => $max) {
+            $value = $wins[$key] ?? null;
+            if (!is_int($value) || $value < ($key === 'checked_at' ? 1 : 0) || $value > $max) {
+                return null;
+            }
+            $out[$key] = $value;
+        }
+        $out['parity'] = $wins['parity'];
+        return $out;
     }
 }
 
 if (!function_exists('wpc_policy_lists_allowed')) {
-    /** The list keys the plugin reads: key => ['kind' => 'path' or 'url', 'cohort' => the switch whose consumer reads it]. */
+    /** The list keys the plugin reads: key => ['kind' => 'path', 'url', 'extension', 'host', 'script_id' or 'selector', 'cohort' => the switch whose consumer reads it]. */
     function wpc_policy_lists_allowed()
     {
         return [
             'cdn_dirs'         => ['kind' => 'path', 'cohort' => 'cdn_directories'],
             'slider_first_url' => ['kind' => 'url', 'cohort' => 'slider_lcp'],
             'img_extra_ext'    => ['kind' => 'extension', 'cohort' => 'img_extra_ext'],
+            'ad_delay_hosts'   => ['kind' => 'host', 'cohort' => 'ads_after_lcp'],
+            'keep_eager_ids'      => ['kind' => 'script_id', 'cohort' => 'element_keep_eager'],
+            'no_picture_wrap_sel' => ['kind' => 'selector', 'cohort' => 'element_no_picture_wrap'],
+            'no_lazy_sel'         => ['kind' => 'selector', 'cohort' => 'element_no_lazy'],
         ];
     }
 }
@@ -133,6 +132,66 @@ if (!function_exists('wpc_policy_list_hosts')) {
     }
 }
 
+if (!function_exists('wpc_policy_host_entry_ok')) {
+    /** True for a bare host name: two or more dot-separated labels of letters, digits and hyphens (none starting or ending with a hyphen, at most 63 characters), a letter-only last label, at most 253 characters in all; no scheme, path, port or wildcard; never the site's own host, a parent of it or its zone, and never a suffix alone: a single label or a bare two-label country suffix (co.uk), with or without a leading www. */
+    function wpc_policy_host_entry_ok($entry)
+    {
+        $refuse = static function ($why) use ($entry) {
+            if (function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('policy-host-refused', is_string($entry) ? substr($entry, 0, 60) : '', '', ['why' => $why]);
+            }
+            return false;
+        };
+        if (!is_string($entry) || $entry === '' || strlen($entry) > 253) {
+            return $refuse('form');
+        }
+        $labels = explode('.', $entry);
+        if (count($labels) < 2 || preg_match('/\A[A-Za-z]{2,63}\z/', $labels[count($labels) - 1]) !== 1) {
+            return $refuse('form');
+        }
+        foreach ($labels as $label) {
+            if (preg_match('/\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\z/', $label) !== 1) {
+                return $refuse('form');
+            }
+        }
+        $entry = strtolower($entry);
+        $labels = explode('.', (string) preg_replace('/^www\./', '', $entry));
+        if (count($labels) < 2 || count($labels) === 2 && strlen($labels[1]) === 2 && in_array($labels[0], ['co', 'com', 'org', 'net', 'gov', 'edu', 'ac', 'or', 'ne', 'go', 'mil', 'nom', 'sch', 'ltd', 'plc', 'me', 'info', 'biz'], true)) {
+            return $refuse('suffix');
+        }
+        list($home, $zones) = wpc_policy_list_hosts();
+        foreach (array_merge([$home], $zones) as $own) {
+            if ($own !== '' && wpc_policy_host_listed('https://' . $own . '/', [$entry])) {
+                return $refuse('own-host');
+            }
+        }
+        return true;
+    }
+}
+
+if (!function_exists('wpc_policy_host_listed')) {
+    /** True when the host of $url is one of $hosts or a subdomain of one: whole labels only, never a substring, and a leading www. on either side is ignored. */
+    function wpc_policy_host_listed($url, array $hosts)
+    {
+        $url = trim((string) $url);
+        if (strpos($url, '//') === 0) {
+            $url = 'https:' . $url;
+        }
+        $parts = wp_parse_url($url);
+        if (!is_array($parts) || empty($parts['host']) || (isset($parts['scheme']) && !in_array(strtolower($parts['scheme']), ['http', 'https'], true))) {
+            return false;
+        }
+        $host = preg_replace('/^www\./', '', rtrim(strtolower((string) $parts['host']), '.'));
+        foreach ($hosts as $listed) {
+            $listed = preg_replace('/^www\./', '', strtolower((string) $listed));
+            if ($listed !== '' && ($host === $listed || substr($host, -(strlen($listed) + 1)) === '.' . $listed)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
 if (!function_exists('wpc_policy_list_entry_ok')) {
     /** True when $entry is a valid value for list $key: a path of plain folder segments for 'path' (none a WordPress wp- name or a file name with an extension), an absolute URL on the site's host or the zone's for 'url', https when the site is. */
     function wpc_policy_list_entry_ok($key, $entry)
@@ -143,6 +202,15 @@ if (!function_exists('wpc_policy_list_entry_ok')) {
         }
         if ($allowed[$key]['kind'] === 'extension') {
             return in_array($entry, ['avif', 'webp', 'jpg', 'jpeg', 'png', 'gif', 'svg', 'ico', 'bmp'], true);
+        }
+        if ($allowed[$key]['kind'] === 'host') {
+            return wpc_policy_host_entry_ok($entry);
+        }
+        if ($allowed[$key]['kind'] === 'script_id') {
+            return preg_match('/\A(?:[A-Za-z0-9_-]{1,80}|inline:[0-9a-f]{16})\z/', $entry) === 1;
+        }
+        if ($allowed[$key]['kind'] === 'selector') {
+            return strlen($entry) <= 120 && preg_match('/\A(?:[a-z][a-z0-9]{0,31})?(?:#[A-Za-z_][A-Za-z0-9_-]{0,63})?(?:\.-?[A-Za-z_][A-Za-z0-9_-]{0,63}){0,3}\z/', $entry) === 1;
         }
         if ($allowed[$key]['kind'] === 'path') {
             if (preg_match('#^/?[A-Za-z0-9._~\-]+(?:/[A-Za-z0-9._~\-]+)*/?\z#', $entry) !== 1) {
@@ -173,7 +241,7 @@ if (!function_exists('wpc_policy_list_entry_ok')) {
 }
 
 if (!function_exists('wpc_policy_list_clean')) {
-    /** The entries of list $key as the plugin keeps and reads them: valid ones only, a path without its outer slashes, each once, at most 8; paths sorted, URLs in the service's order. */
+    /** The entries of list $key as the plugin keeps and reads them: valid ones only, a path without its outer slashes, each once, at most 8 (32 for script ids and selectors); paths sorted, URLs in the service's order. */
     function wpc_policy_list_clean($key, $entries)
     {
         $allowed = wpc_policy_lists_allowed();
@@ -182,8 +250,9 @@ if (!function_exists('wpc_policy_list_clean')) {
         if (!isset($allowed[$key]) || !is_array($entries)) {
             return $out;
         }
+        $cap = in_array($allowed[$key]['kind'], ['script_id', 'selector'], true) ? 32 : 8;
         foreach ($entries as $entry) {
-            if (count($out) >= 8) {
+            if (count($out) >= $cap) {
                 break;
             }
             if (!wpc_policy_list_entry_ok($key, $entry)) {
@@ -191,6 +260,8 @@ if (!function_exists('wpc_policy_list_clean')) {
             }
             if ($allowed[$key]['kind'] === 'path') {
                 $entry = trim($entry, '/');
+            } elseif ($allowed[$key]['kind'] === 'host') {
+                $entry = strtolower($entry);
             }
             if (!in_array($entry, $out, true)) {
                 $out[] = $entry;
@@ -234,6 +305,35 @@ if (!function_exists('wpc_policy_list')) {
             return [];
         }
         return wpc_policy_list_clean($key, $lists[$key]);
+    }
+}
+
+if (!function_exists('wpc_element_list')) {
+    /** The entries of element list $key (keep_eager_ids, no_picture_wrap_sel, no_lazy_sel) the page build acts on: [] while its cohort is off or the wpc_element_rules filter returns false. */
+    function wpc_element_list($key)
+    {
+        $allowed = wpc_policy_lists_allowed();
+        $key = (string) $key;
+        if (!isset($allowed[$key]) || !in_array($allowed[$key]['kind'], ['script_id', 'selector'], true)
+            || wpc_policy_cohort($allowed[$key]['cohort']) !== 1 || apply_filters('wpc_element_rules', true) === false) {
+            return [];
+        }
+        return wpc_policy_list($key);
+    }
+}
+
+if (!function_exists('wpc_element_rules_state')) {
+    /** The element lists as read (what wpc_policy_list() keeps) with each one's cohort and whether it acts, for getSettings. */
+    function wpc_element_rules_state()
+    {
+        $out = ['kill_filter' => apply_filters('wpc_element_rules', true) === false ? 1 : 0];
+        foreach (wpc_policy_lists_allowed() as $key => $def) {
+            if (!in_array($def['kind'], ['script_id', 'selector'], true)) {
+                continue;
+            }
+            $out[$key] = ['cohort' => $def['cohort'], 'on' => wpc_policy_cohort($def['cohort']), 'entries' => wpc_policy_list($key), 'acting' => wpc_element_list($key)];
+        }
+        return $out;
     }
 }
 
@@ -344,81 +444,10 @@ if (!function_exists('wpc_policy_levers_normalize')) {
     }
 }
 
-if (!function_exists('wpc_policy_stored')) {
-    function wpc_policy_stored()
-    {
-        $o = function_exists('get_option') ? get_option(WPC_POLICY_OPTION, null) : null;
-        return is_array($o) ? $o : null;
-    }
-}
-
-if (!function_exists('wpc_policy_builtin_cohort_names')) {
-    function wpc_policy_builtin_cohort_names()
-    {
-        return ['after_hero', 'atf_faces', 'bg_hero_match', 'body_js_ext', 'cache_p1', 'cache_p2',
-            'click_serviced', 'crit_after_global', 'crit_retire', 'css_order', 'css_release_idle', 'delay_trusted', 'embed_hold',
-            'encode_on_view', 'faces_first_screen', 'fetchpriority_hero', 'first_party_typed', 'font_display_declared',
-            'form_submit_hold', 'hero_fold', 'hero_lqip', 'icon_font_preload_drop', 'img_after_hero', 'img_hold_first_screen',
-            'inline_data_pct', 'late_faces_below_fold', 'late_faces_handover', 'menu_early', 'menu_fix', 'menu_toggle_live',
-            'phone_hero', 'plain_paths', 'release_needs_gesture', 'release_no_transition', 'release_on_lcp_entry',
-            'rest_swap_hold', 'safe_delay', 'slice_page_sheets', 'swap_no_transition'];
-    }
-}
-
 if (!function_exists('wpc_policy_builtin_cohorts')) {
     function wpc_policy_builtin_cohorts()
     {
-        if (!function_exists('get_option') || !defined('WPC_POLICY_OPTION')) {
-            return [];
-        }
-        $stored = get_option(WPC_POLICY_OPTION, null);
-        if ($stored !== null && $stored !== false && $stored !== '' && $stored !== []) {
-            return [];
-        }
-        if (defined('WPC_BUILTIN_COHORTS_KILL') && WPC_BUILTIN_COHORTS_KILL) {
-            return [];
-        }
-        $at = get_option('wpc_connected_at', null);
-        if (is_string($at) && preg_match('/^[0-9]{1,12}$/', $at)) {
-            $at = (int) $at;
-        }
-        if (!is_int($at) || $at < 1792879800) {
-            return [];
-        }
-        if (function_exists('apply_filters') && apply_filters('wpc_builtin_cohorts_enabled', true) === false) {
-            return [];
-        }
-        return array_fill_keys(wpc_policy_builtin_cohort_names(), 1);
-    }
-}
-
-if (!function_exists('wpc_policy_plugin_default_cohorts')) {
-    function wpc_policy_plugin_default_cohorts()
-    {
-        if (defined('WPC_BUILTIN_COHORTS_KILL') && WPC_BUILTIN_COHORTS_KILL) {
-            return [];
-        }
-        $names = [];
-        if (function_exists('apply_filters')) {
-            $f = apply_filters('wpc_plugin_default_cohorts', $names);
-            $names = is_array($f) ? array_values(array_filter($f, 'is_string')) : [];
-        }
-        return $names;
-    }
-}
-
-if (!function_exists('wpc_policy_with_default_cohorts')) {
-    function wpc_policy_with_default_cohorts($cohorts)
-    {
-        if (!is_array($cohorts)) {
-            return $cohorts;
-        }
-        foreach (wpc_policy_plugin_default_cohorts() as $dn) {
-            if (!array_key_exists($dn, $cohorts)) {
-                $cohorts[$dn] = 1;
-            }
-        }
-        return $cohorts;
+        return wpc_policy_builtin_cohorts_for_site();
     }
 }
 
@@ -432,72 +461,25 @@ if (!function_exists('wpc_policy_effective_cohorts')) {
     }
 }
 
-if (!function_exists('wpc_policy_local')) {
-    function wpc_policy_local()
-    {
-        $o = function_exists('get_option') ? get_option(WPC_POLICY_LOCAL_OPTION, []) : [];
-        return is_array($o) ? $o : [];
-    }
-}
-
 if (!function_exists('wpc_policy')) {
-    function wpc_policy($refresh = false)
+    function wpc_policy($refresh = false, &$inputs = null)
     {
-        static $memo = null;
-        if ($refresh) {
-            $memo = null;
-        }
-        if ($memo !== null) {
-            return $memo;
-        }
-        $p = wpc_policy_defaults();
-        $stored = wpc_policy_stored();
-        if (is_array($stored)) {
-            foreach (['serve', 'land', 'scope', 'formats', 'budget', 'version', 'cohorts', 'wpc_levers', 'wpc_lists', 'wpc_trial'] as $k) {
-                if (array_key_exists($k, $stored)) {
-                    $p[$k] = $stored[$k];
-                }
-            }
-            $p['source'] = 'orchestrator';
-        }
-        if (!is_array($stored) || $stored === []) {
-            $builtin = wpc_policy_builtin_cohorts();
-            if ($builtin !== []) {
-                $p['cohorts'] = $builtin;
-                $p['source'] = 'builtin';
-            }
-        }
-        if (isset($p['source']) && ($p['source'] === 'orchestrator' || $p['source'] === 'builtin') && isset($p['cohorts']) && is_array($p['cohorts'])) {
-            $p['cohorts'] = wpc_policy_with_default_cohorts($p['cohorts']);
-        }
-        $local = wpc_policy_local();
-        if (isset($local['serve']) && $local['serve'] === 'origin') {
-            $p['serve'] = 'origin';
-        }
-        if (isset($local['land']) && $local['land'] === 'on') {
-            $p['land'] = 'on';
-        }
-        $f = apply_filters(WPC_POLICY_OPTION, $p);
-        if ($f === null || $f === false) {
-            $f = wpc_policy_defaults();
-        }
-        $memo = is_array($f) ? $f : $p;
-        return $memo;
+        return wpc_policy_snapshot($refresh, $inputs);
     }
 }
 
 if (!function_exists('wpc_policy_get')) {
-    function wpc_policy_get($key, $default = null)
+    function wpc_policy_get($key, $default = null, &$inputs = null)
     {
-        $p = wpc_policy();
+        $p = wpc_policy(false, $inputs);
         return array_key_exists($key, $p) ? $p[$key] : $default;
     }
 }
 
 if (!function_exists('wpc_policy_serve')) {
-    function wpc_policy_serve()
+    function wpc_policy_serve(&$inputs = null)
     {
-        return (string) wpc_policy_get('serve', 'edge');
+        return (string) wpc_policy_get('serve', 'edge', $inputs);
     }
 }
 
@@ -539,6 +521,9 @@ if (!function_exists('wpc_policy_ingest')) {
         if (!is_array($rbody)) {
             return false;
         }
+        if (function_exists('wpc_gen_repush_from_reply')) {
+            wpc_gen_repush_from_reply($rbody);
+        }
         $raw = null;
         if (isset($rbody['policy']) && is_array($rbody['policy'])) {
             $raw = $rbody['policy'];
@@ -553,6 +538,45 @@ if (!function_exists('wpc_policy_ingest')) {
         if ($raw === null) {
             return false;
         }
+        $accepted = wpc_policy_accept($raw);
+        $wins_applied = wpc_policy_wins_ingest($raw, $accepted);
+        return $accepted || $wins_applied;
+    }
+}
+
+if (!function_exists('wpc_policy_wins_stored')) {
+    function wpc_policy_wins_stored()
+    {
+        return wpc_policy_wins_normalize(get_option('wpc_policy_wins', null));
+    }
+}
+
+if (!function_exists('wpc_policy_wins_ingest')) {
+    function wpc_policy_wins_ingest(array $raw, $accepted)
+    {
+        if (!$accepted && (wpc_policy_normalize($raw) !== [] || !(array_key_exists('wins', $raw) || $raw === []))) {
+            return false;
+        }
+        $now = wpc_policy_wins_normalize($raw['wins'] ?? null);
+        $stored = get_option('wpc_policy_wins', null);
+        if ($now === null && $stored === null) {
+            return false;
+        }
+        if ($now === null) {
+            delete_option('wpc_policy_wins');
+        } elseif ($stored !== $now) {
+            update_option('wpc_policy_wins', $now, true);
+        }
+        if (function_exists('wpc_review_ask_sync')) {
+            wpc_review_ask_sync($now);
+        }
+        return true;
+    }
+}
+
+if (!function_exists('wpc_policy_accept')) {
+    function wpc_policy_accept($raw)
+    {
         $new = wpc_policy_normalize($raw);
         if (!is_array($new) || empty($new)) {
             return false;
@@ -632,14 +656,27 @@ if (!function_exists('wpc_policy_cohort_effects')) {
     {
         $was = is_array($was) ? $was : [];
         $now = is_array($now) ? $now : [];
+        if (function_exists('wpc_v2_pull_cron_ensure') && function_exists('wpc_dispatch_after_response_on')
+            && wpc_dispatch_after_response_on()) {
+            wpc_v2_pull_cron_ensure();
+        }
         if (function_exists('wpc_cache_p1_sync')) {
             wpc_cache_p1_sync(!empty($now['cache_p1']));
         }
         if (function_exists('wpc_views_on_cache_hit_sync')) {
             wpc_views_on_cache_hit_sync(!empty($now['views_on_cache_hit']));
         }
+        if (function_exists('wpc_newest_post_sync')) {
+            wpc_newest_post_sync(!empty($now['stale_skip_newer_post']));
+        }
         if (function_exists('wpc_vitals_early_off_sync')) {
             wpc_vitals_early_off_sync(!empty($now['off_vitals_early']));
+        }
+        if (function_exists('wpc_doc_tail_sync') && function_exists('wpc_doc_tail_levers_sync')) {
+            $tailKilled = !empty($now['off_doc_tail']);
+            $tailSpec = $tailKilled ? [] : wpc_doc_tail_lever_specs(wpc_policy_get('wpc_levers', null), !empty($now['lever_doc_tail']) ? 1 : 0);
+            wpc_doc_tail_sync(!$tailKilled && (!empty($now['lever_doc_tail']) || (isset($tailSpec['doc_tail']) && ($tailSpec['doc_tail']['m'] || $tailSpec['doc_tail']['d']))));
+            wpc_doc_tail_levers_sync($tailSpec);
         }
         if (function_exists('wpc_off_flag_names')) {
             foreach (wpc_off_flag_names() as $flagName) {
@@ -666,6 +703,9 @@ if (!function_exists('wpc_policy_cohort_effects')) {
         }
         if (!empty($was['front_cache_report']) && empty($now['front_cache_report']) && function_exists('wpc_clear_state_notice')) {
             wpc_clear_state_notice('front_cache');
+        }
+        if (class_exists('wps_ic_hero_land')) {
+            wps_ic_hero_land::armWalkSync();
         }
     }
 }
@@ -702,9 +742,17 @@ if (!function_exists('wpc_policy_browser_cache_form')) {
 if (!function_exists('wpc_policy_forget_service_keys')) {
     function wpc_policy_forget_service_keys()
     {
+        $cleared = false;
+        if (get_option('wpc_policy_wins', null) !== null) {
+            delete_option('wpc_policy_wins');
+            if (function_exists('wpc_review_ask_sync')) {
+                wpc_review_ask_sync(null);
+            }
+            $cleared = true;
+        }
         $stored = wpc_policy_stored();
         if (!is_array($stored) || !array_intersect(['cohorts', 'wpc_levers', 'wpc_lists', 'wpc_trial', 'version'], array_keys($stored))) {
-            return false;
+            return $cleared;
         }
         $was = isset($stored['cohorts']) ? $stored['cohorts'] : [];
         $was_effective = wpc_policy_effective_cohorts($stored);
@@ -722,11 +770,76 @@ if (!function_exists('wpc_policy_forget_service_keys')) {
     }
 }
 
-if (!function_exists('wpc_policy_cohort')) {
-    function wpc_policy_cohort($name)
+if (!function_exists('wpc_policy_cohort_source')) {
+    /** Name of the effective policy supplying the armed cohort set. */
+    function wpc_policy_cohort_source()
     {
-        $cohorts = wpc_policy_get('cohorts', []);
-        return (is_array($cohorts) && isset($cohorts[(string) $name]) && (int) $cohorts[(string) $name] === 1) ? 1 : 0;
+        $source = wpc_policy_get('source', '');
+        return $source === 'orchestrator' ? 'stored' : (is_string($source) && preg_match('/^[a-z][a-z0-9_-]{0,31}$/D', $source) ? $source : 'default');
+    }
+}
+
+if (!function_exists('wpc_policy_cohort')) {
+    function wpc_policy_cohort($name, &$inputs = null)
+    {
+        $cohorts = wpc_policy_get('cohorts', [], $inputs);
+        if (!(is_array($cohorts) && isset($cohorts[(string) $name]) && (int) $cohorts[(string) $name] === 1)) {
+            return 0;
+        }
+        $device = wpc_policy_cohort_device_value((string) $name, $inputs);
+        return $device === null || wpc_policy_device_admits($device) ? 1 : 0;
+    }
+}
+
+if (!function_exists('wpc_policy_cohort_device_value')) {
+    /**
+     * The companion lever `<switch>_device` of a render switch, as the payload in scope (or the signed lever test request) carries it,
+     * or null when the switch has none, the payload is out of scope, or the switch is one of wpc_policy_nonrender_cohorts.
+     */
+    function wpc_policy_cohort_device_value($name, &$inputs = null)
+    {
+        $key = $name . '_device';
+        $value = null;
+        $signed = wpc_lever_test_request();
+        if (is_array($signed) && array_key_exists($key, $signed['levers'])) {
+            $value = $signed['levers'][$key];
+        } else {
+            $levers = wpc_policy_get('wpc_levers', null, $inputs);
+            if (is_array($levers) && isset($levers['levers']) && is_array($levers['levers']) && array_key_exists($key, $levers['levers'])
+                && wpc_lever_in_scope(isset($levers['scope']) ? $levers['scope'] : [])) {
+                $value = $levers['levers'][$key];
+            }
+        }
+        if ($value === null || in_array($name, wpc_policy_nonrender_cohorts(), true)) {
+            return null;
+        }
+        return $value;
+    }
+}
+
+if (!function_exists('wpc_policy_device_companion_of')) {
+    /** Whether a lever name is the companion `<switch>_device` of a switch the policy's cohorts name. */
+    function wpc_policy_device_companion_of($name, $cohorts)
+    {
+        $cohorts = (array) $cohorts;
+        return substr($name, -7) === '_device' && strlen($name) > 7 && array_key_exists(substr($name, 0, -7), $cohorts);
+    }
+}
+
+if (!function_exists('wpc_policy_device_admits')) {
+    /** Whether a companion value lets its switch read 1 on this request's device class: mobile and desktop narrow, both leaves it, anything else is off. */
+    function wpc_policy_device_admits($value)
+    {
+        if (!is_string($value)) {
+            return false;
+        }
+        if ($value === 'both') {
+            return true;
+        }
+        if ($value !== 'mobile' && $value !== 'desktop') {
+            return false;
+        }
+        return $value === (function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile() ? 'mobile' : 'desktop');
     }
 }
 
@@ -747,11 +860,59 @@ if (!function_exists('wpc_lever_acting_names')) {
     {
         return ['delay_js', 'scripts_late', 'delay_onload', 'menu_early', 'lazy_skip', 'hero_eager', 'lcp_density_cap', 'fonts_origin', 'cv_below_fold', 'font_preload_drop',
             'preload_cap', 'preload_gap_ms', 'css_barrier', 'late_css_timer_cap', 'style_hold_ms', 'submit_hold_ms', 'menu_resize_hold_ms', 'loader_pace_ms',
-            'late_css_timer', 'late_css_lcp', 'late_css_cap', 'late_css_backstop', 'menu_early_lcp', 'delay_timeout',
+            'late_css_timer', 'late_css_lcp', 'late_css_cap', 'late_css_backstop', 'menu_early_lcp', 'menu_early_bytes', 'delay_timeout',
             'loader_after_lcp_cap_ms', 'after_hero_cap_ms', 'after_hero_paint_ms', 'img_after_hero_cap_ms', 'hero_painted_timeout_ms', 'after_hero_entry_cap_ms', 'hero_lqip_load_cap_ms',
             'atf_inline_faces_cap', 'fonts_css_inline_max', 'localize_inline_fonts_cap', 'font_preload_max',
             'hero_lqip_image_max', 'hero_lqip_inline_max', 'hero_lqip_selector_max', 'hero_lqip_layers_max', 'hero_lqip_images_max',
-            'img_lqip_image_max', 'img_lqip_width_max', 'async_order_ms'];
+            'img_lqip_image_max', 'img_lqip_width_max', 'async_order_ms', 'video_fold_pct', 'video_margin_px', 'atf_discover', 'text_lcp_show', 'doc_tail', 'doc_tail_ttfb_ms', 'atf_conceal_max', 'atf_conceal_h_max'];
+    }
+}
+
+if (!function_exists('wpc_lever_nonrender_names')) {
+    /** The acting levers whose value changes how a response is sent, never the bytes of a stored page: they stay out of the render signature. */
+    function wpc_lever_nonrender_names()
+    {
+        return ['doc_tail', 'doc_tail_ttfb_ms'];
+    }
+}
+
+if (!function_exists('wpc_doc_tail_lever_specs')) {
+    /**
+     * The doc_tail levers as the drop-in reads them (it has no policy): per lever name, m and d the value for a mobile and a desktop
+     * visitor (a flat value on both, a device the lever does not name keeps $base), s the page scope, h the site's path prefix,
+     * b the value outside the scope. A lever absent from $levers or blocked by a person's setting has no entry.
+     */
+    function wpc_doc_tail_lever_specs($levers, $base)
+    {
+        $out = [];
+        if (!is_array($levers) || !isset($levers['levers']) || !is_array($levers['levers'])) {
+            return $out;
+        }
+        $home = function_exists('home_url') && function_exists('wp_parse_url') ? rtrim((string) wp_parse_url(home_url(), PHP_URL_PATH), '/') : '';
+        foreach (['doc_tail', 'doc_tail_ttfb_ms'] as $name) {
+            if (!isset($levers['levers'][$name]) || wpc_lever_blocked($name, $levers['levers'][$name])) {
+                continue;
+            }
+            $value = $levers['levers'][$name];
+            $bare = $name === 'doc_tail' ? (int) $base : 0;
+            $spec = ['m' => $bare, 'd' => $bare, 's' => [], 'h' => $home, 'b' => $bare];
+            foreach (['mobile' => 'm', 'desktop' => 'd'] as $device => $key) {
+                $one = is_array($value) ? (isset($value[$device]) && is_scalar($value[$device]) ? $value[$device] : null) : (is_scalar($value) ? $value : null);
+                if ($one === null) {
+                    continue;
+                }
+                if ($name === 'doc_tail') {
+                    $spec[$key] = wpc_lever_value_off($one) ? 0 : 1;
+                } elseif (!is_bool($one) && is_numeric($one) && is_finite((float) $one)) {
+                    $spec[$key] = max(0, min(5000, (int) round((float) $one)));
+                }
+            }
+            if (isset($levers['scope']) && is_array($levers['scope'])) {
+                $spec['s'] = array_values(array_unique(array_map('wpc_lever_path_norm', $levers['scope'])));
+            }
+            $out[$name] = $spec;
+        }
+        return $out;
     }
 }
 
@@ -768,6 +929,9 @@ if (!function_exists('wpc_lever_cohorts')) {
             'fonts_origin'      => ['lever_fonts_origin'],
             'cv_below_fold'     => ['lever_cv_below_fold'],
             'font_preload_drop' => ['lever_font_preload_drop'],
+            'atf_discover'      => ['lever_atf_discover'],
+            'text_lcp_show'     => ['lever_text_lcp_show'],
+            'doc_tail'          => ['lever_doc_tail'],
         ];
     }
 }
@@ -798,16 +962,17 @@ if (!function_exists('wpc_policy_nonrender_cohorts')) {
      */
     function wpc_policy_nonrender_cohorts()
     {
-        return ['lcp_record_purge', 'render_flip_hard_purge', 'tls_verify', 'eov_formats_off', 'sig_enforce', 'off_sig_403', 'land_sig_required', 'off_bc_htaccess', 'off_post_takedown', 'off_scope_narrow',
-            'off_key_check', 'off_rung_bound', 'off_wire_gzip', 'off_gone_drop', 'off_warm_sig', 'off_land_shape', 'off_async_only_accept', 'corpus_noscript',
-            'off_font_seen_only',
+        return ['lcp_record_purge', 'render_flip_hard_purge', 'tls_verify', 'eov_formats_off', 'sig_enforce', 'off_sig_403', 'land_sig_required', 'off_bc_htaccess', 'off_shared_docroot_scope', 'off_post_takedown', 'off_scope_narrow',
+            'off_key_check', 'off_comms_ajax_door', 'off_rung_bound', 'off_wire_gzip', 'off_gone_drop', 'off_warm_sig', 'off_land_shape', 'off_async_only_accept', 'corpus_noscript',
+            'off_font_seen_only', 'off_upgrade_go_links',
             'hero_land_first',
             'off_beacon_proof',
             'off_vitals_early',
-            'vitals_push',
+            'vitals_push', 'off_vitals_sched_any',
             'cache_p1', 'cache_p2', 'cache_p3', 'cache_p4', 'hc_auth_legs', 'devmix_clear', 'off_lcp_preload_guard_per_device', 'off_cache_without_lcp_preload',
             'host_cache_purge', 'crit_leg_reopen', 'used_css_observation', 'land_purge_mirror', 'front_cache_report', 'views_on_cache_hit',
-            'off_cf_purge_claim', 'off_cf_owed_lock', 'off_cf_zone_host', 'listing_stale', 'off_policy_visit_pull'];
+            'off_doc_tail', 'lever_doc_tail', 'stale_skip_newer_post',
+            'off_cf_purge_claim', 'off_landing_selfcheck', 'off_cf_owed_lock', 'off_cf_zone_host', 'listing_stale', 'off_policy_visit_pull', 'dispatch_after_response', 'off_crit_repush', 'off_home_push_prompt', 'off_home_first_connect', 'off_phone_copy_defer', 'off_fp_settled_only', 'off_menu_candidates', 'off_cname_probe_spool', 'off_hero_land_arm_walk', 'avif_mime_heal', 'input_stale_echo', 'off_edge_auth_final', 'off_landing_check_rearm', 'off_store_refusal_receipts', 'off_exclusion_broad_notice'];
     }
 }
 
@@ -815,8 +980,9 @@ if (!function_exists('wpc_policy_render_cohorts')) {
     /** The per-site switches whose flip changes the bytes of a stored page. Together with the list above, every cohort the code reads is named once. */
     function wpc_policy_render_cohorts()
     {
-        return ['plain_paths', 'encode_on_view', 'off_attach_match', 'off_zone_crit_urls', 'delay_trusted', 'menu_fix', 'css_order', 'body_js_ext', 'starter_hero_painted', 'body_js_after_hero', 'own_scripts_after_load', 'script_queue_after_load', 'delay_release_after_queue', 'replay_keep_typed', 'deferred_needs_hero', 'adaptive_after_hero',
-            'fetchpriority_hero', 'hero_fold', 'faces_range', 'atf_faces', 'asset_icv', 'crit_after_global', 'click_record', 'off_first_screen_swap', 'click_serviced', 'bg_hero_match', 'off_bg_preload_scan', 'off_painted_follow', 'native_assets', 'phone_hero', 'after_hero', 'img_after_hero', 'icon_font_preload_drop', 'late_faces_handover', 'late_faces_below_fold', 'release_no_transition', 'swap_no_transition', 'inline_data_pct', 'doc_trim', 'release_needs_gesture', 'css_release_idle', 'crit_retire', 'rest_swap_hold', 'embed_hold', 'menu_early', 'subset_face_swap', 'font_display_declared', 'faces_first_screen','hidden_until_js_idle', 'tap_first', 'form_submit_hold', 'bg_mobile_src', 'bg_mobile_edge_rung', 'hero_lqip', 'hero_lqip_early', 'img_lqip', 'hero_one_url', 'slice_keyframes', 'slice_page_sheets', 'refused_face_first', 'icon_guard_release', 'ar_pin_exact', 'hero_decode_sync', 'lazy_margin_native', 'atf_complete_lazy', 'hero_same_origin', 'ar_pin_disk', 'deferred_after_lcp', 'faces_base64_trim', 'menu_toggle_live', 'release_on_lcp_entry', 'img_hold_first_screen', 'faces_after_lcp', 'first_party_typed', 'lever_delay_js', 'lever_scripts_late', 'lever_delay_onload', 'lever_menu_early', 'lever_hero_eager', 'lever_fonts_origin', 'lever_cv_below_fold', 'lever_font_preload_drop', 'off_retire_live_gate', 'phone_bg_derive', 'safe_delay', 'safe_delay_families', 'delay_host_rule', 'divi_live_css_off', 'off_first_n_trim', 'off_icon_preload_unseen', 'off_gf_hold', 'off_data_only_call_guard', 'off_cio_rebase_fix', 'off_lcp_entry_match', 'off_rescan_late_faces', 'off_first_n_measured_fold', 'off_hidden_slide_defer', 'off_loader_after_lcp', 'off_bg_rung_fit', 'off_bg_rung_pair', 'off_cf_bg_named', 'off_img_load_unhold', 'off_preload_before_crit', 'off_rest_at_crit', 'rest_at_crit', 'off_late_chain_gate', 'off_cv_transition_guard', 'off_rest_focus_guard', 'off_offscreen_video', 'off_lcp_kind_gate', 'off_slider_fold_lazy', 'off_hero_lqip_after_paint', 'off_hero_lqip_combined', 'off_lcp_copy_low', 'off_el_stretch_fit', 'off_el_pin_reach', 'off_lcp_size_floor', 'ucss_heal', 'off_el_heal_px', 'theme_bg_cdn', 'etcache_live_inline', 'lscwp_keep_inline', 'lcp_bg_path_exact', 'lcp_link_header', 'link_header_preconnects', 'cdn_directories', 'slider_lcp', 'lcp_paint_exact', 'ar_pin_width_only', 'force_delay_jquery', 'atf_wire_clear', 'off_picture_inherit', 'off_picture_pct', 'off_source_px_sizes', 'off_write_proof', 'off_local_bg_rules', 'off_avif_mime_probe', 'off_measured_sizes', 'sizes_no_shrink', 'img_extra_ext', 'lcp_hint_preload', 'el_panel_fix', 'off_delay_v6', 'delay_v6_fold_form', 'delay_v6_preloader', 'delay_v6_fold_images', 'delay_v6_menu_outcome', 'off_delay_v7', 'delay_v7_atf_widgets', 'delay_v7_divi_menu_guard', 'delay_v7_heavy_chain', 'delay_v7_menu_resize_guard', 'delay_v7_error_not_live', 'carousel_start', 'carousel_paint', 'data_inline_strict', 'widget_start', 'page_hidden_start', 'divi_deps_keep', 'jq_late_load', 'widget_fast', 'pic_guard_struct', 'delay_after_first_paint', 'el_anim_css_live', 'font_url_same_origin', 'delay_async_order', 'keep_fn_inline', 'menu_early_el_family', 'analytics_keep_src', 'csp_carrier_safe', 'analytics_timed_boot', 'csp_violation_fallback', 'stem_strip_rung', 'off_consent_auto', 'images_master_readers', 'nextgen_ceiling_reader', 'delay_provider_order', 'scripts_late_standdown', 'off_census_fallback', 'menu_hold_width_release', 'menu_early_wide', 'consent_css_inline', 'local_bg_carriers', 'park_lazy_picture', 'bg_set_important', 'lazy_rule_backgrounds', 'hero_typed', 'off_preload_file_check', 'preload_origin_files', 'phone_only_corpus', 'off_font_file_check', 'hero_sheet_override', 'hero_record_exact', 'lcp_hint_painted_first', 'hero_need_px', 'listing_img_lazy', 'loading_fill_lazy', 'loading_fill_override_wp', 'slider_img_verbatim', 'off_rtl_sheet_src', 'off_sentinel_get', 'defer_family_order', 'data_inline_call_hold'];
+        return ['own_assets_after_hero', 'lcp_demote_all', 'preload_measured_only', 'nd_metaless_ladder', 'off_header_logo_pick', 'off_header_logo_preload', 'off_video_after_hero', 'video_defer_force', 'video_defer_interaction',
+            'plain_paths', 'encode_on_view', 'off_attach_match', 'off_avif_url_match', 'off_avif_ask_first', 'off_avif_disk_only', 'off_zone_crit_urls', 'delay_trusted', 'menu_fix', 'css_order', 'body_js_ext', 'starter_hero_painted', 'body_js_after_hero', 'own_scripts_after_load', 'script_queue_after_load', 'delay_release_after_queue', 'replay_keep_typed', 'deferred_needs_hero', 'adaptive_after_hero', 'element_keep_eager', 'element_no_picture_wrap', 'element_no_lazy',
+            'fetchpriority_hero', 'hero_fold', 'faces_range', 'atf_faces', 'asset_icv', 'crit_after_global', 'click_record', 'off_first_screen_swap', 'click_serviced', 'bg_hero_match', 'off_bg_preload_scan', 'off_painted_follow', 'native_assets', 'phone_hero', 'after_hero', 'img_after_hero', 'icon_font_preload_drop', 'late_faces_handover', 'late_faces_below_fold', 'release_no_transition', 'swap_no_transition', 'inline_data_pct', 'doc_trim', 'release_needs_gesture', 'css_release_idle', 'crit_retire', 'rest_swap_hold', 'embed_hold', 'menu_early', 'subset_face_swap', 'font_display_declared', 'faces_first_screen', 'hidden_until_js_idle', 'tap_first', 'form_submit_hold', 'bg_mobile_src', 'bg_mobile_edge_rung', 'hero_lqip', 'hero_lqip_early', 'img_lqip', 'hero_one_url', 'slice_keyframes', 'slice_page_sheets', 'refused_face_first', 'icon_guard_release', 'ar_pin_exact', 'hero_decode_sync', 'lazy_margin_native', 'atf_complete_lazy', 'hero_same_origin', 'ar_pin_disk', 'deferred_after_lcp', 'faces_base64_trim', 'menu_toggle_live', 'release_on_lcp_entry', 'img_hold_first_screen', 'faces_after_lcp', 'first_party_typed', 'lever_delay_js', 'lever_scripts_late', 'lever_delay_onload', 'lever_menu_early', 'lever_hero_eager', 'lever_fonts_origin', 'lever_cv_below_fold', 'lever_font_preload_drop', 'off_retire_live_gate', 'phone_bg_derive', 'safe_delay', 'safe_delay_families', 'delay_host_rule', 'divi_live_css_off', 'off_first_n_trim', 'off_icon_preload_unseen', 'off_gf_hold', 'off_data_only_call_guard', 'off_cio_rebase_fix', 'off_lcp_entry_match', 'off_rescan_late_faces', 'off_first_n_measured_fold', 'off_hidden_slide_defer', 'off_loader_after_lcp', 'off_bg_rung_fit', 'off_bg_rung_pair', 'off_cf_bg_named', 'off_img_load_unhold', 'off_preload_before_crit', 'off_rest_at_crit', 'rest_at_crit', 'off_late_chain_gate', 'off_cv_transition_guard', 'off_rest_focus_guard', 'off_offscreen_video', 'off_lcp_kind_gate', 'off_slider_fold_lazy', 'off_hero_lqip_after_paint', 'off_hero_lqip_combined', 'off_lcp_copy_low', 'off_el_stretch_fit', 'off_el_pin_reach', 'off_lcp_size_floor', 'ucss_heal', 'off_el_heal_px', 'theme_bg_cdn', 'etcache_live_inline', 'lscwp_keep_inline', 'lcp_bg_path_exact', 'lcp_link_header', 'link_header_preconnects', 'cdn_directories', 'slider_lcp', 'ads_after_lcp', 'lcp_paint_exact', 'ar_pin_width_only', 'force_delay_jquery', 'atf_wire_clear', 'off_picture_inherit', 'off_picture_pct', 'off_source_px_sizes', 'off_write_proof', 'off_local_bg_rules', 'off_avif_mime_probe', 'off_measured_sizes', 'sizes_no_shrink', 'img_extra_ext', 'lcp_hint_preload', 'el_panel_fix', 'off_delay_v6', 'delay_v6_fold_form', 'delay_v6_preloader', 'delay_v6_fold_images', 'delay_v6_menu_outcome', 'off_delay_v7', 'delay_v7_atf_widgets', 'delay_v7_divi_menu_guard', 'delay_v7_heavy_chain', 'delay_v7_menu_resize_guard', 'delay_v7_error_not_live', 'carousel_start', 'carousel_paint', 'data_inline_strict', 'widget_start', 'page_hidden_start', 'divi_deps_keep', 'jq_late_load', 'widget_fast', 'pic_guard_struct', 'delay_after_first_paint', 'el_anim_css_live', 'font_url_same_origin', 'delay_async_order', 'keep_fn_inline', 'menu_early_el_family', 'analytics_keep_src', 'csp_carrier_safe', 'analytics_timed_boot', 'csp_violation_fallback', 'stem_strip_rung', 'off_consent_auto', 'images_master_readers', 'nextgen_ceiling_reader', 'delay_provider_order', 'scripts_late_standdown', 'off_census_fallback', 'menu_hold_width_release', 'menu_early_wide', 'consent_css_inline', 'local_bg_carriers', 'park_lazy_picture', 'bg_set_important', 'lazy_rule_backgrounds', 'hero_typed', 'off_preload_file_check', 'preload_origin_files', 'phone_only_corpus', 'off_font_file_check', 'hero_sheet_override', 'hero_record_exact', 'lcp_hint_painted_first', 'hero_need_px', 'listing_img_lazy', 'loading_fill_lazy', 'loading_fill_override_wp', 'slider_img_verbatim', 'off_rtl_sheet_src', 'off_sentinel_get', 'defer_family_order', 'data_inline_call_hold', 'icon_kit_after_hero', 'off_icon_faces_after_hero', 'off_imageset_typed_preload', 'off_bg_served_bound', 'off_phone_hero_twin', 'off_faces_after_lcp_all', 'off_img_hold_teasers', 'off_menu_binder_scan', 'off_menu_native_hold', 'off_sticky_early', 'off_rum_runtime', 'rum_close_any', 'off_video_posters', 'off_hero_match_strict', 'off_video_poster_infold', 'off_icon_scoped_hold', 'off_nav_hover_hold', 'off_lazy_loader_keep', 'preload_lcp_only', 'preload_directive_only', 'plan_obey', 'off_plan_preload', 'off_plan_priority', 'off_plan_keep_early', 'off_plan_after_lcp', 'off_plan_on_interaction', 'off_plan_lazy', 'off_plan_drop_preload', 'off_plan_reorder', 'off_jq_order', 'off_inline_provider_wait', 'off_hero_unlazy_any', 'off_helper_layer', 'off_cmb_fallback', 'off_ads_late_handlers', 'off_popup_interim', 'off_imgnote_fixes', 'off_webp_ladder_cover', 'off_wc_gallery_after_lcp', 'slider_dummy_skip', 'off_tap_nav_once', 'off_wc_face_block_live', 'off_prelcp_window', 'off_cv_position_guard', 'lever_atf_discover', 'off_atf_discover', 'lever_text_lcp_show', 'off_text_lcp_show', 'si_reserve', 'off_si_reserve', 'off_fp_sync', 'atf_same_origin', 'off_atf_same_origin', 'off_first_screen_slider_keep', 'off_srcset_quoted', 'off_picwrap_guard', 'off_unlazy_placeholder_srcset', 'off_foreign_preload_typed', 'css_preload_name_park', 'off_wc_gallery_main_eager', 'bg_after_hero', 'img_hold_text_lcp', 'img_hold_crit_box', 'img_hold_receipt', 'off_delazy_data_srcset', 'lazy_lane_after_lcp', 'off_slider_keep_lcp_only', 'off_body_guard_bg', 'off_data_url_match', 'off_face_census_rule', 'off_counters_load_replay', 'off_flip_icon_trim', 'hero_slider_lane', 'off_closed_doc_write', 'hero_foreign_copy', 'off_hero_foreign_copy', 'off_zone_ready_gate', 'off_slider_entry_usable', 'off_lcp_foreign_rows'];
     }
 }
 
@@ -858,7 +1024,7 @@ if (!function_exists('wpc_policy_render_part')) {
         $scope = [];
         if (is_array($levers) && isset($levers['levers']) && is_array($levers['levers'])) {
             foreach (wpc_lever_acting_names() as $name) {
-                if (!isset($levers['levers'][$name]) || wpc_lever_blocked($name, $levers['levers'][$name])) {
+                if (!isset($levers['levers'][$name]) || in_array($name, wpc_lever_nonrender_names(), true) || wpc_lever_blocked($name, $levers['levers'][$name])) {
                     continue;
                 }
                 $value = $levers['levers'][$name];
@@ -880,6 +1046,25 @@ if (!function_exists('wpc_policy_render_part')) {
                 sort($scope);
             }
         }
+        $devicesOn = [];
+        if (is_array($levers) && isset($levers['levers']) && is_array($levers['levers'])) {
+            foreach ($cohortsOn as $name) {
+                $key = $name . '_device';
+                if (!array_key_exists($key, $levers['levers']) || in_array($name, wpc_policy_nonrender_cohorts(), true)) {
+                    continue;
+                }
+                $one = $levers['levers'][$key];
+                if ($one === 'both') {
+                    continue;
+                }
+                $devicesOn[$name] = $one === 'mobile' || $one === 'desktop' ? $one : 'off';
+            }
+            ksort($devicesOn);
+            if ($devicesOn !== [] && $scope === [] && isset($levers['scope']) && is_array($levers['scope'])) {
+                $scope = array_values(array_unique(array_map('strval', $levers['scope'])));
+                sort($scope);
+            }
+        }
         $listsOn = [];
         if (is_array($lists)) {
             foreach (wpc_policy_lists_allowed() as $key => $def) {
@@ -893,14 +1078,22 @@ if (!function_exists('wpc_policy_render_part')) {
         if ($cohortsOn === [] && $leversOn === []) {
             return '';
         }
-        return substr(md5(serialize($listsOn === [] ? [$cohortsOn, $leversOn, $scope] : [$cohortsOn, $leversOn, $scope, $listsOn])), 0, 12);
+        $parts = $listsOn === [] ? [$cohortsOn, $leversOn, $scope] : [$cohortsOn, $leversOn, $scope, $listsOn];
+        if ($devicesOn !== []) {
+            $parts[] = ['devices' => $devicesOn];
+        }
+        return substr(md5(serialize($parts)), 0, 12);
     }
 }
 
 if (!function_exists('wpc_policy_render_signature')) {
-    function wpc_policy_render_signature()
+    function wpc_policy_render_signature($omitCohort = '')
     {
-        return wpc_policy_render_part(wpc_policy_get('cohorts', []), wpc_policy_get('wpc_levers', null), wpc_policy_get('wpc_lists', null));
+        $cohorts = wpc_policy_get('cohorts', []);
+        if ($omitCohort !== '' && is_array($cohorts)) {
+            unset($cohorts[$omitCohort]);
+        }
+        return wpc_policy_render_part($cohorts, wpc_policy_get('wpc_levers', null), wpc_policy_get('wpc_lists', null));
     }
 }
 
@@ -1100,7 +1293,7 @@ if (!function_exists('wpc_lever_test_verify')) {
             return null;
         }
         if (function_exists('wpc_cmd_census')) {
-            wpc_cmd_census('get:wpc_lever', 'key-hmac');
+            wpc_cmd_census('get:wpc_lever', 'key-hmac', true);
         }
         $out = ['exp' => (int) $exp, 'test' => 0, 'levers' => []];
         foreach ($params as $k => $v) {
@@ -1123,7 +1316,7 @@ if (!function_exists('wpc_lever_test_active')) {
 }
 
 if (!function_exists('wpc_lever')) {
-    function wpc_lever($name)
+    function wpc_lever($name, $device = null)
     {
         $name = (string) $name;
         $value = null;
@@ -1137,7 +1330,9 @@ if (!function_exists('wpc_lever')) {
             if (is_array($levers) && isset($levers['levers'][$name]) && wpc_lever_in_scope(isset($levers['scope']) ? $levers['scope'] : [])) {
                 $value = $levers['levers'][$name];
                 if (is_array($value)) {
-                    $device = function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile() ? 'mobile' : 'desktop';
+                    if ($device !== 'mobile' && $device !== 'desktop') {
+                        $device = function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile() ? 'mobile' : 'desktop';
+                    }
                     $value = isset($value[$device]) && is_scalar($value[$device]) ? $value[$device] : null;
                 }
                 $set = $value !== null;
@@ -1154,10 +1349,10 @@ if (!function_exists('wpc_lever')) {
 }
 
 if (!function_exists('wpc_lever_num')) {
-    function wpc_lever_num($name, $default, $min, $max)
+    function wpc_lever_num($name, $default, $min, $max, $device = null)
     {
         try {
-            return wpc_lever_num_pick(wpc_lever($name), $default, $min, $max);
+            return wpc_lever_num_pick(wpc_lever($name, $device), $default, $min, $max);
         } catch (\Throwable $e) {
             return $default;
         }
@@ -1205,7 +1400,7 @@ if (!function_exists('wpc_policy_echo_fields')) {
         if (is_array($levers)) {
             $f['levers_rev_seen'] = (int) $levers['rev'];
             foreach (array_keys($levers['levers']) as $name) {
-                if (!in_array($name, wpc_lever_acting_names(), true)) {
+                if (!in_array($name, wpc_lever_acting_names(), true) && !wpc_policy_device_companion_of((string) $name, $f['cohorts_seen'])) {
                     $f['levers_unknown'][] = (string) $name;
                 }
                 if (wpc_lever_blocked($name, $levers['levers'][$name])) {
@@ -1245,6 +1440,9 @@ if (!function_exists('wpc_policy_echo_fields')) {
         }
         if (function_exists('wpc_crit_leg_echo')) {
             $f = array_merge($f, wpc_crit_leg_echo());
+        }
+        if (function_exists('wpc_vitals_push_echo')) {
+            $f = array_merge($f, wpc_vitals_push_echo());
         }
         return $f;
     }
@@ -1891,6 +2089,9 @@ if (!function_exists('wpc_policy_poll_tick')) {
     /** The slow periodic pull, run from WP-cron: finishes an owed pull, else pulls when the site is due. */
     function wpc_policy_poll_tick()
     {
+        if (function_exists('wpc_gen_repush_reconcile')) {
+            wpc_gen_repush_reconcile();
+        }
         if (!wpc_policy_lane_ok('cron')) {
             return false;
         }
@@ -2007,8 +2208,12 @@ if (!function_exists('wpc_policy_visit_shutdown')) {
         if ((defined('WPC_POLICY_VISIT_PULL_OFF') && WPC_POLICY_VISIT_PULL_OFF)
             || !function_exists('wpc_finish_request')
             || !empty($GLOBALS['wpc_signed_wake_request'])
-            || (!function_exists('fastcgi_finish_request') && !function_exists('litespeed_finish_request'))
-            || !wpc_policy_visit_due(wpc_policy_visit_state())) {
+            || (!function_exists('fastcgi_finish_request') && !function_exists('litespeed_finish_request'))) {
+            return;
+        }
+        $state = wpc_policy_visit_state();
+        $unseeded = $state === [];
+        if (!$unseeded && !wpc_policy_visit_due($state)) {
             return;
         }
         if (!function_exists('wpc_render_guard_lane') || wpc_render_guard_lane($sapi) !== 'visitor'
@@ -2024,6 +2229,12 @@ if (!function_exists('wpc_policy_visit_shutdown')) {
             return;
         }
         @ignore_user_abort(true);
+        if ($unseeded) {
+            wpc_policy_visit_seed_state();
+            if (!wpc_policy_visit_due(wpc_policy_visit_state())) {
+                return;
+            }
+        }
         $GLOBALS['wpc_policy_visit_active'] = true;
         try {
             wpc_policy_pull_run('visit');
@@ -2938,7 +3149,8 @@ if (!function_exists('wpc_v2_health_snapshot')) {
         $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : [];
         $base = !empty($up['basedir']) ? (string) $up['basedir'] : (defined('WP_CONTENT_DIR') ? WP_CONTENT_DIR : '/');
         $free = @disk_free_space($base); $total = @disk_total_space($base);
-        $load = function_exists('sys_getloadavg') ? @sys_getloadavg() : null;
+        $load = function_exists('wpc_load_average') ? wpc_load_average() : (function_exists('sys_getloadavg') ? @sys_getloadavg() : null);
+        $capacity = function_exists('wpc_cpu_capacity') ? wpc_cpu_capacity() : [];
         $twin = get_option(WPC_TWIN_BYTES_OPTION, ['bytes' => 0, 'since' => 0]);
         $snapshot = [
             'plugin_version'  => defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '',
@@ -2946,7 +3158,13 @@ if (!function_exists('wpc_v2_health_snapshot')) {
             'policy'          => ['version' => function_exists('wpc_policy_version') ? (int) wpc_policy_version() : 0, 'serve' => function_exists('wpc_policy_serve') ? wpc_policy_serve() : '', 'land' => function_exists('wpc_policy_land') ? wpc_policy_land() : ''],
             'last_sync'       => get_option('wpc_v2_sync_last20', null),
             'queue'           => ['depth' => function_exists('wpc_rail_depth') ? (int) wpc_rail_depth() : -1, 'parked' => (int) get_option('wpc_rail_parked28', 0), 'purge_spool' => count((array) get_option('wpc_landed_purge_spool88', []))],
-            'pressure'        => ['hot' => function_exists('wpc_under_pressure') ? (int) wpc_under_pressure() : -1, 'load1' => is_array($load) ? round((float) $load[0], 2) : -1, 'cores' => function_exists('wpc_box_cores') ? (int) wpc_box_cores() : -1],
+            'pressure'        => [
+                'hot'       => function_exists('wpc_under_pressure') ? (int) wpc_under_pressure() : -1,
+                'load1'     => is_array($load) && isset($load[0]) ? round((float) $load[0], 2) : -1,
+                'cores'     => function_exists('wpc_box_cores') ? (int) ceil(wpc_box_cores()) : -1,
+                'cpu_quota' => $capacity['quota'] ?? null,
+                'throttled' => function_exists('wpc_cpu_throttle_ratio') ? wpc_cpu_throttle_ratio() : null,
+            ],
             'disk'            => ['free' => $free === false ? null : (int) $free, 'total' => $total === false ? null : (int) $total, 'twin_bytes' => is_array($twin) ? (int) $twin['bytes'] : 0, 'twin_since' => is_array($twin) ? (int) $twin['since'] : 0],
             'safe_mode'       => function_exists('wpc_safe_mode') ? (int) wpc_safe_mode() : -1,
             'time'            => time(),

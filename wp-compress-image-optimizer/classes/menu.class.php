@@ -81,16 +81,7 @@ class wps_ic_menu extends wps_ic
             $title_html = '<div id="wpc-ic-icon-admin-menu" class="ab-item wpc-ic-logo svg"><span class="screen-reader-text"></span></div>';
 
             if (!empty($options['status']['show_admin_bar_title']) && $options['status']['show_admin_bar_title'] == '1') {
-                $menu_title = __('WP Compress', WPS_IC_TEXTDOMAIN);
-                global $submenu;
-                if (isset($submenu['options-general.php'])) {
-                    foreach ($submenu['options-general.php'] as $item) {
-                        if ($item[2] === $this::$slug) {
-                            $menu_title = $item[0];
-                            break;
-                        }
-                    }
-                }
+                $menu_title = wpc_get_plugin_name();
                 $title_html .= '<span class="wpc-admin-bar-title" style="margin-left:0;padding-right:6px;font-size:13px;font-weight:400;display:inline-flex;align-items:center;height:100%;">' . esc_html($menu_title) . '</span>';
             }
 
@@ -269,7 +260,8 @@ class wps_ic_menu extends wps_ic
 
     public function mu_menu_init()
     {
-        add_menu_page('WP Compress', 'WP Compress', 'manage_wpc_settings', $this::$slug . '-mu', [$this, 'render_mu_admin_page']);
+        $menu_name = wpc_get_plugin_name();
+        add_menu_page($menu_name, $menu_name, 'manage_wpc_settings', $this::$slug . '-mu', [$this, 'render_mu_admin_page']);
     }
 
 
@@ -284,14 +276,11 @@ class wps_ic_menu extends wps_ic
             );
 
 
-            $menu_name = get_option('wpc_wl_menu_name');
-            if (!is_string($menu_name) || $menu_name === '') {
-                $menu_name = function_exists('wpc_get_plugin_name') ? wpc_get_plugin_name() : __('WP Compress', WPS_IC_TEXTDOMAIN);
-            }
+            $menu_name = wpc_get_plugin_name();
             $hook = add_menu_page($menu_name, $menu_name, 'manage_wpc_settings', $this::$slug, [$this, 'render_admin_page_v4'], $menu_icon, 80);
             add_action('admin_init', [$this, 'top_menu_redirect_shim']);
         } else {
-            $menu_name = function_exists('wpc_get_plugin_name') ? wpc_get_plugin_name() : __('WP Compress', WPS_IC_TEXTDOMAIN);
+            $menu_name = wpc_get_plugin_name();
             $hook = add_submenu_page('options-general.php', $menu_name, $menu_name, 'manage_wpc_settings', $this::$slug, [$this, 'render_admin_page_v4']);
 
             // AFTER registration; persist the final label so top-level mode shows the same brand.
@@ -301,8 +290,8 @@ class wps_ic_menu extends wps_ic
                 if (isset($submenu['options-general.php'])) {
                     foreach ($submenu['options-general.php'] as $submenu_item) {
                         if (isset($submenu_item[2]) && $submenu_item[2] === $plugin_slug && !empty($submenu_item[0])) {
-                            $item_label = wp_strip_all_tags($submenu_item[0]);
-                            if ($item_label !== '' && get_option('wpc_wl_menu_name') !== $item_label) {
+                            $item_label = wpc_get_plugin_name();
+                            if ($item_label !== '' && $item_label !== wpc_wl_neutral_name() && get_option('wpc_wl_menu_name') !== $item_label) {
                                 update_option('wpc_wl_menu_name', $item_label, false);
                             }
                             break;
@@ -402,7 +391,7 @@ class wps_ic_menu extends wps_ic
         $wp_admin_bar->add_menu(array(
             'parent' => 'network-admin',
             'id' => 'network-admin-child',
-            'title' => 'WP Compress - Network',
+            'title' => wpc_get_plugin_name() . ' - ' . __('Network', WPS_IC_TEXTDOMAIN),
             'href' => network_admin_url('admin.php?page=' . $this::$slug . '-mu'),
         ));
     }

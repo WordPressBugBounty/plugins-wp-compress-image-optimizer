@@ -5414,6 +5414,42 @@ body.wpc-icon-brand.wpc-icon-tint .wpc-eu-routing-icon {
   box-shadow: 0 4px 16px rgba(76, 137, 235, 0.3);
   color: #ffffff;
 }
+.wpc-report-effects {
+  margin-top: 24px;
+}
+.wpc-report-effects h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #374151;
+  text-align: start;
+}
+.wpc-report-effects .wpc-report-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.wpc-report-effects .wpc-report-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 0;
+  border-top: 1px solid #e2e8f0;
+  text-align: start;
+}
+.wpc-report-effects p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #64748b;
+}
+.wpc-report-effects strong {
+  font-weight: 500;
+  color: #111827;
+}
 .wpc-advanced-settings-container-v4 .wp-compress-settings,
 .wpc-lite-settings-container .wp-compress-settings {
   margin-bottom: 20px;

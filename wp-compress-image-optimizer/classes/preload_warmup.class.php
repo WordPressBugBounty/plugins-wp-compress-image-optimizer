@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/../addons/cache/wpc-fs.php';
+
 class wps_ic_preload_warmup
 {
 
@@ -914,6 +916,10 @@ class wps_ic_preload_warmup
         $args = [
             'redirection' => 0,
         ];
+        $started = microtime(true);
+        if (wpc_settings_save_pending_invalidation()) {
+            return 'save-pending';
+        }
         $get = wp_remote_get($url, $args);
 
         if (is_wp_error($get)) {
@@ -926,7 +932,7 @@ class wps_ic_preload_warmup
                     $url_key_class = new wps_ic_url_key();
                     $urlKey = $url_key_class->setup($url);
                     if (self::responseIsPublicCopy($get)) {
-                        $this->saveCacheLocal($urlKey, $body, $url, self::responseCohortStamp($get));
+                        $this->saveCacheLocal($urlKey, $body, $url, self::responseCohortStamp($get), $started);
                     }
                 }
             } else if (wp_remote_retrieve_response_code($get) >= 300 && wp_remote_retrieve_response_code($get) < 400) {
@@ -950,7 +956,7 @@ class wps_ic_preload_warmup
                             $url_key_class = new wps_ic_url_key();
                             $urlKey = $url_key_class->setup($url);
                             if (self::responseIsPublicCopy($get)) {
-                                $this->saveCacheLocal($urlKey, $body, $url, self::responseCohortStamp($get));
+                                $this->saveCacheLocal($urlKey, $body, $url, self::responseCohortStamp($get), $started);
                             }
                         }
                     } else {
@@ -963,13 +969,17 @@ class wps_ic_preload_warmup
         return 'did local cache';
     }
 
-    public function saveCacheLocal($urlKey, $body, $url = null, $cohort = '')
+    public function saveCacheLocal($urlKey, $body, $url = null, $cohort = '', $started = null)
     {
         if (function_exists('wpc_page_cache_blocked') && wpc_page_cache_blocked()) {
             return 'blocked';
         }
         if ((string) $urlKey === '') {
             return 'refused';
+        }
+        $publish = wpc_page_copy_guard($started);
+        if (!$publish || wpc_settings_save_pending_invalidation()) {
+            return 'save-pending';
         }
         if (!file_exists(WPS_IC_CACHE)) {
             mkdir(rtrim(WPS_IC_CACHE, '/'));
@@ -990,7 +1000,7 @@ class wps_ic_preload_warmup
 
 
         if (function_exists('gzencode')) {
-            $this->saveGzCacheLocal($cachePath, $body, $cohort);
+            $this->saveGzCacheLocal($cachePath, $body, $cohort, $started);
         }
 
         return 'saved';
@@ -1058,9 +1068,13 @@ class wps_ic_preload_warmup
         return $marked;
     }
 
-    public function saveGzCacheLocal($cachePath, $body, $cohort = '')
+    public function saveGzCacheLocal($cachePath, $body, $cohort = '', $started = null)
     {
         if (function_exists('wpc_page_cache_blocked') && wpc_page_cache_blocked()) {
+            return;
+        }
+        $publish = wpc_page_copy_guard($started);
+        if (!$publish || wpc_settings_save_pending_invalidation()) {
             return;
         }
         if (function_exists('wpc_p2_marker_file') && function_exists('wpc_p2_settle')) {
@@ -1077,15 +1091,18 @@ class wps_ic_preload_warmup
         $names = function_exists('wpc_copy_names') ? wpc_copy_names($cachePath, '', '') : null;
         if ($names !== null && @is_file($names['br'])) {
             @unlink($names['br']);
+            @unlink($names['br'] . 'tail');
         }
         $tmp   = $final . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
         $fp = @fopen($tmp, 'w+');
         if ($fp === false) {
             return;
         }
-        fwrite($fp, gzencode($body, 8));
-        fclose($fp);
-        if (!@rename($tmp, $final)) {
+        $preloadUntil = wpc_copy_preload_until($body);
+        $wasDated = $preloadUntil !== 0;
+        $bytes = wpc_gzip_copy_bytes($tmp, $body, $preloadUntil);
+        $complete = is_string($bytes) && fwrite($fp, $bytes) === strlen($bytes);
+        if (!fclose($fp) || !$complete || !@rename($tmp, $final)) {
             @unlink($tmp);
         } else {
             if ($names !== null && function_exists('wpc_fs_put')) {
@@ -1098,7 +1115,10 @@ class wps_ic_preload_warmup
                 wpc_served_head_record($names['head'], $body, '', $final);
             }
             if (function_exists('wpc_copy_settle')) {
-                wpc_copy_settle($cachePath, '', '', '', (string) $cohort, function_exists('wpc_copy_link_header_stored') && wpc_copy_link_header_stored($body));
+                if ($wasDated && $preloadUntil === 0 && $cohort !== '' && $cohort === wpc_cohort_stamp_now()) {
+                    $cohort = wpc_cohort_stamp_now('preload_measured_only');
+                }
+                wpc_copy_settle($cachePath, '', '', '', (string) $cohort, wpc_copy_link_header_stored($body));
             }
         }
     }
@@ -1156,7 +1176,7 @@ class wps_ic_preload_warmup
     }
 
 
-    public function optimizeSingle($id, $test = true, $dash = false)
+    public function optimizeSingle($id, $test = true, $dash = false, $reply = true)
     {
 
         if ($id == 'home') {
@@ -1201,14 +1221,18 @@ class wps_ic_preload_warmup
 
         if (is_wp_error($call)) {
             $warmup->writeLog('Got ' . $call->get_error_message());
+            if (!$reply) {
+                return false;
+            }
             wp_send_json_error($call->get_error_message());
         }
 
+        $transient = false;
         if (wp_remote_retrieve_response_code($call) == 200) {
             $response_body = wp_remote_retrieve_body($call);
             $warmup->writeLog('Got ' . $response_body);
             $response_body = json_decode($response_body, true);
-            if ($response_body['success'] == 'true') {
+            if (($response_body['success'] ?? false) == 'true') {
                 $transient = set_transient('wpc-page-optimizations-status', ['id' => $id, 'status' => 'warmup'], 60 * 5);
 
 
@@ -1227,9 +1251,15 @@ class wps_ic_preload_warmup
             }
         } else {
             $warmup->writeLog('Got ' . wp_remote_retrieve_response_code($call) . ': ' . wp_remote_retrieve_body($call));
+            if (!$reply) {
+                return false;
+            }
             wp_send_json_error(print_r($call, true));
         }
 
+        if (!$reply) {
+            return (bool) $transient;
+        }
         wp_send_json_success($transient);
     }
 

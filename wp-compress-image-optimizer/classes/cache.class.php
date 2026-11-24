@@ -641,14 +641,18 @@ class wps_ic_cache
         }
 
         $cacheHtml = new wps_cacheHtml();
-        $cacheHtml->removeCacheFiles($post_id, $purge_mode);
+        if ($cacheHtml->removeCacheFiles($post_id, $purge_mode) === false) {
+            return false;
+        }
 
         if ($layers) {
             $cache_integrations = new wps_ic_cache_integrations();
 
             $page_slot = is_int($post_id) ? self::foreignPurgeSlot($post_id) : '';
 
-            if ($page_slot === 'url') {
+            if (wpc_settings_save_active() && $page_slot === '') {
+                wpc_settings_save_queue('varnish', [0, $post_id !== 'home']);
+            } elseif ($page_slot === 'url') {
                 $cache_integrations->purgeVarnish($post_id);
             } elseif ($page_slot === '') {
                 if ($post_id === 'home') {
@@ -724,6 +728,10 @@ class wps_ic_cache
         // any visit (dbmwebdesign.de, 2026-09-28).
         $cache_control = strtolower((string) ($_SERVER['HTTP_CACHE_CONTROL'] ?? ''));
         if ($cache_control !== '' && strpos($cache_control, 'no-store') !== false) {
+            return;
+        }
+        if (wpc_settings_save_active()) {
+            $registered = (bool) wpc_settings_save_queue('homepage-warm');
             return;
         }
         // Debounce: coalesce a purge burst into one warm per window.
@@ -913,22 +921,27 @@ class wps_ic_cache
 
     public static function purgeEdgeHtmlUrls($urls, $inline = false, $bypassCoalesce = false)
     {
+        if (wpc_settings_save_active() || !empty($GLOBALS['wpc_settings_save_foreign_purge'])) {
+            return wpc_settings_save_queue('edge-urls', [(array) $urls, $bypassCoalesce]);
+        }
+        $confirmed_run = !empty($GLOBALS['wpc_settings_save_running']);
         if (empty($urls) || !is_array($urls)) {
-            return;
+            return $confirmed_run ? true : null;
         }
         if (function_exists('wpc_purge_request_allowed') && !wpc_purge_request_allowed('edge-html')) {
             if (function_exists('wpc_log_purge_gate')) { wpc_log_purge_gate('edge-html'); }
-            return;
+            return $confirmed_run ? false : null;
         }
         $urls = array_values(array_unique(array_filter(array_map('strval', $urls))));
         $urls = apply_filters('wpc_cf_html_purge_urls', $urls);
         if (empty($urls)) {
-            return;
+            return $confirmed_run ? true : null;
         }
 
 
         static $wpc_cf_queued = [];
-        $urls = array_values(array_diff($urls, $wpc_cf_queued));
+        $verified_purge = !empty($GLOBALS['wpc_settings_save_running']);
+        $urls = $verified_purge ? array_values($urls) : array_values(array_diff($urls, $wpc_cf_queued));
         if (empty($urls)) {
             return true;
         }
@@ -968,7 +981,7 @@ class wps_ic_cache
 
         $cf = get_option(WPS_IC_CF);
         if (empty($cf['token']) || empty($cf['zone'])) {
-            return; // Cloudflare not connected → nothing to evict at the edge
+            return $confirmed_run ? true : null;
         }
 
         $claimed = [];
@@ -1546,13 +1559,17 @@ class wps_ic_cache
 
     public static function cfPurgeAllHtml($inline = false, $forceHosts = false)
     {
+        $confirmed_run = !empty($GLOBALS['wpc_settings_save_running']);
         if (function_exists('wpc_purge_request_allowed') && !wpc_purge_request_allowed('all-html')) {
             if (function_exists('wpc_log_purge_gate')) { wpc_log_purge_gate('all-html'); }
-            return null;
+            return $confirmed_run ? false : null;
         }
         $cf = get_option(WPS_IC_CF);
         if (empty($cf['token']) || empty($cf['zone'])) {
-            return null;
+            return $confirmed_run ? true : null;
+        }
+        if (wpc_settings_save_active() || !empty($GLOBALS['wpc_settings_save_foreign_purge'])) {
+            return wpc_settings_save_queue('edge-html', [$forceHosts]);
         }
         // PER-REQUEST DEDUPE — a Purge-HTML press reaches here twice (purgeAll's integration
         // fan-out + the handler's direct leg): one wpc-html tag purge covers both. The inline
@@ -1565,7 +1582,8 @@ class wps_ic_cache
         // widening the teardown needs is lost to the per-request dedupe. (v7.10.357)
         static $stickyForceHosts = false;
         if ($forceHosts) { $stickyForceHosts = true; }
-        if ($inline && $purgeState === 'sent') {
+        $verified_purge = !empty($GLOBALS['wpc_settings_save_running']);
+        if (!$verified_purge && $inline && $purgeState === 'sent') {
             return 'deduped';
         }
         if (!$inline && $purgeState !== '') {
@@ -1898,6 +1916,9 @@ class wps_ic_cache
         }
 
         if ($new_status == 'publish' || ($old_status == 'publish' && $new_status != 'publish')) {
+            if ($new_status == 'publish' && $old_status !== 'publish' && function_exists('wpc_newest_post_note') && self::postIsPublic($post)) {
+                wpc_newest_post_note();
+            }
             // If configured to clear all pages
             if (!empty(self::$purge_rules['post-publish']['all-pages']) && self::$purge_rules['post-publish']['all-pages'] == '1') {
                 self::removeHtmlCacheFiles('all');

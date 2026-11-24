@@ -122,7 +122,7 @@ class wps_ic_combine_css
                 } elseif (strpos($href, 'fonts.google')) {
                     #$preload = "<link rel='preload' href='" . $href . "' as='style' />";
                     #$wpcPreloads[] = $preload;
-                } elseif (strpos($href, 'fontawesome.com')) {
+                } elseif (strpos($href, 'fontawesome.com') && (!class_exists('wps_ic_js_delay_v3') || !wps_ic_js_delay_v3::wpc_own_assets_after_hero())) {
                     if (!in_array($href, $AlreadyLoadedLocaLFonts)) {
                         $AlreadyLoadedLocaLFonts[] = $href;
                         $preload = "<link rel='preload' href='" . $href . "' as='style' />";
@@ -552,6 +552,9 @@ class wps_ic_combine_css
 
     public function lazyFontawesome($html)
     {
+        if (class_exists('wps_ic_js_delay_v3') && wps_ic_js_delay_v3::wpc_own_assets_after_hero()) {
+            return $html;
+        }
         preg_match_all('~<link\b' . WPC_CSS_TAG_ATTRIBUTES . '>~i', $html, $matches);
 
         if (!empty($matches[0])) {

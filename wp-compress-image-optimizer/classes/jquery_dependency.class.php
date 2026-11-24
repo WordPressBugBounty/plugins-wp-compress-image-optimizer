@@ -55,6 +55,262 @@ class wps_ic_jquery_dependency
         return preg_match('/jQuery|\$\s*[.(]/', (string) $code) === 1;
     }
 
+    const PARSE_GUARD = '(?:typeof\s*\(?\s*(?:window\s*\.\s*)?(?:jQuery|\$)(?![\w$.\[(])\s*\)?(?:\s*[!=]==?\s*"[a-z]*")?|(?<![\w$.])(?:window\s*\.\s*)?jQuery(?![\w$]|\s*[.(\[=])|(?<![\w$.])jqueryParams(?:\s*\.\s*length)?)';
+    const PARSE_USE = '(?<![\w$.])(?:(?:window|top|self|parent|globalThis)\s*\??\.\s*)?(?:jQuery(?![\w$])|\$\s*[.(])';
+
+    /** False when the code runs no jQuery call at parse; else ['calls' => method names it calls beside jQuery]. Strings, comments, ready callbacks and a guard that wraps the call do not count; a timer, animation-frame or idle callback does (it can fire before a deferred jQuery lands); a DOMContentLoaded, load or pageshow callback counts only with $events (jQuery delayed past DOMContentLoaded). Code that defines jQuery is not a consumer. */
+    public static function parse_time_use($code, $events = false)
+    {
+        $code = (string) $code;
+        if (!self::code_uses_jquery($code)) {
+            return false;
+        }
+        $src = self::code_skeleton($code);
+        if ($src === null) {
+            return array('calls' => array());
+        }
+        if (preg_match('/(?<![\w$.])(?:window\s*\.\s*)?jQuery\s*=(?!=)|\bcustomHeadScripts\b/', $src)) {
+            return false;
+        }
+        $src = $events ? $src : self::drop_event_callbacks($src);
+        $src = self::drop_guarded($src);
+        if (!preg_match('/' . self::PARSE_USE . '/', $src)) {
+            return false;
+        }
+        $calls = array();
+        foreach (explode(';', self::drop_ready_callbacks($src)) as $statement) {
+            if (preg_match('/(?<![\w$.])(?:jQuery|\$)(?![\w$])/', $statement) && preg_match_all('/\.\s*([A-Za-z_$][\w$]{3,})\s*\(/', $statement, $found)) {
+                $calls = array_merge($calls, $found[1]);
+            }
+        }
+        return array('calls' => array_values(array_unique($calls)));
+    }
+
+    private static function code_skeleton($code)
+    {
+        $out = '';
+        $length = strlen($code);
+        $i = 0;
+        while ($i < $length) {
+            $c = $code[$i];
+            $d = $i + 1 < $length ? $code[$i + 1] : '';
+            if ($c === '/' && $d === '/') {
+                $end = strpos($code, "\n", $i);
+                if ($end === false) {
+                    break;
+                }
+                $i = $end;
+                continue;
+            }
+            if ($c === '/' && $d === '*') {
+                $end = strpos($code, '*/', $i + 2);
+                if ($end === false) {
+                    return null;
+                }
+                $i = $end + 2;
+                $out .= ' ';
+                continue;
+            }
+            if ($c === '"' || $c === "'") {
+                $j = $i + 1;
+                while ($j < $length && $code[$j] !== $c) {
+                    if ($code[$j] === "\n") {
+                        return null;
+                    }
+                    $j += $code[$j] === '\\' ? 2 : 1;
+                }
+                if ($j >= $length) {
+                    return null;
+                }
+                $literal = substr($code, $i + 1, $j - $i - 1);
+                $out .= '"' . (preg_match('/^(?:DOMContentLoaded|load|pageshow)$/', $literal) ? $literal : '') . '"';
+                $i = $j + 1;
+                continue;
+            }
+            if ($c === '`') {
+                $j = $i + 1;
+                $inner = '';
+                while ($j < $length && $code[$j] !== '`') {
+                    if ($code[$j] === '\\') {
+                        $j += 2;
+                        continue;
+                    }
+                    if ($code[$j] === '$' && ($code[$j + 1] ?? '') === '{') {
+                        $close = self::skip_balanced($code, $j + 1);
+                        $inner .= ';' . substr($code, $j + 2, $close - $j - 3);
+                        $j = $close;
+                        continue;
+                    }
+                    $j++;
+                }
+                if ($j >= $length) {
+                    return null;
+                }
+                $nested = $inner === '' ? '' : self::code_skeleton($inner);
+                if ($nested === null) {
+                    return null;
+                }
+                $out .= '""' . $nested;
+                $i = $j + 1;
+                continue;
+            }
+            if ($c === '/' && preg_match('/(?:^|[(,=:\[!&|?{};+\-*%<>~^]|\b(?:return|typeof|case|in|of|delete|void|throw|new|else|do))\s*$/', substr($out, -12))) {
+                $j = $i + 1;
+                $class = false;
+                while ($j < $length && ($code[$j] !== '/' || $class)) {
+                    if ($code[$j] === "\n") {
+                        break;
+                    }
+                    if ($code[$j] === '\\') {
+                        $j++;
+                    } elseif ($code[$j] === '[') {
+                        $class = true;
+                    } elseif ($code[$j] === ']') {
+                        $class = false;
+                    }
+                    $j++;
+                }
+                if ($j < $length && $code[$j] === '/') {
+                    $j++;
+                    while ($j < $length && ctype_alpha($code[$j])) {
+                        $j++;
+                    }
+                    $out .= '/r/';
+                    $i = $j;
+                    continue;
+                }
+            }
+            $out .= $c;
+            $i++;
+        }
+        return $out;
+    }
+
+    private static function skip_balanced($s, $open)
+    {
+        $depth = 0;
+        $length = strlen($s);
+        for ($i = $open; $i < $length; $i++) {
+            if ($s[$i] === '(' || $s[$i] === '{' || $s[$i] === '[') {
+                $depth++;
+            } elseif ($s[$i] === ')' || $s[$i] === '}' || $s[$i] === ']') {
+                if (--$depth === 0) {
+                    return $i + 1;
+                }
+            }
+        }
+        return $length;
+    }
+
+    private static function statement_end($s, $from)
+    {
+        $length = strlen($s);
+        $depth = 0;
+        for ($i = $from; $i < $length; $i++) {
+            if ($s[$i] === '(' || $s[$i] === '{' || $s[$i] === '[') {
+                $depth++;
+            } elseif ($s[$i] === ')' || $s[$i] === '}' || $s[$i] === ']') {
+                if (--$depth < 0) {
+                    return $i;
+                }
+            } elseif ($s[$i] === ';' && $depth === 0) {
+                return $i + 1;
+            }
+        }
+        return $length;
+    }
+
+    private static function block_end($s, $from)
+    {
+        $length = strlen($s);
+        $depth = 0;
+        for ($i = $from; $i < $length; $i++) {
+            if ($s[$i] === '(' || $s[$i] === '{' || $s[$i] === '[') {
+                $depth++;
+            } elseif (($s[$i] === ')' || $s[$i] === '}' || $s[$i] === ']') && --$depth < 0) {
+                return $i;
+            }
+        }
+        return $length;
+    }
+
+    private static function branch_end($s, $from)
+    {
+        $from += strspn($s, " \t\r\n", $from);
+        return ($s[$from] ?? '') === '{' ? self::skip_balanced($s, $from) : self::statement_end($s, $from);
+    }
+
+    private static function drop_event_callbacks($s)
+    {
+        $head = '/(?:\.\s*addEventListener\s*\(\s*"(?:DOMContentLoaded|load|pageshow)"\s*,|\.\s*onload\s*=(?!=))/';
+        $literal = '/^\s*(?:async\s+)?(?:function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)/';
+        $from = 0;
+        for ($guard = 0; $guard < 200 && preg_match($head, $s, $m, PREG_OFFSET_CAPTURE, $from); $guard++) {
+            $start = $m[0][1];
+            $after = $start + strlen($m[0][0]);
+            if (!preg_match($literal, substr($s, $after, 400))) {
+                $from = $after;
+                continue;
+            }
+            $paren = strpos($m[0][0], '(');
+            $end = $paren === false ? self::branch_end($s, $after) : self::skip_balanced($s, $start + $paren);
+            $s = substr($s, 0, $start) . ' ' . substr($s, $end);
+            $from = $start;
+        }
+        return $s;
+    }
+
+    private static function drop_ready_callbacks($s)
+    {
+        $head = '/(?<![\w$.])(?:jQuery|\$)\s*\(\s*(?=(?:async\s+)?(?:function\b|\([^()]*\)\s*=>|[\w$]+\s*=>))|\.\s*ready\s*\(/';
+        $literal = '/^\s*(?:async\s+)?(?:function\b|\([^()]*\)\s*=>|[\w$]+\s*=>)/';
+        $from = 0;
+        for ($guard = 0; $guard < 200 && preg_match($head, $s, $m, PREG_OFFSET_CAPTURE, $from); $guard++) {
+            $start = $m[0][1];
+            $after = $start + strlen($m[0][0]);
+            if (!preg_match($literal, substr($s, $after, 400))) {
+                $from = $after;
+                continue;
+            }
+            $s = substr($s, 0, $start) . ' ' . substr($s, self::skip_balanced($s, strrpos(substr($s, 0, $after), '(')));
+            $from = $start;
+        }
+        return $s;
+    }
+
+    private static function drop_guarded($s)
+    {
+        $guard = '/^[\s(!]*(?:""\s*[!=]==?\s*)?' . self::PARSE_GUARD . '/';
+        $from = 0;
+        for ($guardCount = 0; $guardCount < 200 && preg_match('/\bif\s*\(/', $s, $m, PREG_OFFSET_CAPTURE, $from); $guardCount++) {
+            $start = $m[0][1];
+            $open = $start + strlen($m[0][0]) - 1;
+            $close = self::skip_balanced($s, $open);
+            if (!preg_match($guard, substr($s, $open + 1, $close - $open - 2))) {
+                $from = $open + 1;
+                continue;
+            }
+            $end = self::branch_end($s, $close);
+            if (preg_match('/\b(?:return|throw)\b/', substr($s, $close, $end - $close))) {
+                $end = self::block_end($s, $end);
+            }
+            $tail = substr($s, $end, 60);
+            if (preg_match('/^\s*else\b/', $tail, $else)) {
+                $end = self::branch_end($s, $end + strlen($else[0]));
+            }
+            $s = substr($s, 0, $start) . ' ' . substr($s, $end);
+            $from = $start;
+        }
+        $from = 0;
+        for ($guardCount = 0; $guardCount < 200 && preg_match('/(?<![\w$.])!*\s*' . self::PARSE_GUARD . '\s*(?:&&|\|\||\?)/', $s, $m, PREG_OFFSET_CAPTURE, $from); $guardCount++) {
+            $start = $m[0][1];
+            $end = self::statement_end($s, $start + strlen($m[0][0]));
+            $s = substr($s, 0, $start) . ' ' . substr($s, $end);
+            $from = $start;
+        }
+        return $s;
+    }
+
     public static function attributes($attrs)
     {
         $found = array();

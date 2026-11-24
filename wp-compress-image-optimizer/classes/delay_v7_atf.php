@@ -105,7 +105,8 @@ trait WpcDelayV7Atf
                 if ($src !== '') {
                     $blocked = $blocked || (!empty($this->wpc_src_force_delay) && $this->checkKeyword(strtolower($src), $this->wpc_src_force_delay))
                         || (!empty($this->wpc_lane_force_delay) && $this->checkKeyword(strtolower($src), $this->wpc_lane_force_delay));
-                    if (stripos($src, 'jquery') !== false && apply_filters('wpc_force_delay_jquery', self::wpc_force_delay_on('jquery'))) { $blocked = true; }
+                    if (stripos($src, 'jquery') !== false && !$this->wpc_fdj_off && apply_filters('wpc_force_delay_jquery', self::wpc_force_delay_on('jquery'))) { $blocked = true; }
+                    if ($this->wpc_fdj_holds($attrs)) { $blocked = true; }
                     if (preg_match('/recaptcha|hcaptcha|turnstile|challenges\.cloudflare/i', $src)
                         && apply_filters('wpc_force_delay_captcha', self::wpc_force_delay_on('captcha'))) { $blocked = true; }
                 }

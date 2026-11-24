@@ -657,3 +657,45 @@
     color: @color-white;
   }
 }
+
+.wpc-report-effects {
+  margin-top: @space-xl;
+
+  h4 {
+    margin: 0 0 @space-sm;
+    font-size: @font-size-base;
+    font-weight: 600;
+    color: @color-text-body;
+    text-align: start;
+  }
+
+  .wpc-report-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .wpc-report-rows li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: @space-md;
+    margin: 0;
+    padding: @space-md 0;
+    border-top: 1px solid @color-border;
+    text-align: start;
+  }
+
+  p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: @color-text-secondary;
+  }
+
+  strong {
+    font-weight: 500;
+    color: @color-text-heading;
+  }
+}

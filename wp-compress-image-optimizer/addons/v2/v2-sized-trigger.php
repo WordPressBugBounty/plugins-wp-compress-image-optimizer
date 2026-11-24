@@ -90,7 +90,7 @@ if (!function_exists('wpc_szt_refuse')) {
 
 if (!function_exists('wpc_v2_sized_trigger_queue')) {
 
-    function wpc_v2_sized_trigger_queue($att, $width, $slot_w = 0, $unarmed = false, $format = '')
+    function wpc_v2_sized_trigger_queue($att, $width, $slot_w = 0, $unarmed = false, $format = '', $ask_first = false)
     {
         static $batch = [];
         static $guards = [];
@@ -143,7 +143,8 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
             return wpc_szt_refuse('origin_images_off');
         }
         if (!$encode_on_view && !$origin_serving && (string) get_option('wpc_envelope_ideal_widths', '1') === '1'
-            && get_post_meta($att, 'ic_status', true) !== 'compressed') {
+            && get_post_meta($att, 'ic_status', true) !== 'compressed'
+            && (!$ask_first || (class_exists('wps_ic_image_optimize') && wps_ic_image_optimize::compress_pending($att)))) {
             return wpc_szt_refuse('awaiting_compress');
         }
 

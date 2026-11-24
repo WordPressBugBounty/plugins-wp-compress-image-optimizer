@@ -308,7 +308,7 @@ class wps_criticalCss
                 if (!$homePage) {
                     $post['post_name'] = 'Home';
                     $post = (object)$post;
-                    $url = site_url();
+                    $url = home_url();
                 } else {
                     $post = get_post($homePage);
                     $url = get_permalink($homePage);
@@ -391,7 +391,17 @@ class wps_criticalCss
         $args = ['v7' => 'true', 'url' => $url, 'pages' => json_encode($pages), 'apikey' => get_option(WPS_IC_OPTIONS)
         ['api_key']];
 
-        $call = $requests->POST(self::$API_URL, $args, ['timeout' => $timeout]);
+        $dispatch = wpc_gen_with_capacity((string) $url_key, static function ($commit) use ($requests, $args, $timeout) {
+            if (!$commit()) {
+                return ['sent' => false, 'refused' => 'dispatch-budget-store'];
+            }
+            return ['sent' => true, 'response' => $requests->POST(self::$API_URL, $args, ['timeout' => $timeout])];
+        }, wpc_gen_dispatch_class() === 'automatic');
+        if (!$dispatch['sent']) {
+            wpc_gen_capacity_refused($url_key, 'initCritical', $dispatch['refused']);
+            return wp_send_json_error(['msg' => $dispatch['refused']]);
+        }
+        $call = $dispatch['response'];
         $code = $requests->getResponseCode($call);
 
         if ($code == 200) {
@@ -628,7 +638,7 @@ class wps_criticalCss
             if (!$homePage) {
                 $post['post_name'] = 'Home';
                 $post = (object)$post;
-                $url = site_url();
+                $url = home_url();
             } else {
                 $post = get_post($homePage);
                 $url = get_permalink($homePage);
@@ -709,7 +719,20 @@ class wps_criticalCss
     {
         $args = ['pages' => urldecode(json_encode(['ajax' => $this->serverRequest]))];
 
-        $call = wp_remote_post(self::$API_URL, ['timeout' => (int) apply_filters('wpc_v1_generate_timeout', 20), 'body' => $args, 'sslverify' => false, 'user-agent' => WPS_IC_API_USERAGENT]);
+        $dispatch = wpc_gen_with_capacity((string) $this->urlKey, static function ($commit) use ($args) {
+            if (!$commit()) {
+                return ['sent' => false, 'refused' => 'dispatch-budget-store'];
+            }
+            return ['sent' => true, 'response' => wp_remote_post(self::$API_URL, [
+                'timeout' => (int) apply_filters('wpc_v1_generate_timeout', 20), 'body' => $args,
+                'sslverify' => false, 'user-agent' => WPS_IC_API_USERAGENT,
+            ])];
+        }, wpc_gen_dispatch_class() === 'automatic');
+        if (!$dispatch['sent']) {
+            wpc_gen_capacity_refused($this->urlKey, 'generateCriticalAjax', $dispatch['refused']);
+            return $dispatch;
+        }
+        $call = $dispatch['response'];
 
         $body = wp_remote_retrieve_body($call);
 

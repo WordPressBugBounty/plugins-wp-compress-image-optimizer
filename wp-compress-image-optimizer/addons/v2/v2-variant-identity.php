@@ -218,7 +218,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
             if (class_exists('Imagick')) {
                 $caps['imagick'] = true;
                 $formats = (array) @Imagick::queryFormats('*');
-                if (in_array('AVIF', $formats, true) || in_array('HEIC', $formats, true)) {
+                if (in_array('AVIF', $formats, true)) {
                     $caps['avif'] = true;
                 }
                 if (in_array('WEBP', $formats, true)) {

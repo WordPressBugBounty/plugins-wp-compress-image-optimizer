@@ -365,6 +365,10 @@ JS;
             return $tag;
         }
 
+        if (wps_ic_script_graph::for_request()->at_enqueue($handle) === wps_ic_script_graph::KEEP) {
+            return $tag;
+        }
+
         if (preg_match('/<script\b(?=[^>]*\ssrc=)[^>]*\sdefer[\s=>\/]/i', $tag)) {
             return $tag;
         }
@@ -399,6 +403,12 @@ JS;
             }
         }
         return $file;
+    }
+
+    /** The one config flag the plain lazy runtime reads for cohort lazy_lane_after_lcp; empty while the cohort is off or killed. */
+    private function wpc_lazy_lane_vars()
+    {
+        return function_exists('wpc_lazy_lane_after_lcp_on') && wpc_lazy_lane_after_lcp_on() ? ['lazy_lane_after_lcp' => '1'] : [];
     }
 
     /** Whether this page still enqueues the adaptive optimizer runtime. */
@@ -554,7 +564,7 @@ JS;
                 // downloaded twice). Zone fields empty = runtime restores origin srcs.
                 $zone_off = true;
                 if (class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::cdn_images_enabled(self::$settings)) { $zone_off = false; }
-                wp_localize_script($this::$slug . '-aio', 'ngf298gh738qwbdh0s87v_vars', ['zoneName' => $zone_off ? '' : get_option('ic_cdn_zone_name'), 'siteurl' => site_url(), 'api_url' => $zone_off ? '' : ('https://' . self::$zone_name . '/'), 'quality' => self::$quality, 'lazyMargin' => (int) apply_filters('wpc_lazy_margin_px', 120), 'ajaxurl' => admin_url('admin-ajax.php'), 'spinner' => WPS_IC_URI . 'assets/images/spinner.svg', 'background_sizing' => $background_sizing, 'lazy_enabled' => $lazy, 'webp_enabled' => $webp, 'retina_enabled' => $retina, 'force_retina' => $force_retina, 'exif_enabled' => $exif, 'adaptive_enabled' => $adaptive, 'js_debug' => self::$js_debug, 'slider_compatibility' => self::$slider_compatibility, 'triggerDomEvent' => self::$settings['disable-trigger-dom-event']]);
+                wp_localize_script($this::$slug . '-aio', 'ngf298gh738qwbdh0s87v_vars', ['zoneName' => $zone_off ? '' : get_option('ic_cdn_zone_name'), 'siteurl' => site_url(), 'api_url' => $zone_off ? '' : ('https://' . self::$zone_name . '/'), 'quality' => self::$quality, 'lazyMargin' => (int) apply_filters('wpc_lazy_margin_px', 120), 'ajaxurl' => admin_url('admin-ajax.php'), 'spinner' => WPS_IC_URI . 'assets/images/spinner.svg', 'background_sizing' => $background_sizing, 'lazy_enabled' => $lazy, 'webp_enabled' => $webp, 'retina_enabled' => $retina, 'force_retina' => $force_retina, 'exif_enabled' => $exif, 'adaptive_enabled' => $adaptive, 'js_debug' => self::$js_debug, 'slider_compatibility' => self::$slider_compatibility, 'triggerDomEvent' => self::$settings['disable-trigger-dom-event']] + $this->wpc_lazy_lane_vars());
             } else {
 
                 if (self::$settings['css'] == 0 && self::$settings['js'] == 0 && !WPC_Negotiated_Delivery::image_lane_on(self::$settings)) {
@@ -600,7 +610,7 @@ JS;
                     $force_retina = 'true';
                 }
 
-                wp_localize_script($this::$slug . '-aio', 'ngf298gh738qwbdh0s87v_vars', ['zoneName' => get_option('ic_cdn_zone_name'), 'siteurl' => site_url(), 'ajaxurl' => admin_url('admin-ajax.php'), 'spinner' => WPS_IC_URI . 'assets/images/spinner.svg', 'lazy_enabled' => $lazy, 'background_sizing' => $background_sizing, 'webp_enabled' => $webp, 'retina_enabled' => $retina, 'force_retina' => $force_retina, 'exif_enabled' => $exif, 'adaptive_enabled' => $adaptive, 'js_debug' => self::$js_debug, 'slider_compatibility' => self::$slider_compatibility, 'triggerDomEvent' => self::$settings['disable-trigger-dom-event']]);
+                wp_localize_script($this::$slug . '-aio', 'ngf298gh738qwbdh0s87v_vars', ['zoneName' => get_option('ic_cdn_zone_name'), 'siteurl' => site_url(), 'ajaxurl' => admin_url('admin-ajax.php'), 'spinner' => WPS_IC_URI . 'assets/images/spinner.svg', 'lazy_enabled' => $lazy, 'background_sizing' => $background_sizing, 'webp_enabled' => $webp, 'retina_enabled' => $retina, 'force_retina' => $force_retina, 'exif_enabled' => $exif, 'adaptive_enabled' => $adaptive, 'js_debug' => self::$js_debug, 'slider_compatibility' => self::$slider_compatibility, 'triggerDomEvent' => self::$settings['disable-trigger-dom-event']] + $this->wpc_lazy_lane_vars());
             }
         }
 
@@ -633,6 +643,7 @@ JS;
 
 
             'pullEnabled' => function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled(),
+            'settingsSaveRetry' => __('Save incomplete. Retry', WPS_IC_TEXTDOMAIN),
         ];
 
         if ($this->isAgencyPortal()) {
@@ -689,6 +700,7 @@ JS;
 
     public function enqueue_v4()
     {
+        $this->asset_script('settings-save', 'js/admin/settings-save.js');
         $this->asset_script('admin-settings-page-charts', 'js/admin/charts/chartsjs.min.js?ver=' . $this::$version);
         $this->asset_style('menu-icon', 'css/menu.wp.css?ver=' . $this::$version);
         wp_enqueue_style($this::$slug . '-admin-bar', WPS_IC_URI . 'assets/css/admin-bar.css', [], $this::$version);
@@ -749,6 +761,7 @@ JS;
 
     public function lite()
     {
+        $this->asset_script('settings-save', 'js/admin/settings-save.js');
         wp_enqueue_script($this::$slug . '-lite-js', WPS_IC_URI . 'assets/v4/js/lite.js', ['jquery'], $this::$version, true);
         wp_localize_script($this::$slug . '-lite-js', 'wpc_ajaxVar', $this->get_ajax_var_data());
     }
@@ -833,6 +846,7 @@ JS;
 
     public function v4()
     {
+        $this->asset_script('settings-save', 'js/admin/settings-save.js');
         wp_enqueue_style($this::$slug . '-tooltip-bundle-wcio', WPS_IC_URI . 'assets/tooltip/css/tooltipster.bundle.min.css', [], $this::$version);
         wp_enqueue_script($this::$slug . '-admin-tooltip-wcio', WPS_IC_URI . 'assets/tooltip/js/tooltipster.bundle.min.js', ['jquery'], $this::$version);
 

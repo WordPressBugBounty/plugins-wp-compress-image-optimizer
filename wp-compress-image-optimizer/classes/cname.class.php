@@ -195,23 +195,34 @@ class wps_ic_cname
 	}
 
 	/**
-	 * The step of a cdn_setcname refusal, or ''. keys d9b24cde (hub asks 011/044) answers
-	 * success:false with data.step (zone_lookup, cname_invalid, registered_on_other_zone,
-	 * verify_failed) and writes nothing. Takes a wps_ic_requests::keys() answer, a decoded GET()
-	 * body or a raw wp_remote_get() response (mu.class.php). A refusal with no step reads as
-	 * 'refused'; timeouts and broken answers are not refusals and read ''.
+	 * The step of a cdn_setcname answer that did not accept the host, or '' when keys accepted it.
+	 * keys d9b24cde (hub asks 011/044) answers success:false with data.step (zone_lookup, cname_invalid,
+	 * registered_on_other_zone, verify_failed) and writes nothing; a refusal with no step reads as
+	 * 'refused'. An answer that never came (a transport error, a timeout, a status outside 2xx with an
+	 * empty body) is 'keys_unreachable': keys did not accept the host. Any other answer with no
+	 * success:false (a non-JSON 200 body, a status outside 2xx with a body) reads ''. Takes a
+	 * wps_ic_requests::keys() answer, a decoded GET() body or a raw wp_remote_get() response
+	 * (mu.class.php).
 	 */
 	public static function setcname_refused_step($answer)
 	{
 		if (is_array($answer) && array_key_exists('ok', $answer) && array_key_exists('why', $answer)) {
-			if ($answer['ok'] || strpos((string) $answer['why'], 'refused:') !== 0) {
+			$why = (string) $answer['why'];
+			if ($why === 'timeout' || strpos($why, 'transport:') === 0 || (strpos($why, 'http:') === 0 && !empty($answer['empty']))) {
+				return 'keys_unreachable';
+			}
+			if ($answer['ok'] || strpos($why, 'refused:') !== 0) {
 				return '';
 			}
 			return $answer['step'] !== '' ? $answer['step'] : ($answer['code'] !== '' ? $answer['code'] : 'refused');
 		}
+		if (is_wp_error($answer)) {
+			return 'keys_unreachable';
+		}
 		if (is_array($answer) && isset($answer['response'])) {
-			if ((int) wp_remote_retrieve_response_code($answer) !== 200) {
-				return '';
+			$code = (int) wp_remote_retrieve_response_code($answer);
+			if ($code < 200 || $code > 299) {
+				return trim((string) wp_remote_retrieve_body($answer)) === '' ? 'keys_unreachable' : '';
 			}
 			$answer = json_decode((string) wp_remote_retrieve_body($answer));
 		}
@@ -223,27 +234,41 @@ class wps_ic_cname
 		return $step !== '' ? substr($step, 0, 60) : 'refused';
 	}
 
-	/** What a refused step means to the admin; the step is always named for support. */
+	/** What Refresh of a stored host says when cdn_setcname never answered. */
+	public static function setcname_unanswered_msg()
+	{
+		return 'The CDN did not answer just now; press Refresh again in a minute.';
+	}
+
+	/** What a refused step means to the admin and the one action that moves it on. */
 	public static function setcname_refusal_msg($step, $cname, $zone_name)
 	{
 		$host = '<strong>' . esc_html($cname) . '</strong>';
+		if ($step === 'keys_unreachable') {
+			return 'The CDN did not answer just now, so ' . $host . ' was not linked. Nothing was changed on this site; please try again in a minute.';
+		}
 		switch ($step) {
 			case 'zone_lookup':
 				$why = 'could not find the CDN zone of this site';
+				$do = 'press Refresh to try again';
 				break;
 			case 'cname_invalid':
 				$why = 'did not accept ' . $host . ' as a hostname';
+				$do = 'check the hostname for typos, then press Refresh';
 				break;
 			case 'registered_on_other_zone':
 				$why = 'found ' . $host . ' already registered on another CDN zone';
+				$do = 'remove it from the other zone, then press Refresh';
 				break;
 			case 'verify_failed':
-				$why = 'could not verify ' . $host . ' on the CDN zone of this site (<strong>' . esc_html((string) $zone_name) . '</strong>) yet';
+				$why = 'could not verify ' . $host . ' on this site\'s CDN zone yet';
+				$do = 'check that the DNS record for it points to the CDN, then press Refresh';
 				break;
 			default:
 				$why = 'refused ' . $host;
+				$do = 'press Refresh to try again';
 		}
-		return 'The CDN provisioning server ' . $why . ' (' . esc_html((string) $step) . '). Nothing was registered for this host; press Refresh to try again, or contact support with this code.';
+		return 'The CDN provisioning server ' . $why . '. Nothing was registered for this host; ' . $do . '.';
 	}
 
 	private function managed_cname()
@@ -557,7 +582,8 @@ class wps_ic_cname
 				'ssl'        => $ssl_ok ? 'ok' : 'pending',
 				'origin_fetch' => $origin_verdict['state'],
 				'keys_step'  => isset($cfRefusedStep) ? $cfRefusedStep : '',
-				'msg'        => (isset($cfRefusedStep) && $cfRefusedStep !== '' ? self::setcname_refusal_msg($cfRefusedStep, $cname, $zone_name) . ' ' : '')
+				'msg'        => (isset($cfRefusedStep) && $cfRefusedStep !== ''
+					? ($cfRefusedStep === 'keys_unreachable' ? self::setcname_unanswered_msg() : self::setcname_refusal_msg($cfRefusedStep, $cname, $zone_name)) . ' ' : '')
 					. ($ssl_ok ? '' : 'Linked in Cloudflare: <strong>' . esc_html($cname) . '</strong> &rarr; <strong>'
 					. esc_html($cfr['target']) . '</strong> (proxied). Cloudflare is still issuing the certificate — press Refresh again shortly.'
 					. ($ssl_err !== '' ? ' (' . esc_html($ssl_err) . ')' : ''))
@@ -603,7 +629,7 @@ class wps_ic_cname
 				'cname' => $cname, 'zone_name' => $zone_name, 'time' => microtime(true)], 30);
 			self::log_twin_registration($cname, $legacyAnswer, null, 'zone-refresh');
 			$refusedStep = self::setcname_refused_step($legacyAnswer);
-			if ($refusedStep !== '') {
+			if ($refusedStep !== '' && $refusedStep !== 'keys_unreachable') {
 				wp_send_json_error(['code' => 'keys-refused', 'step' => $refusedStep, 'retry' => 1,
 					'msg' => self::setcname_refusal_msg($refusedStep, $cname, $zone_name)]);
 			}
@@ -639,9 +665,10 @@ class wps_ic_cname
 			'configured' => 'Connected Domain: <strong>' . esc_html($cname) . '</strong>',
 			'dns'        => 'ok',
 			'ssl'        => $ssl_ok ? 'ok' : 'pending',
-			'msg'        => $ssl_ok ? '' : 'DNS is correct and the CDN was reconfigured. The HTTPS certificate is still being issued for '
+			'keys_step'  => isset($refusedStep) ? $refusedStep : '',
+			'msg'        => (isset($refusedStep) && $refusedStep === 'keys_unreachable') ? self::setcname_unanswered_msg() : ($ssl_ok ? '' : 'DNS is correct and the CDN was reconfigured. The HTTPS certificate is still being issued for '
 				. esc_html($cname) . ' — this usually takes a few minutes. Press Refresh again shortly.'
-				. ($ssl_err !== '' ? ' (' . esc_html($ssl_err) . ')' : ''),
+				. ($ssl_err !== '' ? ' (' . esc_html($ssl_err) . ')' : '')),
 		]);
 	}
 

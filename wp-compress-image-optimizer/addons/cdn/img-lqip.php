@@ -244,7 +244,7 @@ final class wps_ic_img_lqip
     }
 
     /** Byte ranges no tag is read from: noscript, script, template, style, textarea and comments. */
-    private static function masked($html)
+    public static function masked($html)
     {
         $masked = [];
         if (preg_match_all('#<noscript\b[^>]*>.*?</noscript>|<script\b[^>]*>.*?</script>|<template\b[^>]*>.*?</template>|<style\b[^>]*>.*?</style>|<textarea\b[^>]*>.*?</textarea>|<!--.*?-->#is', $html, $regions, PREG_OFFSET_CAPTURE)) {
@@ -256,7 +256,7 @@ final class wps_ic_img_lqip
     }
 
     /** The range holding offset $at, or null. */
-    private static function inside($at, array $ranges)
+    public static function inside($at, array $ranges)
     {
         foreach ($ranges as $range) {
             if ($at >= $range[0] && $at < $range[1]) {
@@ -442,7 +442,7 @@ final class wps_ic_img_lqip
         // the service's.
         $class = strtolower((string) $attr('class'));
         $words = array_filter((array) preg_split('/\s+/', trim($class)), 'strlen');
-        if (stripos($tag, 'data-wpc-slide-lazy') !== false
+        if (stripos($tag, 'data-wpc-slide-lazy') !== false || wps_rewriteLogic::isExcludedImageTag($tag)
             || (class_exists('wps_ic_lazy_verdict') && (array_intersect($words, wps_ic_lazy_verdict::LIBRARY_CLASS_WORDS) || preg_match(wps_ic_lazy_verdict::SLIDER_ENGINE_PATTERN, $class)))) {
             return ['why' => 'lib-owned'];
         }

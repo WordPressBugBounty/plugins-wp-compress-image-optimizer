@@ -287,9 +287,9 @@ class WPC_Negotiated_Delivery
     }
 
 
-    public static function cdn_host()
+    public static function cdn_host(&$inputs = null)
     {
-        return function_exists('wpc_cdn_host') ? (string) wpc_cdn_host() : '';
+        return function_exists('wpc_cdn_host') ? (string) wpc_cdn_host($inputs) : '';
     }
 
     /**
@@ -374,18 +374,18 @@ class WPC_Negotiated_Delivery
             $pattern = '___WPCND_(?:NOSCRIPT|PICTURE)_\d+___|(?<![\\"\'])' . wps_rewriteLogic::IMG_TAG;
             if ($lazyVerdict !== null) { $pattern = $lazyVerdict->imageScanPattern($pattern); }
             $walked = preg_replace_callback('~' . $pattern . '~i', function ($m) use ($lazyVerdict, $picture_stash) {
-                if ($m[0][0] === '_') {
-                    if ($lazyVerdict !== null && $lazyVerdict->imageTag($m[0]) !== $m[0]) {
-                        $tag = $lazyVerdict->imageTag($m[0]);
-                        self::$walkHiddenReason = $lazyVerdict->hiddenReason($tag, self::$walkDeviceHidden);
-                        self::$walkPosition = $lazyVerdict->takeDocumentPosition($tag, self::$walkHiddenReason);
-                        $facts = self::rewrite_one_img($tag, true);
-                        if (is_array($facts)) {
-                            $lazyVerdict->noteImageRead($m[0], $facts);
-                            $lazyVerdict->noteSliderNegotiated($m[0], self::$walkPosition);
-                        }
-                        return $m[0];
+                $tag = $lazyVerdict !== null ? $lazyVerdict->imageTag($m[0]) : $m[0];
+                if ($tag !== $m[0]) {
+                    self::$walkHiddenReason = $lazyVerdict->hiddenReason($tag, self::$walkDeviceHidden);
+                    self::$walkPosition = $lazyVerdict->takeDocumentPosition($tag, self::$walkHiddenReason);
+                    $facts = self::rewrite_one_img($tag, true);
+                    if (is_array($facts)) {
+                        $lazyVerdict->noteImageRead($m[0], $facts);
+                        $lazyVerdict->noteSliderNegotiated($m[0], self::$walkPosition);
                     }
+                    return $m[0];
+                }
+                if ($m[0][0] === '_') {
                     if ($lazyVerdict !== null && isset($picture_stash[$m[0]])) {
                         $block = strtr($picture_stash[$m[0]], $picture_stash);
                         $block = $lazyVerdict->imageReadDocument($block);
@@ -455,27 +455,32 @@ class WPC_Negotiated_Delivery
      */
     private static function rewrite_one_img($tag, $readOnly = false)
     {
-        if (class_exists('wps_rewriteLogic')) {
+        $excluded = class_exists('wps_rewriteLogic') && wps_rewriteLogic::isExcludedImageTag($tag, $readOnly);
+        if ($excluded && !$readOnly) {
+            return $tag;
+        }
+        $attrs = self::parse_attrs($tag);
+        $src = trim($attrs['src'] ?? '');
+        $metaless_on = !self::$jpeg_mode && self::metaless_enabled();
+        $native_source = false;
+        $host = $metaless_on && $src !== '' && strpos($tag, self::MARK) === false ? self::cdn_host() : null;
+        $source = $host !== null ? self::metaless_upload_source($src, $host, $native_source) : '';
+
+        if (!$native_source && class_exists('wps_rewriteLogic')) {
             $extraImage = wps_rewriteLogic::extra_image_tag($tag, $hasExtra);
             if ($hasExtra) {
                 return $extraImage;
             }
         }
-        // Already processed by us, or already on the CDN → leave it.
         if (strpos($tag, self::MARK) !== false) return $tag;
-
-
-        $attrs = self::parse_attrs($tag);
-
-        $src = isset($attrs['src']) ? trim($attrs['src']) : '';
         if ($src === '' || (class_exists('wps_ic_lazy_verdict') && !wps_ic_lazy_verdict::isImageAddress($src))) return $tag;
 
         // ── Intrinsic skips (render-independent; reuse legacy guards) ──────────────
         if (stripos($src, 'data:') === 0) return $tag;
         if (preg_match('/\.(svg|svgz|gif|ico)(\?|$)/i', $src)) return $tag;
-        $host = self::cdn_host();
-        if ($host !== '' && strpos($src, $host) !== false) return $tag;
-        if (preg_match('#//#', $src) && !self::is_local($src)) return $tag;
+        $host = $host ?? self::cdn_host();
+        $local = !($host !== '' && strpos($src, $host) !== false) && (!preg_match('#//#', $src) || self::is_local($src));
+        if (!$local && !$metaless_on) return $tag;
         if (class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'isExcluded')
             && wps_cdn_rewrite::isExcluded('cdn', $src)) return $tag;
 
@@ -488,20 +493,148 @@ class WPC_Negotiated_Delivery
         // (wps_ic_lazy_verdict::NEGOTIATION_OPT_OUT_PATTERN).
         if (class_exists('wps_ic_lazy_verdict') && wps_ic_lazy_verdict::classOptsOutOfNegotiation($cls)) return $tag;
 
-        // Resolve the attachment + metadata (need the registered -WxH sub-sizes).
-        $att = (class_exists('WPC_Modern_Delivery') && method_exists('WPC_Modern_Delivery', 'resolve_attachment_id'))
-            ? (int) WPC_Modern_Delivery::resolve_attachment_id($src, $cls)
-            : ((class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_att_id')) ? (int) wps_rewriteLogic::wpc_att_id($src) : 0);
-        if ($att <= 0) return $tag;
-        if (class_exists('WPC_Modern_Delivery') && method_exists('WPC_Modern_Delivery', 'is_processable')
+        if (!$local && $source === '') return $tag;
+        $lookup = $local ? $src : $source;
+        $att = self::attachment_id($lookup, $cls);
+        $legacy_attachment = $local && $att > 0;
+        if ($att <= 0 && $source !== '' && $source !== $lookup) {
+            $att = self::attachment_id($source, $cls);
+        }
+        if ($att > 0 && class_exists('WPC_Modern_Delivery') && method_exists('WPC_Modern_Delivery', 'is_processable')
             && !WPC_Modern_Delivery::is_processable($att)) return $tag;
 
-        $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($att) : false;
-        if (!is_array($meta) || empty($meta['file'])) return $tag;
+        $meta = $att > 0 && function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($att) : false;
+        if (!is_array($meta) || empty($meta['file'])) {
+            return $source === '' ? $tag : self::build_negotiated_img($tag, $attrs, 0, [], $readOnly, $source, $excluded);
+        }
+        if (!$legacy_attachment) return $tag;
 
-        return self::build_negotiated_img($tag, $attrs, $att, $meta, $readOnly);
+        return self::build_negotiated_img($tag, $attrs, $att, $meta, $readOnly, '', $excluded);
     }
 
+    private static function attachment_id($src, $class)
+    {
+        if (class_exists('WPC_Modern_Delivery') && method_exists('WPC_Modern_Delivery', 'resolve_attachment_id')) {
+            return (int) WPC_Modern_Delivery::resolve_attachment_id($src, $class);
+        }
+        return (int) wps_rewriteLogic::wpc_att_id($src);
+    }
+
+    private static function metaless_enabled()
+    {
+        return !(defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL)
+            && function_exists('wpc_policy_cohort') && wpc_policy_cohort('nd_metaless_ladder') === 1;
+    }
+
+    private static function metaless_upload_source($src, $host, &$native_source = null)
+    {
+        $zones = [strtolower($host), strtolower((string) get_option('ic_cdn_zone_name', ''))];
+        $parts = parse_url($src);
+        if (!is_array($parts) || empty($parts['path'])) return '';
+        $zoned = !empty($parts['host']) && in_array(strtolower($parts['host']), $zones, true);
+        if ($zoned && preg_match('~^(?:https?:)?//[^/]+/(?:[a-z]{1,3}:[^/?#]+/)*(?:u|a):(.+)$~i', $src, $wrapped)) {
+            $src = $wrapped[1];
+            $parts = parse_url($src);
+            if (!is_array($parts) || empty($parts['path'])) return '';
+            $zoned = !empty($parts['host']) && in_array(strtolower($parts['host']), $zones, true);
+        }
+        if ((!$zoned && !self::is_local($src))
+            || (isset($parts['scheme']) && !in_array(strtolower($parts['scheme']), ['http', 'https'], true))
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])) return '';
+
+        $hint = [];
+        if (isset($parts['query']) && (!$zoned || !preg_match('/^(?:_wpc_m=r&_redirect_target=origin(?:&src=(jpe?g|png|webp))?|src=(jpe?g|png|webp))$/D',
+            $parts['query'], $hint))) return '';
+        if (!isset($parts['host']) && strpos($parts['path'], '/') !== 0) {
+            $src = rtrim(site_url(), '/') . '/' . $src;
+        }
+        $file = self::uploads_relative($src);
+        if ($file === '' || strpbrk(rawurldecode($file), "\\\0") !== false || strpos(rawurldecode($file), '..') !== false) return '';
+        $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : wp_upload_dir();
+        $source = rtrim($up['baseurl'], '/') . '/' . $file;
+        $format = strtolower((string) pathinfo($file, PATHINFO_EXTENSION));
+        if ($zoned && in_array($format, ['webp', 'avif'], true)) {
+            $source = self::native_upload_source($source, $format, $hint[2] ?? $hint[1] ?? '');
+            $native_source = $source !== '';
+        }
+        return $source;
+    }
+
+    private static function native_upload_source($source, $format, $hint)
+    {
+        $stem = substr($source, 0, -(strlen($format) + 1));
+        $full = preg_replace('/-\d+w$/i', '', $stem);
+        $stems = $full === $stem ? [$stem] : [$stem, $full, $full . '-scaled'];
+        foreach ($stems as $candidate) {
+            $path = rawurldecode(wpc_nextgen_url_to_path($candidate . '.' . $format));
+            if ($path === '') continue;
+            if ($hint !== '') {
+                $source_path = substr($path, 0, -(strlen($format) + 1)) . '.' . $hint;
+                if (@is_file($source_path)) return $candidate . '.' . $hint;
+                continue;
+            }
+            $owner = wpc_nextgen_rival_source($path);
+            if ($owner !== '') {
+                $ext = pathinfo($owner, PATHINFO_EXTENSION);
+                return preg_match('/^(?:jpe?g|png)$/i', $ext) ? $candidate . '.' . $ext : '';
+            }
+            $webp = substr($path, 0, -(strlen($format) + 1)) . '.webp';
+            if (@is_file($webp)) return $candidate . '.webp';
+        }
+        return $hint !== '' && $full === $stem ? $stem . '.' . $hint : '';
+    }
+
+    public static function metaless_source($tag)
+    {
+        if (strpos($tag, self::MARK . '=') === false || !self::metaless_enabled()) {
+            return null;
+        }
+        return wps_rewriteLogic::ownAttribute($tag, self::MARK);
+    }
+
+    public static function mask_metaless_urls($html, array &$held)
+    {
+        if (strpos($html, self::MARK . '=') === false || !self::metaless_enabled()) {
+            return $html;
+        }
+        if (!preg_match_all('~' . wps_rewriteLogic::openTag('img') . '~i', $html, $images)) return $html;
+        $transform = '~https?://[^\s"\'<>]+/u:[^\s"\'<>]+~i';
+        $preloads = [];
+        $masked_images = [];
+        $owned = ['src' => true, 'srcset' => true, 'data-wpc-fb' => true, self::MARK => true,
+            'data-wpc-qw-src' => true, 'data-wpc-qw-srcset' => true];
+        $hold = static function ($value) use (&$held) {
+            $key = "\x1Fnd" . count($held) . "\x1F";
+            $held[$key] = $value;
+            return $key;
+        };
+        foreach ($images[0] as $tag) {
+            if (self::metaless_source($tag) === null) continue;
+            if (isset($masked_images[$tag])) continue;
+            $masked = '';
+            $offset = 0;
+            foreach (wps_rewriteLogic::tagAttributes($tag) as $attr) {
+                if (!isset($owned[strtolower($attr['name'])]) || $attr['raw'] === null || $attr['raw'] === '') continue;
+                if (in_array(strtolower($attr['name']), ['src', 'srcset', 'data-wpc-qw-src', 'data-wpc-qw-srcset'], true)
+                    && preg_match_all($transform, $attr['raw'], $urls)) {
+                    foreach ($urls[0] as $url) {
+                        if (!isset($preloads[$url])) $preloads[$url] = $hold($url);
+                    }
+                }
+                $masked .= substr($tag, $offset, $attr['value_at'] - $offset) . $hold($attr['raw']);
+                $offset = $attr['value_at'] + strlen($attr['raw']);
+            }
+            $masked_images[$tag] = $masked . substr($tag, $offset);
+        }
+        if ($masked_images === []) return $html;
+        return preg_replace_callback('~' . wps_rewriteLogic::openTag('img|link') . '~i', static function ($m) use ($transform, $preloads, $masked_images) {
+            if (stripos($m[0], '<img') === 0) return $masked_images[$m[0]] ?? $m[0];
+            if ($preloads === []) return $m[0];
+            return preg_replace_callback($transform, static function ($url) use ($preloads) {
+                return $preloads[$url[0]] ?? $url[0];
+            }, $m[0]) ?? $m[0];
+        }, $html) ?? $html;
+    }
 
     /** The image-sizing owner's dims for a page file, with or without a render owner at hand. */
     private static function ownerDims($src, $class, $offersOtherRungs, $style = '')
@@ -525,16 +658,51 @@ class WPC_Negotiated_Delivery
         return (string) $answer['sizes'];
     }
 
+    private static function metaless_rung_urls($tag, $attrs, $src)
+    {
+        $file = self::uploads_relative($src);
+        $ext = strtolower((string) pathinfo($file, PATHINFO_EXTENSION));
+        if (!wps_rewriteLogic::$zoneName || !wps_rewriteLogic::$apiUrl
+            || $file === '' || !preg_match('/^(?:jpe?g|png|webp)$/', $ext)
+            || ($ext === 'webp' ? !self::cdn_images_enabled(wps_rewriteLogic::$settings) : !wps_rewriteLogic::format_delivered($ext))) return [];
+
+        $authored = trim($attrs['src']);
+        $class = $attrs['class'] ?? '';
+        $excludes = wps_rewriteLogic::$excludes_class ?? new wps_ic_excludes();
+        if ($excludes->isAdaptiveExcluded($src, $class) || $excludes->isAdaptiveExcluded($authored, $class)
+            || wps_rewriteLogic::isExcludedFromAny('adaptive', [$src, $authored])
+            || wps_cdn_rewrite::isExcluded('cdn', $src) || wps_rewriteLogic::isExcludedFrom('cdn', $src)) return [];
+
+        $webp_excluded = $excludes->isWebpExcluded($src, $class) || $excludes->isWebpExcluded($authored, $class)
+            || wps_rewriteLogic::isExcludedFromAny('webp', [$src, $authored]);
+        $width_hint = wps_ic_image_sizing::pixelValue($attrs['width'] ?? '');
+        $picture_fallback = wps_rewriteLogic::$pictureWebpEnabled && !wps_rewriteLogic::wpc_picture_skip_img($tag)
+            && (!wps_rewriteLogic::wpc_natural_nw() || !wps_rewriteLogic::wpc_nw_crop_kept($src));
+        $urls = wps_rewriteLogic::lcpSrcsetUrls($src, $width_hint, true, $picture_fallback ? '0' : null, $webp_excluded, true);
+        if ($webp_excluded) return $urls;
+        foreach (array_keys($urls) as $width) {
+            $named = wps_rewriteLogic::wpc_nw_url($src, $width, $ext);
+            if ($named === null) continue;
+            $url = self::build_natural_url(self::uploads_relative($named), ['file' => $file]);
+            $path = (string) parse_url($url, PHP_URL_PATH);
+            if ($path !== '' && wps_rewriteLogic::plain_path_on_disk($path) === true) $urls[$width] = $url;
+        }
+        return $urls;
+    }
+
     /**
      * Build the plain <img>. NO <picture>. src + srcset are .webp native URLs at the
      * registered sub-sizes; the edge negotiates the real format per Accept.
      */
-    private static function build_negotiated_img($tag, $attrs, $att, $meta, $readOnly = false)
+    private static function build_negotiated_img($tag, $attrs, $att, $meta, $readOnly = false, $metalessSource = '', $excluded = false)
     {
+        $metaless = $metalessSource !== '';
+        $owner = self::lazyVerdictOwner();
+        if ($owner !== null && $owner->planKeepsLoading($tag)) { return $readOnly ? null : $tag; }
         $hardCrop = isset($attrs['src']) && class_exists('wps_ic_image_sizing') && wps_ic_image_sizing::hardCropSrc($attrs['src'], $meta);
         // Width → -WxH .webp URL for each registered sub-size (+ the full size).
         $entries = [];   // "url Ww"
-        $by_width = [];
+        $by_width = $metaless ? self::metaless_rung_urls($tag, $attrs, $metalessSource) : [];
         if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
             foreach ($meta['sizes'] as $sz) {
                 if (empty($sz['file']) || empty($sz['width'])) continue;
@@ -629,7 +797,7 @@ class WPC_Negotiated_Delivery
         // own-width ladder, on every image whatever its class (rule and customer case on
         // wps_ic_atf_observation::fallback_sizes()). Reworked in place = INVENTED, not original-attr.
         $retiredLadderReplaced = false;
-        if (isset($attrs['sizes']) && $attrs['sizes'] !== '') {
+        if (!$metaless && isset($attrs['sizes']) && $attrs['sizes'] !== '') {
             $ownWidthOrPageSizes = wps_ic_atf_observation::replace_retired_capped_ladder(
                 $attrs['sizes'],
                 isset($attrs['width']) ? $attrs['width'] : '',
@@ -650,7 +818,7 @@ class WPC_Negotiated_Delivery
         // under one breakpoint on a combined render), nothing for a file the page uses twice.
         // This lane used to write `(max-width: 768px)` while every other writer said 767.98px, so
         // a 768 px viewport took the mobile leg here and the desktop leg everywhere else.
-        if (!empty($attrs['src'])) {
+        if (!$metaless && !empty($attrs['src'])) {
             $measured = self::ownerSizes((string) $attrs['src'],
                 wps_ic_image_sizing::noShrink() ? wps_ic_image_sizing::pixelValue($attrs['width'] ?? '') : (isset($attrs['width']) ? (int) preg_replace('/\D/', '', (string) $attrs['width']) : 0),
                 isset($attrs['height']) && class_exists('wps_ic_image_sizing') ? wps_ic_image_sizing::pixelValue($attrs['height']) : 0,
@@ -720,7 +888,7 @@ class WPC_Negotiated_Delivery
         $max_w = max(array_keys($by_width));
         $orig_src = isset($attrs['src']) ? trim($attrs['src']) : '';
         $src_rel = self::uploads_relative($orig_src);
-        $src_url = ($src_rel !== '') ? self::build_natural_url($src_rel, $meta) : '';
+        $src_url = (!$metaless && $src_rel !== '') ? self::build_natural_url($src_rel, $meta) : '';
         if ($src_url === '') $src_url = $by_width[$max_w];
 
 
@@ -728,8 +896,8 @@ class WPC_Negotiated_Delivery
         $upl     = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : array();
         $basedir = !empty($upl['basedir']) ? rtrim($upl['basedir'], '/') : '';
         $baseurl = !empty($upl['baseurl']) ? rtrim($upl['baseurl'], '/') : '';
-        if ($src_rel !== '' && $basedir !== '' && @file_exists($basedir . '/' . ltrim($src_rel, '/'))) {
-            $fb_url = $orig_src;
+        if ($metaless || ($src_rel !== '' && $basedir !== '' && @file_exists($basedir . '/' . ltrim($src_rel, '/')))) {
+            $fb_url = $metaless ? $metalessSource : $orig_src;
         } elseif ($baseurl !== '' && !empty($meta['file'])) {
 
 
@@ -759,7 +927,7 @@ class WPC_Negotiated_Delivery
         // The width/height this lane gives an unsized tag: the image-sizing owner's answer for the
         // file the tag names (never the full-size meta dims on a sub-size URL). Decided once here;
         // written once, below.
-        $pageSrc = isset($attrs['src']) ? (string) $attrs['src'] : '';
+        $pageSrc = $metaless ? $metalessSource : (string) ($attrs['src'] ?? '');
         $ownerDims = (empty($attrs['width']) && empty($attrs['height']) && $pageSrc !== '')
             ? self::ownerDims($pageSrc, isset($attrs['class']) ? (string) $attrs['class'] : '', !empty($attrs['srcset']) || !empty($attrs['data-srcset']),
                 isset($attrs['style']) ? (string) $attrs['style'] : '')
@@ -768,7 +936,7 @@ class WPC_Negotiated_Delivery
 
 
         $nd_set_rs     = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : array();
-        $nd_nobasis_rs = (!$nd_has_basis
+        $nd_nobasis_rs = (!$metaless && !$nd_has_basis
             && self::$img_index >= 1
             // real dims required — the lane's safety is the injected width/height anchor
             && $ownerDims !== null
@@ -782,26 +950,26 @@ class WPC_Negotiated_Delivery
         // structurally identical to the original, so the theme renders it identically.
         reset($by_width);
         $nd_single_rung = (count($by_width) === 1)
-            && ((int) key($by_width) === $nd_w_attr || (int) key($by_width) === (int) (isset($meta['width']) ? $meta['width'] : 0));
-        if (!$nd_single_rung && $orig_src !== ''
+            && ($metaless || (int) key($by_width) === $nd_w_attr || (int) key($by_width) === (int) (isset($meta['width']) ? $meta['width'] : 0));
+        if (!$metaless && !$nd_single_rung && $orig_src !== ''
             && function_exists('wpc_image_src_is_attachment_file')
             && !(function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_attach_match') === 1)
             && apply_filters('wpc_nd_require_owned_src', true, $attrs, $meta)
             && !wpc_image_src_is_attachment_file($orig_src, $att, $meta)) {
             $nd_single_rung = true;
         }
-        if ($hardCrop) {
+        if ($hardCrop && !$metaless) {
             $nd_single_rung = true;
         }
-        $out = '<img ' . self::MARK . ' src="' . esc_attr($src_url) . '"';
-        if (!$nd_single_rung && ($nd_has_basis || $nd_nobasis_rs)) {
+        $out = '<img ' . self::MARK . ($metaless ? '="' . esc_attr($metalessSource) . '"' : '') . ' src="' . esc_attr($src_url) . '"';
+        if (!$nd_single_rung && ($metaless || $nd_has_basis || $nd_nobasis_rs)) {
             $out .= ' srcset="' . esc_attr(implode(', ', $entries)) . '"';
         }
 
 
 
 
-        self::$img_index++;
+        if (!$metaless) self::$img_index++;
         // The lazy verdict, asked like every other writer. This lane used to keep whatever
         // `loading` the page wrote and never read "Exclude from Lazy", so a WordPress-core
         // loading="lazy" stayed on a leading image and a listed file stayed lazy. Its position
@@ -814,7 +982,9 @@ class WPC_Negotiated_Delivery
         if ($lazyVerdict !== null) {
             $lazyVerdictForTag = $lazyVerdict->forTag($tag, $pageSrc,
                 self::$walkPosition > 0 && self::$walkPosition <= $lazyVerdict->leadingCount(), self::$walkHiddenReason, $ownerDims !== null);
-            $lazyVerdict->record($lazyVerdictForTag);
+            if (!$excluded) {
+                $lazyVerdict->record($lazyVerdictForTag);
+            }
             if ($lazyVerdictForTag['loading'] !== 'keep') {
                 $attrs['loading'] = $lazyVerdictForTag['loading'];
             }
@@ -832,7 +1002,7 @@ class WPC_Negotiated_Delivery
         // refuses (review 2026-10-09: the /pricing/ page at count 1, ProShip).
         $ndPriority = null;
         $ndOffer = $lazyVerdict !== null && isset($lazyVerdictForTag) && class_exists('wps_ic_lazy_verdict') && wps_ic_lazy_verdict::firstNTrimOn();
-        if ($lazyVerdict !== null && isset($lazyVerdictForTag) && $lazyVerdict->heroPriorityOn()) {
+        if (!$metaless && $lazyVerdict !== null && isset($lazyVerdictForTag) && $lazyVerdict->heroPriorityOn()) {
             $ndSettings = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : array();
             $ndFirst = $ndOffer ? $lazyVerdict->firstImageOpen(self::$walkPosition) : self::$walkPosition === 1;
             $ndPriority = (is_array($ndSettings) && !empty($ndSettings['fetchpriority-high']) && $ndSettings['fetchpriority-high'] == '1')
@@ -840,7 +1010,7 @@ class WPC_Negotiated_Delivery
         }
         $ndEagerNow = !isset($attrs['loading']) || strtolower((string) $attrs['loading']) !== 'lazy';
         if ($ndPriority === null) {
-            if ((self::$img_index === 1 || $ndOffer) && !isset($attrs['fetchpriority']) && $ndEagerNow && self::highWithinCap($lazyVerdict, $tag, $pageSrc)) {
+            if (!$metaless && (self::$img_index === 1 || $ndOffer) && !isset($attrs['fetchpriority']) && $ndEagerNow && self::highWithinCap($lazyVerdict, $tag, $pageSrc)) {
                 $attrs['fetchpriority'] = 'high';
             }
         } elseif (!isset($attrs['fetchpriority'])) {
@@ -860,7 +1030,7 @@ class WPC_Negotiated_Delivery
         }
 
 
-        if ($readOnly) { return ['loading' => $attrs['loading'] ?? null, 'fetchpriority' => $attrs['fetchpriority'] ?? null]; }
+        if ($readOnly && !$excluded) { return ['loading' => $attrs['loading'] ?? null, 'fetchpriority' => $attrs['fetchpriority'] ?? null]; }
         $nd_sizes = '';
         // Only sizes the ORIGINAL tag carried may take the auto prefix — on invented
         // sizes a CSS-auto theme renders the pre-layout UA fallback (liampowermagic
@@ -887,7 +1057,9 @@ class WPC_Negotiated_Delivery
         $nd_dh = isset($attrs['height']) ? (int) preg_replace('/\D/', '', (string) $attrs['height']) : 0;
         $nd_rw = (is_array($meta) && !empty($meta['width']))  ? (int) $meta['width']  : 0;
         $nd_rh = (is_array($meta) && !empty($meta['height'])) ? (int) $meta['height'] : 0;
-        if ($nd_sizes !== '' && !$nd_single_rung) {
+        if ($metaless && isset($attrs['sizes'])) {
+            $out .= ' sizes="' . esc_attr($attrs['sizes']) . '"';
+        } elseif (!$metaless && $nd_sizes !== '' && !$nd_single_rung) {
 
 
             $nd_set = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : array();
@@ -938,7 +1110,7 @@ class WPC_Negotiated_Delivery
         }
 
         $out .= '>';
-        return $out;
+        return $readOnly ? ['markup' => $out] : $out;
     }
 
 
@@ -950,14 +1122,14 @@ class WPC_Negotiated_Delivery
         return !self::$jpeg_mode && !self::$modeb_test && function_exists('wpc_image_plain_on') && wpc_image_plain_on();
     }
 
-    public static function build_probe_url($sub_file, $meta)
+    public static function build_probe_url($sub_file, $meta, &$inputs = null)
     {
-        return (string) self::build_natural_url($sub_file, $meta);
+        return (string) self::build_natural_url($sub_file, $meta, $inputs);
     }
 
-    public static function build_natural_url($sub_file, $meta)
+    public static function build_natural_url($sub_file, $meta, &$inputs = null)
     {
-        $host = self::cdn_host();
+        $host = self::cdn_host($inputs);
         if ($host === '' || $sub_file === '') return '';
 
         $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : (function_exists('wp_upload_dir') ? wp_upload_dir() : []);
@@ -988,10 +1160,11 @@ class WPC_Negotiated_Delivery
             $pick_ext = ($orig_ext !== '') ? $orig_ext : ($cur_ext !== '' ? $cur_ext : 'jpg');
 
 
-            $cf_cname_nd = defined('WPS_IC_CF_CNAME') && function_exists('get_option') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
+            $cf_cname_nd = defined('WPS_IC_CF_CNAME') && function_exists('get_option')
+                ? trim((string) wpc_delivery_read_option($inputs, WPS_IC_CF_CNAME, '')) : '';
             $zone_is_cf_direct = ($cf_cname_nd !== '' && stripos((string) $host, $cf_cname_nd) !== false);
             $fmt = class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_single_url_format')
-                ? wps_rewriteLogic::wpc_single_url_format($pick_ext, $zone_is_cf_direct, true)
+                ? wps_rewriteLogic::wpc_single_url_format($pick_ext, $zone_is_cf_direct, true, $inputs)
                 : 'webp';
             // FALSE (KILL / unknown) → keep the proven .webp cache-key default (safe under KILL because
             // this whole path is gated off when negotiated is_active() is false).
@@ -1017,7 +1190,7 @@ class WPC_Negotiated_Delivery
 
         if (!self::$jpeg_mode && !$plain
             && class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'src_hint_enabled')
-            && wps_rewriteLogic::src_hint_enabled()) {
+            && wps_rewriteLogic::src_hint_enabled($inputs)) {
             $sh_oe  = isset($orig_ext) ? strtolower((string) $orig_ext) : '';
             $sh_src = in_array($sh_oe, ['png', 'gif', 'webp', 'jpg', 'jpeg', 'avif'], true) ? $sh_oe : ''; // literal ext: jpg and jpeg are DISTINCT files at origin. avif: dormant, the CDN ignores it today and the lane skips avif originals (natural_lane_takes_source)
             if ($sh_src !== '' && stripos($url, 'src=') === false) {

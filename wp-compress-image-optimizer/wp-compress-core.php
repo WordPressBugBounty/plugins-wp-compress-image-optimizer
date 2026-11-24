@@ -393,6 +393,120 @@ if (!function_exists('wpc_exclude_meaning_notice_sync')) {
     }
 }
 
+if (!function_exists('wpc_exclusion_broad_bases')) {
+    /** The address bases of the public post types and taxonomies, as WordPress rewrites them: a list of slugs. */
+    function wpc_exclusion_broad_bases() {
+        $bases = [];
+        if (!function_exists('get_post_types') || !function_exists('get_taxonomies')) {
+            return $bases;
+        }
+        foreach ([get_post_types(['public' => true], 'objects'), get_taxonomies(['public' => true], 'objects')] as $objects) {
+            foreach ((array) $objects as $object) {
+                $rewrite = is_object($object) && isset($object->rewrite) ? $object->rewrite : false;
+                $slug = is_array($rewrite) && isset($rewrite['slug']) ? trim((string) $rewrite['slug'], '/') : '';
+                if ($slug !== '' && strpos($slug, '%') === false) {
+                    $bases[$slug] = true;
+                }
+            }
+        }
+        return array_keys($bases);
+    }
+}
+
+if (!function_exists('wpc_exclusion_broad_found')) {
+    /** The bare-word Cache Exclusions entries that also match a page under a public base: entry => [slugs it reaches]. */
+    function wpc_exclusion_broad_found($entries, $bases) {
+        $found = [];
+        if (!function_exists('home_url') || !class_exists('wps_ic_url_key')) {
+            return $found;
+        }
+        $host = (string) parse_url((string) home_url('/'), PHP_URL_HOST);
+        $homePath = wps_ic_url_key::homePath();
+        foreach ((array) $entries as $raw) {
+            if (!is_scalar($raw)) {
+                continue;
+            }
+            $entry = trim((string) $raw);
+            if ($entry === '' || strpbrk($entry, '/*?') !== false || $host === '') {
+                continue;
+            }
+            foreach ($bases as $slug) {
+                if (wps_ic_url_key::cacheExcludeMatch($entry, $host . $homePath . $slug . '/', '', $homePath)) {
+                    $found[$entry][] = $slug;
+                }
+            }
+        }
+        return $found;
+    }
+}
+
+if (!function_exists('wpc_exclusion_broad_hooks')) {
+    /** The saves that recompute the notice: the list written, first written, or deleted (ajax.class.php deletes it; deleting fires no update hook). */
+    function wpc_exclusion_broad_hooks() {
+        $onSave = function () { wpc_exclusion_broad_sync(true); };
+        add_action('update_option_wpc-excludes', $onSave);
+        add_action('add_option_wpc-excludes', $onSave);
+        add_action('deleted_option', function ($option) {
+            if ($option === 'wpc-excludes') {
+                wpc_exclusion_broad_sync(true);
+            }
+        });
+    }
+}
+
+if (!function_exists('wpc_exclusion_broad_sync')) {
+    /**
+     * Raises one administrator-only state notice naming every bare-word Cache Exclusions entry (no
+     * slash, no wildcard) that also skips every page under a public post type's or taxonomy's address
+     * base, and the fix. Computed when the list is saved and when the plugin version changes (a
+     * request costs the memo read only); cleared when no such entry remains; never edits the list.
+     * Kill: policy cohort off_exclusion_broad_notice, filter wpc_exclusion_broad_notice.
+     */
+    function wpc_exclusion_broad_sync($fromSave = false) {
+        if (!function_exists('wpc_set_state_notice') || !function_exists('get_option')
+            || (!$fromSave && function_exists('wp_doing_ajax') && wp_doing_ajax())
+            || !did_action('init') || doing_action('init')) {
+            return;
+        }
+        $killed = (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_exclusion_broad_notice') === 1)
+            || apply_filters('wpc_exclusion_broad_notice', true) === false;
+        $lists = wpc_exclude_lists();
+        $inputs = md5(serialize([$lists['cache'], defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '', $killed]));
+        if (get_option('wpc_exclusion_broad_inputs', '') === $inputs) {
+            return;
+        }
+        $found = $killed ? [] : wpc_exclusion_broad_found($lists['cache'], wpc_exclusion_broad_bases());
+        $keep = '';
+        if ($found) {
+            $listing = function ($slugs, $cap) {
+                $shown = array_map(function ($slug) { return '/' . $slug . '/'; }, array_slice($slugs, 0, $cap));
+                $extra = count($slugs) - count($shown);
+                $last = array_pop($shown);
+                return ($shown ? implode(', ', $shown) . ' ' . __('and', 'wp-compress-image-optimizer') . ' ' : '') . $last
+                    . ($extra > 0 ? sprintf(__(' and %d more', 'wp-compress-image-optimizer'), $extra) : '');
+            };
+            $sentences = [];
+            foreach (array_slice($found, 0, 5, true) as $entry => $slugs) {
+                $sentences[] = sprintf(
+                    __('Cache exclusion “%1$s” also skips every page under %2$s. Entries match anywhere in the address; enter /%1$s/ to skip only that path.', 'wp-compress-image-optimizer'),
+                    $entry, $listing($slugs, 5));
+            }
+            if (count($found) > 5) {
+                $sentences[] = sprintf(__('%d more cache exclusions do the same.', 'wp-compress-image-optimizer'), count($found) - 5);
+            }
+            $keep = 'exclusion_broad_' . substr(md5(serialize($found)), 0, 10);
+            wpc_set_state_notice($keep, 'warning', implode(' ', $sentences),
+                function_exists('wpc_settings_page_url') ? wpc_settings_page_url() : '', __('Review exclusions', 'wp-compress-image-optimizer'), 'manage_options');
+        }
+        foreach (array_keys(function_exists('wpc_state_notices_list') ? wpc_state_notices_list() : []) as $id) {
+            if ($id !== $keep && strpos((string) $id, 'exclusion_broad_') === 0) {
+                wpc_clear_state_notice((string) $id);
+            }
+        }
+        update_option('wpc_exclusion_broad_inputs', $inputs, true);
+    }
+}
+
 if (!function_exists('wpc_callback_file')) {
     function wpc_callback_file($fn) {
         try {
@@ -612,6 +726,7 @@ if (function_exists('add_action')) {
 }
 
 include_once __DIR__ . '/debug.php';
+require_once __DIR__ . '/classes/branding.php';
 include_once __DIR__ . '/defines.php';
 include_once __DIR__ . '/addons/cache/wpc-fs.php';
 
@@ -713,7 +828,7 @@ function wpc_get_local_optimized_ids() {
  * Strips size suffixes (-300x200) to find the base attachment.
  * Static cache per request to avoid repeated DB lookups.
  */
-function wpc_url_to_attachment_id($url) {
+function wpc_url_to_attachment_id($url, $lookup = true) {
     static $id_cache = [];
 
     // Normalize URL — strip query strings and fragments
@@ -725,10 +840,125 @@ function wpc_url_to_attachment_id($url) {
     if (isset($id_cache[$base_url])) return $id_cache[$base_url];
 
     $id = (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_att_id'))
-        ? (int) wps_rewriteLogic::wpc_att_id($base_url)
-        : attachment_url_to_postid($base_url);
-    $id_cache[$base_url] = $id ?: false;
+        ? wps_rewriteLogic::wpc_att_id($base_url, $lookup)
+        : ($lookup ? attachment_url_to_postid($base_url) : null);
+    if ($id === null) return null;
+    $id_cache[$base_url] = (int) $id ?: false;
     return $id_cache[$base_url];
+}
+
+if (!defined('WPC_PICTURE_URL_LOOKUPS')) { define('WPC_PICTURE_URL_LOOKUPS', 12); }
+if (!defined('WPC_PICTURE_ASK_CAP')) { define('WPC_PICTURE_ASK_CAP', 24); }
+
+function wpc_picture_img_src($img_tag) {
+    foreach (['data-src', 'data-lazy-src', 'src'] as $attr) {
+        if (preg_match('/\s' . $attr . '=(["\'])(.*?)\1/is', $img_tag, $m) && trim($m[2]) !== '' && stripos(trim($m[2]), 'data:') !== 0) {
+            return $m[2];
+        }
+    }
+    return '';
+}
+
+function &wpc_picture_state($reset = false) {
+    static $state = ['lookups' => 0, 'attempts' => 0, 'done' => []];
+    if ($reset) {
+        $state = ['lookups' => 0, 'attempts' => 0, 'done' => []];
+    }
+    return $state;
+}
+
+function wpc_picture_attachment_by_url($src, $upload_baseurl) {
+    $st = &wpc_picture_state();
+    $url = html_entity_decode(trim((string) $src), ENT_QUOTES);
+    if (preg_match('~/u:(https?://[^?#\s]+)~', $url, $wrapped)) {
+        $url = $wrapped[1];
+    }
+    $url = preg_replace('/[?#].*$/', '', $url);
+    $path = (string) parse_url($url, PHP_URL_PATH);
+    $base = rtrim((string) parse_url((string) $upload_baseurl, PHP_URL_PATH), '/');
+    if ($path === '' || $base === '' || strpos($path, $base . '/') !== 0 || !preg_match('/\.(jpe?g|png)$/i', $path)) return 0;
+    $host = (string) parse_url($url, PHP_URL_HOST);
+    $own = (string) parse_url((string) $upload_baseurl, PHP_URL_HOST);
+    if ($host !== '' && $own !== '' && strcasecmp($host, $own) !== 0) return 0;
+    foreach ([$url, preg_replace('/(?:-\d+x\d+)?(\.\w+)$/', '-scaled$1', $url)] as $try) {
+        $id = wpc_url_to_attachment_id($try, false);
+        if ($id === null) {
+            if ($st['lookups'] >= WPC_PICTURE_URL_LOOKUPS) continue;
+            $st['lookups']++;
+            $id = wpc_url_to_attachment_id($try);
+        }
+        if ($id) return (int) $id;
+    }
+    return 0;
+}
+
+function wpc_picture_avif_on_disk($url, $upload_baseurl, $upload_basedir) {
+    $clean = preg_replace('/[?#].*$/', '', html_entity_decode(trim((string) $url), ENT_QUOTES));
+    $base = rtrim((string) parse_url((string) $upload_baseurl, PHP_URL_PATH), '/');
+    $path = (string) parse_url($clean, PHP_URL_PATH);
+    if ($base === '' || $upload_basedir === '' || strpos($path, $base . '/') !== 0) return (string) $url;
+    if (strpos($path, '..') !== false) return '';
+    if (!wpc_nextgen_variant_exists(rtrim($upload_basedir, '/') . rawurldecode(substr($path, strlen($base))), 'avif')) return '';
+    return preg_replace('/\.(jpe?g|png|webp)$/i', '.avif', $clean);
+}
+
+function wpc_avif_missing_rung_widths($srcset, $upload_baseurl, $upload_basedir) {
+    $widths = [];
+    foreach (wpc_srcset_parse((string) $srcset) as $row) {
+        $w = wpc_avif_rung_width($row[1], $row[0]);
+        if ($w > 0 && wpc_picture_avif_on_disk($row[0], $upload_baseurl, $upload_basedir) === '') $widths[$w] = $w;
+    }
+    return array_values($widths);
+}
+
+function wpc_picture_ask_avif($attachment_id, $img_tag, $src, $srcset = null) {
+    $st = &wpc_picture_state();
+    $attachment_id = (int) $attachment_id;
+    if ($attachment_id <= 0 || isset($st['done'][$attachment_id]) || $st['attempts'] >= WPC_PICTURE_ASK_CAP) return false;
+    $st['done'][$attachment_id] = true;
+    if (!function_exists('wpc_v2_sized_trigger_queue') || !function_exists('wpc_get_theme_content_width') || !class_exists('wps_ic_plan')
+        || wps_ic_plan::is_lite() || !wps_ic_plan::allows('images') || !function_exists('wpc_sized_trigger_spool_room')) return false;
+    if (!class_exists('wps_ic_image_optimize') || wps_ic_image_optimize::refusal($attachment_id, 'sized-trigger') !== null) return false;
+    $cap = (int) wpc_get_theme_content_width();
+    if ($cap <= 0 || wpc_sized_trigger_spool_room() <= 0) return false;
+    if (class_exists('wps_ic_image_sizing') && $src !== '' && wps_ic_image_sizing::hardCropSrc($src, wp_get_attachment_metadata($attachment_id))) return false;
+    if (class_exists('wps_ic_image_sizing') && class_exists('wps_rewriteLogic') && $src !== ''
+        && wps_ic_image_sizing::srcsetOffersCrop($src, wps_ic_image_sizing::tagSrcsets($img_tag),
+            wps_ic_image_sizing::pixelValue(wps_rewriteLogic::ownAttribute($img_tag, 'width')),
+            wps_ic_image_sizing::pixelValue(wps_rewriteLogic::ownAttribute($img_tag, 'height')))) return false;
+    $existing = [];
+    $variants = get_post_meta($attachment_id, 'ic_local_variants', true);
+    foreach (is_array($variants) ? $variants : [] as $label => $data) {
+        $w = empty($data['url']) ? 0 : (int) wps_ic_image_variants::width($attachment_id, $label, basename($data['url']));
+        if ($w > 0) $existing[] = $w;
+    }
+    $sizes = preg_match('/sizes="([^"]*)"/i', $img_tag, $sm) ? $sm[1] : '';
+    $targets = function_exists('wpc_v2_ideal_targets_from_sizes')
+        ? wpc_v2_ideal_targets_from_sizes($sizes, $cap)
+        : array_unique([(int) round(206 * 1.75), 412, (int) round(206 * 3), $cap, (int) round($cap * 1.75), $cap * 2]);
+    $unarmed = function_exists('wpc_sized_report_page_ok') && function_exists('wpc_delay_report_page_path')
+        && !wpc_sized_report_page_ok(wpc_delay_report_page_path(200));
+    $asked = false;
+    $up = wp_get_upload_dir();
+    $missing = wpc_avif_switch('off_avif_disk_only')
+        ? wpc_avif_missing_rung_widths($srcset !== null ? $srcset : (preg_match('/\s(?:data-)?srcset="([^"]*)"/i', $img_tag, $ssm) ? $ssm[1] : ''), (string) ($up['baseurl'] ?? ''), (string) ($up['basedir'] ?? ''))
+        : [];
+    foreach ($missing as $t) {
+        if ($st['attempts'] >= WPC_PICTURE_ASK_CAP) break;
+        $st['attempts']++;
+        $asked = wpc_v2_sized_trigger_queue($attachment_id, $t, $t, $unarmed, '', true) || $asked;
+        $existing[] = $t;
+    }
+    foreach ($targets as $t) {
+        if ($t < 200 || $st['attempts'] >= WPC_PICTURE_ASK_CAP) continue;
+        foreach ($existing as $e) {
+            if ($e >= $t && ($e - $t) / $t < 0.08) continue 2;
+        }
+        $st['attempts']++;
+        $asked = wpc_v2_sized_trigger_queue($attachment_id, $t, $t, $unarmed, '', true) || $asked;
+        $existing[] = $t;
+    }
+    return $asked;
 }
 
 /**
@@ -799,6 +1029,24 @@ function wpc_bulk_process_active() {
     return false;
 }
 
+function wpc_wl_file_headers($read = true) {
+    static $headers = null;
+    if ($headers !== null || !$read || !defined('WP_PLUGIN_DIR') || !class_exists('wps_ic') || empty(wps_ic::$slug)) {
+        return $headers;
+    }
+
+    $headers = [];
+    $wl_file = WP_PLUGIN_DIR . '/' . wps_ic::$slug . '/whitelabel.php';
+    if (file_exists($wl_file)) {
+        if (!function_exists('get_plugin_data')) {
+            require_once ABSPATH . 'wp-admin/includes/plugin.php';
+        }
+        $wl_data = get_plugin_data($wl_file, false, false);
+        $headers = ['AuthorURI' => $wl_data['AuthorURI'] ?? ''];
+    }
+    return $headers;
+}
+
 /**
  * Get whitelabel support URL. Checks WL plugin header, then $whtlbl global, then default.
  */
@@ -806,18 +1054,10 @@ function wpc_get_whitelabel_url($fallback = 'https://www.wpcompress.com/') {
     static $cached = null;
     if ($cached !== null) return $cached !== '' ? $cached : $fallback;
 
-    if (class_exists('wps_ic') && !empty(wps_ic::$slug)) {
-        $wl_file = WP_PLUGIN_DIR . '/' . wps_ic::$slug . '/whitelabel.php';
-        if (file_exists($wl_file)) {
-            if (!function_exists('get_plugin_data')) {
-                require_once ABSPATH . 'wp-admin/includes/plugin.php';
-            }
-            $wl_data = get_plugin_data($wl_file, false, false);
-            if (!empty($wl_data['AuthorURI'])) {
-                $cached = $wl_data['AuthorURI'];
-                return $cached;
-            }
-        }
+    $headers = wpc_wl_file_headers();
+    if (!empty($headers['AuthorURI'])) {
+        $cached = $headers['AuthorURI'];
+        return $cached;
     }
 
     global $whtlbl;
@@ -831,6 +1071,33 @@ function wpc_get_whitelabel_url($fallback = 'https://www.wpcompress.com/') {
 }
 
 if (!function_exists('wpc_upgrade_url')) {
+    function wpc_upgrade_go_on()
+    {
+        if (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_upgrade_go_links') === 1) {
+            return false;
+        }
+        return apply_filters('wpc_upgrade_go_links', true) !== false;
+    }
+
+    function wpc_upgrade_go_url($spot)
+    {
+        if (!wpc_upgrade_go_on()) {
+            return '';
+        }
+        $spot = (string) $spot;
+        $slugs = ['media_library' => 'upgrade-media-library', 'settings' => 'upgrade-settings', 'stats_bar' => 'upgrade-stats-bar', 'stats_box' => 'upgrade-stats-box',
+            'pageview_stats' => 'upgrade-pageview-stats', 'footer' => 'upgrade-footer', 'lite_settings' => 'upgrade-lite-settings',
+            'connect:api' => 'register-connect-api', 'connect:lite' => 'register-connect-lite', 'connect:locked' => 'register-connect-locked', 'connect:upgrade' => 'register-connect-upgrade'];
+        if (isset($slugs[$spot])) {
+            return 'https://wpcompress.com/go/' . $slugs[$spot] . '/';
+        }
+        if (strpos($spot, 'locked_tile:') === 0) {
+            $option = (string) preg_replace('/[^a-z0-9_.\-]/', '', substr($spot, strlen('locked_tile:')));
+            return 'https://wpcompress.com/go/upgrade-locked-tile/' . ($option === '' ? '' : '?utm_content=' . rawurlencode('locked_tile.' . $option));
+        }
+        return '';
+    }
+
     /**
      * A vendor pricing, plans, optimize or register address with the four campaign tags that say where in the
      * plugin the visit started: utm_source=plugin, utm_medium=plugin, utm_campaign=<plugin version>,
@@ -859,6 +1126,10 @@ if (!function_exists('wpc_upgrade_url')) {
         if ($mark !== false && preg_match('/(^|&)utm_source(=|&|$)/i', substr($url, $mark + 1))) {
             return $url . $fragment;
         }
+        $go = wpc_upgrade_go_url($spot);
+        if ($go !== '') {
+            return $go;
+        }
         $version = defined('WPC_PLUGIN_VERSION') ? (string) WPC_PLUGIN_VERSION : (class_exists('wps_ic') && !empty(wps_ic::$version) ? (string) wps_ic::$version : 'unknown');
         $tags = 'utm_source=plugin&utm_medium=plugin&utm_campaign=' . rawurlencode($version) . '&utm_content=' . rawurlencode($spot);
         if ($mark === false) {
@@ -878,6 +1149,11 @@ if (!function_exists('wpc_upgrade_url')) {
  * One scan per plugin-version change, admin requests only, fail-open.
  */
 function wpc_wl_mirror_sync() {
+    if (!empty(wps_ic::$slug) && ($_GET['page'] ?? null) === wps_ic::$slug && !wp_doing_ajax()
+        && !(defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) && current_user_can('manage_options') && !wpc_wl_runtime_brand()
+        && function_exists('wpc_review_ask_cached_win') && wpc_review_ask_cached_win(wp_load_alloptions()) !== null) {
+        wpc_wl_file_headers();
+    }
     if (!class_exists('whtlbl_whitelabel_plugin') || !defined('WHITE_LABEL_DIR')) {
         return;
     }
@@ -932,13 +1208,19 @@ add_action('admin_init', 'wpc_wl_mirror_sync');
 /** v7.21.257 — land the missing-variant .htaccess rung once per plugin version (admin requests only, fail-open). */
 function wpc_sync_variant_fallback_rewrite() {
     $ver = defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '0';
-    if (get_option('wpc_mvf_ver') === $ver) {
-        return;
-    }
     try {
         if (!class_exists('wps_ic_htaccess')) {
             @include_once WPS_IC_DIR . 'classes/htaccess.class.php';
         }
+        if (class_exists('wps_ic_htaccess') && !wps_ic_htaccess::hostScopeOn()) {
+            $ver .= ':unscoped';
+        }
+    } catch (\Throwable $e) {
+    }
+    if (get_option('wpc_mvf_ver') === $ver) {
+        return;
+    }
+    try {
         if (class_exists('wps_ic_htaccess') && method_exists('wps_ic_htaccess', 'applyMissingVariantFallback')) {
             $installed = (new wps_ic_htaccess())->applyMissingVariantFallback();
             // The rung answers in Apache, where no receipt can be written; whether this version
@@ -980,46 +1262,17 @@ function wpc_seed_viewport_lazy_mode() {
 }
 add_action('admin_init', 'wpc_seed_viewport_lazy_mode');
 
-/**
- * Get the whitelabel-aware plugin display name.
- * Reads from the Settings submenu (which whitelabel plugins override), falls back to 'WP Compress'.
- */
-function wpc_get_plugin_name() {
-    static $cached = null;
-    if ($cached !== null) return $cached;
-
-    if (class_exists('whtlbl_whitelabel_plugin')) {
-        try {
-            $whitelabelClass = new ReflectionClass('whtlbl_whitelabel_plugin');
-            $whitelabelDefaults = $whitelabelClass->getDefaultProperties();
-            if (!empty($whitelabelDefaults['whitelabel_menu_name']) && is_string($whitelabelDefaults['whitelabel_menu_name'])) {
-                $cached = wp_strip_all_tags($whitelabelDefaults['whitelabel_menu_name']);
-                return $cached;
-            }
-        } catch (Throwable $e) {
-        }
-    }
-
+function wpc_settings_submenu_name() {
     global $submenu;
     if (isset($submenu['options-general.php']) && class_exists('wps_ic')) {
         foreach ($submenu['options-general.php'] as $item) {
             if (isset($item[2]) && $item[2] === wps_ic::$slug) {
-                $cached = wp_strip_all_tags($item[0]);
-                return $cached;
+                return wp_strip_all_tags($item[0]);
             }
         }
     }
-
-    $whitelabelName = function_exists('get_option') ? get_option('wpc_wl_menu_name') : '';
-    if (is_string($whitelabelName) && $whitelabelName !== '') {
-        $cached = $whitelabelName;
-        return $cached;
-    }
-
-    $cached = __('WP Compress', 'wp-compress-image-optimizer');
-    return $cached;
+    return null;
 }
-
 
 if (!function_exists('wpc_whitelabel_menu_slug')) {
     function wpc_whitelabel_menu_slug() {
@@ -1035,6 +1288,24 @@ if (!function_exists('wpc_whitelabel_menu_slug')) {
         } catch (Throwable $e) {
         }
         return $slug;
+    }
+}
+if (!function_exists('wpc_brand_is_stock')) {
+    function wpc_brand_is_stock($read_file = false) {
+        if (wpc_wl_runtime_brand()) {
+            return false;
+        }
+        $stock_slug = (class_exists('wps_ic') && !empty(wps_ic::$slug)) ? wps_ic::$slug : 'wpcompress';
+        if (isset($_GET['page']) && $_GET['page'] !== $stock_slug) {
+            return false;
+        }
+        $stock_name = __('WP Compress', 'wp-compress-image-optimizer');
+        $submenu_name = wpc_settings_submenu_name();
+        if (($submenu_name !== null && $submenu_name !== $stock_name) || wpc_wl_file_headers($read_file) !== [] || get_option('hide_wpcompress_plugin')) {
+            return false;
+        }
+        $menu_name = get_option('wpc_wl_menu_name');
+        return !is_string($menu_name) || $menu_name === '' || $menu_name === $stock_name || $menu_name === wpc_wl_neutral_name();
     }
 }
 if (!function_exists('wpc_settings_page_target')) {
@@ -1092,7 +1363,7 @@ if (!function_exists('wpc_settings_page_url')) {
 if (!function_exists('wpc_url_changed_notice_text')) {
     function wpc_url_changed_notice_text() {
         $wpc_flag = get_option('wps_ic_url_changed');
-        $wpc_name = function_exists('wpc_get_plugin_name') ? wpc_get_plugin_name() : 'WP Compress';
+        $wpc_name = wpc_get_plugin_name();
         $wpc_local = (is_array($wpc_flag) && !empty($wpc_flag['local'])) ? (string) $wpc_flag['local'] : '';
         $wpc_registered = (is_array($wpc_flag) && !empty($wpc_flag['registered'])) ? (string) $wpc_flag['registered'] : '';
         if ($wpc_local !== '' && $wpc_registered !== '') {
@@ -1108,24 +1379,20 @@ if (!function_exists('wpc_url_changed_notice_text')) {
     }
 }
 
-if (!function_exists('wpc_url_changed_admin_notice')) {
-    function wpc_url_changed_admin_notice() {
-        if (!current_user_can('manage_options') || !get_option('wps_ic_url_changed')) {
-            return;
-        }
-        $wpc_target = wpc_settings_page_target();
-        if (isset($_GET['page']) && (string) $_GET['page'] === (string) $wpc_target['slug']) {
-            return;
-        }
-        if (function_exists('wpc_state_notices_list')) {
-            $wpc_states = wpc_state_notices_list();
-            if (!empty($wpc_states['url_changed']['dismissed'])) {
-                return;
-            }
-        }
-        echo '<div class="notice notice-error"><p>' . esc_html(wpc_url_changed_notice_text())
-            . ' <a class="button button-primary" href="' . esc_url(wpc_settings_page_url()) . '">' . esc_html__('Reconnect', 'wp-compress-image-optimizer') . '</a></p></div>';
+function wpc_url_changed_state_notice()
+{
+    $options = get_option(WPS_IC_OPTIONS);
+    if (is_array($options) && !empty($options['api_key']) && get_option('wps_ic_url_changed')) {
+        delete_option('wps_ic_url_changed');
     }
+    if (!function_exists('wpc_set_state_notice')) {
+        return;
+    }
+    if (wpc_site_address_change() === null) {
+        wpc_clear_state_notice('url_changed');
+        return;
+    }
+    wpc_set_state_notice('url_changed', 'error', wpc_url_changed_notice_text(), wpc_settings_page_url(), __('Reconnect', 'wp-compress-image-optimizer'));
 }
 
 
@@ -1381,7 +1648,10 @@ function wpc_inject_picture_tags($content) {
 
     // Respect "Use Picture Tags" toggle — same setting controls CDN and local mode
     $settings = get_option(WPS_IC_SETTINGS);
-    if (empty($settings['picture_webp']) || $settings['picture_webp'] != '1') return $content;
+    if (empty($settings['picture_webp']) || $settings['picture_webp'] != '1') {
+        if (($wpc_img_n = substr_count($content, '<img')) > 0) wpc_picture_why('picture-off', $wpc_img_n);
+        return $content;
+    }
 
 
     $wpc_avif_ok = !class_exists('WPC_Delivery_Resolver')
@@ -1402,8 +1672,10 @@ function wpc_inject_picture_tags($content) {
     // Guard against double-wrapping (caching plugins, REST, nested filters)
     if (strpos($content, 'wpc-picture') !== false) return $content;
 
+    $wpc_ask_first = $wpc_avif_ok && wpc_avif_switch('off_avif_ask_first');
+    $wpc_url_match = wpc_avif_switch('off_avif_url_match');
     $optimized = wpc_get_local_optimized_ids();
-    if (empty($optimized)) return $content;
+    if (empty($optimized) && !($wpc_ask_first && stripos($content, '<img') !== false)) return $content;
 
     // Stash existing <picture> blocks (restored after) so we don't nest ours
     // inside a third-party one (Performance Lab, ShortPixel, etc.)
@@ -1431,36 +1703,66 @@ function wpc_inject_picture_tags($content) {
     $wpc_picture_tag_pattern = class_exists('wps_rewriteLogic')
         ? '/' . wps_rewriteLogic::IMG_TAG . '/i'
         : '/<img\b[^>]*class="[^"]*wp-image-(\d+)[^"]*"[^>]*>/i';
+    wps_ic_picture_wrap::scanContent($content);
     $wpc_picture_content = preg_replace_callback(
         $wpc_picture_tag_pattern,
-        function ($matches) use ($optimized, $cdn_zone, $upload_basedir_for_rewrite, $upload_baseurl_for_rewrite, $site_url_for_rewrite, $settings, $wpc_avif_ok, $wpc_webp_ok) {
+        function ($matches) use ($optimized, $cdn_zone, $upload_basedir_for_rewrite, $upload_baseurl_for_rewrite, $site_url_for_rewrite, $settings, $wpc_avif_ok, $wpc_webp_ok, $wpc_ask_first, $wpc_url_match) {
             $img_tag = $matches[0];
             $attachment_id = isset($matches[1]) ? (int) $matches[1]
                 : (preg_match('/^.*wp-image-(\d+)/s', (string) (wps_rewriteLogic::tagAttribute($img_tag, 'class')['raw'] ?? ''), $wpc_image_class) ? (int) $wpc_image_class[1] : 0);
 
-            if (!isset($optimized[$attachment_id])) return $img_tag;
+            $pa_src = wpc_picture_img_src($img_tag);
+            $pa_by_url = false;
+            if ($attachment_id <= 0 && $wpc_url_match) {
+                $attachment_id = wpc_picture_attachment_by_url($pa_src, $upload_baseurl_for_rewrite);
+                $pa_by_url = $attachment_id > 0;
+            }
+            if ($attachment_id <= 0) {
+                wpc_picture_why('no-attachment');
+                return $img_tag;
+            }
+            $pa_optimized = isset($optimized[$attachment_id]);
+            if (!$pa_optimized && !$wpc_ask_first) {
+                wpc_picture_why('not-optimized');
+                return $img_tag;
+            }
 
-            if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_picture_skip_img($img_tag)) return $img_tag;
+            if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_picture_skip_img($img_tag)) {
+                wpc_picture_why('skip-img');
+                return $img_tag;
+            }
+
+            if (wps_ic_picture_wrap::blocks($img_tag)) {
+                wpc_picture_why('css-parent');
+                return $img_tag;
+            }
 
             // Skip SVG, GIF, ICO — matches CDN behavior
-            if (preg_match('/\.(svg|gif|ico)[\s"\'?]/i', $img_tag)) return $img_tag;
+            if (preg_match('/\.(svg|gif|ico)[\s"\'?]/i', $img_tag)) {
+                wpc_picture_why('svg-gif-ico');
+                return $img_tag;
+            }
 
             if (function_exists('wpc_image_attachment_for')) {
-                $pa_src = '';
-                foreach (['data-src', 'data-lazy-src', 'src'] as $pa_attr) {
-                    if (preg_match('/\s' . $pa_attr . '=(["\'])(.*?)\1/is', $img_tag, $pa_am) && trim($pa_am[2]) !== '' && stripos(trim($pa_am[2]), 'data:') !== 0) {
-                        $pa_src = $pa_am[2];
-                        break;
-                    }
-                }
                 $pa_url = html_entity_decode(trim($pa_src), ENT_QUOTES);
                 if (preg_match('~/u:(https?://[^?#\s]+)~', $pa_url, $pa_wrapped)) {
                     $pa_url = $pa_wrapped[1];
                 }
                 $pa_path = (string) parse_url(preg_replace('/[?#].*$/', '', $pa_url), PHP_URL_PATH);
                 $pa_base = rtrim((string) parse_url((string) $upload_baseurl_for_rewrite, PHP_URL_PATH), '/');
-                if ($pa_path !== '' && $pa_base !== '' && strpos($pa_path, $pa_base . '/') === 0
-                    && wpc_image_attachment_for($pa_src, 'wp-image-' . $attachment_id) !== $attachment_id) return $img_tag;
+                if (!$pa_by_url && $pa_path !== '' && $pa_base !== '' && strpos($pa_path, $pa_base . '/') === 0
+                    && wpc_image_attachment_for($pa_src, 'wp-image-' . $attachment_id) !== $attachment_id) {
+                    wpc_picture_why('no-attachment');
+                    return $img_tag;
+                }
+            }
+
+            if ($wpc_ask_first) {
+                wpc_picture_ask_avif($attachment_id, $img_tag, !empty($pa_url) ? $pa_url : $pa_src);
+            }
+            if (!$pa_optimized) {
+                wpc_picture_why('not-optimized');
+                return $img_tag;
             }
 
 
@@ -1475,14 +1777,23 @@ function wpc_inject_picture_tags($content) {
             }
 
             $variants = get_post_meta($attachment_id, 'ic_local_variants', true);
-            if (empty($variants) || !is_array($variants)) return $img_tag;
+            if (empty($variants) || !is_array($variants)) {
+                wpc_picture_why('no-variants');
+                return $img_tag;
+            }
 
-            if (!empty($pa_url) && class_exists('wps_ic_image_sizing') && wps_ic_image_sizing::hardCropSrc($pa_url, wp_get_attachment_metadata($attachment_id))) return $img_tag;
+            if (!empty($pa_url) && class_exists('wps_ic_image_sizing') && wps_ic_image_sizing::hardCropSrc($pa_url, wp_get_attachment_metadata($attachment_id))) {
+                wpc_picture_why('hard-crop');
+                return $img_tag;
+            }
 
             if (!empty($pa_url) && class_exists('wps_ic_image_sizing') && class_exists('wps_rewriteLogic')
                 && wps_ic_image_sizing::srcsetOffersCrop($pa_url, wps_ic_image_sizing::tagSrcsets($img_tag),
                     wps_ic_image_sizing::pixelValue(wps_rewriteLogic::ownAttribute($img_tag, 'width')),
-                    wps_ic_image_sizing::pixelValue(wps_rewriteLogic::ownAttribute($img_tag, 'height')))) return $img_tag;
+                    wps_ic_image_sizing::pixelValue(wps_rewriteLogic::ownAttribute($img_tag, 'height')))) {
+                wpc_picture_why('crop-offered');
+                return $img_tag;
+            }
 
             // Use data-srcset for lazy-loaded imgs (matches CDN behavior)
             $srcsetAttr = (strpos($img_tag, 'data-srcset=') !== false) ? 'data-srcset' : 'srcset';
@@ -1564,9 +1875,13 @@ function wpc_inject_picture_tags($content) {
             }
 
 
-            if (function_exists('wpc_v2_sized_trigger_queue')
+            if (wpc_avif_ask_class_listed($img_tag) && !$wpc_ask_first) {
+                wpc_picture_why('class-list');
+            }
+            if (!$wpc_ask_first
+                && function_exists('wpc_v2_sized_trigger_queue')
                 && function_exists('wpc_get_theme_content_width')
-                && !preg_match('/\b(alignfull|alignwide|wp-block-cover|elementor|brz-|brxe-|et_pb)\b/i', $img_tag)) {
+                && !wpc_avif_ask_class_listed($img_tag)) {
                 $pa_cap = (int) wpc_get_theme_content_width();
                 if ($pa_cap > 0) {
                     $pa_existing = array_keys($webp_srcset + $avif_srcset);
@@ -1682,7 +1997,10 @@ function wpc_inject_picture_tags($content) {
             if (!empty($avif_srcset) && !$cdn_zone && function_exists('wpc_origin_avif_mime_ok') && !wpc_origin_avif_mime_ok()) {
                 $avif_srcset = [];
             }
-            if (empty($webp_srcset) && empty($avif_srcset)) return $img_tag;
+            if (empty($webp_srcset) && empty($avif_srcset)) {
+                wpc_picture_why($wpc_avif_ok || $wpc_webp_ok ? 'no-source' : 'ceiling-off');
+                return $img_tag;
+            }
 
             if (function_exists('wpc_encode_on_view_on') && wpc_encode_on_view_on()
                 && preg_match('/\s' . preg_quote($srcsetAttr, '/') . '="([^"]*)"/i', $img_tag, $wpc_ladder_attr)) {
@@ -1698,11 +2016,26 @@ function wpc_inject_picture_tags($content) {
                         $webp_srcset[$wpc_ladder_w] = esc_url($wpc_ladder_rung[0]) . ' ' . $wpc_ladder_w . 'w';
                     }
                     if (!empty($avif_srcset) && !isset($avif_srcset[$wpc_ladder_w])) {
-                        $avif_srcset[$wpc_ladder_w] = esc_url($wpc_ladder_rung[0]) . ' ' . $wpc_ladder_w . 'w';
+                        $wpc_ladder_avif = $wpc_ladder_rung[0];
+                        if (wpc_avif_switch('off_avif_disk_only')) {
+                            $wpc_ladder_avif = wpc_picture_avif_on_disk($wpc_ladder_rung[0], $upload_baseurl_for_rewrite, $upload_basedir_for_rewrite);
+                        }
+                        if ($wpc_ladder_avif !== '') {
+                            $avif_srcset[$wpc_ladder_w] = esc_url($wpc_ladder_avif) . ' ' . $wpc_ladder_w . 'w';
+                        }
                     }
                 }
             }
 
+            if (!empty($avif_srcset) && preg_match('/\s' . preg_quote($srcsetAttr, '/') . '="([^"]*)"/i', $img_tag, $wpc_cover_attr)) {
+                $wpc_cover_need = [];
+                foreach (wpc_srcset_parse($wpc_cover_attr[1]) as $wpc_cover_rung) {
+                    $wpc_cover_need[] = wpc_avif_rung_width($wpc_cover_rung[1], $wpc_cover_rung[0]);
+                }
+                if (wpc_avif_ladder_gaps(array_filter($wpc_cover_need), array_keys($avif_srcset))) {
+                    $avif_srcset = [];
+                }
+            }
 
             $lazy_enabled_for_uni_ladder = function_exists('wpc_v2_get_lazy_enabled')
                                             && wpc_v2_get_lazy_enabled();
@@ -1811,6 +2144,7 @@ function wpc_inject_picture_tags($content) {
             }
 
 
+            $wpc_cap_limit = 0;
             $is_mobile_for_cap = function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile();
             $is_adaptive_for_cap = !empty($settings['generate_adaptive'])
                 && (string) $settings['generate_adaptive'] === '1';
@@ -1820,12 +2154,29 @@ function wpc_inject_picture_tags($content) {
                     $mob_cap_stored > 0 ? $mob_cap_stored : 400,
                     isset($img_tag) ? (string) $img_tag : '');
                 if ($mob_cap_final > 0 && ($mob_cap_stored > 0 || $mob_cap_final !== 400)) {
+                    $wpc_cap_limit = $mob_cap_final;
                     $avif_srcset = array_filter($avif_srcset, function ($_, $w) use ($mob_cap_final) {
                         return (int) $w <= $mob_cap_final;
                     }, ARRAY_FILTER_USE_BOTH);
                     $webp_srcset = array_filter($webp_srcset, function ($_, $w) use ($mob_cap_final) {
                         return (int) $w <= $mob_cap_final;
                     }, ARRAY_FILTER_USE_BOTH);
+                }
+            }
+
+            if ((!empty($avif_srcset) || !empty($webp_srcset)) && preg_match('/\s' . preg_quote($srcsetAttr, '/') . '="([^"]*)"/i', $img_tag, $wpc_final_attr)) {
+                $wpc_final_need = [];
+                foreach (wpc_srcset_parse($wpc_final_attr[1]) as $wpc_final_rung) {
+                    $wpc_final_w = wpc_ladder_rung_width($wpc_final_rung[1], $wpc_final_rung[0]);
+                    if ($wpc_final_w > 0 && ($wpc_cap_limit <= 0 || $wpc_final_w <= $wpc_cap_limit)) {
+                        $wpc_final_need[] = $wpc_final_w;
+                    }
+                }
+                if (wpc_avif_switch('off_webp_ladder_cover') && wpc_ladder_gaps($wpc_final_need, array_keys($avif_srcset), 'off_avif_disk_only')) {
+                    $avif_srcset = [];
+                }
+                if (wpc_ladder_gaps($wpc_final_need, array_keys($webp_srcset), 'off_webp_ladder_cover')) {
+                    $webp_srcset = [];
                 }
             }
 
@@ -1842,12 +2193,14 @@ function wpc_inject_picture_tags($content) {
             // No next-gen source → don't wrap in an empty <picture>; return the
             // plain <img> so the visitor still gets the optimized original.
             if ($sources === '') {
+                wpc_picture_why($wpc_avif_ok || $wpc_webp_ok ? 'no-source' : 'ceiling-off');
                 return $img_tag;
             }
             return '<picture class="wpc-picture">' . $sources . $img_tag . '</picture>';
         },
         $content
     );
+    wps_ic_picture_wrap::release();
     if (is_string($wpc_picture_content)) {
         $content = $wpc_picture_content;
     }
@@ -2052,6 +2405,9 @@ if (!function_exists('wpc_spawn_cron')) {
      */
     function wpc_spawn_cron($ctx = '')
     {
+        if (wpc_settings_save_active() || wpc_settings_save_request()) {
+            return false;
+        }
         if (!function_exists('spawn_cron') || !apply_filters('wpc_spawn_cron_on', true)) {
             return false;
         }
@@ -2148,7 +2504,7 @@ class wps_ic
 
         // Basic plugin info
         self::$slug = 'wpcompress';
-        self::$version = '7.30.95';
+        self::$version = '7.31.01';
 
         $development = get_option('wps_ic_development');
         if (!empty($development) && $development == 'true') {
@@ -2292,6 +2648,9 @@ class wps_ic
             return;
         }
         if (is_admin()) {
+            if (class_exists('wps_ic_cache_integrations')) {
+                wps_ic_cache_integrations::runLegacyDatedCopyMigration();
+            }
             $installed_version = get_option('wpc_core_version');
             if ($installed_version !== false) {
                 if (get_option('wpc_fresh_sd_pending', '') !== '' && function_exists('wpc_apply_fresh_install_smart_delivery')) {
@@ -2741,8 +3100,9 @@ class wps_ic
         } catch (\Throwable $e) {
         }
         try {
-            if (!$resynced && function_exists('wpc_warm_home_dispatch_queue')) {
-                wpc_warm_home_dispatch_queue('upgrade');
+            if (function_exists('wpc_warm_home_dispatch_queue')
+                && (!$resynced || (function_exists('wpc_warm_home_push_on') && wpc_warm_home_push_on()))) {
+                wpc_warm_home_dispatch_queue('upgrade', $resynced ? 100 : 0);
             }
         } catch (\Throwable $e) {
         }
@@ -3644,6 +4004,12 @@ class wps_ic
     public static function activation()
     {
 
+        $wpc_act_keys = get_option(WPS_IC_OPTIONS);
+        if (is_array($wpc_act_keys) && !empty($wpc_act_keys['api_key']) && function_exists('wpc_warm_home_dispatch_queue')
+            && function_exists('wpc_warm_home_push_on') && wpc_warm_home_push_on()) {
+            wpc_warm_home_dispatch_queue('activation', 60);
+        }
+
 
         if (get_option('wpc_install_fresh') === false) {
             $wpc_af_settings = get_option(WPS_IC_SETTINGS);
@@ -3805,6 +4171,8 @@ class wps_ic
             // on reactivation without a fresh host self-test. The zone purge_everything below
             // flushes any untagged mirror HTML already at the CF edge.
             $htaccess->removeStaticServe();
+            $htaccess->removeAvifMime();
+            $htaccess->removeRewriteBlocks();
 
             // Clear our recurring v2 events: leftovers reference the custom
             // wpc_v2_5min interval, which no longer registers once we're
@@ -4132,24 +4500,10 @@ class wps_ic
             wpc_raise_memory_limit('1024M');
         }
 
-        //Display notice if site url changed
-        add_action('admin_init', function () {
-            // A stored key means the site is connected, so a URL-changed flag left from an
-            // earlier wipe is stale. Only connectWithKey cleared it, so a key restored any
-            // other way kept the flag, and a later unrelated disconnect showed "your site URL
-            // has changed" (amamiespresso.com: flag from 2026-07-23, key lost again in September).
-            $wpc_options = get_option(WPS_IC_OPTIONS);
-            if (is_array($wpc_options) && !empty($wpc_options['api_key']) && get_option('wps_ic_url_changed')) {
-                delete_option('wps_ic_url_changed');
-            }
-            if (!function_exists('wpc_set_state_notice')) { return; }
-            $wpc_address_change = wpc_site_address_change();
-            if ($wpc_address_change === null) { wpc_clear_state_notice('url_changed'); return; }
-            wpc_set_state_notice('url_changed', 'error', wpc_url_changed_notice_text(), wpc_settings_page_url(), __('Reconnect', 'wp-compress-image-optimizer'));
-        }, 30);
-        add_action('admin_notices', 'wpc_url_changed_admin_notice');
+        add_action('admin_init', 'wpc_url_changed_state_notice', 30);
         add_action('admin_init', ['wps_ic_users', 'syncDroppedGrantsNotice'], 30);
         add_action('admin_init', 'wpc_exclude_meaning_notice_sync', 30);
+        add_action('admin_init', 'wpc_exclusion_broad_sync', 30);
         add_action('admin_init', 'wpc_embed_facade_notice_sync', 30);
 
         // Critical API
@@ -4348,7 +4702,7 @@ class wps_ic
         }
 
         if ((!empty($_GET['wps_ic_action']) || !empty($_GET['run_restore']) || !empty($_GET['run_compress'])) && !empty($_GET['apikey'])) {
-            if (!wpc_site_key_matches(wpc_get_string('apikey'))) {
+            if (!wpc_site_key_matches(wpc_get_string('apikey'), true)) {
                 die('Hacking?');
             }
         }
@@ -5488,6 +5842,10 @@ class wps_ic
             update_option(WPS_IC_SETTINGS, $settings);
         }
 
+        if (function_exists('wpc_origin_avif_mime_heal')) {
+            wpc_origin_avif_mime_heal();
+        }
+
         // Is cache enabled?
         if (!empty(self::$settings['cache']['advanced']) && self::$settings['cache']['advanced'] == '1') {
             if (!class_exists('wps_ic_htaccess')) {
@@ -5551,9 +5909,6 @@ class wps_ic
 
         add_filter('big_image_size_threshold', [$this, 'maxImageWidth'], 999, 1);
 
-        // Connect to API Notice
-        $this->notices->connect_api_notice();
-
         // Ajax
         if (empty(self::$settings['css']) && empty(self::$settings['js']) && !WPC_Negotiated_Delivery::image_lane_on(self::$settings)) {
             $this->localMode();
@@ -5580,7 +5935,7 @@ class wps_ic
         if (empty($this::$settings['live-cdn']) || $this::$settings['live-cdn'] == '0') {
             // Is it some remote call?
             if (!empty($_GET['apikey'])) {
-                if (!wpc_site_key_matches(wpc_get_string('apikey'))) {
+                if (!wpc_site_key_matches(wpc_get_string('apikey'), true)) {
                     die('Bad Call');
                 }
             }
@@ -6106,6 +6461,7 @@ add_action('deactivate_plugin', [$wpsIc, 'deactivation'], 1, 2);
 
 
 add_action('admin_init', [$wpsIc, 'checkPluginVersion'], 1);
+add_action('wpc_purge_legacy_dated_copies', ['wps_ic_cache_integrations', 'runLegacyDatedCopyMigration']);
 
 // WP Core Hooks
 register_activation_hook(WPC_CC_PLUGIN_FILE, [$wpsIc, 'activation']);
@@ -6274,29 +6630,54 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false)
     static $done = [];
     $blog = function_exists('get_current_blog_id') ? (int) get_current_blog_id() : 0;
     $once = ($all_sites ? 'all' : $blog) . ':' . ($recurring_only ? 'r' : 'a');
-    if (isset($done[$once])) {
-        return;
+    if ($recurring_only && isset($done[$once])) {
+        return true;
     }
-    $done[$once] = true;
     if ($all_sites && is_multisite()) {
+        $cleared = true;
         $offset = 0;
         do {
             $ids = get_sites(['fields' => 'ids', 'number' => 500, 'offset' => $offset]);
             foreach ($ids as $blog_id) {
-                switch_to_blog((int) $blog_id);
+                if (switch_to_blog((int) $blog_id) === false) {
+                    $cleared = false;
+                    continue;
+                }
                 try {
-                    wpc_clear_recurring_hooks(false, $recurring_only);
+                    if (!wpc_clear_recurring_hooks(false, $recurring_only)) {
+                        $cleared = false;
+                    }
                 } finally {
                     restore_current_blog();
                 }
             }
             $offset += 500;
         } while (count($ids) === 500);
-        return;
+        if ($cleared) {
+            $done[$once] = true;
+        }
+        return $cleared;
     }
+    if (!$recurring_only && function_exists('wpc_dispatch_after_response_remove')) {
+        wpc_dispatch_after_response_remove(true, null, true);
+        wpc_dispatch_after_response_forget();
+    }
+    if (isset($done[$once])) {
+        return true;
+    }
+    $done[$once] = true;
     if (!$recurring_only && function_exists('delete_option')) {
-        foreach (['wpc_dv_result', 'wpc_dv_run_at', 'wpc_dv_pending', WPC_FORGET_SPOOL_OPTION, WPC_FORGET_HOLD_OPTION, WPC_FORGET_SPOOL_LOCK_OPTION, 'wpc_landed_purge_spool88', 'wpc_landed_purge_backoff', WPC_LANDED_PURGE_LOCK_OPTION] as $dvOption) {
+        foreach (['wpc_landing_check', 'wpc_dv_result', 'wpc_dv_run_at', 'wpc_dv_pending', WPC_FORGET_SPOOL_OPTION, WPC_FORGET_HOLD_OPTION, WPC_FORGET_SPOOL_LOCK_OPTION, 'wpc_landed_purge_spool88', 'wpc_landed_purge_backoff', WPC_LANDED_PURGE_LOCK_OPTION, 'wpc_landing_check_rearm', 'wpc_avif_mime_heal_at', 'wpc_gen_stale_causes', 'wpc_zone_ready', 'wpc_zone_ready_claim', 'wpc_zone_ready_served', 'wpc_home_first', 'wpc_vitals_push_seen'] as $dvOption) {
             delete_option($dvOption);
+        }
+        if (class_exists('wps_ic_hero_land')) {
+            wps_ic_hero_land::foreignForget();
+        } else {
+            delete_option('wpc_hero_foreign');
+            delete_option('wpc_hero_foreign_sweep');
+        }
+        if (function_exists('wpc_newest_post_sync')) {
+            wpc_newest_post_sync(false);
         }
         foreach (['wpc_states81' => 'delivery_verify', 'wpc_admin_tick69' => 'wpc_state81_delivery_verify'] as $dvStore => $dvKey) {
             $dvRows = get_option($dvStore);
@@ -6311,9 +6692,9 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false)
         }
     }
     if (!function_exists('wp_unschedule_event') || !function_exists('_get_cron_array')) {
-        return;
+        return true;
     }
-    $clearWhenSingle = ['wpc_delivery_verify_run' => true];
+    $clearWhenSingle = ['wpc_delivery_verify_run' => true, 'wpc_settings_save_job' => true, 'wpc_zone_ready_probe' => true];
     $hooks = [
         'runCronPreload',
         'run_precache_cron_job',
@@ -6325,15 +6706,18 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false)
         'wpc_autopurge_check',
         'wpc_autopurge_sweep',
         'wpc_bulk_drain_cron',
+        'wpc_cache_drain_tombstones',
         'wpc_cf_audit',
         'wpc_cf_bypass_tighten',
         'wpc_cf_purge_pending',
         'wpc_cf_rules_converge',
         'wpc_cf_selftest',
         'wpc_cf_setup_retry',
+        'wpc_cname_probe_due',
         'wpc_combine_fonts_fetch',
         'wpc_compress_queue_cron',
         'wpc_crit_collect',
+        'wpc_crit_pull_refused_send',
         'wpc_crit_redispatch',
         'wpc_crit_removal_retry',
         'wpc_crit_resync_wave',
@@ -6345,6 +6729,7 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false)
         'wpc_font_inline_localize_cron',
         'wpc_font_rescan',
         'wpc_fontdisplay_rebake_event',
+        'wpc_hero_land_arm_walk',
         'wpc_hero_land_scan',
         'wpc_hero_land_tick',
         'wpc_host_cache_verify',
@@ -6354,6 +6739,7 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false)
         'wpc_land_second_wave',
         'wpc_landed_pages_drain26',
         'wpc_landed_purge_drain88',
+        'wpc_landing_selfcheck',
         'wpc_lcp_repull',
         'wpc_legacy_upgrade_lane',
         'wpc_missing_asset_audit',
@@ -6370,6 +6756,7 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false)
         'wpc_processed_copy_gc',
         'wpc_psi_dispatch_due',
         'wpc_psi_poll',
+        'wpc_purge_legacy_dated_copies',
         'wpc_quota_status_refresh',
         'wpc_r2_probation_kick',
         'wpc_r2_probation_tick',
@@ -6379,6 +6766,8 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false)
         'wpc_reoptimize_edited_image_event',
         'wpc_report_effects_sweep_hook',
         'wpc_sd_restore_release',
+        'wpc_settings_save_job',
+        'wpc_si_reserve_drain',
         'wpc_sitechange_trailing',
         'wpc_static_serve_reprobe',
         'wpc_sweep_stale_backfill_locks',
@@ -6407,6 +6796,7 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false)
         'wpc_warm_cover_tick',
         'wpc_warm_home_dispatch',
         'wpc_warm_run_tick',
+        'wpc_zone_ready_probe',
         'wps_ic_check_key_hook',
         'wps_ic_scheduled_purge_hook',
     ];
@@ -6424,6 +6814,7 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false)
             }
         }
     }
+    return true;
 }
 
 function wpcUninstall()
@@ -6699,7 +7090,7 @@ add_action('admin_init', function () {
         return;
     }
     global $wpdb;
-    $names = ['wps_ic_purge_rules', 'wps_ic_parsed_images', 'wps_ic_excluded_list', 'wps-ic-background-compress-queue', 'wps_ic_mu_site_list'];
+    $names = ['wps_ic_purge_rules', 'wps_ic_parsed_images', 'wps_ic_excluded_list', 'wps-ic-background-compress-queue', 'wps_ic_mu_site_list', 'wpc_loading_fill_override_wp'];
     $in = implode(',', array_map(function ($n) { return "'" . esc_sql($n) . "'"; }, $names));
     $wpdb->query("UPDATE {$wpdb->options} SET autoload = 'no' WHERE option_name IN ($in) AND autoload IN ('yes','on','auto','auto-on','auto-yes')");
     if (function_exists('wp_cache_delete')) {
@@ -6738,6 +7129,32 @@ function wpc_deactivate_delete_date()
 
 function wpc_delete_and_remove_data()
 {
+    if (function_exists('wpc_dispatch_after_response_remove')) {
+        if (!wpc_dispatch_after_response_remove(true, 'wpc_disconnect_and_deactivate', true)) {
+            wpc_disconnect_and_deactivate();
+        }
+    } else {
+        wpc_disconnect_and_deactivate();
+    }
+
+    if (get_option('pause_wpcompress_plugin_full_delete')){
+
+        delete_option('pause_wpcompress_plugin_full_delete');
+        delete_plugins(['wp-compress-image-optimizer/wp-compress.php']);
+
+        $active_plugins = get_option('active_plugins');
+        $plugin_slug = 'wp-compress-image-optimizer/wp-compress.php';
+        $key = array_search($plugin_slug, $active_plugins);
+        if ($key !== false) {
+            unset($active_plugins[$key]);
+            update_option('active_plugins', $active_plugins);
+        }
+    }
+    wp_safe_redirect(admin_url('plugins.php?deactivate=true'));
+}
+
+function wpc_disconnect_and_deactivate()
+{
     // Remove cron jobs
     $timestamp = wp_next_scheduled('runCronPreload');
     if ($timestamp) {
@@ -6751,6 +7168,8 @@ function wpc_delete_and_remove_data()
     // Remove HtAccess Rules
     $htaccess = new wps_ic_htaccess();
     $htaccess->removeHtaccessRules();
+    $htaccess->removeAvifMime();
+    $htaccess->removeRewriteBlocks();
 
     // Add WP_CACHE to wp-config.php
     $htaccess->setWPCache(false);
@@ -6828,21 +7247,6 @@ function wpc_delete_and_remove_data()
     } finally {
         update_option(WPS_IC_OPTIONS, $newOptions);
     }
-
-    if (get_option('pause_wpcompress_plugin_full_delete')){
-
-        delete_option('pause_wpcompress_plugin_full_delete');
-        delete_plugins(['wp-compress-image-optimizer/wp-compress.php']);
-
-        $active_plugins = get_option('active_plugins');
-        $plugin_slug = 'wp-compress-image-optimizer/wp-compress.php';
-        $key = array_search($plugin_slug, $active_plugins);
-        if ($key !== false) {
-            unset($active_plugins[$key]);
-            update_option('active_plugins', $active_plugins);
-        }
-    }
-    wp_safe_redirect(admin_url('plugins.php?deactivate=true'));
 }
 
 add_action('do_faviconico', function () {
@@ -6885,7 +7289,11 @@ add_action('update_option_' . WPS_IC_SETTINGS, function ($old, $new) {
                 && !wp_next_scheduled('wpc_sitechange_trailing')) {
                 wp_schedule_single_event(time() + 8, 'wpc_sitechange_trailing');
             }
-            do_action('breeze_clear_all_cache');
+            if (wpc_settings_save_active()) {
+                wpc_settings_save_queue('breeze');
+            } else {
+                do_action('breeze_clear_all_cache');
+            }
             if (function_exists('error_log')) {
                 error_log('[WPC FormatToggle] ' . $k . ' changed — page cache purged (format-fill can scan fresh renders)');
             }
@@ -6924,6 +7332,7 @@ add_action('update_option_wpc-excludes', $wpc_rebake_dropin_excludes);
 add_action('add_option_wpc-excludes', $wpc_rebake_dropin_excludes);
 add_action('update_option_wpc-url-excludes', $wpc_rebake_dropin_excludes);
 add_action('add_option_wpc-url-excludes', $wpc_rebake_dropin_excludes);
+wpc_exclusion_broad_hooks();
 
 
 add_filter('wpc_static_serve', function ($v) {
@@ -6948,15 +7357,23 @@ add_filter('pre_update_option_' . WPS_IC_SETTINGS, function ($new, $old) {
 // When the failure was litespeed-family, re-run the selftest daily; the first run after an
 // OLS restart passes, the fast path arms, and the user's original intent is restored.
 // Respects the deliberate opt-out; kill filter wpc_ss_ols_retry.
-add_action('admin_init', function () {
+function wpc_static_serve_ols_retry($confirmed = false)
+{
     if (!(int) get_option('wpc_ss_retry921')) {
-        return;
+        return true;
     }
     if (get_option('wpc_ttfb_ss_optout') || get_option('wpc_static_serve_active') == 1) {
         delete_option('wpc_ss_retry921');
-        return;
+        return true;
     }
-    if (!apply_filters('wpc_ss_ols_retry', true) || get_transient('wpc_ss_retry_t921')) {
+    if (!apply_filters('wpc_ss_ols_retry', true)) {
+        return true;
+    }
+    if (!$confirmed && get_transient('wpc_ss_retry_t921')) {
+        return true;
+    }
+    if (wpc_settings_save_request()) {
+        wpc_settings_save_queue('static-serve-retry');
         return;
     }
     set_transient('wpc_ss_retry_t921', 1, DAY_IN_SECONDS);
@@ -6964,7 +7381,7 @@ add_action('admin_init', function () {
         @include_once WPS_IC_DIR . 'classes/htaccess.class.php';
     }
     if (!class_exists('wps_ic_htaccess')) {
-        return;
+        return false;
     }
     try {
         $htaccess = new wps_ic_htaccess();
@@ -6983,9 +7400,12 @@ add_action('admin_init', function () {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('ss-ols-selfheal-armed', '', '', []);
             }
+            return true;
         }
     } catch (\Throwable $e) {}
-}, 35);
+    return false;
+}
+add_action('admin_init', 'wpc_static_serve_ols_retry', 35);
 
 
 add_action('update_option_' . WPS_IC_SETTINGS, function ($old, $new) {
@@ -7087,6 +7507,66 @@ function wpc_report_effects_raw()
     return is_array($effects) ? $effects : [];
 }
 
+function wpc_report_exclude_target($target)
+{
+    $target = (string) $target;
+    $url = parse_url($target);
+    $content_url = function_exists('content_url') ? parse_url(content_url()) : [];
+    $content = rtrim((string) ($content_url['path'] ?? ''), '/');
+    $path = (string) ($url['path'] ?? '');
+    if ($content === '' || strpos($path, $content . '/cache/') !== 0
+        || (isset($url['host']) && (strcasecmp($url['host'], $content_url['host'] ?? '') !== 0
+            || ($url['port'] ?? null) !== ($content_url['port'] ?? null)))) {
+        return $target;
+    }
+    $includes = function_exists('includes_url') ? rtrim((string) parse_url(includes_url(), PHP_URL_PATH), '/') : '/wp-includes';
+    $roots = preg_quote($content, '~') . ($includes !== '' ? '|' . preg_quote($includes, '~') : '');
+    $prefix = preg_quote($content, '~') . '/cache/(?:min|minify|combine)';
+    if (preg_match('~\A' . $prefix . '(?:/[a-zA-Z0-9_-]+)?((?:' . $roots . ')/(?!cache/)(?:[^/]+/)*[^/]+\.js)\z~', $path, $found)) {
+        $original = rawurldecode($found[1]);
+        if (strpos($original, '\\') === false && !preg_match('~(?:^|/)\.\.?(?:/|$)~', $original) && stripos($found[1], '%2f') === false) {
+            return $found[1];
+        }
+    }
+    return $target;
+}
+
+function wpc_report_exclude_values(array $row, $field)
+{
+    return (array) ($row[$field . 's'] ?? (empty($row[$field]) ? [] : [$row[$field]]));
+}
+
+function wpc_report_exclude_count(array $row)
+{
+    if (isset($row['reports'])) {
+        return max(0, (int) $row['reports']);
+    }
+    return preg_match('/^(\d+) reports? of an error from /', (string) ($row['why'] ?? ''), $match) ? (int) $match[1] : 0;
+}
+
+function wpc_report_exclude_merge(array $first, array $second)
+{
+    $first_at = (int) ($first['at'] ?? 0);
+    $second_at = (int) ($second['at'] ?? 0);
+    $row = $second_at <= 0 || ($first_at > 0 && $first_at <= $second_at) ? $first : $second;
+    $row['seen'] = max((int) ($first['seen'] ?? 0), (int) ($second['seen'] ?? 0));
+    $row['reports'] = wpc_report_exclude_count($first) + wpc_report_exclude_count($second);
+    foreach (['target', 'path', 'log_key'] as $field) {
+        $row[$field . 's'] = array_values(array_unique(array_merge(wpc_report_exclude_values($first, $field), wpc_report_exclude_values($second, $field))));
+    }
+    return $row;
+}
+
+function wpc_report_exclude_held(array $row)
+{
+    foreach (wpc_report_exclude_values($row, 'target') as $target) {
+        if (wpc_report_effect_held('exclude', $target)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** The signature of the site's Delay JS exclude list: what a reader of the list must find unchanged for a tuner entry to be the tuner's alone. */
 function wpc_delay_exclude_sig($excludes)
 {
@@ -7166,13 +7646,13 @@ function wpc_delay_report_rows_forget(array $targets, array $errorKeys = [])
     if (!is_array($errors) || ($targets === [] && $errorKeys === [])) {
         return;
     }
-    $set = array_fill_keys(array_map('strval', $targets), true);
+    $set = array_fill_keys(array_map('wpc_report_exclude_target', $targets), true);
     $changed = false;
     foreach ($errors as $rowKey => $errorRow) {
         $named = $errorKeys !== [] && in_array((string) $rowKey, $errorKeys, true);
         $rowTargets = (is_array($errorRow) && !empty($errorRow['f'])) ? wpc_delay_report_row_keep($errorRow)['targets'] : [];
         $hit = array_values(array_filter($rowTargets, function ($target) use ($set) {
-            return isset($set[$target]) || isset($set[basename((string) $target)]);
+            return isset($set[wpc_report_exclude_target($target)]) || isset($set[basename((string) $target)]);
         }));
         if ($hit === [] && !$named) {
             continue;
@@ -7216,8 +7696,8 @@ function wpc_delay_autotune_slots_release()
     }
     $named = [];
     foreach (wpc_report_effects_raw() as $row) {
-        if (is_array($row) && ($row['kind'] ?? '') === 'exclude' && in_array((string) ($row['target'] ?? ''), $freed, true) && !empty($row['log_key'])) {
-            $named[] = (string) $row['log_key'];
+        if (is_array($row) && ($row['kind'] ?? '') === 'exclude' && array_intersect(wpc_report_exclude_values($row, 'target'), $freed)) {
+            $named = array_merge($named, wpc_report_exclude_values($row, 'log_key'));
         }
     }
     wpc_delay_report_rows_forget($freed, $named);
@@ -7251,6 +7731,7 @@ function wpc_report_effect_superseded(array $row)
 function wpc_report_effect_note($key, array $effect)
 {
     $key = (string) $key;
+    $why = (string) ($effect['why'] ?? '');
     $effects = wpc_report_effects_raw();
     $effect['kind'] = (string) strtok($key, ':');
     $effect['at'] = time();
@@ -7258,16 +7739,24 @@ function wpc_report_effect_note($key, array $effect)
     if ($effect['kind'] === 'exclude') {
         $before = isset($effect['sig_before']) ? (string) $effect['sig_before'] : '';
         unset($effect['sig_before']);
+        $key = 'exclude:' . wpc_report_exclude_target($effect['target']);
         foreach ($effects as $other => $row) {
-            if (is_array($row) && ($row['kind'] ?? '') === 'exclude' && ($row['sig'] ?? '') === $before) {
-                $effects[$other]['sig'] = $effect['sig'];
+            if (!is_array($row) || ($row['kind'] ?? '') !== 'exclude' || ($row['sig'] ?? '') !== $before) {
+                continue;
+            }
+            $row['sig'] = $effect['sig'];
+            if ('exclude:' . wpc_report_exclude_target($row['target'] ?? '') === $key) {
+                $effect = wpc_report_exclude_merge($row, $effect);
+                unset($effects[$other]);
+            } else {
+                $effects[$other] = $row;
             }
         }
     }
     $effects[$key] = $effect;
     update_option('wpc_report_effects', $effects, false);
     if (function_exists('wpc_cache_first_log')) {
-        wpc_cache_first_log('report-effect-written', '', '', ['kind' => $effect['kind'], 'why' => substr((string) ($effect['why'] ?? ''), 0, 120)]);
+        wpc_cache_first_log('report-effect-written', '', '', ['kind' => $effect['kind'], 'why' => substr($why, 0, 120)]);
     }
 }
 
@@ -7294,6 +7783,8 @@ function wpc_report_effects_live()
 {
     $effects = wpc_report_effects_raw();
     $live = [];
+    $excludes = null;
+    $signature = '';
     foreach ($effects as $key => $row) {
         if (!is_array($row)) {
             continue;
@@ -7304,9 +7795,33 @@ function wpc_report_effects_live()
         } elseif ($kind === 'manifest') {
             $on = (int) get_option('wpc_delay_v3_manifest_off', 0) > 0 && !wpc_report_effect_superseded($row);
         } elseif ($kind === 'exclude') {
-            $ex = wpc_delay_excludes_fold(get_option('wpc-excludes', []));
-            $on = is_array($ex) && isset($ex['delay_js_v3']) && is_array($ex['delay_js_v3'])
-                && in_array($row['target'] ?? '', $ex['delay_js_v3'], true) && wpc_delay_exclude_sig($ex) === ($row['sig'] ?? '');
+            if ($excludes === null) {
+                $ex = wpc_delay_excludes_fold(get_option('wpc-excludes', []));
+                $excludes = is_array($ex) && is_array($ex['delay_js_v3'] ?? null) ? $ex['delay_js_v3'] : [];
+                $signature = wpc_delay_exclude_sig($ex);
+            }
+            $targets = wpc_report_exclude_values($row, 'target');
+            $on = $targets !== [] && $signature === ($row['sig'] ?? '') && !array_diff($targets, $excludes);
+            if ($on) {
+                $groups = [];
+                foreach ($targets as $target) {
+                    $groups['exclude:' . wpc_report_exclude_target($target)][] = $target;
+                }
+                foreach ($groups as $key => $aliases) {
+                    $effect = $row;
+                    if (count($groups) > 1) {
+                        $effect['target'] = $aliases[0];
+                        $effect['targets'] = $aliases;
+                        $effect['log_keys'] = [];
+                        $effect['reports'] = 0;
+                    }
+                    $live[$key] = isset($live[$key]) ? wpc_report_exclude_merge($live[$key], $effect) : $effect;
+                }
+                continue;
+            }
+            foreach ($targets as $target) {
+                wpc_report_effect_release('exclude', $target);
+            }
         } elseif ($kind === 'devmix') {
             $on = function_exists('wpc_device_mix_held') && wpc_device_mix_held();
         } else {
@@ -7337,6 +7852,9 @@ function wpc_report_effects_live()
 function wpc_report_effect_revert($key, $reason)
 {
     $key = (string) $key;
+    if (strpos($key, 'exclude:') === 0) {
+        $key = 'exclude:' . wpc_report_exclude_target(substr($key, 8));
+    }
     $release = function () use ($key, $reason) {
         if ($reason === 'undone') {
             $kindOfKey = (string) strtok($key, ':');
@@ -7389,27 +7907,38 @@ function wpc_report_effect_revert($key, $reason)
             wpc_delay_report_purge_page($row['path'] ?? '', 'manifest-' . $reason);
         }
     } elseif ($kind === 'exclude') {
+        if ($reason === 'expired' && wpc_report_exclude_held($row)) {
+            return false;
+        }
         $ex = wpc_delay_excludes_fold(get_option('wpc-excludes', []));
-        $target = (string) ($row['target'] ?? '');
-        if (is_array($ex) && isset($ex['delay_js_v3']) && is_array($ex['delay_js_v3']) && wpc_delay_exclude_sig($ex) === ($row['sig'] ?? '')) {
-            $at = array_search($target, $ex['delay_js_v3'], true);
-            if ($at !== false) {
-                $old = wpc_delay_exclude_sig($ex);
-                array_splice($ex['delay_js_v3'], $at, 1);
-                update_option('wpc-excludes', $ex);
-                $new = wpc_delay_exclude_sig($ex);
-                foreach ($effects as $other => $otherRow) {
-                    if ($other !== $key && is_array($otherRow) && ($otherRow['kind'] ?? '') === 'exclude' && ($otherRow['sig'] ?? '') === $old) {
-                        $effects[$other]['sig'] = $new;
-                    }
+        $targets = wpc_report_exclude_values($row, 'target');
+        $old = wpc_delay_exclude_sig($ex);
+        if (is_array($ex) && isset($ex['delay_js_v3']) && is_array($ex['delay_js_v3']) && $old === ($row['sig'] ?? '')) {
+            foreach ($targets as $target) {
+                $at = array_search($target, $ex['delay_js_v3'], true);
+                if ($at !== false) {
+                    array_splice($ex['delay_js_v3'], $at, 1);
                 }
-                wpc_delay_report_rows_forget([$target], !empty($row['log_key']) ? [(string) $row['log_key']] : []);
-                $tuned = get_option('wpc_delay_v3_autotuned', []);
-                if (is_array($tuned) && isset($tuned[$target])) {
-                    unset($tuned[$target]);
-                    update_option('wpc_delay_v3_autotuned', $tuned, false);
+            }
+            update_option('wpc-excludes', $ex);
+            $new = wpc_delay_exclude_sig($ex);
+            foreach ($effects as $other => $otherRow) {
+                if ($other !== $key && is_array($otherRow) && ($otherRow['kind'] ?? '') === 'exclude' && ($otherRow['sig'] ?? '') === $old) {
+                    $effects[$other]['sig'] = $new;
                 }
-                wpc_delay_report_purge_page($row['path'] ?? '', 'autotune-' . $reason);
+            }
+            wpc_delay_report_rows_forget($targets, wpc_report_exclude_values($row, 'log_key'));
+            $tuned = get_option('wpc_delay_v3_autotuned', []);
+            if (is_array($tuned) && ($remaining = array_diff_key($tuned, array_fill_keys($targets, true))) !== $tuned) {
+                update_option('wpc_delay_v3_autotuned', $remaining, false);
+            }
+            foreach (wpc_report_exclude_values($row, 'path') as $path) {
+                wpc_delay_report_purge_page($path, 'autotune-' . $reason);
+            }
+        }
+        if ($reason === 'undone') {
+            foreach ($targets as $target) {
+                wpc_report_effect_release('exclude', $target);
             }
         }
     } elseif ($kind === 'devmix') {
@@ -7447,7 +7976,7 @@ function wpc_report_effect_renew_for_error($log_key, $file)
             continue;
         }
         $kind = (string) ($row['kind'] ?? '');
-        if (($kind === 'exclude' && (string) ($row['log_key'] ?? '') === (string) $log_key)
+        if (($kind === 'exclude' && in_array((string) $log_key, wpc_report_exclude_values($row, 'log_key'), true))
             || ($kind === 'manifest' && $script !== '' && (string) ($row['script'] ?? '') === $script)) {
             wpc_report_effect_renew($key);
         }
@@ -7554,10 +8083,31 @@ function wpc_delay_report_nonce()
     return (string) wp_create_nonce('wpc_delay_report');
 }
 
-function wpc_report_proposal_rows()
+function wpc_report_proposal_rows(&$aliases = null)
 {
-    $rows = get_option('wpc_report_proposals', []);
-    return is_array($rows) ? $rows : [];
+    $stored = get_option('wpc_report_proposals', []);
+    $aliases = [];
+    $rows = [];
+    foreach (is_array($stored) ? $stored : [] as $key => $row) {
+        if (is_array($row) && ($row['kind'] ?? '') === 'exclude' && is_string($row['effect']['target'] ?? null)) {
+            $row['effect']['target'] = wpc_report_exclude_target($row['effect']['target']);
+            $canonical = wpc_report_proposal_key('exclude', $row['effect']);
+            if ($key !== $canonical) {
+                $aliases[$key] = $canonical;
+            }
+            $key = $canonical;
+            if (isset($rows[$key])) {
+                $prior = $rows[$key];
+                $owner = !empty($row['o']);
+                $prior_owner = !empty($prior['o']);
+                if (($prior_owner && !$owner) || ($prior_owner === $owner && (int) ($prior['t'] ?? 0) > (int) ($row['t'] ?? 0))) {
+                    continue;
+                }
+            }
+        }
+        $rows[$key] = $row;
+    }
+    return $rows;
 }
 
 function wpc_report_proposal_key($kind, array $effect)
@@ -7565,13 +8115,16 @@ function wpc_report_proposal_key($kind, array $effect)
     if ($kind === 'presc') {
         return 'presc:' . substr((string) ($effect['id'] ?? ''), 0, 40);
     }
-    return $kind === 'exclude' ? 'exclude:' . substr((string) ($effect['target'] ?? ''), 0, 160) : (string) $kind;
+    return $kind === 'exclude' ? 'exclude:' . (string) ($effect['target'] ?? '') : (string) $kind;
 }
 
 function wpc_report_proposal_record($kind, array $effect, $trusted = false)
 {
     if (!in_array($kind, ['aggr', 'manifest', 'exclude', 'presc'], true)) {
         return;
+    }
+    if ($kind === 'exclude') {
+        $effect['target'] = wpc_report_exclude_target($effect['target'] ?? '');
     }
     $trusted = (bool) $trusted;
     $key = wpc_report_proposal_key($kind, $effect);
@@ -7589,6 +8142,8 @@ function wpc_report_proposal_record($kind, array $effect, $trusted = false)
     foreach ($effect as $field => $value) {
         if (is_array($value)) {
             $clean[$field] = array_slice(array_map(function ($item) { return substr((string) $item, 0, 120); }, array_values(array_filter($value, 'is_scalar'))), 0, 3);
+        } elseif ($kind === 'exclude' && $field === 'target') {
+            $clean[$field] = $value;
         } elseif (is_scalar($value)) {
             $clean[$field] = substr((string) $value, 0, 200);
         }
@@ -7701,7 +8256,7 @@ function wpc_report_effect_apply($kind, array $effect)
         return true;
     }
     if ($kind === 'exclude') {
-        $target = (string) ($effect['target'] ?? '');
+        $target = wpc_report_exclude_target($effect['target'] ?? '');
         $tuned = get_option('wpc_delay_v3_autotuned', []);
         if (!is_array($tuned)) {
             $tuned = [];
@@ -7729,11 +8284,11 @@ function wpc_report_effect_apply($kind, array $effect)
         wpc_report_effect_note('exclude:' . $target, [
             'why' => (string) ($effect['why'] ?? ''),
             'target' => $target, 'path' => $path, 'sig_before' => $sig_before, 'sig' => wpc_delay_exclude_sig($ex),
-            'log_key' => (string) ($effect['log_key'] ?? ''),
+            'log_key' => (string) ($effect['log_key'] ?? ''), 'reports' => wpc_report_exclude_count($effect),
         ]);
         $tuned[$target] = time();
         update_option('wpc_delay_v3_autotuned', $tuned, false);
-        wpc_report_proposal_remove('exclude:' . substr($target, 0, 160));
+        wpc_report_proposal_remove(wpc_report_proposal_key('exclude', ['target' => $target]));
         return true;
     }
     if ($kind === 'presc') {
@@ -7760,7 +8315,8 @@ function wpc_report_proposal_request(array $request, $verb)
         || !wp_verify_nonce($request['_wpnonce'], 'wpc_report_effect_' . $verb . '_' . md5($key))) {
         return 'refused';
     }
-    $rows = wpc_report_proposal_rows();
+    $rows = wpc_report_proposal_rows($aliases);
+    $key = $aliases[$key] ?? $key;
     if (!isset($rows[$key]) || !is_array($rows[$key])) {
         return 'gone';
     }
@@ -7769,10 +8325,12 @@ function wpc_report_proposal_request(array $request, $verb)
         return 'dismissed';
     }
     $kind = (string) ($rows[$key]['kind'] ?? '');
-    $applied = wpc_report_effect_apply($kind, (array) ($rows[$key]['effect'] ?? []));
+    $effect = (array) ($rows[$key]['effect'] ?? []);
+    $applied = wpc_report_effect_apply($kind, $effect);
     wpc_report_proposal_remove($key);
     if ($applied) {
-        wpc_report_effect_hold($kind, (string) substr($key, strlen($kind) + 1));
+        $target = $kind === 'exclude' ? (string) ($effect['target'] ?? '') : (string) substr($key, strlen($kind) + 1);
+        wpc_report_effect_hold($kind, $target);
     }
     return $applied ? 'applied' : 'gone';
 }
@@ -8232,6 +8790,7 @@ function wpc_delay_v3_report_handler()
 
                 $tuned_now = false;
                 foreach ($targets as $target) {
+                    $target = wpc_report_exclude_target($target);
                     // "excluding" a promoted one here would run it at parse, which IS the failing state.
                     if (count($tuned) >= 5 || in_array(basename($target), $wpc_promoted, true) || isset($tuned[$target]) || isset($tuned[basename($target)])) {
                         continue;
@@ -8250,7 +8809,7 @@ function wpc_delay_v3_report_handler()
                     $autotuneAdded = !in_array($target, $ex['delay_js_v3'], true);
                     $wpc_exclude_effect = [
                         'why' => $entry['n'] . ' reports of an error from ' . substr(basename((string) parse_url((string) $entry['f'], PHP_URL_PATH)), 0, 80) . ' while it was delayed',
-                        'target' => $target, 'path' => $wpc_report_path, 'log_key' => (string) $log_key,
+                        'target' => $target, 'path' => $wpc_report_path, 'log_key' => (string) $log_key, 'reports' => (int) $entry['n'],
                     ];
                     $wpc_exclude_trusted = $wpc_trusted && (int) ($entry['nt'] ?? 0) >= 3;
                     if ($autotuneAdded && !$wpc_exclude_trusted) {
@@ -8291,159 +8850,190 @@ function wpc_delay_v3_report_handler()
 }
 add_action('wp_ajax_wpc_delay_v3_report', 'wpc_delay_v3_report_handler');
 add_action('wp_ajax_nopriv_wpc_delay_v3_report', 'wpc_delay_v3_report_handler');
+function wpc_report_effect_done_texts()
+{
+    return [
+        'undone' => __('Change undone.', 'wp-compress-image-optimizer'),
+        'applied' => __('Change applied.', 'wp-compress-image-optimizer'),
+        'dismissed' => __('Suggestion dismissed.', 'wp-compress-image-optimizer'),
+        'gone' => __('That item was already gone.', 'wp-compress-image-optimizer'),
+    ];
+}
+function wpc_report_effect_done_set($result)
+{
+    if (is_string($result) && isset(wpc_report_effect_done_texts()[$result]) && function_exists('get_current_user_id')) {
+        set_transient('wpc_effect_done_' . (int) get_current_user_id(), $result, 120);
+    }
+}
+function wpc_report_effect_done_take()
+{
+    $key = 'wpc_effect_done_' . (function_exists('get_current_user_id') ? (int) get_current_user_id() : 0);
+    $result = get_transient($key);
+    if ($result === false) {
+        return '';
+    }
+    delete_transient($key);
+    return is_string($result) && isset(wpc_report_effect_done_texts()[$result]) ? wpc_report_effect_done_texts()[$result] : '';
+}
 function wpc_report_effect_undo_handler()
 {
-    if (wpc_report_effect_undo_request($_GET) === 'refused') {
+    $result = wpc_report_effect_undo_request($_GET);
+    if ($result === 'refused') {
         wp_die(esc_html__('You do not have permission to perform this action.', 'wp-compress-image-optimizer'), 403);
     }
+    wpc_report_effect_done_set($result);
     wp_safe_redirect(wp_get_referer() ?: wpc_settings_page_url());
     exit;
 }
 add_action('admin_post_wpc_report_effect_undo', 'wpc_report_effect_undo_handler');
 function wpc_report_effect_apply_handler()
 {
-    if (wpc_report_proposal_request($_GET, 'apply') === 'refused') {
+    $result = wpc_report_proposal_request($_GET, 'apply');
+    if ($result === 'refused') {
         wp_die(esc_html__('You do not have permission to perform this action.', 'wp-compress-image-optimizer'), 403);
     }
+    wpc_report_effect_done_set($result);
     wp_safe_redirect(wp_get_referer() ?: wpc_settings_page_url());
     exit;
 }
 add_action('admin_post_wpc_report_effect_apply', 'wpc_report_effect_apply_handler');
 function wpc_report_effect_dismiss_handler()
 {
-    if (wpc_report_proposal_request($_GET, 'dismiss') === 'refused') {
+    $result = wpc_report_proposal_request($_GET, 'dismiss');
+    if ($result === 'refused') {
         wp_die(esc_html__('You do not have permission to perform this action.', 'wp-compress-image-optimizer'), 403);
     }
+    wpc_report_effect_done_set($result);
     wp_safe_redirect(wp_get_referer() ?: wpc_settings_page_url());
     exit;
 }
 add_action('admin_post_wpc_report_effect_dismiss', 'wpc_report_effect_dismiss_handler');
-// What visitors' reports changed site-wide, on the plugin's own page, for an administrator: when,
-// why, when it lapses (the timer demote and the reserved-space marks; the rest stay until undone), and the undo.
-function wpc_report_effects_notice()
+function wpc_report_review_panel(array $rows, $proposed)
+{
+    $date = static function ($at) {
+        return '<time datetime="' . esc_attr(gmdate('c', $at)) . '"><bdi dir="ltr">' . esc_html(gmdate('Y-m-d H:i', $at) . ' UTC') . '</bdi></time>';
+    };
+    $actions = $proposed
+        ? ['apply' => __('Apply', 'wp-compress-image-optimizer'), 'dismiss' => __('Dismiss', 'wp-compress-image-optimizer')]
+        : ['undo' => __('Undo', 'wp-compress-image-optimizer')];
+    $arg = $proposed ? 'proposal' : 'effect';
+    $out = '<ul class="wpc-report-rows">';
+    foreach ($rows as $key => $row) {
+        $kind = $row['kind'];
+        $effect = $proposed ? (array) ($row['effect'] ?? []) : $row;
+        if ($kind === 'exclude') {
+            $file = basename((string) parse_url(wpc_report_exclude_target($effect['target'] ?? ''), PHP_URL_PATH));
+            $label = $file !== ''
+                ? sprintf(esc_html__('Run %s without delay', 'wp-compress-image-optimizer'), '<bdi>' . esc_html($file) . '</bdi>')
+                : esc_html__('Run a script without delay', 'wp-compress-image-optimizer');
+            $reports = wpc_report_exclude_count($effect);
+            $reason = $reports > 0
+                ? sprintf(_n('Based on %d visitor report of a script error.', 'Based on %d visitor reports of script errors.', $reports, 'wp-compress-image-optimizer'), $reports)
+                : __('Visitors reported errors when scripts loaded.', 'wp-compress-image-optimizer');
+        } elseif ($kind === 'aggr') {
+            $label = esc_html__('Use standard script timing', 'wp-compress-image-optimizer');
+            $reason = __('Visitors reported that scripts did not start.', 'wp-compress-image-optimizer');
+        } elseif ($kind === 'manifest') {
+            $label = esc_html__('Use standard script order', 'wp-compress-image-optimizer');
+            $file = basename((string) parse_url((string) ($effect['script'] ?? ''), PHP_URL_PATH));
+            $reason = $file !== ''
+                ? sprintf(__('Visitors reported errors when %s ran early.', 'wp-compress-image-optimizer'), $file)
+                : __('Visitors reported errors when scripts ran early.', 'wp-compress-image-optimizer');
+        } elseif ($kind === 'presc') {
+            $label = esc_html__('Skip a layout adjustment', 'wp-compress-image-optimizer');
+            $reason = __('The adjustment matched more than one part of the page.', 'wp-compress-image-optimizer');
+        } else {
+            $label = esc_html__('Keep cached pages on this server', 'wp-compress-image-optimizer');
+            $reason = __('Some visitors received a page meant for a different device.', 'wp-compress-image-optimizer');
+        }
+        $since = (int) ($proposed ? ($row['t'] ?? 0) : ($row['at'] ?? 0));
+        $end = (int) ($row['ends'] ?? 0);
+        $out .= '<li><p><strong>' . $label . '</strong><br>' . esc_html($reason) . '<br>';
+        if ($since > 0) {
+            $out .= sprintf($proposed ? esc_html__('Reported %s', 'wp-compress-image-optimizer') : esc_html__('Since %s', 'wp-compress-image-optimizer'), $date($since));
+        }
+        if (!$proposed) {
+            $out .= ($since > 0 ? ' · ' : '') . ($end > 0 ? sprintf(esc_html__('Ends %s', 'wp-compress-image-optimizer'), $date($end)) : esc_html__('Until undone', 'wp-compress-image-optimizer'));
+        }
+        $out .= '</p><p>';
+        foreach ($actions as $verb => $action) {
+            $url = wp_nonce_url(admin_url('admin-post.php?action=wpc_report_effect_' . $verb . '&' . $arg . '=' . rawurlencode((string) $key)), 'wpc_report_effect_' . $verb . '_' . md5((string) $key));
+            $out .= ' <a class="button button-small" href="' . esc_url($url) . '">' . esc_html($action) . '</a>';
+        }
+        $out .= '</p></li>';
+    }
+    return $out . '</ul>';
+}
+
+function wpc_report_effects_list()
 {
     if (!function_exists('current_user_can') || !current_user_can('manage_options') || (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY)
         || !isset($_GET['page']) || !is_string($_GET['page']) || $_GET['page'] !== wpc_settings_page_target()['slug']) {
-        return;
+        return '';
     }
     wpc_report_effects_sweep();
-    $ttl = wpc_report_effect_ttl();
-    $items = [];
-    foreach (wpc_report_effects_live() as $key => $row) {
-        $kind = (string) ($row['kind'] ?? '');
-        $label = $kind === 'aggr' ? 'Instant-boot delay paused for the whole site'
-            : ($kind === 'manifest' ? 'Measured delay manifest switched off for the whole site'
-            : ($kind === 'devmix' ? 'Page copies kept on this server only, not in the cache in front of it'
-            : 'Script kept out of the delay: ' . (string) ($row['target'] ?? '')));
-        $lapse = 0;
-        $held = 0;
+    $effects = wpc_report_effects_live();
+    $lapse_kinds = wpc_report_effect_lapse_kinds();
+    foreach ($effects as $key => $row) {
+        $kind = $row['kind'];
+        $ends = 0;
         if ($kind === 'devmix' && function_exists('wpc_device_mix_state')) {
-            $lapse = (int) (wpc_device_mix_state()['last'] ?? 0) + (int) apply_filters('wpc_device_mix_hold_s', 30 * DAY_IN_SECONDS);
-        }
-        $applied = wpc_report_effect_held($kind, (string) substr((string) $key, strlen($kind) + 1));
-        if (in_array($kind, wpc_report_effect_lapse_kinds(), true) && !$applied) {
-            $lapse = (int) ($row['seen'] ?? 0) + $ttl;
-        }
-        if ($kind === 'aggr' && !$applied) {
-            if (function_exists('wpc_delay_aggr_cooldown_end')) {
-                $coolEnd = wpc_delay_aggr_cooldown_end();
-                $held = $coolEnd > $lapse ? $coolEnd : 0;
+            $ends = (int) (wpc_device_mix_state()['last'] ?? 0) + (int) apply_filters('wpc_device_mix_hold_s', 30 * DAY_IN_SECONDS);
+        } elseif (!($kind === 'exclude' ? wpc_report_exclude_held($row) : wpc_report_effect_held($kind))) {
+            if (in_array($kind, $lapse_kinds, true)) {
+                $ends = (int) ($row['seen'] ?? 0) + wpc_report_effect_ttl();
+            }
+            if ($kind === 'aggr' && function_exists('wpc_delay_aggr_cooldown_end')) {
+                $ends = max($ends, wpc_delay_aggr_cooldown_end());
             }
         }
-        $items[] = [$key, $label, (string) ($row['why'] ?? ''), (int) ($row['at'] ?? 0), $lapse, $held];
+        $effects[$key]['ends'] = $ends;
     }
     if (function_exists('wpc_presc_notuniq_rows')) {
         foreach (wpc_presc_notuniq_rows() as $id => $row) {
-            $items[] = ['presc:' . $id, 'Reserved space dropped for rule ' . $id, $row['why'], $row['at'], wpc_report_effect_held('presc', (string) $id) ? 0 : $row['t'] + wpc_presc_notuniq_ttl()];
+            $effects['presc:' . $id] = ['kind' => 'presc', 'at' => $row['at'],
+                'ends' => wpc_report_effect_held('presc', (string) $id) ? 0 : $row['t'] + wpc_presc_notuniq_ttl()];
         }
     }
-    $proposals = wpc_report_proposal_rows();
+
+    $proposals = array_filter(wpc_report_proposal_rows(), static function ($row) {
+        return is_array($row) && in_array($row['kind'] ?? '', ['aggr', 'manifest', 'exclude', 'presc'], true);
+    });
+    if ($effects === [] && $proposals === []) {
+        return '';
+    }
+    $out = '<div class="wpc-report-effects"><h4>' . esc_html__('Changes made after visitor reports', 'wp-compress-image-optimizer') . '</h4>';
+    if ($effects !== []) {
+        $out .= wpc_report_review_panel($effects, false);
+    }
     if ($proposals !== []) {
-        echo '<div class="notice notice-info"><p><strong>' . esc_html(wpc_get_plugin_name()) . ' — changes suggested by visitors\' reports:</strong> nothing has been changed. Apply a change to make it for the whole site, or dismiss it.</p><ul style="list-style:disc;margin-left:20px">';
-        foreach ($proposals as $proposalKey => $proposal) {
-            if (!is_array($proposal)) {
-                continue;
-            }
-            $proposalKind = (string) ($proposal['kind'] ?? '');
-            $proposalLabel = $proposalKind === 'aggr' ? 'Pause the instant-boot delay for the whole site'
-                : ($proposalKind === 'manifest' ? 'Switch off the measured delay manifest for the whole site'
-                : ($proposalKind === 'presc' ? 'Drop the reserved space of rule ' . (string) ($proposal['effect']['id'] ?? '')
-                : 'Keep a script out of the delay: ' . (string) ($proposal['effect']['target'] ?? '')));
-            $applyUrl = wp_nonce_url(admin_url('admin-post.php?action=wpc_report_effect_apply&proposal=' . rawurlencode((string) $proposalKey)), 'wpc_report_effect_apply_' . md5((string) $proposalKey));
-            $dismissUrl = wp_nonce_url(admin_url('admin-post.php?action=wpc_report_effect_dismiss&proposal=' . rawurlencode((string) $proposalKey)), 'wpc_report_effect_dismiss_' . md5((string) $proposalKey));
-            echo '<li>' . esc_html($proposalLabel) . ' — ' . esc_html((string) ($proposal['why'] ?? '')) . '; reported ' . esc_html(gmdate('Y-m-d H:i', (int) ($proposal['t'] ?? 0))) . ' UTC. <a href="' . esc_url($applyUrl) . '">Apply</a> | <a href="' . esc_url($dismissUrl) . '">Dismiss</a></li>';
-        }
-        echo '</ul></div>';
+        $out .= wpc_report_review_panel($proposals, true);
     }
-    if ($items === []) {
-        return;
-    }
-    echo '<div class="notice notice-warning"><p><strong>' . esc_html(wpc_get_plugin_name()) . ' — changes made from visitors\' reports:</strong> they apply to the whole site and can be undone here. Changes you apply stay until you undo them. Visitors\' reports never change the site on their own; they appear above for you to apply or dismiss. A pause of the instant-boot delay or a dropped reserved space made on its own by an earlier version lapses after seven days; page copies kept on this server only end after 30 days, and a page copy hold is made again only when this site\'s own request is again handed the wrong device\'s page.</p><ul style="list-style:disc;margin-left:20px">';
-    foreach ($items as $item) {
-        $undo = wp_nonce_url(admin_url('admin-post.php?action=wpc_report_effect_undo&effect=' . rawurlencode($item[0])), 'wpc_report_effect_undo_' . md5($item[0]));
-        $ends = !empty($item[5])
-            ? 'held by the cool-down (five or more pauses so far) until ' . esc_html(gmdate('Y-m-d H:i', $item[5])) . ' UTC'
-            : (!empty($item[4]) ? 'lapses ' . esc_html(gmdate('Y-m-d H:i', $item[4])) . ' UTC' : 'stays until undone');
-        echo '<li>' . esc_html($item[1]) . ' — ' . esc_html($item[2]) . '; since ' . esc_html(gmdate('Y-m-d H:i', $item[3])) . ' UTC, '
-            . $ends . '. <a href="' . esc_url($undo) . '">Undo</a></li>';
-    }
-    echo '</ul></div>';
+    return $out . '</div>';
 }
-add_action('admin_notices', 'wpc_report_effects_notice');
-function wpc_trial_notice()
+function wpc_sync_settings_state_notices()
 {
-    if (!function_exists('current_user_can') || !(current_user_can('manage_wpc_settings') || current_user_can('manage_options'))
-        || (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) || !function_exists('wpc_policy_get')
-        || !isset($_GET['page']) || !is_string($_GET['page']) || $_GET['page'] !== wpc_settings_page_target()['slug']) {
+    if (!is_admin() || ($_GET['page'] ?? null) !== wpc_settings_page_target()['slug']) {
         return;
     }
-    $trial = wpc_policy_get('wpc_trial', null);
-    if (!is_array($trial) || empty($trial['step']) || empty($trial['of'])) {
-        return;
-    }
-    echo '<div class="notice notice-info"><p>' . esc_html(sprintf('%s is tuning this site for speed (step %d of %d)', wpc_get_plugin_name(), $trial['step'], $trial['of'])) . '</p></div>';
+    wpc_delay_state_notices();
+    wps_ic_notices::connect_api_notice();
 }
-add_action('admin_notices', 'wpc_trial_notice');
-// v7.22.14 — SELF-HEAL NOTICES ARE NOT NEWS (the .929 rule: a notice that reads as a
-// problem when nothing is wrong). All three delay self-heal notices now default to a
-// log receipt only; wpc_delay_admin_notices => true restores them for support.
-add_action('admin_notices', function () {
-    $base = get_transient('wpc_delay_v3_autotune_notice');
-    if (empty($base)) {
-        return;
+
+function wpc_delay_state_notices()
+{
+    foreach (['autotune', 'manifest'] as $kind) {
+        $transient = 'wpc_delay_v3_' . $kind . '_notice';
+        $target = get_transient($transient);
+        if (empty($target)) {
+            continue;
+        }
+        if (function_exists('wpc_cache_first_log')) {
+            wpc_cache_first_log('delay-notice-muted', '', '', ['kind' => $kind, 'base' => substr((string) $target, 0, 80)]);
+        }
+        delete_transient($transient);
     }
-    if (!apply_filters('wpc_delay_admin_notices', false)) {
-        if (function_exists('wpc_cache_first_log')) { wpc_cache_first_log('delay-notice-muted', '', '', ['kind' => 'autotune', 'base' => substr((string) $base, 0, 80)]); }
-        delete_transient('wpc_delay_v3_autotune_notice');
-        return;
-    }
-    echo '<div class="notice notice-info is-dismissible"><p><strong>WP Compress — JavaScript delay self-tuned:</strong> visitors repeatedly hit errors from <code>'
-        . esc_html($base) . '</code> while it was delayed, so it was automatically added to your "Scripts to Exclude" list (Optimize JavaScript → Excludes) and the cached copy of the page that reported it was refreshed (other pages pick it up as they are cached again). You can remove it there any time.</p></div>';
-    delete_transient('wpc_delay_v3_autotune_notice');
-});
-add_action('admin_notices', function () {
-    $wpc_pb = get_transient('wpc_delay_v3_manifest_notice');
-    if (empty($wpc_pb)) {
-        return;
-    }
-    if (!apply_filters('wpc_delay_admin_notices', false)) {
-        if (function_exists('wpc_cache_first_log')) { wpc_cache_first_log('delay-notice-muted', '', '', ['kind' => 'manifest', 'base' => substr((string) $wpc_pb, 0, 80)]); }
-        delete_transient('wpc_delay_v3_manifest_notice');
-        return;
-    }
-    echo '<div class="notice notice-info is-dismissible"><p><strong>WP Compress — JavaScript delay self-healed:</strong> visitors hit errors from <code>'
-        . esc_html($wpc_pb) . '</code> after the render analysis moved it earlier in the load, so this site was automatically reverted to the standard (safe) delay behavior and the cached copy of the page that reported it was refreshed (other pages pick it up as they are cached again). It re-evaluates automatically after the next page analysis; nothing needs your attention.</p></div>';
-    delete_transient('wpc_delay_v3_manifest_notice');
-});
-add_action('admin_notices', function () {
-    if (!get_option('wpc_delay_aggr_off') || wpc_report_effect_held('aggr') || !current_user_can('manage_options')) {
-        return;
-    }
-    if (!apply_filters('wpc_delay_admin_notices', false)) {
-        return;
-    }
-    echo '<div class="notice notice-info"><p><strong>WP Compress — instant-boot mode paused:</strong> visitor reports showed delayed scripts failing to finish booting on a few pages, so this site was automatically switched back to the standard (timed) delay behavior. It re-arms on the next optimization refresh; nothing needs your attention.</p></div>';
-});
+}
 // v7.10.929 — the direct-entry-403 admin notice is GONE (hdavid receipt: it reads as a
 // problem when nothing is wrong — the fallback path serves everything; direct entry is a
 // silent optimization). The wpc_v2_direct_entry_403s counter still records the state for
@@ -8879,6 +9469,11 @@ add_action('admin_init', function () {
 
 
 include_once WPS_IC_DIR . 'addons/cache/warm.php';
+if (function_exists('wpc_warm_receive_shed') && wpc_warm_receive_shed()) {
+    @header('Retry-After: 30');
+    if (function_exists('http_response_code')) { http_response_code(503); }
+    exit;
+}
 include_once WPS_IC_DIR . 'addons/rail/rail.php';
 include_once WPS_IC_DIR . 'addons/vitals/vitals.php';
 

@@ -64,6 +64,7 @@
                     </div>
                     </div>
                 </form>
+                <?php if (function_exists('wpc_report_effects_list')) { echo wpc_report_effects_list(); } ?>
             </div>
 
             <!-- Tab: Configure -->

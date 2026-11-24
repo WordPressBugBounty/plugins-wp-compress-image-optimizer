@@ -4,7 +4,7 @@
  * Plugin URI: https://www.wpcompress.com
  * Author: WP Compress
  * Author URI: https://www.wpcompress.com
- * Version: 7.30.95
+ * Version: 7.31.01
  * Description: Automatically compress and optimize images to shrink image file size, improve  times and boost SEO ranks - all without lifting a finger after setup.
  * Text Domain: wp-compress-image-optimizer
  * Domain Path: /languages
@@ -12,7 +12,7 @@
 
 
 if (!defined('WPC_PLUGIN_VERSION')) {
-    define('WPC_PLUGIN_VERSION', '7.30.95');
+    define('WPC_PLUGIN_VERSION', '7.31.01');
 }
 
 
@@ -119,20 +119,6 @@ if (isset($_SERVER['HTTP_X_WPC_CACHE_WARM']) && !function_exists('wpc_warm_reque
     include_once __DIR__ . '/addons/cache/wpc-fs.php';
 }
 if (function_exists('wpc_warm_request') && wpc_warm_request()) {
-    // Background renders yield to humans: re-check load at RECEIVE time (the fire-time
-    // governor reads a ~1min-lagging average); the +60s cron backstop re-fires what
-    // yields here, so a 503 loses nothing.
-    if (function_exists('sys_getloadavg')) {
-        $wpc_warm_load = wpc_load_average();
-        if (is_array($wpc_warm_load) && isset($wpc_warm_load[0])) {
-            $wpc_warm_cpus = wpc_cpu_capacity();
-            if (!empty($wpc_warm_cpus['known']) && (float) $wpc_warm_load[0] > $wpc_warm_cpus['visible'] * 2.0) {
-                @header('Retry-After: 30');
-                if (function_exists('http_response_code')) { http_response_code(503); }
-                exit;
-            }
-        }
-    }
     @ignore_user_abort(true);
     @set_time_limit(60);
 }
@@ -240,6 +226,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'addons/cache/advancedCache.php',
             'addons/cache/beacon.php',
             'addons/cache/cacheHtml.php',
+            'addons/cache/settings-save.php',
             'addons/cache/crit-leg-reopen.php',
             'addons/cache/host-cache-purge.php',
             'addons/cache/html-br-land.php',
@@ -257,6 +244,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'addons/cdn/negotiated-delivery.php',
             'addons/cdn/render-pipeline.php',
             'addons/cdn/rewriteLogic.php',
+            'addons/cdn/si-reserve.php',
             'addons/cf-sdk/cf-sdk.php',
             'addons/criticalCss/criticalCss-v2.php',
             'addons/criticalCss/criticalCss.php',
@@ -321,6 +309,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'classes/amp.class.php',
             'classes/asset_version.class.php',
             'classes/atf_observation.class.php',
+            'classes/branding.php',
             'classes/cache-integrations.class.php',
             'classes/cache.class.php',
             'classes/cf_rules.class.php',
@@ -361,7 +350,9 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'classes/notices.class.php',
             'classes/oEmbed.class.php',
             'classes/options.class.php',
+            'classes/picture_wrap.class.php',
             'classes/plan.class.php',
+            'classes/plan_rules.class.php',
             'classes/preload_warmup.class.php',
             'classes/queue.class.php',
             'classes/remote_restore.class.php',
@@ -393,11 +384,15 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
     }
 }
 if (!function_exists('wpc_plugin_tree_incomplete_notice')) {
-    /** The admin notice text while files are missing (plain text; the caller escapes it). */
     function wpc_plugin_tree_incomplete_notice(array $missing)
     {
+        if (is_readable(__DIR__ . '/classes/branding.php')) {
+            require_once __DIR__ . '/classes/branding.php';
+        }
+        $name = function_exists('wpc_get_plugin_name') ? wpc_get_plugin_name() : __('The optimization plugin', 'wp-compress-image-optimizer');
         return sprintf(
-            'WP Compress is not running: its plugin files are incomplete (missing: %s). Reinstall the plugin (delete it and install it again, or upload a fresh copy) to restore it.',
+            __('%1$s is not running because its plugin files are incomplete (missing: %2$s). Reinstall the plugin (delete it and install it again, or upload a fresh copy) to restore it.', 'wp-compress-image-optimizer'),
+            $name,
             implode(', ', $missing)
         );
     }
@@ -446,21 +441,23 @@ if (!function_exists('wpc_plugin_tree_stand_down')) {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('plugin-tree-incomplete', '', '', ['missing' => $missing]);
             } else {
-                error_log('WP Compress: plugin-tree-incomplete, missing ' . implode(', ', $missing));
+                error_log('[WPC] plugin-tree-incomplete, missing ' . implode(', ', $missing));
             }
         }
         if (function_exists('add_action')) {
             $notice = function () use ($missing) {
-                if (!function_exists('current_user_can') || !current_user_can('activate_plugins')) {
+                if (($GLOBALS['pagenow'] ?? '') !== 'plugins.php' || !current_user_can('activate_plugins')) {
                     return;
                 }
                 $repair = '';
                 $file = plugin_basename(__FILE__);
                 $offered = function_exists('get_site_transient') ? get_site_transient('update_plugins') : null;
                 if (current_user_can('update_plugins') && is_object($offered) && !empty($offered->response[$file]->package)) {
-                    $repair = ' <a href="' . esc_url(wp_nonce_url(self_admin_url('update.php?action=upgrade-plugin&plugin=' . urlencode($file)), 'upgrade-plugin_' . $file)) . '">Repair now</a> (installs ' . esc_html((string) ($offered->response[$file]->new_version ?? 'the listed version')) . ')';
+                    $repair = ' <a href="' . esc_url(wp_nonce_url(self_admin_url('update.php?action=upgrade-plugin&plugin=' . urlencode($file)), 'upgrade-plugin_' . $file)) . '">'
+                        . esc_html__('Repair now', 'wp-compress-image-optimizer') . '</a> '
+                        . sprintf(esc_html__('(installs %s)', 'wp-compress-image-optimizer'), esc_html((string) ($offered->response[$file]->new_version ?? __('the listed version', 'wp-compress-image-optimizer'))));
                 }
-                echo '<div class="notice notice-error"><p>'
+                echo '<div class="notice notice-error is-dismissible"><p>'
                     . esc_html(wpc_plugin_tree_incomplete_notice($missing)) . $repair . '</p></div>';
             };
             add_action('admin_notices', $notice);
@@ -654,11 +651,8 @@ if (function_exists('add_filter')) {
     });
 }
 
-// A tree with missing files does not boot: nothing below is included or hooked (the cron and CLI
-// lanes, the cache integrations and wp-compress-core.php all include files from the list), and
-// the admin sees one notice naming the missing files. See wpc_plugin_tree_missing_files().
-if (wpc_plugin_tree_missing_files()) {
-    wpc_plugin_tree_stand_down(wpc_plugin_tree_missing_files());
+if ($wpc_missing_files = wpc_plugin_tree_missing_files()) {
+    wpc_plugin_tree_stand_down($wpc_missing_files);
     return;
 }
 

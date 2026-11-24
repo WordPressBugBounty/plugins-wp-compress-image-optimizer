@@ -458,9 +458,29 @@ if (!function_exists('wpc_dv_triggers')) {
         return (bool) wp_schedule_single_event($when, 'wpc_delivery_verify_run');
     }
 
+    function wpc_dv_reads_cname()
+    {
+        if (!function_exists('wpc_cdn_custom_host_pick') || !function_exists('wpc_delivery_event_held') || !defined('WPS_IC_SETTINGS')) {
+            return false;
+        }
+        $s = get_option(WPS_IC_SETTINGS);
+        $inputs = null;
+        return is_array($s) && isset($s['live-cdn']) && (string) $s['live-cdn'] === '1' && wpc_cdn_custom_host_pick($inputs) !== '';
+    }
+
     function wpc_dv_cron()
     {
         $pending = get_option('wpc_dv_pending');
+        $held = is_array($pending) ? (int) ($pending['held'] ?? 0) : 0;
+        if (wpc_dv_reads_cname() && wpc_delivery_event_held('wpc_delivery_verify_run', $held)) {
+            $pending = is_array($pending) ? $pending : ['trigger' => 'retry', 'attempt' => 0];
+            unset($pending['held']);
+            update_option('wpc_dv_pending', ['held' => $held + 1] + $pending, false);
+            return;
+        }
+        if (function_exists('wpc_cdn_cname_probe_due')) {
+            wpc_cdn_cname_probe_due();
+        }
         delete_option('wpc_dv_pending');
         $pending = is_array($pending) ? $pending : [];
         wpc_dv_run(isset($pending['trigger']) ? (string) $pending['trigger'] : 'retry', isset($pending['attempt']) ? (int) $pending['attempt'] : 0);

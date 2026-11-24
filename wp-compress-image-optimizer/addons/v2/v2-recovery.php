@@ -311,6 +311,21 @@ if (defined('WP_CLI') && WP_CLI) {
 }
 
 
+if (!function_exists('wpc_cdn_debug_sync_line')) {
+    function wpc_cdn_debug_sync_line($result)
+    {
+        $result = is_array($result) ? $result : [];
+        if (!empty($result['ok'])) {
+            return 'LANDED (HTTP ' . (int) ($result['http_code'] ?? 0) . ') — the service has this site\'s current version + cname now';
+        }
+        if (function_exists('wpc_v2_config_sync_busy') && wpc_v2_config_sync_busy($result)) {
+            return 'BUSY, retry — a policy pull holds the shared claim (' . (string) $result['reason'] . '); run this step again in a minute';
+        }
+        return 'FAILED — http_code=' . (int) ($result['http_code'] ?? 0) . ' reason=' . (string) ($result['reason'] ?? '?')
+            . '  <- this is the exact thing to fix; nothing downstream can work until it lands';
+    }
+}
+
 if (!function_exists('wpc_cdn_debug_transport_line')) {
     function wpc_cdn_debug_transport_line($response)
     {
@@ -344,8 +359,7 @@ if (!function_exists('wpc_cdn_debug_trip_rows')) {
         $cf_cname = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
         $cf_option = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
         $cname_verified = get_option('wpc_cf_cname_verified', '(unset=legacy, passes)');
-        $cf_wait_trips = ($cf_cname !== '' && is_array($cf_option) && !empty($cf_option['settings']['cdn'])
-            && $cname_verified !== '1' && $cname_verified !== 1);
+        $cf_wait_trips = function_exists('wpc_cf_cname_wait') && wpc_cf_cname_wait();
         $zone_foreign = function_exists('wpc_cdn_zone_is_foreign') ? wpc_cdn_zone_is_foreign() : null;
         $zone_cdn_disabled = function_exists('wpc_v2_zone_cdn_disabled') ? wpc_v2_zone_cdn_disabled() : null;
         $zone_auto_disabled = function_exists('wpc_v2_zone_auto_disabled') ? wpc_v2_zone_auto_disabled() : null;
@@ -437,10 +451,7 @@ add_action('template_redirect', function () {
         if ($zid === '') { $zid = trim((string) get_option('ic_cdn_zone_name')); }
         if ($zid !== '' && function_exists('wpc_v2_config_sync_lazy_enabled')) {
             $sr = wpc_v2_config_sync_lazy_enabled($zid, function_exists('wpc_v2_get_lazy_enabled') ? wpc_v2_get_lazy_enabled() : false);
-            $steps['config sync'] = !empty($sr['ok'])
-                ? 'LANDED (HTTP ' . (int) ($sr['http_code'] ?? 0) . ') — the service has this site\'s current version + cname now'
-                : 'FAILED — http_code=' . (int) ($sr['http_code'] ?? 0) . ' reason=' . (string) ($sr['reason'] ?? '?')
-                  . '  <- this is the exact thing to fix; nothing downstream can work until it lands';
+            $steps['config sync'] = wpc_cdn_debug_sync_line($sr);
         } else {
             $steps['config sync'] = 'SKIPPED — no zone id or cname configured on this site';
         }

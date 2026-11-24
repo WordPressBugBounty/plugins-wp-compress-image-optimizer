@@ -14,7 +14,7 @@ if (!class_exists('wps_ic_doctor_cache')) {
         const NAME = 'cache';
         const TITLE = 'Page cache';
         const SYMPTOMS = 'page not cached; served old; always MISS; no-store';
-        const EVENTS = ['store-verdict', 'copy-', 'mirror-', 'stale-serve-', 'warm-', 'hit-kick', 'cc-headers-sent', 'wpcache-verdict',
+        const EVENTS = ['store-verdict', 'store-refusal', 'copy-', 'mirror-', 'stale-serve-', 'warm-', 'hit-kick', 'cc-headers-sent', 'wpcache-verdict',
             'purge-soft-', 'purge-page'];
 
         /** The device prefix the copy writer and readers use. */

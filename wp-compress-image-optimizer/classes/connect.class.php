@@ -123,6 +123,10 @@ class wps_ic_connect extends wps_ic
                     wpc_apply_link_preset('connect-lite');
                 }
 
+                if (function_exists('wpc_warm_home_dispatch_queue') && function_exists('wpc_warm_home_push_on') && wpc_warm_home_push_on()) {
+                    wpc_warm_home_dispatch_queue('connect', 60);
+                }
+
                 if ($return) {
                     return ['connected' => true, 'liveMode' => $call->data->liveMode, 'localMode' => $call->data->localMode];
                 } else {
@@ -300,6 +304,9 @@ class wps_ic_connect extends wps_ic
 
             if (class_exists('wps_ic_plan') && (!isset($call->data->version) || wps_ic_plan::apply_payload($call->data, 'key', $wpc_prev_features) === false)) {
                 wps_ic_plan::restore_settled_features();
+            }
+            if (function_exists('wpc_warm_home_dispatch_queue') && function_exists('wpc_warm_home_push_on') && wpc_warm_home_push_on()) {
+                wpc_warm_home_dispatch_queue('connect', 60);
             }
             return ['success' => true, 'code' => 'connected', 'url' => $uri, 'data' => $call->data];
         }

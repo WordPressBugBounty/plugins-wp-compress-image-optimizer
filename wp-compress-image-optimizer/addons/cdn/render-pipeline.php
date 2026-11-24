@@ -155,6 +155,8 @@ final class wps_ic_render_stage
  */
 final class wps_ic_font_face_set
 {
+    const PRIVATE_USE_SPANS = [[0xE000, 0xF8FF], [0xF0000, 0x10FFFF]];
+
     /** The one origin whose faces get a font-display when they declare none: the font
      *  localizer's live-faces half, which arms a deferred sheet's @font-face at first paint
      *  while the sheet itself stays deferred. Every other origin keeps the author's answer. */
@@ -195,6 +197,11 @@ final class wps_ic_font_face_set
     private $belowTuples = [];
     /** @var array  [family, weight, style] tuples the first screen paints with, for the faces tagged TAG_RESCAN_SHEET (lateUnlessFirstScreen). */
     private $rescanTuples = [];
+    /** @var array  lower-case family => 1 for the families the first screen paints with (firstScreenFamilies). */
+    private $firstScreenFamilies = [];
+    /** @var array  [family, weight, style] tuples of the census the first screen paints with (firstScreenFamilies). */
+    private $firstScreenTuples = [];
+    private $iconHold = null;
     private $iconFontPaths = [];
 
     /** Take every @font-face block in $css into the set. $origin names the pass for the receipt;
@@ -671,17 +678,37 @@ final class wps_ic_font_face_set
         return ['full' => array_values($fulls), 'late' => array_values(array_diff_key($lates, $fulls)), 'unserved' => $unserved, 'refused' => $refused];
     }
 
-    private static function isPrivateUseRange($range)
+    public static function isPrivateUseRange($range)
     {
         $spans = self::rangeSpans($range);
         if (!$spans) { return false; }
-        foreach ($spans as [$low, $high]) {
-            $inBmp = $low >= 0xE000 && $high <= 0xF8FF;
-            $inSupplementary = $low >= 0xF0000 && $high <= 0x10FFFF;
-            if ($low > $high || (!$inBmp && !$inSupplementary)) { return false; }
+        foreach ($spans as $span) {
+            if ($span[0] > $span[1] || !self::privateUseSpan($span)) { return false; }
         }
 
         return true;
+    }
+
+    /** The same test as JavaScript, for the scripts that read a face's unicode-range in the browser. */
+    public static function privateUseRangeJs()
+    {
+        $blocks = [];
+        foreach (self::PRIVATE_USE_SPANS as $block) {
+            $blocks[] = '(r[0]>=0x' . dechex($block[0]) . '&&r[1]<=0x' . dechex($block[1]) . ')';
+        }
+
+        return 'function privateUseRange(ranges){return ranges.length>0&&ranges.every(function(r){return r[0]<=r[1]&&(' . implode('||', $blocks) . ');});}';
+    }
+
+    /** True when a face of the late block names a private-use range. */
+    public function lateHasPrivateUse()
+    {
+        $split = $this->split();
+        foreach ($split[1] as $face) {
+            if (self::isPrivateUseRange($face['range'])) { return true; }
+        }
+
+        return false;
     }
 
     /** A unicode-range descriptor by what it names, whatever its case, spacing and order. */
@@ -768,6 +795,142 @@ final class wps_ic_font_face_set
             if ($family === '' || $weight < 1 || $weight > 1000) { continue; }
             $this->rescanTuples[] = [$family, $weight, self::normaliseStyle($tuple[2])];
         }
+    }
+
+    /** The families the first screen of this render paints with (the census rows and the first family of each of the crit's font-family stacks), and the census's [family, weight, style] tuples. A face of such a family that the face gate would serve late stays on the first-paint path; an icon family is left to its own lane. With tuples, only a face whose family, style and weight span match one of them stays; without, the family decides. */
+    public function firstScreenFamilies(array $families, array $tuples = [])
+    {
+        $this->firstScreenFamilies = [];
+        $this->firstScreenTuples = [];
+        foreach ($families as $family) {
+            $family = self::normaliseFamily($family);
+            if ($family !== '') { $this->firstScreenFamilies[$family] = 1; }
+        }
+        foreach ($tuples as $tuple) {
+            if (!is_array($tuple) || count($tuple) < 3) { continue; }
+            $family = self::normaliseFamily($tuple[0]);
+            $weight = (int) $tuple[1];
+            if ($family === '' || $weight < 1 || $weight > 1000) { continue; }
+            $this->firstScreenTuples[] = [$family, $weight, self::normaliseStyle($tuple[2])];
+        }
+    }
+
+    private function paintsFirstScreen(array $face)
+    {
+        $family = $face['family'];
+        if (!isset($this->firstScreenFamilies[$family])
+            || substr($family, -9) === ' fallback'
+            || (function_exists('wpc_css_is_icon_font') && wpc_css_is_icon_font($family))) {
+            return false;
+        }
+        if (!$this->firstScreenTuples) { return true; }
+        $claim = self::faceClaim($face['css']);
+        foreach ($this->firstScreenTuples as $tuple) {
+            if ($tuple[0] === $family && $tuple[2] === $claim[2] && $tuple[1] >= $claim[0] && $tuple[1] <= $claim[1]) { return true; }
+        }
+
+        return false;
+    }
+
+    public function holdIconFaces(array $census)
+    {
+        $this->iconHold = null;
+        if (empty($census['known']) || !isset($census['families'], $census['points']) || !is_array($census['families']) || !is_array($census['points'])) { return; }
+        $families = [];
+        foreach (array_keys($census['families']) as $family) { $families[self::normaliseFamily($family)] = true; }
+        $scope = null;
+        if (isset($census['scope']) && is_array($census['scope'])) {
+            $scope = [];
+            foreach ($census['scope'] as $tuple) {
+                if (is_array($tuple) && count($tuple) === 3) { $scope[] = [self::normaliseFamily($tuple[0]), (int) $tuple[1], self::normaliseStyle($tuple[2])]; }
+            }
+        }
+        $this->iconHold = ['families' => $families, 'points' => array_values(array_map('intval', $census['points'])), 'unknown' => !empty($census['unknown']), 'rules' => isset($census['rules']) ? (string) $census['rules'] : null, 'scope' => $scope];
+    }
+
+    public function hasIconHoldCandidate()
+    {
+        foreach ($this->faces as $face) {
+            if ($face['eager'] && function_exists('wpc_css_is_icon_font') && wpc_css_is_icon_font($face['family'])
+                && stripos($face['family'], 'material') === false && self::hasNetworkSource($face['css'])) { return true; }
+        }
+        return false;
+    }
+
+    public static function privateUseSpan(array $span)
+    {
+        foreach (self::PRIVATE_USE_SPANS as $block) {
+            if ($span[0] >= $block[0] && $span[1] <= $block[1]) { return true; }
+        }
+
+        return false;
+    }
+
+    /** Keys of the faces the first screen's [family, weight, style] tuples resolve to: every face of the family and style whose weight span holds the weight, else the nearest (heavier first from 400 up, lighter first below). */
+    private static function iconScopeNeeded(array $faces, array $scope)
+    {
+        $needed = [];
+        foreach ($scope as $tuple) {
+            $ranked = [];
+            foreach ($faces as $key => $face) {
+                if ($face['family'] !== $tuple[0]) { continue; }
+                $claim = self::faceClaim($face['css']);
+                if ($claim[2] !== $tuple[2]) { continue; }
+                if ($tuple[1] >= $claim[0] && $tuple[1] <= $claim[1]) { $ranked[$key] = [0, 0]; continue; }
+                $lighter = $tuple[1] > $claim[1];
+                $ranked[$key] = [($tuple[1] >= 400 ? $lighter : !$lighter) ? 1 : 0, $lighter ? $tuple[1] - $claim[1] : $claim[0] - $tuple[1]];
+            }
+            if (!$ranked) { continue; }
+            $best = min($ranked);
+            foreach ($ranked as $key => $rank) {
+                if ($rank === $best) { $needed[$key] = true; }
+            }
+        }
+
+        return $needed;
+    }
+
+    private function iconHoldKeys(array $faces, array $twinBases)
+    {
+        if ($this->iconHold === null || $this->iconHold['unknown']) { return []; }
+        $scope = $this->iconHold['scope'];
+        $needed = $scope === null ? [] : self::iconScopeNeeded($faces, $scope);
+        $keys = [];
+        foreach ($faces as $key => $face) {
+            if (!$face['eager'] || ($face['range'] === '' && isset($twinBases[$face['base']]))
+                || substr($face['family'], -9) === ' fallback'
+                || self::paintsWithoutNetwork($face['css'], $face['family']) || !self::hasNetworkSource($face['css'])
+                || !function_exists('wpc_css_is_icon_font') || !wpc_css_is_icon_font($face['family']) || stripos($face['family'], 'material') !== false
+                || ($scope === null && (isset($this->iconHold['families'][$face['family']]) || $this->iconHold['rules'] === null))) { continue; }
+            if ($scope !== null) {
+                $spans = self::rangeSpans($face['range']);
+                if ($spans === null) { continue; }
+                foreach ($spans as $span) {
+                    if (!self::privateUseSpan($span)) { continue 2; }
+                }
+                if (!isset($needed[$key])) { $keys[$key] = true; }
+                continue;
+            }
+            $name = preg_replace('~\s+~', ' ', $face['family']);
+            if (!is_string($name) || $name === '' || strpos($this->iconHold['rules'], $name) !== false) { continue; }
+            $spans = self::rangeSpans($face['range']);
+            if ($spans === null) { continue; }
+            $private = true;
+            foreach ($spans as $span) {
+                if (!self::privateUseSpan($span)) { $private = false; }
+            }
+            if (!$private) { continue; }
+            $used = false;
+            foreach ($this->iconHold['points'] as $point) {
+                if ($spans === []) { $used = true; break; }
+                foreach ($spans as $span) {
+                    if ($point >= $span[0] && $point <= $span[1]) { $used = true; break 2; }
+                }
+            }
+            if (!$used) { $keys[$key] = true; }
+        }
+
+        return $keys;
     }
 
     /** Keys of the TAG_RESCAN_SHEET faces split() writes late. A face stays eager when a tuple of its
@@ -1090,6 +1253,25 @@ final class wps_ic_font_face_set
     public function late() { return $this->render(true); }
 
     /** [eager, late, dropped, demoted] face counts, for the render's one receipt. */
+    private $fontDigest = [];
+
+    /** Bounded font counts from the same render calculation as the font-faces note. */
+    public function noteFontDigest(array $counts, array $siteOptionPreloads)
+    {
+        $this->fontDigest = [];
+        foreach ($siteOptionPreloads as $device => $preloads) {
+            $this->fontDigest[$device] = ['fonts_eager' => (int) $counts['eager'], 'late' => (int) $counts['late'], 'below' => (int) ($counts['below'] ?? 0),
+                'dropped' => (int) $counts['dropped'], 'preloads' => ['site_option' => (int) $preloads]];
+        }
+        return $this->fontDigest;
+    }
+
+    public function fontDigest()
+    {
+        return $this->fontDigest;
+    }
+
+    /** [eager, late, dropped, demoted] face counts, for the render's one receipt. */
     public function counts()
     {
         $split = $this->split();
@@ -1162,7 +1344,7 @@ final class wps_ic_font_face_set
         $declared = [];
         foreach ($faces as $key => $face) {
             if (!$face['eager'] || isset($demoted[$face['family']])
-                || (isset($gatePinned[$face['family']]) && !self::isLiveCarrier($face))
+                || (isset($gatePinned[$face['family']]) && !self::isLiveCarrier($face) && !$this->paintsFirstScreen($face))
                 || self::paintsWithoutNetwork($face['css'], $face['family'])
                 || !self::hasNetworkSource($face['css'])) { continue; }
             $declared[$face['family']][$face['range']][] = self::faceClaim($face['css']);
@@ -1176,6 +1358,7 @@ final class wps_ic_font_face_set
         $evicted = [];
         $twins = [];
         $rescanLate = $this->rescanLateKeys($faces, $subsetBases);
+        $iconHold = $this->iconHoldKeys($faces, $subsetBases);
         foreach ($faces as $key => $face) {
             if ($face['range'] === '' && isset($subsetBases[$face['base']]) && self::hasNetworkSource($face['css'])) {
                 $twins[$face['base']] = $face;
@@ -1183,10 +1366,11 @@ final class wps_ic_font_face_set
             }
             if (self::paintsWithoutNetwork($face['css'], $face['family'])) { $eager[] = $face; continue; }
             if (isset($rescanLate[$key])) { $face['rescan_late'] = true; $late[] = $face; continue; }
+            if (isset($iconHold[$key])) { $face['icon_hold'] = true; $late[] = $face; continue; }
             $servedLate = !$face['eager']
                 || isset($demoted[$face['family']])
                 || (isset($gatePinned[$face['family']]) && self::hasNetworkSource($face['css'])
-                    && !self::isLiveCarrier($face));
+                    && !self::isLiveCarrier($face) && !$this->paintsFirstScreen($face));
             if (!$servedLate) { $eager[] = $face; continue; }
             // A family with a real eager declarer for this range is already bound; a late twin for
             // that range never gets used and only evicts the bound face for the weights it claims.
@@ -1619,6 +1803,85 @@ final class wps_ic_image_preload_set
     const MEDIA_MOBILE = '(max-width: 767.98px)';
     const MEDIA_DESKTOP = '(min-width: 768px)';
 
+    public static function measuredOnly()
+    {
+        return function_exists('wpc_policy_cohort') && (wpc_policy_cohort('preload_measured_only') === 1
+            || wpc_policy_cohort('lcp_demote_all') === 1);
+    }
+
+    public static function protectCustomPreloads()
+    {
+        return self::measuredOnly() || (class_exists('wps_ic_js_delay_v3')
+            && wps_ic_js_delay_v3::wpc_own_assets_after_hero());
+    }
+
+    private static function filterImagePreloads($html, $park)
+    {
+        if (stripos($html, 'preload') === false) {
+            return $html;
+        }
+        $out = preg_replace_callback('~<!--.*?(?:-->|$)|<(script|style|textarea|title)\b' . wps_rewriteLogic::TAG_TAIL . '.*?(?:</\1\s*>|$)|('
+            . wps_rewriteLogic::openTag('link') . ')|' . wps_rewriteLogic::openTag('[a-z][a-z0-9:_-]*') . '~is',
+            function ($match) use ($park) {
+                if (empty($match[2])) {
+                    return $match[0];
+                }
+                $attrs = self::hintAttributes($match[2]);
+                if (strcasecmp(trim($attrs['as'] ?? ''), 'image') !== 0
+                    || !in_array('preload', preg_split('/\s+/', strtolower(trim($attrs['rel'] ?? ''))), true)) {
+                    return $match[0];
+                }
+                if (isset($attrs['data-wpc-custom-preload'])) {
+                    return $match[0];
+                }
+                return $park === null ? '' : $park($match[0]);
+            }, $html);
+        return $out;
+    }
+
+    public static function measuredUrl($html, $url, $type)
+    {
+        $path = self::imagePath($url);
+        $query = parse_url($url, PHP_URL_QUERY);
+        $baseHost = null;
+        $matches = [];
+        foreach (self::paintedUrls($html, $type === 'img' ? self::KIND_IMAGE : self::KIND_BACKGROUND) as $address) {
+            if ($address === $url) {
+                return $address;
+            }
+            if ($path === '' || $path !== self::imagePath($address) || $query !== parse_url($address, PHP_URL_QUERY)) {
+                continue;
+            }
+            $host = (string) parse_url($address, PHP_URL_HOST);
+            if ($host === '') {
+                $baseHost = $baseHost ?? (string) parse_url(wps_cdn_rewrite::font_document_base($html), PHP_URL_HOST);
+                $host = $baseHost;
+            }
+            if (wps_ic_atf_observation::ownHost($host)) {
+                $matches[$address] = true;
+            }
+        }
+        return count($matches) === 1 ? (string) key($matches) : '';
+    }
+
+    public function projectMeasured($html, $device, $combined, $linkZone)
+    {
+        $projection = clone $this;
+        $projection->candidates = [];
+        $projection->registeredCount = 0;
+        $projection->droppedCounts = [];
+        $parked = [];
+        $out = $projection->emit($html, $device, $combined, false, static function ($tag) use (&$parked) {
+            $marker = wpc_park_undated_preload($tag);
+            $parked[] = $marker;
+            return $marker;
+        });
+        if ($projection->written === []) {
+            return str_replace($parked, '', $out);
+        }
+        return $linkZone === null ? $out : $projection->markLinkHeader($out, $device, $combined, $linkZone, true);
+    }
+
     /** @var array  seq => candidate record, in registration order. */
     private $candidates = [];
     /** @var int  Monotonic insert counter. */
@@ -1635,9 +1898,9 @@ final class wps_ic_image_preload_set
     }
 
     /** Read parked images without exposing them to markup writers. */
-    public function imageReadDocument($html)
+    public function imageReadDocument($html, $includeSliderImages = true)
     {
-        return $this->imageReader === null ? $html : $this->imageReader->imageReadDocument($html);
+        return $this->imageReader === null ? $html : $this->imageReader->imageReadDocument($html, $includeSliderImages);
     }
     /** @var array  why => count, for the receipt. */
     private $droppedCounts = [];
@@ -1645,6 +1908,22 @@ final class wps_ic_image_preload_set
     private $written = [];
     /** @var array Owned LCP winners retained for readers while their tag and Link writers are withheld. */
     private $sliderLcp = [];
+    /** @var array Image keys a plan or measured winner yielded to a page-authored preload. */
+    private $yieldedKeys = [];
+    /** @var array Per-device decisions made by the measured-LCP emitter. */
+    private $lcpOnly = [];
+    private $planReceipts = [];
+    /** @var array Per-device kept address stems for the stage trace. */
+    private $lcpOnlyStems = [];
+    /** @var array Foreign preload bytes protected while later render stages run. */
+    private $pagePreloads = [];
+    private $pagePreloadsPrepared = false;
+    /** @var string|null Current document and its indexed matching fragment. */
+    private $matchingDocument = null;
+    private $matchingMarkup = null;
+    private $matchingKeys = [];
+    /** @var array Placeholder => preload bytes, restored by the render window. */
+    private $parkedPreloads = [];
     const MARK_OPEN = '<!--wpc-img-preloads-->';
     const MARK_CLOSE = '<!--/wpc-img-preloads-->';
     /** @var array|null  [offset, length] of the tags the last emit() wrote, null when it wrote none. */
@@ -1654,6 +1933,47 @@ final class wps_ic_image_preload_set
 
     /** Writers whose href is the url() of a pin they wrote themselves: the painted file is theirs to name. */
     const PIN_OWNED_ORIGINS = ['lcp-bg', 'lcp-bg-derived', 'wire-fallback'];
+
+    private $headerLogoCriticalCss = null;
+
+    public function setHeaderLogoCriticalCss($css)
+    {
+        $this->headerLogoCriticalCss = $css;
+    }
+
+    private function proposeHeaderLogo($html, $renderDevice, $combined)
+    {
+        $picks = [];
+        foreach ($combined ? ['mobile', 'desktop'] : [$renderDevice] as $device) {
+            $picks[$device] = wps_rewriteLogic::wpc_header_logo_image($html, $device, $this->headerLogoCriticalCss);
+        }
+        if (!$combined || $picks['mobile'] === $picks['desktop']) {
+            $picks = ['both' => $picks[$renderDevice]];
+        }
+        foreach ($picks as $device => $img) {
+            if ($img === []) {
+                continue;
+            }
+            $picture = $img['picture'];
+            $measured = !empty($img['measured']);
+            $crossorigin = $img['crossorigin'];
+            unset($img['picture'], $img['measured'], $img['crossorigin']);
+            $img = array_map('esc_attr', $img);
+            $arms = self::pictureArms($picture, $img);
+            if ($arms === false) {
+                continue;
+            }
+            $id = 'wpc-header-logo-preload' . ($device === 'desktop' && !empty($picks['mobile']) ? '-d' : '');
+            $first = $arms[0] ?? [
+                'href' => $img['src'], 'imagesrcset' => $img['srcset'], 'imagesizes' => $img['srcset'] === '' ? '' : $img['sizes'], 'type' => '',
+            ];
+            $this->add($id, $first['href'], $device, 'header-logo', self::RANK_HEADER_LOGO, [
+                'header_pick' => $measured ? 'measured' : 'pick', 'key' => self::imageKey(self::requestUrls($first)[0] ?? ''), 'arms' => $arms,
+                'imagesrcset' => $first['imagesrcset'], 'imagesizes' => $first['imagesizes'], 'type' => $first['type'],
+                'crossorigin' => $crossorigin,
+            ]);
+        }
+    }
 
     public function proposeLcpHint($html, $renderDevice, $combined)
     {
@@ -1696,6 +2016,7 @@ final class wps_ic_image_preload_set
      */
     public function add($id, $href, $device, $origin, $rank, array $extras = [])
     {
+        $slot = isset($extras['slot']) ? (string) $extras['slot'] : self::SLOT_LCP;
         $href = trim((string) $href);
         $imagesrcset = isset($extras['imagesrcset']) ? trim((string) $extras['imagesrcset']) : '';
         $arms = (isset($extras['arms']) && is_array($extras['arms'])) ? array_values($extras['arms']) : [];
@@ -1720,7 +2041,6 @@ final class wps_ic_image_preload_set
         if ($scoped !== 'both') {
             $device = $scoped;
         }
-        $slot = isset($extras['slot']) ? (string) $extras['slot'] : self::SLOT_LCP;
         if ($slot === self::SLOT_CUSTOM) {
             foreach ($this->candidates as $existing) {
                 if ($existing['slot'] === self::SLOT_CUSTOM && $existing['href'] === $href) {
@@ -1749,7 +2069,16 @@ final class wps_ic_image_preload_set
             'supersedes'    => (isset($extras['supersedes']) && is_array($extras['supersedes'])) ? array_values(array_map('strval', $extras['supersedes'])) : [],
             'exact'         => !empty($extras['exact']),
             'paint_exact'   => (isset($extras['paint_exact']) && is_array($extras['paint_exact'])) ? $extras['paint_exact'] : [],
+            'header_pick'   => isset($extras['header_pick']) ? (string) $extras['header_pick'] : '',
+            'crossorigin'   => isset($extras['crossorigin']) ? (string) $extras['crossorigin'] : '',
         ];
+        if ($origin === 'measured-only') {
+            $this->candidates[$this->sequence]['measured_until'] = (int) $extras['measured_until'];
+            $this->candidates[$this->sequence]['measured_url'] = $extras['measured_url'];
+        }
+        if (isset($extras['source_tag'])) {
+            $this->candidates[$this->sequence]['source_tag'] = (string) $extras['source_tag'];
+        }
         $this->registeredCount++;
         return true;
     }
@@ -1803,6 +2132,10 @@ final class wps_ic_image_preload_set
 
     /** @var array  picture key => why, the pictures no preload may name in this render. */
     private $vetoed = [];
+    private $sliderDummyVetoes = [];
+
+    const SLIDER_DUMMY_URL_ATTRIBUTES = ['src', 'srcset', 'data-src', 'data-srcset', 'data-cp-src', 'data-wpc-fb',
+        'data-lazy-src', 'data-original', 'data-wpc-qw-src', 'data-wpc-qw-srcset'];
 
     /**
      * A picture no preload may name in this render, whoever writes it and whenever: a candidate for it is
@@ -1823,6 +2156,46 @@ final class wps_ic_image_preload_set
     public function vetoes($key)
     {
         return $key !== '' && isset($this->vetoed[strtolower((string) $key)]);
+    }
+
+    public function vetoSliderImages($html, array $tags, array $attributes = [], $sliderDummies = false)
+    {
+        if ($tags === []) { return; }
+        $nonOwned = self::documentImageKeys($html, $sliderDummies);
+        foreach ($tags as $tag) {
+            $class = $sliderDummies ? (self::hintAttributes($tag)['class'] ?? '') : '';
+            $urls = wps_ic_lazy_verdict::sliderImgUrls($tag, $attributes);
+            $dummyUrls = $sliderDummies ? ($attributes !== [] ? $urls
+                : wps_ic_lazy_verdict::sliderImgUrls($tag, self::SLIDER_DUMMY_URL_ATTRIBUTES)) : [];
+            foreach (array_unique(array_merge($urls, $dummyUrls)) as $url) {
+                $isDummy = in_array($url, $dummyUrls, true);
+                foreach (self::sliderImageKeys($url, $class, $isDummy) as $key) {
+                    if (!isset($nonOwned[$key])) {
+                        if ($isDummy) { $this->sliderDummyVetoes[$key] = true; }
+                        $this->veto($key, 'slider_img');
+                    }
+                }
+            }
+        }
+    }
+
+    private static function sliderImageKeys($url, $class, $resolveAttachment)
+    {
+        $key = self::imageKey($url);
+        $keys = $key === '' ? [] : [$key];
+        if ($resolveAttachment && class_exists('WPC_Modern_Delivery')) {
+            $attachment = WPC_Modern_Delivery::resolve_attachment_id($url, $class);
+            $meta = WPC_Modern_Delivery::resolve_metadata($attachment);
+            if (!empty($meta['file'])) {
+                $uploads = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : wp_upload_dir();
+                if (!empty($uploads['baseurl'])) {
+                    $uploadPath = (string) parse_url($uploads['baseurl'], PHP_URL_PATH);
+                    $resolved = self::imageKey(rtrim($uploadPath !== '' ? $uploadPath : '/wp-content/uploads', '/') . '/' . ltrim($meta['file'], '/'));
+                    if ($resolved !== '' && $resolved !== $key) { $keys[] = $resolved; }
+                }
+            }
+        }
+        return $keys;
     }
 
     private $vetoedOn = [];
@@ -2003,6 +2376,10 @@ final class wps_ic_image_preload_set
         if (!is_string($html) || self::imageKey($href) === '' || self::renditionName($href) === '') {
             return false;
         }
+        if (stripos($html, '<html') !== false && class_exists('wps_ic_lazy_verdict', false)) {
+            $fragment = wps_ic_lazy_verdict::renderedFileMarkup($html, $href);
+            if ($fragment !== null && $fragment !== $html) { return self::documentNames($fragment, $href); }
+        }
         foreach (self::paintedUrls($html) as $url) {
             if (self::sameRendition($url, $href)) {
                 return true;
@@ -2012,7 +2389,7 @@ final class wps_ic_image_preload_set
     }
 
     /** The image identities painted by the document's markup and CSS, excluding inert blocks. */
-    public static function documentImageKeys($html)
+    public static function documentImageKeys($html, $resolveAttachments = false)
     {
         $live = preg_replace_callback('#<picture\b[^>]*>.*?</picture>#is', function ($picture) {
             return preg_match('~' . wps_rewriteLogic::IMG_TAG . '~i', $picture[0]) ? $picture[0] : '';
@@ -2024,13 +2401,16 @@ final class wps_ic_image_preload_set
             if ($key !== '') { $keys[$key] = true; }
         }
         $live = preg_replace('#<!--.*?-->|<(script|noscript|template|textarea)\b[^>]*>.*?</\1\s*>#is', '', $html);
+        $attributes = $resolveAttachments ? self::SLIDER_DUMMY_URL_ATTRIBUTES
+            : ['src', 'srcset', 'data-src', 'data-srcset', 'data-cp-src', 'data-wpc-fb', 'data-lazy-src', 'data-original'];
         if (is_string($live) && preg_match_all('~' . wps_rewriteLogic::IMG_TAG . '~i', $live, $tags)) {
             foreach ($tags[0] as $tag) {
                 $attrs = self::hintAttributes($tag);
-                foreach (['src', 'srcset', 'data-src', 'data-srcset', 'data-cp-src', 'data-wpc-fb', 'data-lazy-src', 'data-original'] as $name) {
+                foreach ($attributes as $name) {
                     foreach (wpc_srcset_urls($attrs[$name] ?? '') as $url) {
-                        $key = self::imageKey($url);
-                        if ($key !== '') { $keys[$key] = true; }
+                        foreach (self::sliderImageKeys($url, $attrs['class'] ?? '', $resolveAttachments) as $key) {
+                            $keys[$key] = true;
+                        }
                     }
                 }
             }
@@ -2045,9 +2425,28 @@ final class wps_ic_image_preload_set
         return $url !== '' && in_array($url, self::paintedUrls((string) $html), true);
     }
 
-    /** Every URL the document paints, in document order (see documentNames()). */
-    private static function paintedUrls($html)
+    private static function matchingMarkup($html)
     {
+        if (!class_exists('wps_ic_lazy_verdict', false) || !wps_ic_lazy_verdict::hasMatchDocument()
+            || !preg_match('/^(?:\xEF\xBB\xBF)?(?:\s|<!--.*?-->|<!doctype[^>]*>|<\?xml[^>]*\?>)*<html\b/is', $html)) { return null; }
+        $ctx = wps_ic_render_pipeline::currentContext();
+        $owner = $ctx->imagePreloads;
+        $keys = array_values(array_unique(array_column($owner->candidates, 'key')));
+        sort($keys, SORT_STRING);
+        if ($owner->matchingDocument !== $html || $owner->matchingKeys !== $keys) {
+            $owner->matchingMarkup = wps_ic_lazy_verdict::preloadMarkup($html, $keys, function ($fragment) { return self::documentImages($fragment); });
+            $owner->matchingDocument = $html;
+            $owner->matchingKeys = $keys;
+        }
+        return $owner->matchingMarkup;
+    }
+
+    /** Every URL the document paints, in document order (see documentNames()). */
+    private static function paintedUrls($html, $kind = '')
+    {
+        $indexed = self::matchingMarkup($html);
+        if ($indexed !== null) { $html = $indexed; }
+        if (class_exists('wps_ic_lazy_verdict', false)) { wps_ic_lazy_verdict::noteMatchScan($html); }
         foreach (['#<!--.*?-->#s', '#<noscript\b[^>]*>.*?</noscript>#is', '#<script\b[^>]*>.*?</script>#is', '#<template\b[^>]*>.*?</template>#is'] as $strip) {
             $stripped = preg_replace($strip, '', $html);
             if (is_string($stripped)) {
@@ -2062,19 +2461,26 @@ final class wps_ic_image_preload_set
                 }
             }
         };
-        if (preg_match_all('/<style\b[^>]*>(.*?)<\/style>/is', $html, $styles)) {
+        if ($kind !== self::KIND_IMAGE && preg_match_all('/<style\b[^>]*>(.*?)<\/style>/is', $html, $styles)) {
             foreach ($styles[1] as $css) {
                 $cssUrls($css);
             }
         }
-        if (preg_match_all('/<(img|source)\b' . wps_rewriteLogic::TAG_TAIL . '/i', $html, $tags, PREG_SET_ORDER)) {
+        $imageTags = $kind === self::KIND_IMAGE ? 'img|source|image' : 'img|source';
+        if ($kind !== self::KIND_BACKGROUND && preg_match_all('/<(' . $imageTags . ')\b' . wps_rewriteLogic::TAG_TAIL . '/i', $html, $tags, PREG_SET_ORDER)) {
             foreach ($tags as $tag) {
-                $attributes = strtolower($tag[1]) === 'img' ? ['src', 'srcset'] : ['srcset'];
+                $name = strtolower($tag[1]);
+                $attributes = $name === 'image' ? ['href', 'xlink:href'] : ($name === 'img' ? ['src', 'srcset'] : ['srcset']);
+                $values = $kind === self::KIND_IMAGE ? self::hintAttributes($tag[0]) : null;
                 foreach ($attributes as $attribute) {
-                    if (!preg_match('/(?<![-\w])' . $attribute . '\s*=\s*(["\'])(.*?)\1/is', $tag[0], $value)) {
-                        continue;
+                    if ($values !== null) {
+                        $decoded = $values[$attribute] ?? '';
+                    } else {
+                        if (!preg_match('/(?<![-\w])' . $attribute . '\s*=\s*(["\'])(.*?)\1/is', $tag[0], $value)) {
+                            continue;
+                        }
+                        $decoded = html_entity_decode($value[2], ENT_QUOTES);
                     }
-                    $decoded = html_entity_decode($value[2], ENT_QUOTES);
                     foreach ($attribute === 'srcset' ? wpc_srcset_urls($decoded) : [trim($decoded)] as $part) {
                         if ($part !== '' && stripos($part, 'data:') !== 0) {
                             $urls[] = $part;
@@ -2083,7 +2489,7 @@ final class wps_ic_image_preload_set
                 }
             }
         }
-        if (preg_match_all('/\sstyle\s*=\s*(["\'])(.*?)\1/is', $html, $inline)) {
+        if ($kind !== self::KIND_IMAGE && preg_match_all('/\sstyle\s*=\s*(["\'])(.*?)\1/is', $html, $inline)) {
             foreach ($inline[2] as $style) {
                 if (preg_match_all('/background(?:-image)?\s*:[^;]*/i', html_entity_decode($style, ENT_QUOTES), $declarations)) {
                     foreach ($declarations[0] as $declaration) {
@@ -2109,9 +2515,140 @@ final class wps_ic_image_preload_set
      * renditions of one image compete for one paint, so for preload purposes they are one.
      * '' when the URL carries no path to read.
      */
-    public static function imageKey($url, $widthNames = false)
+    public static function imageKey($url, $widthNames = false, $fullPath = false, $delivery = false)
     {
         $u = html_entity_decode((string) $url, ENT_QUOTES);
+        if ($delivery) {
+            $parts = parse_url($u);
+            if (!is_array($parts) || empty($parts['path']) || isset($parts['user']) || isset($parts['pass'])) { return ''; }
+            $host = strtolower($parts['host'] ?? (string) parse_url(home_url(), PHP_URL_HOST));
+            $scheme = strtolower($parts['scheme'] ?? (string) parse_url(home_url(), PHP_URL_SCHEME));
+            return $scheme . '://' . $host . (isset($parts['port']) ? ':' . $parts['port'] : '') . $parts['path']
+                . (isset($parts['query']) && $parts['query'] !== '' ? '?' . $parts['query'] : '');
+        }
+        $u = self::imageUrl($u);
+        $path = (string) parse_url($u, PHP_URL_PATH);
+        if ($path === '') {
+            return '';
+        }
+        $path = self::canonicalUploadsPath($path);
+        // The PATH is the identity, not the basename: two uploads months can hold the same file
+        // name, and a key that collided would collapse two different pictures into one.
+        $at = strrpos($path, '/wp-content/');
+        $id = rawurldecode($at !== false ? substr($path, $at) : ($fullPath ? $path : basename($path)));
+        $id = (string) preg_replace('/\.(avif|webp)$/i', '', $id);
+        $id = (string) preg_replace('/\.[a-z0-9]{2,5}$/i', '', $id);
+        if ($fullPath && $widthNames) {
+            $id = (string) preg_replace('/-\d+w$/', '', $id);
+        }
+        $id = (string) preg_replace('/-\d+x\d+$/', '', $id);
+        if (!$fullPath && $widthNames) {
+            $id = (string) preg_replace('/-\d+w$/', '', $id);
+        }
+        $id = (string) preg_replace('/-(?:scaled|rotated)$/i', '', $id);
+        if ($fullPath) {
+            $host = strtolower((string) parse_url($u, PHP_URL_HOST));
+            $own = function_exists('home_url') ? strtolower((string) parse_url((string) home_url(), PHP_URL_HOST)) : '';
+            $zone = function_exists('get_option') ? strtolower((string) get_option('ic_cdn_zone_name')) : '';
+            $zones = class_exists('wps_rewriteLogic') ? array_merge(wps_rewriteLogic::plain_image_hosts(), [strtolower((string) wps_rewriteLogic::$zoneName)]) : [];
+            if (function_exists('wpc_cdn_host') && function_exists('wpc_policy_cohort')
+                && (wpc_policy_cohort('preload_lcp_only') === 1 || wpc_policy_cohort('plan_obey') === 1)) { $zones[] = strtolower((string) wpc_cdn_host()); }
+            if ($host !== '' && $host !== $own && $host !== $zone && !in_array($host, $zones, true)) {
+                $id = '//' . $host . $id;
+            }
+        }
+        $key = strlen($id) > 1 ? ($fullPath ? $id : strtolower($id)) : '';
+        if ($fullPath && $key !== '') {
+            $query = [];
+            foreach (explode('&', (string) parse_url($u, PHP_URL_QUERY)) as $part) {
+                if ($part === '' || (preg_match('/\.(?:webp|avif)$/i', $path) && preg_match('/^src=(?:jpe?g|png|gif|webp)$/iD', $part))) { continue; }
+                $query[] = $part;
+            }
+            if ($query !== []) { $key .= '?' . implode('&', $query); }
+        }
+        return $key;
+    }
+
+    /** Formats a delivered record may name for its origin file. */
+    public static function imageFormats($url)
+    {
+        $format = self::formatOf($url);
+        $formats = [$format];
+        if (in_array($format, ['webp', 'avif'], true)) {
+            if (preg_match('/(?:^|&)src=(jpe?g|png|gif|webp)(?:&|$)/i', (string) parse_url(html_entity_decode($url, ENT_QUOTES), PHP_URL_QUERY), $source)) {
+                $formats[] = strtolower($source[1]);
+            } else { $formats = array_merge($formats, ['jpg', 'jpeg', 'png', 'gif']); }
+        }
+        if (in_array('jpg', $formats, true) || in_array('jpeg', $formats, true)) { $formats[] = 'jpg'; $formats[] = 'jpeg'; }
+        if (array_intersect($formats, ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif']) !== []) { $formats[] = 'webp'; $formats[] = 'avif'; }
+        return array_unique($formats);
+    }
+
+    /** A measured delivery and a listed page candidate identify the same origin file. */
+    public static function recordFileMatches($record, $candidate)
+    {
+        return self::renditionName($record) === self::renditionName($candidate)
+            && self::recordFamilyMatches($record, $candidate);
+    }
+
+    public static function recordOriginalFormat($url)
+    {
+        $format = self::formatOf($url);
+        if ($format === 'avif' || $format === 'webp') {
+            $query = (string) parse_url(html_entity_decode($url, ENT_QUOTES), PHP_URL_QUERY);
+            $format = preg_match('/(?:^|&)src=(jpe?g|png|gif|webp)(?:&|$)/i', $query, $source) ? strtolower($source[1]) : '';
+        }
+        return $format === 'jpeg' ? 'jpg' : $format;
+    }
+
+    private static function recordFamilyMatches($record, $candidate)
+    {
+        $key = self::imageKey($record, true, true);
+        if ($key === '' || $key !== self::imageKey($candidate, true, true)) { return false; }
+        $recordSource = self::recordOriginalFormat($record);
+        $candidateSource = self::recordOriginalFormat($candidate);
+        return $recordSource !== '' && $candidateSource !== '' ? $recordSource === $candidateSource
+            : in_array(self::formatOf($candidate), self::imageFormats($record), true)
+                && in_array(self::formatOf($record), self::imageFormats($candidate), true);
+    }
+
+    /** An unlisted rendition can name a full image or its scaled original. */
+    public static function recordRenditionMatches($record, $candidate, $width = null, $height = null)
+    {
+        $recordName = self::renditionName($record);
+        $candidateName = self::renditionName($candidate);
+        $candidateBase = preg_replace('/-scaled$/D', '', $candidateName);
+        if (!preg_match('/^(.+)-(\d+w|\d+x\d+|scaled)$/D', $recordName, $rendition)
+            || ($rendition[1] !== $candidateName && $rendition[1] !== $candidateBase)) {
+            return false;
+        }
+        if (preg_match('/^(\d+)x(\d+)$/D', $rendition[2], $size)) {
+            if (preg_match('/-\d+(?:w|x\d+)$/D', $candidateName)) { return false; }
+            if ($width !== null && ($width <= 0 || $height <= 0 || !function_exists('wpc_v2_same_aspect')
+                || !wpc_v2_same_aspect((int) $size[1], (int) $size[2], $width, $height))) { return false; }
+        }
+        return self::recordFamilyMatches($record, $candidate);
+    }
+
+    public static function wholePathKey($url, $widthNames = false)
+    {
+        $path = self::imagePath($url);
+        if ($path === '') {
+            return '';
+        }
+        $id = rawurldecode($path);
+        $id = (string) preg_replace('/\.(avif|webp)$/i', '', $id);
+        $id = (string) preg_replace('/\.[a-z0-9]{2,5}$/i', '', $id);
+        $id = (string) preg_replace('/-\d+x\d+$/', '', $id);
+        if ($widthNames) {
+            $id = (string) preg_replace('/-\d+w$/', '', $id);
+        }
+        $id = (string) preg_replace('/-(?:scaled|rotated)$/i', '', $id);
+        return strlen($id) > 1 ? $id : '';
+    }
+
+    private static function imageUrl($u)
+    {
         $inner = strrpos($u, '/u:http');
         if ($inner !== false) {
             $u = substr($u, $inner + 3);
@@ -2119,7 +2656,12 @@ final class wps_ic_image_preload_set
         if (preg_match('#^https?://[^/]+/m:0/a:(https?://.+)$#i', $u, $wrapped)) {
             $u = $wrapped[1];
         }
-        $path = (string) parse_url($u, PHP_URL_PATH);
+        return $u;
+    }
+
+    private static function imagePath($url)
+    {
+        $path = (string) parse_url(self::imageUrl(html_entity_decode((string) $url, ENT_QUOTES)), PHP_URL_PATH);
         if ($path === '') {
             return '';
         }
@@ -2130,19 +2672,7 @@ final class wps_ic_image_preload_set
         // homepage was refused every store (ticket 12239, no-store-lcp-bg-preload-missing). Every
         // upload base the site may serve from therefore reads as /wp-content/uploads before the
         // rule below.
-        $path = self::canonicalUploadsPath($path);
-        // The PATH is the identity, not the basename: two uploads months can hold the same file
-        // name, and a key that collided would collapse two different pictures into one.
-        $at = strrpos($path, '/wp-content/');
-        $id = rawurldecode($at !== false ? substr($path, $at) : basename($path));
-        $id = (string) preg_replace('/\.(avif|webp)$/i', '', $id);
-        $id = (string) preg_replace('/\.[a-z0-9]{2,5}$/i', '', $id);
-        $id = (string) preg_replace('/-\d+x\d+$/', '', $id);
-        if ($widthNames) {
-            $id = (string) preg_replace('/-\d+w$/', '', $id);
-        }
-        $id = (string) preg_replace('/-(?:scaled|rotated)$/i', '', $id);
-        return strlen($id) > 1 ? strtolower($id) : '';
+        return self::canonicalUploadsPath($path);
     }
 
     /**
@@ -2154,7 +2684,7 @@ final class wps_ic_image_preload_set
      * the /wp-content/ rule keys those already, and a /storage/ folder inside a theme is not an
      * upload. Without the v2 layer the path is returned as it is.
      */
-    private static function canonicalUploadsPath($path)
+    public static function canonicalUploadsPath($path)
     {
         // Read once per request: every preload candidate of every render asks.
         static $bases = null;
@@ -2192,14 +2722,44 @@ final class wps_ic_image_preload_set
      * from one copy (a combined crit), which fills both devices' slots. Logs the render's one
      * preload-set receipt.
      */
-    public function emit($html, $renderDevice, $combined)
+    public function emit($html, $renderDevice, $combined, $ordinary = false, $park = null, array $sliderMarkup = [], $original = null)
     {
         if (!is_string($html) || $html === '') {
             return $html;
         }
+        $this->yieldedKeys = [];
+        if ((function_exists('wpc_policy_cohort') && wpc_policy_cohort('preload_lcp_only') === 1)
+            || wps_ic_atf_observation::planPreloadOwns($renderDevice, $combined)) {
+            return $this->emitLcpOnly($html, $renderDevice, $combined, $sliderMarkup, $original ?? $html);
+        }
         $renderDevice = ($renderDevice === 'mobile') ? 'mobile' : 'desktop';
         $combined = (bool) $combined;
         $devices = $combined ? ['mobile', 'desktop'] : [$renderDevice];
+        $measuredOnly = !$ordinary && self::measuredOnly();
+        if (!$measuredOnly && $this->headerLogoCriticalCss !== null) {
+            $this->proposeHeaderLogo($html, $renderDevice, $combined);
+        }
+        if ($measuredOnly) {
+            $filtered = self::filterImagePreloads($html, $park);
+            if ($filtered === null) {
+                $this->written = [];
+                return $html;
+            }
+            $html = $filtered;
+            $document = $this->imageReadDocument($html);
+            foreach ($devices as $device) {
+                $hint = class_exists('wps_ic_atf_observation') ? wps_ic_atf_observation::freshImageLcp($device) : [];
+                if ($hint === [] || ($url = self::measuredUrl($document, $hint['url'], $hint['type'])) === '') {
+                    continue;
+                }
+                $this->add('wpc-lcp-img-preload' . ($combined && $device === 'desktop' ? '-2' : ''), esc_url($url),
+                    $combined ? $device : 'both', 'measured-only', self::RANK_LCP_MEASURED, [
+                        'kind' => $hint['type'] === 'img' ? self::KIND_IMAGE : self::KIND_BACKGROUND,
+                        'measured_until' => $hint['expires'],
+                        'measured_url' => $hint['url'],
+                    ]);
+            }
+        }
         $document = $this->imageReadDocument($html);
         $images = self::documentImages($document);
         $documentUrls = null;
@@ -2207,8 +2767,16 @@ final class wps_ic_image_preload_set
         // The page's own image preloads first: they are resolved in place and own their slot.
         $pageCounts = ['seen' => 0, 'rewritten' => 0, 'dropped' => 0];
         $pageCandidates = [];
-        $html = $this->adoptPageTags($html, $renderDevice, $images, $pageCandidates, $pageCounts, $combined);
+        if (!$measuredOnly) {
+            $html = $this->adoptPageTags($html, $renderDevice, $images, $pageCandidates, $pageCounts, $combined);
+        }
         $document = $this->imageReadDocument($html);
+        $requestBase = '';
+        $documentPreloads = [];
+        if ($this->headerLogoCriticalCss !== null) {
+            $requestBase = wps_cdn_rewrite::font_document_base($html);
+            $documentPreloads = self::documentPreloads($html, $requestBase);
+        }
 
         // A device whose LCP the service identified (a measured or derived LCP candidate, or the
         // service's own hero hint, registered for it) keeps fetchpriority=high for the LCP alone,
@@ -2216,12 +2784,17 @@ final class wps_ic_image_preload_set
         // page-authored, and our header logo then won the slot at high beside the hero
         // (mvcustom.be, 2026-10-23). Read before resolution for that reason.
         $lcpIdentified = [];
+        $hintIdentified = [];
         foreach ($devices as $device) {
             foreach ($this->candidates as $candidate) {
                 if ($candidate['slot'] === self::SLOT_LCP && $candidate['rank'] <= self::RANK_HERO_HINT
                     && self::serves($candidate, $device)) {
                     $lcpIdentified[$device] = true;
-                    break;
+                    if ($candidate['origin'] !== 'lcp-hint') {
+                        unset($hintIdentified[$device]);
+                        break;
+                    }
+                    $hintIdentified[$device] = true;
                 }
             }
         }
@@ -2230,6 +2803,9 @@ final class wps_ic_image_preload_set
         // used never holds a slot a usable one could have had.
         $usable = [];
         foreach ($this->candidates as $seq => $candidate) {
+            if ($measuredOnly && $candidate['origin'] !== 'measured-only' && $candidate['slot'] !== self::SLOT_CUSTOM) {
+                continue;
+            }
             if ($this->vetoes($candidate['key']) && $this->vetoed[$candidate['key']] !== 'slider_img') {
                 $this->dropped($this->vetoed[$candidate['key']]);
                 continue;
@@ -2257,11 +2833,12 @@ final class wps_ic_image_preload_set
             // A picture the page already preloads is the page's: a second preload of it at
             // fetchpriority=high is a second download for one paint (crawfordtree.com: ~491 KB
             // for one hero), and the page's own tag is the one its author wrote for it.
-            if ($candidate['slot'] !== self::SLOT_CUSTOM && self::pageOwns($pageCandidates, $candidate, $devices)) {
+            if (!$candidate['header_pick'] && $candidate['slot'] !== self::SLOT_CUSTOM && self::pageOwns($pageCandidates, $candidate, $devices)) {
                 $this->dropped('page-authored');
+                if ($candidate['origin'] === 'plan' || $candidate['rank'] <= self::RANK_LCP_MEASURED) { $this->yieldedKeys[$candidate['key']] = true; }
                 continue;
             }
-            if ($this->heroForm !== null) {
+            if (!$measuredOnly && $this->heroForm !== null && !$candidate['header_pick']) {
                 $candidate = $this->heroOwned($candidate, $renderDevice, $combined, $document);
             }
             $resolved = $this->resolve($candidate, $document, $images, $documentUrls, $renderDevice, $devices);
@@ -2272,6 +2849,12 @@ final class wps_ic_image_preload_set
             if ($resolved !== null && self::missingFile($resolved)) {
                 $this->dropped('missing-file');
                 $resolved = null;
+            }
+            if ($resolved !== null && $resolved['header_pick']) {
+                $resolved = self::withoutDocumentPreloads($resolved, $documentPreloads, $requestBase);
+                if ($resolved === null) {
+                    $this->dropped('page-authored');
+                }
             }
             if ($resolved !== null) {
                 $usable[$seq] = $resolved;
@@ -2313,7 +2896,7 @@ final class wps_ic_image_preload_set
         }
         if ($combined && $this->painted !== []) {
             foreach ($won as $seq => $wonDevices) {
-                if ($usable[$seq]['device'] !== 'both' || count($wonDevices) !== 1) {
+                if ($usable[$seq]['device'] !== 'both' || count($wonDevices) !== 1 || $usable[$seq]['header_pick']) {
                     continue;
                 }
                 $followed = $this->followed($usable[$seq], $document, $wonDevices);
@@ -2348,7 +2931,7 @@ final class wps_ic_image_preload_set
                 }
             }
             foreach ($won as $seq => $wonDevices) {
-                if ($usable[$seq]['fetchpriority'] !== 'high' || !in_array($usable[$seq]['origin'], self::CAPPED_ORIGINS, true)) {
+                if ($usable[$seq]['header_pick'] === 'measured' || $usable[$seq]['fetchpriority'] !== 'high' || !in_array($usable[$seq]['origin'], self::CAPPED_ORIGINS, true)) {
                     continue;
                 }
                 $anotherHigh = $documentHigh;
@@ -2369,6 +2952,30 @@ final class wps_ic_image_preload_set
             }
         }
 
+        $headerSets = [];
+        foreach ($won as $seq => $wonDevices) {
+            if ($usable[$seq]['header_pick']) {
+                foreach (self::requestSets($usable[$seq], $requestBase) as $set) {
+                    $headerSets[$set] = array_merge($headerSets[$set] ?? [], $wonDevices);
+                }
+            }
+        }
+        if ($headerSets !== []) {
+            foreach ($won as $seq => $wonDevices) {
+                if ($usable[$seq]['slot'] === self::SLOT_LCP) {
+                    continue;
+                }
+                $covered = true;
+                foreach (self::requestSets($usable[$seq], $requestBase) as $set) {
+                    $covered = $covered && isset($headerSets[$set]) && array_diff($wonDevices, $headerSets[$set]) === [];
+                }
+                if ($covered) {
+                    unset($won[$seq]);
+                    $this->dropped('same-key');
+                }
+            }
+        }
+
         // The lcp slot first, then the above-the-fold background, then the site's own list.
         $bySlot = [self::SLOT_LCP => [], self::SLOT_ATF_BG => [], self::SLOT_CUSTOM => []];
         foreach ($usable as $seq => $candidate) {
@@ -2379,7 +2986,8 @@ final class wps_ic_image_preload_set
         $tags = '';
         $emitted = 0;
         $hintDevices = [];
-        if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('lcp_hint_preload') === 1) {
+        $hintActed = false;
+        if (wps_ic_atf_observation::hintPreloadOn()) {
             foreach ($lcpWinners as $device => $winner) {
                 if ($winner['fetchpriority'] !== 'high') {
                     continue;
@@ -2400,16 +3008,20 @@ final class wps_ic_image_preload_set
                     continue;
                 }
                 if ($entry[0]['slot'] !== self::SLOT_LCP && array_intersect($entry[1], array_keys($hintDevices)) !== []) {
+                    $hintActed = $hintActed || $entry[0]['fetchpriority'] !== '';
                     $entry[0]['fetchpriority'] = '';
                 }
                 // A winner below the LCP's own ranks (atf-unlazy, header logo, Modern Delivery,
                 // crit background, the guess) on devices whose LCP is identified is not the LCP:
                 // it still preloads, at the default priority, so it stops competing with the LCP.
-                if ($entry[0]['slot'] === self::SLOT_LCP && $entry[0]['rank'] > self::RANK_WIRE_FALLBACK
+                if ($entry[0]['header_pick'] !== 'measured' && $entry[0]['slot'] === self::SLOT_LCP && $entry[0]['rank'] > self::RANK_WIRE_FALLBACK
                     && count(array_diff($entry[1], array_keys($lcpIdentified))) === 0) {
+                    $hintActed = $hintActed || ($entry[0]['fetchpriority'] !== '' && array_intersect($entry[1], array_keys($hintIdentified)) !== []);
                     $entry[0]['fetchpriority'] = '';
                 }
-                $tags .= self::tagsFor($entry[0], $entry[1], $combined);
+                $newTags = self::tagsFor($entry[0], $entry[1], $combined, $entry[0]['slot'] === self::SLOT_CUSTOM && self::protectCustomPreloads());
+                $hintActed = $hintActed || ($newTags !== '' && $entry[0]['origin'] === 'lcp-hint');
+                $tags .= $newTags;
                 $emitted++;
             }
         }
@@ -2440,9 +3052,18 @@ final class wps_ic_image_preload_set
                     return preg_replace('/\sfetchpriority\s*=\s*(["\']?)high\1(?=\s|\/?>)/i', '', $t);
                 }) : $match[0];
             }, $html);
+            $hintActed = $hintActed || (is_string($demoted) && $demoted !== $html);
             $html = is_string($demoted) ? $demoted : $html;
         }
         $at = ($tags === '') ? -1 : self::insertPosition($html);
+        if ($at >= 0 && $hintActed && function_exists('wpc_armed_note')) {
+            if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('lcp_hint_preload') === 1) {
+                wpc_armed_note('lcp_hint_preload');
+            }
+            if (wps_ic_atf_observation::discoverOn()) {
+                wpc_armed_note('atf_discover');
+            }
+        }
         if ($tags !== '' && $at < 0) {
             for ($i = 0; $i < $emitted; $i++) {
                 $this->dropped('not-in-doc');
@@ -2452,7 +3073,9 @@ final class wps_ic_image_preload_set
         $written = []; $this->sliderLcp = [];
         foreach ($lcpWinners as $device => $winner) {
             if (isset($this->vetoed[$winner['key']]) && $this->vetoed[$winner['key']] === 'slider_img') {
-                if (self::insertPosition($html) >= 0) { $this->sliderLcp[$device] = $winner; }
+                if (!isset($this->sliderDummyVetoes[$winner['key']]) && self::insertPosition($html) >= 0) {
+                    $this->sliderLcp[$device] = $winner;
+                }
             } else {
                 $written[$device] = $winner;
             }
@@ -2460,7 +3083,7 @@ final class wps_ic_image_preload_set
         $this->written = $at < 0 ? [] : $written;
         $this->span = $at < 0 ? null : [$at, strlen($tags)];
 
-        if (function_exists('wpc_cache_first_log')) {
+        if ((!$ordinary || !self::measuredOnly()) && function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('preload-set', '', '', [
                 'dev'        => $combined ? 'combined' : $renderDevice,
                 'registered' => $this->registeredCount,
@@ -2475,6 +3098,804 @@ final class wps_ic_image_preload_set
             ]);
         }
         return $at < 0 ? $html : substr($html, 0, $at) . $tags . substr($html, $at);
+    }
+
+    /** Whether an image preload belongs to a plugin writer. */
+    private static function pluginPreload($tag, array $attrs)
+    {
+        return isset($attrs['data-wpc-cp']) || isset($attrs['data-wpc-wf'])
+            || preg_match(self::DIRECTED_OWN_ID_PATTERN, $tag);
+    }
+
+    /** Protect page-authored preloads across the plan's deferred delivery window. */
+    public function holdPagePreloads($html, $nodes = null)
+    {
+        if ($nodes !== null) { $this->pagePreloadsPrepared = true; $tags = array_column($nodes, 'tag'); }
+        elseif ($this->pagePreloadsPrepared) { $tags = []; }
+        else {
+            if (class_exists('wps_ic_lazy_verdict', false)) { wps_ic_lazy_verdict::noteMatchScan($html); }
+            preg_match_all('/<!--.*?-->|<(script|style|noscript|template)\b[^>]*>.*?<\/\1\s*>|<link\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is', $html, $matches);
+            $tags = $matches[0];
+        }
+        foreach ($tags as $tag) {
+            if (stripos($tag, '<link') !== 0) { continue; }
+            $attrs = self::hintAttributes($tag);
+            if (strtolower(trim($attrs['rel'] ?? '')) === 'preload' && strtolower(trim($attrs['as'] ?? '')) === 'image' && !self::pluginPreload($tag, $attrs)) {
+                $this->pagePreloads[$tag] = true;
+            }
+        }
+        return $this->parkPreloads($html, true);
+    }
+
+    /** Collect materialized plugin preloads; foreign tags remain byte-identical and are counted per device. */
+    private function collectWrittenPreloads($html, array $devices)
+    {
+        return preg_replace_callback('/<!--.*?-->|<(script|style|noscript|template)\b[^>]*>.*?<\/\1\s*>|<link\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is', function ($match) use ($devices) {
+            $tag = $match[0];
+            if (stripos($tag, '<link') !== 0) { return $tag; }
+            $attrs = self::hintAttributes($tag);
+            if (strtolower(trim($attrs['rel'] ?? '')) !== 'preload' || strtolower(trim($attrs['as'] ?? '')) !== 'image') { return $tag; }
+            $origin = isset($attrs['data-wpc-cp']) ? 'carousel_start' : (isset($attrs['data-wpc-wf']) ? 'widget_fast' : '');
+            if (($attrs['id'] ?? '') === 'wpc-img-lqip-wide') { $origin = 'img_lqip'; }
+            $owned = self::pluginPreload($tag, $attrs);
+            $box = self::mediaBox($attrs['media'] ?? '');
+            if (!$owned) {
+                $this->pagePreloads[$tag] = true;
+                foreach ($devices as $device) {
+                    if ($box === null || self::boxAnd($box, self::mediaBox($device === 'mobile' ? self::MEDIA_MOBILE : self::MEDIA_DESKTOP)) !== null) {
+                        $this->lcpOnly[$device]['passthrough']++;
+                    }
+                }
+                return $tag;
+            }
+            $scope = 'both';
+            if ($box !== null) {
+                $mobile = self::boxAnd($box, self::mediaBox(self::MEDIA_MOBILE)) !== null;
+                $desktop = self::boxAnd($box, self::mediaBox(self::MEDIA_DESKTOP)) !== null;
+                if (!$mobile && !$desktop) { return ''; }
+                $scope = $mobile && $desktop ? 'both' : ($mobile ? 'mobile' : 'desktop');
+            }
+            $escaped = array_map(function ($value) { return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }, $attrs);
+            $this->add($escaped['id'] ?? ('wpc-' . str_replace('_', '-', $origin) . '-preload'), $escaped['href'] ?? '', $scope, $origin !== '' ? $origin : 'materialized', self::RANK_MODERN_DELIVERY, [
+                'imagesrcset' => $escaped['imagesrcset'] ?? '', 'imagesizes' => $escaped['imagesizes'] ?? '',
+                'type' => $escaped['type'] ?? '', 'fetchpriority' => $escaped['fetchpriority'] ?? '', 'source_tag' => $tag,
+            ]);
+            return '';
+        }, $html);
+    }
+
+    /** Emit at most one automatic image preload for each device's confirmed measured LCP. Custom settings retain their own slot. */
+    private function emitLcpOnly($html, $renderDevice, $combined, array $sliderMarkup, $original)
+    {
+        if ($this->heroForm === null && wps_ic_atf_observation::bgDerived() !== []) {
+            $this->followHero(function ($url) { return wps_ic_atf_observation::heroOwnForm($url); });
+        }
+        $renderDevice = $renderDevice === 'mobile' ? 'mobile' : 'desktop';
+        $devices = $combined ? ['mobile', 'desktop'] : [$renderDevice];
+        $measurements = [];
+        $directives = [];
+        foreach ($devices as $device) {
+            $directives[$device] = wps_ic_atf_observation::plan($device)['preload'];
+            $measurements[$device] = class_exists('wps_ic_atf_observation') ? wps_ic_atf_observation::preloadLcp($device, $original) : null;
+            $this->lcpOnly[$device] = ['written' => 0, 'for' => $measurements[$device]['for'] ?? 'other', 'kept' => [],
+                'dropped' => ['not_lcp' => 0, 'missing_file' => 0, 'unconfirmed' => 0, 'extra' => 0], 'passthrough' => 0,
+                'directive' => $directives[$device]['directive'] ?? (in_array($directives[$device]['state'], ['obj', 'null'], true) ? $directives[$device]['state'] : 'absent'),
+                'href_stem' => '', 'why' => $directives[$device]['state'] === 'absent' ? ($measurements[$device]['why'] ?? 'absent_derive') : $directives[$device]['why']];
+        }
+        $html = $this->collectWrittenPreloads($html, $devices);
+        $html = (string) preg_replace('/<head\b/i', '<head data-wpc-preload-lcp-only="1"', $html, 1);
+        foreach ($devices as $device) {
+            $entry = $directives[$device]['value'] ?? [];
+            $element = $measurements[$device]['element'] ?? null;
+            if ($element !== null) {
+                $fragment = wps_ic_lazy_verdict::planElementMarkup($html, $element, $entry !== [] ? $entry : ['url' => $measurements[$device]['url'], 'sel' => $measurements[$device]['sel']]);
+                $measurements[$device]['markup'] = $fragment;
+                $measurements[$device]['images'] = self::documentImages($fragment, true);
+            } elseif (($measurements[$device]['for'] ?? '') === 'lcp') {
+                $measurements[$device]['markup'] = wps_ic_lazy_verdict::backgroundElementMarkup($html, $original, $measurements[$device]['background'] ?? $measurements[$device]['url']);
+            }
+        }
+        $images = [];
+        $slideHtml = implode('', $sliderMarkup);
+        $documentUrls = null;
+        $winners = [];
+        $custom = [];
+        foreach ($devices as $device) {
+            $verb = $directives[$device];
+            if ($verb['state'] === 'obj') {
+                $why = '';
+                $winner = $this->resolvePlanPreload($verb['value'], $html, $original, $device, $why);
+                if ($winner !== null) { $winners[$device] = $winner; }
+                $this->lcpOnly[$device]['why'] = $why;
+                if (in_array($why, ['missing_file', 'ambiguous_source'], true)) { $this->lcpOnly[$device]['dropped'][$why] = ($this->lcpOnly[$device]['dropped'][$why] ?? 0) + 1; }
+            } elseif ($verb['state'] === 'absent' && function_exists('wpc_policy_cohort') && wpc_policy_cohort('preload_directive_only') === 1) {
+                $this->lcpOnly[$device]['why'] = 'absent_none';
+            }
+        }
+        foreach ($this->candidates as $candidate) {
+            if ($candidate['slot'] === self::SLOT_CUSTOM) {
+                $resolved = $this->resolve($candidate, $html, $images, $documentUrls, $renderDevice, $devices);
+                if ($resolved !== null) { $custom[] = $resolved; }
+                continue;
+            }
+            foreach ($devices as $device) {
+                if (!self::serves($candidate, $device)) { continue; }
+                if ($directives[$device]['state'] !== 'absent' || $this->lcpOnly[$device]['why'] === 'absent_none') {
+                    $this->lcpOnly[$device]['dropped']['not_lcp']++;
+                    continue;
+                }
+                $why = '';
+                $measurement = $measurements[$device];
+                $resolved = $this->resolveLcpCandidate($candidate, $measurement, $html, $device, $slideHtml, $why);
+                if (in_array($why, ['ambiguous_source', 'missing_file', 'not_in_page'], true)) { $this->lcpOnly[$device]['why'] = $why; }
+                if ($resolved !== null) {
+                    if (!isset($winners[$device]) || self::compareCandidates($resolved, $winners[$device]) < 0) {
+                        if (isset($winners[$device])) { $this->lcpOnly[$device]['dropped']['extra']++; }
+                        $winners[$device] = $resolved;
+                    } else { $why = 'extra'; }
+                }
+                if ($why !== '') { $this->lcpOnly[$device]['dropped'][$why] = ($this->lcpOnly[$device]['dropped'][$why] ?? 0) + 1; }
+            }
+        }
+        $sharedPicture = isset($winners['mobile']['element_index'], $winners['desktop']['element_index'])
+            && $winners['mobile']['element_index'] === $winners['desktop']['element_index'];
+        foreach ($winners as $device => $winner) {
+            if ($combined && !$sharedPicture && ($winner['arms'] !== [] || isset($winner['source_boxes']))) {
+                $why = '';
+                $winner = self::deviceImage($winner, $device, $why, true);
+                if ($winner === null) {
+                    unset($winners[$device]);
+                    $this->lcpOnly[$device]['why'] = $why;
+                    $this->lcpOnly[$device]['dropped'][$why] = ($this->lcpOnly[$device]['dropped'][$why] ?? 0) + 1;
+                    continue;
+                }
+                $winners[$device] = $winner;
+            }
+            if ($this->pagePreloadsFile($winner, $device)) {
+                unset($winners[$device]);
+                $this->lcpOnly[$device]['why'] = 'page_owns';
+                $this->lcpOnly[$device]['dropped']['page_owns'] = 1;
+            }
+        }
+        $tags = '';
+        $at = self::insertPosition($html);
+        $this->written = [];
+        $emittedArms = [];
+        if ($at >= 0) {
+            foreach ($winners as $device => $winner) {
+                $phone = $winners['mobile'] ?? [];
+                $wide = $winners['desktop'] ?? [];
+                unset($phone['device'], $wide['device']);
+                $same = $combined && $phone !== [] && $phone === $wide;
+                if (!$same || $device === 'mobile') {
+                    $emitted = $winner;
+                    if ($same) { $emitted['device'] = 'both'; }
+                    elseif ($device === 'desktop' && isset($winners['mobile']) && $winners['mobile']['id'] === $winner['id']) { $emitted['id'] .= '-d'; }
+                    $offers = $emitted['arms'] !== [] ? $emitted['arms'] : [$emitted];
+                    $fresh = [];
+                    foreach ($offers as $offer) {
+                        $media = $offer['media'] ?? ($offer['source_media'] ?? ($emitted['device'] === 'both' ? '' : ($device === 'mobile' ? self::MEDIA_MOBILE : self::MEDIA_DESKTOP)));
+                        $key = serialize([$offer['href'], $offer['imagesrcset'], $offer['imagesizes'], $offer['type'], $media]);
+                        if ($combined && isset($emittedArms[$key])) { continue; }
+                        $emittedArms[$key] = true;
+                        $fresh[] = $offer;
+                    }
+                    if ($emitted['arms'] !== []) { $emitted['arms'] = $fresh; }
+                    $tag = $fresh !== [] ? self::tagsFor($emitted, $same ? $devices : [$device], $combined, false) : '';
+                    if ($tag !== '' && isset($winner['source_tag']) && preg_match_all('/\s(?:crossorigin(?:\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+))?|(?:referrerpolicy|data-wpc-cp|data-wpc-wf)\s*=\s*(?:"[^"]*"|\'[^\']*\'))/i', $winner['source_tag'], $extras)) {
+                        $tag = substr($tag, 0, -1) . implode('', $extras[0]) . '>';
+                    }
+                    $tags .= $tag;
+                } else { $emitted = $winner; $emitted['device'] = 'both'; }
+                $this->written[$device] = $emitted;
+                $this->lcpOnly[$device]['written'] = 1;
+                $this->lcpOnly[$device]['kept'] = [$emitted['id']];
+                $this->lcpOnlyStems[$device] = self::fileStem($winner['href'] !== '' ? $winner['href'] : (wpc_srcset_urls($winner['imagesrcset'])[0] ?? ''));
+                $this->lcpOnly[$device]['href_stem'] = substr(preg_replace('/[^a-zA-Z0-9_.-]/', '_', $this->lcpOnlyStems[$device]), 0, 120);
+            }
+            foreach ($custom as $candidate) { $tags .= self::tagsFor($candidate, $devices, $combined, self::protectCustomPreloads()); }
+        }
+        $this->span = $at >= 0 && $tags !== '' ? [$at, strlen($tags)] : null;
+        foreach ($devices as $device) {
+            $row = $this->lcpOnly[$device];
+            $this->planReceipts[$device]['preload'] = $row + wps_ic_atf_observation::planReceipt($directives[$device], $row['written'], array_sum($row['dropped']), $row['why']);
+            if (wps_ic_atf_observation::planOn()) { $this->lcpOnly[$device] = $this->planReceipts[$device]['preload']; }
+        }
+        if (function_exists('wpc_cache_first_log')) {
+            wpc_cache_first_log('preload-lcp-only', function_exists('wpc_crit_push_url_key') ? wpc_crit_push_url_key() : '', '', ['devices' => $this->lcpOnly]);
+        }
+        return $at < 0 || $tags === '' ? $html : substr($html, 0, $at) . $tags . substr($html, $at);
+    }
+
+    /** Whether a foreign preload already fetches this device's selected file. */
+    private function pagePreloadsFile(array $candidate, $device)
+    {
+        foreach ($candidate['arms'] !== [] ? $candidate['arms'] : [$candidate] as $offer) {
+            $owned = false;
+            $scope = self::mediaBox($offer['media'] ?? ($offer['source_media'] ?? ($device === 'mobile' ? self::MEDIA_MOBILE : self::MEDIA_DESKTOP)));
+            if ($scope === null) { return false; }
+            foreach (array_keys($this->pagePreloads) as $tag) {
+                $attrs = self::hintAttributes($tag);
+                $box = self::mediaBox($attrs['media'] ?? '');
+                if ($box === null || self::boxAnd($box, $scope) != $scope) { continue; }
+                $set = html_entity_decode($offer['imagesrcset'] ?? '', ENT_QUOTES);
+                $pageSet = $attrs['imagesrcset'] ?? '';
+                if ($set !== '' || $pageSet !== '') {
+                    if (trim($set) !== trim($pageSet) || html_entity_decode($offer['imagesizes'] ?? '', ENT_QUOTES) !== ($attrs['imagesizes'] ?? '')) { continue; }
+                }
+                $address = $attrs['href'] ?? (wpc_srcset_urls($pageSet)[0] ?? '');
+                $url = $offer['href'] !== '' ? $offer['href'] : (wpc_srcset_urls($set)[0] ?? '');
+                if ($address !== '' && $url !== '' && self::imageKey($address, true, true) === self::imageKey($url, true, true)
+                    && self::imageKey($address, true, true, true) === self::imageKey($url, true, true, true)) { $owned = true; break; }
+            }
+            if (!$owned) { return false; }
+        }
+        return true;
+    }
+
+    /** Every expressible picture arm that can serve this device, in document order. */
+    private static function deviceImage(array $candidate, $device, &$why, $clipToDevice = false)
+    {
+        $offers = $candidate['arms'];
+        if ($clipToDevice && isset($candidate['source_boxes'])) {
+            $offers = [$candidate + ['boxes' => $candidate['source_boxes']]];
+        }
+        if ($offers === []) {
+            if ($candidate['kind'] === self::KIND_IMAGE && $candidate['imagesrcset'] !== '') { $candidate['href'] = wpc_srcset_urls($candidate['imagesrcset'])[0] ?? ''; }
+            return $candidate;
+        }
+        $scope = self::mediaBox($device === 'mobile' ? self::MEDIA_MOBILE : self::MEDIA_DESKTOP);
+        $arms = [];
+        foreach ($offers as $arm) {
+            $boxes = $arm['boxes'] ?? [self::mediaBox($arm['media'] ?? '')];
+            $within = [];
+            foreach ($boxes as $box) {
+                if ($box === null) { $why = 'ambiguous_source'; return null; }
+                if (($cut = self::boxAnd($box, $scope)) !== null) { $within[] = $cut; }
+            }
+            if ($within === []) { continue; }
+            if (!empty($arm['fallback']) && self::narrowPictureFallback($arm, $candidate['arms'], $within)) { continue; }
+            $deviceMedia = self::boxesMedia($within);
+            $media = $clipToDevice ? $deviceMedia : self::boxesMedia($boxes);
+            if ($media === null || $deviceMedia === null) { $why = 'ambiguous_source'; return null; }
+            $arm['media'] = $media;
+            $arm['boxes'] = $boxes;
+            $arm['href'] = $arm['href'] !== '' ? $arm['href'] : (wpc_srcset_urls($arm['imagesrcset'])[0] ?? '');
+            if ($arm['href'] === '') { $why = 'ambiguous_source'; return null; }
+            $arm['verbatim_media'] = true;
+            $arms[] = $arm;
+        }
+        if ($arms !== []) {
+            foreach (['href', 'imagesrcset', 'imagesizes', 'type'] as $field) { $candidate[$field] = $arms[0][$field] ?? ''; }
+            $candidate['arms'] = count($arms) === 1 ? [] : $arms;
+            if (count($arms) === 1) {
+                $candidate['source_media'] = $arms[0]['media'];
+                $candidate['source_boxes'] = $arms[0]['boxes'];
+            }
+            return $candidate;
+        }
+        $why = 'ambiguous_source';
+        return null;
+    }
+
+    private static function narrowPictureFallback(array $fallback, array $arms, array $within)
+    {
+        $width = $within[0]['w'];
+        if (count($within) !== 1 || !is_finite($width[0]) || !is_finite($width[2]) || $width[2] - $width[0] > 1) {
+            return false;
+        }
+        $href = html_entity_decode($fallback['href'], ENT_QUOTES);
+        foreach ($arms as $arm) {
+            if (empty($arm['fallback']) && wpc_srcset_urls(html_entity_decode($arm['imagesrcset'], ENT_QUOTES)) === [$href]) { return true; }
+        }
+        return false;
+    }
+
+    /** Whether a named background URL is present in this document's live CSS. */
+    public static function backgroundInDocument($html, $url)
+    {
+        return self::recordBackgroundAddress($html, $url, $why, false) !== null;
+    }
+
+    /** The exact live background address, or the original that owns a measured rendition. */
+    public static function recordBackgroundAddress($html, $url, &$why, $renditions = true)
+    {
+        $why = 'not_in_page';
+        $nodes = wps_ic_lazy_verdict::originalNodes($html);
+        if ($nodes !== null) {
+            $addresses = [];
+            foreach ($nodes as $node) {
+                foreach ($node['backgrounds'] as $address) { $addresses[] = $address; }
+            }
+        } else {
+            wps_ic_lazy_verdict::noteMatchScan($html);
+            $addresses = self::documentUrls($html, true)['css'];
+        }
+        $files = [];
+        $originals = [];
+        foreach (array_unique($addresses) as $address) {
+            if (self::recordFileMatches($url, $address)) {
+                $files[] = $address;
+            } elseif ($renditions && self::recordRenditionMatches($url, $address)) {
+                $originals[] = $address;
+            }
+        }
+        $matches = $files ?: $originals;
+        if ($matches === []) { return null; }
+        $formats = array_unique(array_filter(array_map([self::class, 'recordOriginalFormat'], $matches)));
+        if (count($formats) > 1) { $why = 'ambiguous_source'; return null; }
+        foreach ($matches as $address) {
+            if (!self::recordFileMatches($matches[0], $address)) { $why = 'ambiguous_source'; return null; }
+        }
+        $why = '';
+        return $matches[0];
+    }
+
+    /** A plain background fallback has no single request while a related image-set can win. */
+    private static function backgroundUsesImageSet($html, $url)
+    {
+        if (stripos($html, 'image-set(') === false) { return false; }
+        $html = html_entity_decode($html, ENT_QUOTES);
+        if (!preg_match_all('/(?<![\w-])(?:-webkit-)?image-set\(((?:[^()]|\([^()]*\))*)\)/i', $html, $sets)) { return false; }
+        foreach ($sets[1] as $set) {
+            if (!preg_match_all('/url\(\s*(["\']?)([^"\')\s]+)\1\s*\)/i', $set, $arms)) { continue; }
+            foreach ($arms[2] as $address) {
+                if (self::recordFamilyMatches($url, $address)) { return true; }
+            }
+        }
+        return false;
+    }
+
+    /** Whether this render contains the background's element and an external stylesheet. */
+    public static function backgroundMayUseSheet($html, $selector)
+    {
+        $nodes = wps_ic_lazy_verdict::originalNodes($html);
+        if ($nodes !== null) {
+            $found = false;
+            $sheet = false;
+            foreach ($nodes as $node) {
+                $found = $found || self::selectorInMarkup($node['tag'], $selector);
+                if (stripos($node['tag'], '<link') === 0) {
+                    $attrs = self::hintAttributes($node['tag']);
+                    $sheet = $sheet || (strtolower($attrs['rel'] ?? '') === 'stylesheet' && !empty($attrs['href']));
+                }
+            }
+            return $found && $sheet;
+        }
+        if (class_exists('wps_ic_lazy_verdict', false)) { wps_ic_lazy_verdict::noteMatchScan($html); }
+        $html = preg_replace('/<!--.*?-->|<(script|style|noscript|template)\b[^>]*>.*?<\/\1\s*>/is', '', $html);
+        if (!self::selectorInMarkup($html, $selector)) { return false; }
+        if (preg_match_all('/<link\b[^>]*>/i', $html, $tags)) {
+            foreach ($tags[0] as $tag) {
+                $attrs = self::hintAttributes($tag);
+                if (strtolower($attrs['rel'] ?? '') === 'stylesheet' && !empty($attrs['href'])) { return true; }
+            }
+        }
+        return false;
+    }
+
+    /** A background's resolved rendition preserves the original file identity and format family. */
+    private static function planBackgroundMatches($original, $delivered)
+    {
+        if (self::imageKey($original, true, true) !== self::imageKey($delivered, true, true) || self::renditionName($original) !== self::renditionName($delivered)) { return false; }
+        $source = self::formatOf($original);
+        $hints = [];
+        foreach (explode('&', (string) parse_url(html_entity_decode($delivered, ENT_QUOTES), PHP_URL_QUERY)) as $part) {
+            $pair = explode('=', $part, 2);
+            $name = strtolower(rawurldecode($pair[0]));
+            if ($name === 'src') { $hints[] = strtolower(rawurldecode($pair[1] ?? '')); }
+            elseif (strpos($name, 'src[') === 0) { return false; }
+        }
+        if (count($hints) > 1 || ($hints !== [] && $hints[0] !== $source)) { return false; }
+        $format = self::formatOf($delivered);
+        return $source === $format || (in_array($format, ['webp', 'avif'], true) && !in_array($source, ['svg', 'svgz', 'ico'], true));
+    }
+
+    private static function planHighSetting()
+    {
+        $settings = get_option(WPS_IC_SETTINGS);
+        return is_array($settings) && isset($settings['fetchpriority-high']) && (string) $settings['fetchpriority-high'] === '1';
+    }
+
+    /** Resolve one validated service target through the preload and hero delivery owners. */
+    private function resolvePlanPreload(array $entry, $html, $original, $device, &$why)
+    {
+        $why = 'map_failed';
+        $fragment = $html;
+        if ($entry['kind'] === 'img') {
+            $element = wps_ic_lazy_verdict::planElement($original, $entry, $elementWhy);
+            if ($element === null) { $why = $elementWhy; return null; }
+            $fragment = wps_ic_lazy_verdict::planElementMarkup($html, $element, $entry);
+            if ($fragment === '') { $why = 'no_element'; return null; }
+            $fragment = preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', function ($match) {
+                if (!wps_ic_lazy_verdict::planJsOwned($match[0])) { return $match[0]; }
+                $attrs = self::hintAttributes($match[0]);
+                $set = $attrs['data-srcset'] ?? ($attrs['data-lazy-srcset'] ?? '');
+                $src = $attrs['data-src'] ?? ($attrs['data-lazy-src'] ?? (wpc_srcset_urls($set)[0] ?? ''));
+                if ($src === '') { return $match[0]; }
+                $tag = preg_replace('/\s(?:src|srcset)\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $match[0]);
+                return preg_replace('/^<img\b/i', '<img src="' . esc_attr($src) . '"' . ($set !== '' ? ' srcset="' . esc_attr($set) . '"' : ''), $tag, 1);
+            }, $fragment);
+        } else {
+            $fragment = wps_ic_lazy_verdict::backgroundElementMarkup($html, $original, $entry['url'], (string) ($entry['sel'] ?? ''));
+            if ($fragment === null) { $why = 'no_element'; return null; }
+        }
+        $candidate = ['id' => 'wpc-lcp-img-preload', 'href' => esc_url($entry['url']), 'device' => $device, 'origin' => 'plan', 'rank' => self::RANK_LCP_MEASURED,
+            'key' => self::imageKey($entry['url']), 'kind' => $entry['kind'], 'slot' => self::SLOT_LCP, 'imagesrcset' => '', 'imagesizes' => '',
+            'fetchpriority' => self::planHighSetting() ? 'high' : '', 'type' => '', 'arms' => [], 'paints' => [], 'paint_exact' => [], 'exact' => true, 'seq' => -1];
+        $readInline = $entry['kind'] === 'bg' && !self::backgroundUsesImageSet($fragment, $candidate['href']);
+        $urls = $readInline ? self::documentUrls($fragment, true) : null;
+        $mapping = $candidate;
+        $images = self::documentImages($fragment, true);
+        $renderUrls = null;
+        if ($entry['kind'] === 'img') {
+            foreach ($images as &$image) { $image['lazy'] = false; }
+            unset($image);
+        }
+        $resolved = $this->resolve($mapping, $fragment, $images, $urls, $device, [$device]);
+        if ($resolved !== null) { $resolved['kind'] = $entry['kind']; }
+        if ($resolved === null) {
+            if (($images[$candidate['key']]['source'] ?? null) === false) { $why = 'ambiguous_source'; }
+            return null;
+        }
+        if ($mapping['kind'] === self::KIND_IMAGE) {
+            $resolved = self::deviceImage($resolved, $device, $why);
+            if ($resolved === null) { return null; }
+            $resolved['element_index'] = $element['index'];
+            $served = wpc_srcset_urls($resolved['imagesrcset']);
+            if ($served !== []) { $resolved['href'] = $served[0]; }
+            $renderUrls = ['css' => [], 'markup' => array_merge([$resolved['href']], $served), 'builder' => []];
+        }
+        $href = html_entity_decode($resolved['href'], ENT_QUOTES);
+        if (!self::documentNames($fragment, $href)) { return null; }
+        if (!wps_ic_atf_observation::planUrl($href) || ($entry['kind'] === 'bg' && !self::planBackgroundMatches($entry['url'], $href))) { return null; }
+        if ($entry['kind'] === 'bg' && $resolved['type'] !== 'image/avif' && self::backgroundUsesImageSet($fragment, $href)) {
+            $why = 'ambiguous_source';
+            return null;
+        }
+        $resolved['href'] = esc_url($href);
+        if ($entry['kind'] === 'bg') { $resolved['imagesrcset'] = ''; $resolved['imagesizes'] = esc_attr($entry['imagesizes'] ?? ''); }
+        $addresses = array_merge([$href], wpc_srcset_urls($resolved['imagesrcset']));
+        foreach ($resolved['arms'] as $arm) { $addresses = array_merge($addresses, [$arm['href'] ?? ''], wpc_srcset_urls($arm['imagesrcset'] ?? '')); }
+        if ($entry['kind'] === 'bg' && !empty($entry['imagesrcset'])) {
+            $mapped = [];
+            $documentUrls = $renderUrls === null ? self::documentUrls($fragment, $entry['kind'] === 'bg') : $renderUrls;
+            foreach (explode(',', $entry['imagesrcset']) as $part) {
+                $pieces = preg_split('/\s+/', trim($part), 2);
+                $url = self::renditionInDocument($pieces[0], $documentUrls, $entry['kind'] === 'bg');
+                if (!self::documentNames($fragment, $url) || !wps_ic_atf_observation::planUrl($url)
+                    || ($entry['kind'] === 'bg' && !self::planBackgroundMatches($pieces[0], $url))) { return null; }
+                $addresses[] = $url;
+                $mapped[] = $url . (isset($pieces[1]) ? ' ' . $pieces[1] : '');
+            }
+            $resolved['imagesrcset'] = esc_attr(implode(', ', $mapped));
+            $resolved['imagesizes'] = esc_attr($entry['imagesizes'] ?? '');
+        }
+        if (!wps_ic_atf_observation::planFileExists($entry['url'])) { $why = 'missing_file'; return null; }
+        foreach ($addresses as $address) {
+            if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_image_preload_missing($address, $device, $entry['url'])) { $why = 'missing_file'; return null; }
+        }
+        if (!empty($entry['media'])) {
+            if ($resolved['arms'] !== [] || array_key_exists('source_media', $resolved)) {
+                $bound = self::mediaBox(html_entity_decode($entry['media'], ENT_QUOTES));
+                $scope = self::mediaBox($device === 'mobile' ? self::MEDIA_MOBILE : self::MEDIA_DESKTOP);
+                foreach ($resolved['arms'] !== [] ? $resolved['arms'] : [['media' => $resolved['source_media']]] as $arm) {
+                    $box = self::mediaBox($arm['media']);
+                    $within = $box === null ? null : self::boxAnd($box, $scope);
+                    if ($bound === null || $within === null || self::boxAnd($within, $bound) != $within) { $why = 'ambiguous_source'; return null; }
+                }
+                $why = '';
+                return $resolved;
+            }
+            $queries = [];
+            foreach (explode(',', $resolved['plan_media'] ?? '') as $sourceMedia) {
+                foreach (explode(',', $entry['media']) as $media) { $queries[] = (trim($sourceMedia) !== '' ? trim($sourceMedia) . ' and ' : '') . trim($media); }
+            }
+            $resolved['plan_media'] = esc_attr(implode(', ', $queries));
+        }
+        $why = '';
+        return $resolved;
+    }
+
+    /** Per-device verb receipts from this render's preload decision. */
+    public function planReceipts()
+    {
+        return $this->planReceipts;
+    }
+
+    /** Resolve one measured candidate for both the early decision and final emission. */
+    private function resolveLcpCandidate(array $candidate, $measurement, $html, $device, $slideHtml, &$why)
+    {
+        if ($measurement === null) { $why = 'unconfirmed'; return null; }
+        if ($measurement['for'] !== 'lcp') { $why = $measurement['why'] ?? 'not_lcp'; return null; }
+        $matchHtml = isset($measurement['markup']) ? $measurement['markup'] : $html;
+        $proposal = $this->heroForm === null ? $candidate : $this->heroOwned($candidate, $device, false, $matchHtml);
+        $images = $measurement['images'] ?? [];
+        $isImage = isset($measurement['element']);
+        $named = $candidate['href'] ?: (wpc_srcset_urls($candidate['imagesrcset'])[0] ?? '');
+        if (($candidate['kind'] === self::KIND_IMAGE) !== $isImage
+            || !self::recordFamilyMatches($measurement['url'], $named) || ($isImage && $images === [])) {
+            $why = 'not_lcp';
+            return null;
+        }
+        if ($isImage) {
+            $image = reset($images);
+            if ($image['source'] === false) { $why = 'ambiguous_source'; return null; }
+            $images[$proposal['key']] = $image;
+            $proposal['arms'] = [];
+        }
+        $ctx = wps_ic_render_pipeline::currentContext();
+        if ($proposal['kind'] === self::KIND_BACKGROUND && $ctx !== null && $ctx->plainImageUrlsRan) {
+            $proposal['href'] = wps_rewriteLogic::plain_image_urls($proposal['href'], wps_cdn_rewrite::$settings);
+            $proposal['imagesrcset'] = wps_rewriteLogic::plain_image_urls($proposal['imagesrcset'], wps_cdn_rewrite::$settings);
+        }
+        $readInline = !$isImage && !self::backgroundUsesImageSet($matchHtml, $proposal['href']);
+        $documentUrls = $readInline ? self::documentUrls($matchHtml, true) : null;
+        $resolved = $this->resolve($proposal, $matchHtml, $images, $documentUrls, $device, [$device]);
+        if ($resolved === null || $this->vetoes($candidate['key']) || $this->vetoOnScope($candidate['key'], $device) === '') {
+            $why = ($images[$candidate['key']]['source'] ?? null) === false ? 'ambiguous_source' : 'not_lcp';
+            return null;
+        }
+        $resolved = self::deviceImage($resolved, $device, $why);
+        if ($resolved === null) { return null; }
+        if ($resolved['kind'] === self::KIND_BACKGROUND && $resolved['type'] !== 'image/avif'
+            && self::backgroundUsesImageSet($matchHtml, $resolved['href'])) {
+            $why = 'ambiguous_source';
+            return null;
+        }
+        $addresses = array_merge([$resolved['href']], wpc_srcset_urls($resolved['imagesrcset']));
+        foreach ($resolved['arms'] as $arm) { $addresses = array_merge($addresses, [$arm['href'] ?? ''], wpc_srcset_urls($arm['imagesrcset'] ?? '')); }
+        $addresses = array_values(array_filter($addresses, 'strlen'));
+        if ($addresses === []) { $why = 'not_lcp'; return null; }
+        foreach ($addresses as $address) {
+            $background = $measurement['background'] ?? '';
+            if ($background !== '' && (!self::paintsUrl($matchHtml, $address)
+                || (!self::recordFileMatches($background, $address) && !self::recordRenditionMatches($address, $background)))) {
+                $why = 'not_in_page';
+                return null;
+            }
+            if ((!$isImage && (self::imageKey($address, true, true) !== $measurement['key'] || !in_array(self::formatOf($address), $measurement['formats'], true)))
+                || (empty($measurement['unseen_bg']) && !self::paintsUrl($matchHtml, $address))
+                || self::nonFirstSlide($slideHtml, $address, $device, $measurement['sel'] ?? '')) {
+                $why = 'not_lcp'; return null;
+            }
+            if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_image_preload_missing($address, $device, $candidate['href'])) { $why = 'missing_file'; return null; }
+        }
+        $resolved['device'] = $device;
+        $resolved['slot'] = self::SLOT_LCP;
+        if ($isImage) { $resolved['element_index'] = $measurement['element']['index']; }
+        if ($resolved['id'] === '') { $resolved['id'] = 'wpc-lcp-img-preload'; }
+        $why = '';
+        return $resolved;
+    }
+
+    /** Resolve directed heroes before downstream readers run; emission maps the final URLs. */
+    public function decidePlanPreloads($html, $renderDevice, $combined, $original, array $sliderMarkup = [])
+    {
+        if (!(function_exists('wpc_policy_cohort') && wpc_policy_cohort('preload_lcp_only') === 1)
+            && !wps_ic_atf_observation::planPreloadOwns($renderDevice, $combined)) { return; }
+        $this->written = [];
+        if (self::insertPosition($html) < 0) { return; }
+        foreach ($combined ? ['mobile', 'desktop'] : [$renderDevice] as $device) {
+            $verb = wps_ic_atf_observation::plan($device)['preload'];
+            $why = '';
+            $resolved = null;
+            if ($verb['state'] === 'obj') { $resolved = $this->resolvePlanPreload($verb['value'], $html, $original, $device, $why); }
+            elseif ($verb['state'] === 'absent' && (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('preload_directive_only') !== 1)) {
+                $measurement = wps_ic_atf_observation::preloadLcp($device, $original);
+                $fragment = isset($measurement['element']) ? wps_ic_lazy_verdict::planElementMarkup($html, $measurement['element'], ['url' => $measurement['url'], 'sel' => $measurement['sel']]) : '';
+                if (isset($measurement['element'])) {
+                    $measurement['markup'] = $fragment;
+                    $measurement['images'] = self::documentImages($fragment, true);
+                }
+                elseif (($measurement['for'] ?? '') === 'lcp') {
+                    $measurement['markup'] = wps_ic_lazy_verdict::backgroundElementMarkup($html, $original, $measurement['background'] ?? $measurement['url']);
+                }
+                foreach ($this->candidates as $candidate) {
+                    if ($candidate['slot'] === self::SLOT_CUSTOM || !self::serves($candidate, $device)) { continue; }
+                    $pick = $this->resolveLcpCandidate($candidate, $measurement, $html, $device, implode('', $sliderMarkup), $why);
+                    if ($pick !== null && ($resolved === null || self::compareCandidates($pick, $resolved) < 0)) { $resolved = $pick; }
+                }
+            }
+            if ($resolved !== null) { $this->written[$device] = $resolved; }
+        }
+    }
+
+    /** True for image addresses in a hidden slide or a later slide's markup. */
+    private static function nonFirstSlide($html, $address, $device, $selector)
+    {
+        $indexed = wps_ic_lazy_verdict::originalLaterSlide($address, $selector);
+        if ($indexed === true) { return true; }
+        if ($html === '' && $indexed !== null) { return false; }
+        if (function_exists('wpc_hidden_slide_has') && function_exists('wpc_device_hidden_image_set')
+            && wpc_hidden_slide_has(wpc_device_hidden_image_set($html, $device === 'mobile'), $address)) { return true; }
+        if (!preg_match('/(?:slide|slider|carousel|sr7-|rs-slide)/i', $html)) { return false; }
+        if (preg_match_all('/\sdata-settings\s*=\s*(["\'])(.*?)\1/is', $html, $settings)) {
+            foreach ($settings[2] as $raw) {
+                $data = json_decode(html_entity_decode($raw, ENT_QUOTES), true);
+                $gallery = is_array($data) && isset($data['background_slideshow_gallery']) && is_array($data['background_slideshow_gallery']) ? $data['background_slideshow_gallery'] : [];
+                foreach ($gallery as $index => $slide) {
+                    if ($index > 0 && is_array($slide) && !empty($slide['url']) && self::imageKey($slide['url'], true, true) === self::imageKey($address, true, true)) { return true; }
+                }
+            }
+        }
+        if (!class_exists('DOMDocument')) { return true; }
+        $doc = new DOMDocument();
+        $old = libxml_use_internal_errors(true);
+        $loaded = $doc->loadHTML($html, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        libxml_clear_errors();
+        libxml_use_internal_errors($old);
+        if (!$loaded) { return true; }
+        $xpath = new DOMXPath($doc);
+        $nodes = $xpath->query('//*[self::rs-slide or self::sr7-slide or contains(concat(" ", normalize-space(@class), " "), " slide ") or contains(@class,"swiper-slide") or contains(@class,"slick-slide") or contains(@class,"splide__slide") or contains(@class,"glide__slide") or contains(@class,"carousel-item") or contains(@class,"fl-slideshow-image") or contains(@class,"n2-ss-slide")]');
+        $seen = [];
+        $identified = false;
+        foreach ($nodes as $node) {
+            $parent = $node->parentNode;
+            $group = 'document';
+            while ($parent instanceof DOMElement) {
+                if (in_array(strtolower($parent->tagName), ['rs-module', 'sr7-module'], true)
+                    || preg_match('/(?:^|\s)(?:slider|swiper(?:-container|-wrapper)?|slick-(?:slider|list|track)|splide(?:__track|__list)?|glide(?:__track|__slides)?|n2-ss-slider(?:-\d+)?|carousel(?:-inner)?|fl-slideshow-container|slides|flexslider|metaslider)(?:\s|$)/i', $parent->getAttribute('class'))) {
+                    $group = $parent->getNodePath();
+                    break;
+                }
+                $parent = $parent->parentNode;
+            }
+            $later = isset($seen[$group]);
+            $seen[$group] = true;
+            $markup = $doc->saveHTML($node);
+            $names = self::documentNames($markup, $address) || self::selectorInMarkup($markup, $selector);
+            $identified = $identified || $names;
+            if (($later || $node->getAttribute('aria-hidden') === 'true' || preg_match('/(?:^|;)\s*display\s*:\s*none\b/i', $node->getAttribute('style'))) && $names) { return true; }
+        }
+        if (!$identified) {
+            $containers = $xpath->query('//*[contains(@class,"slider") or contains(@class,"carousel") or contains(@class,"slideshow") or self::rs-module or self::sr7-module]');
+            foreach ($containers as $node) {
+                $markup = $doc->saveHTML($node);
+                if (self::documentNames($markup, $address) || self::selectorInMarkup($markup, $selector)) { return true; }
+            }
+            if (($nodes->length > 0 || $containers->length > 0) && !self::selectorInMarkup($html, $selector)
+                && !isset(self::documentImages($html)[self::imageKey($address)])) { return true; }
+        }
+        return false;
+    }
+
+    /** Whether a proven hero selector's id or final class occurs in a slide's markup. */
+    public static function selectorInMarkup($html, $selector)
+    {
+        if (!is_string($selector) || !preg_match('/([#.])([a-z_][\w-]*)(?:::(?:before|after))?$/iD', trim($selector), $part)) { return false; }
+        $attribute = $part[1] === '#' ? 'id' : 'class';
+        if (!preg_match_all('/\s' . $attribute . '\s*=\s*(["\'])(.*?)\1/is', $html, $values)) { return false; }
+        foreach ($values[2] as $value) {
+            if ($attribute === 'id' ? $value === $part[2] : in_array($part[2], preg_split('/\s+/', $value), true)) { return true; }
+        }
+        return false;
+    }
+
+    /** Per-device digest of automatic preload decisions, excluding custom settings. */
+    public function lcpOnlyDigest()
+    {
+        return $this->lcpOnly;
+    }
+
+    /** Printable kept stems and drop counts for the emit stage's debug line. */
+    public function lcpOnlyTrace()
+    {
+        $parts = [];
+        foreach ($this->lcpOnly as $device => $row) {
+            $part = $device . ':kept=' . preg_replace('/[^a-zA-Z0-9_.\/-]/', '_', $this->lcpOnlyStems[$device] ?? 'none');
+            foreach ($row['dropped'] as $why => $count) { $part .= ' ' . $why . '=' . $count; }
+            $parts[] = sprintf('%s passthrough=%s directive=%s written=%s href_stem=%s why=%s', $part, $row['passthrough'], $row['directive'], $row['written'], $row['href_stem'], $row['why']);
+        }
+        return implode(' ', $parts);
+    }
+
+    /** Park foreign or selected automatic preload tags while later transforms run. */
+    public function parkPreloads($html, $page)
+    {
+        if ($page) {
+            foreach (array_keys($this->pagePreloads) as $tag) {
+                if (strpos($html, $tag) === false) { continue; }
+                $token = '<meta data-wpc-preload-held="' . count($this->parkedPreloads) . '">';
+                $this->parkedPreloads[$token] = $tag;
+                $html = str_replace($tag, $token, $html);
+            }
+            return $html;
+        }
+        $ids = array_column($this->written, 'id');
+        return preg_replace_callback('/<!--.*?-->|<(script|style|noscript|template)\b[^>]*>.*?<\/\1\s*>|<link\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/is', function ($match) use ($page, $ids) {
+            $tag = $match[0];
+            if (stripos($tag, '<link') !== 0) { return $tag; }
+            $attrs = self::hintAttributes($tag);
+            $owned = strtolower($attrs['rel'] ?? '') === 'preload' && strtolower($attrs['as'] ?? '') === 'image' && in_array($attrs['id'] ?? '', $ids, true);
+            if ($page ? !isset($this->pagePreloads[$tag]) : !$owned) { return $tag; }
+            $token = '<!--wpc-preload-held-' . count($this->parkedPreloads) . '-->';
+            $this->parkedPreloads[$token] = $tag;
+            return $token;
+        }, $html);
+    }
+
+    /** Restore the preload bytes protected by this render's window. */
+    public function restorePreloads($html, $decided = false)
+    {
+        $parked = $this->parkedPreloads;
+        $this->parkedPreloads = [];
+        if ($decided && $parked !== [] && !(function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_foreign_preload_typed') === 1)) {
+            $parked = $this->typedPagePreloads($parked, $html);
+        }
+        return self::placeFirst(strtr($html, $parked));
+    }
+
+    private function typedPagePreloads(array $parked, $html)
+    {
+        $images = null;
+        $ours = null;
+        foreach ($parked as $token => $tag) {
+            if (!isset($this->pagePreloads[$tag]) || preg_match(self::OWN_ID_PATTERN, $tag) || stripos($tag, 'data-wpc-custom-preload') !== false) { continue; }
+            $attrs = self::hintAttributes($tag);
+            if (in_array(strtolower(trim($attrs['type'] ?? '')), ['image/avif', 'image/webp'], true)) { continue; }
+            $keys = [];
+            foreach (array_merge([$attrs['href'] ?? ''], wpc_srcset_urls($attrs['imagesrcset'] ?? '')) as $url) {
+                $key = $url === '' ? '' : self::imageKey($url);
+                if ($key !== '') { $keys[$key] = true; }
+            }
+            if ($keys === []) { continue; }
+            if ($images === null) { $images = self::documentImages($this->imageReadDocument($html), true); }
+            $img = null;
+            foreach (array_keys($keys) as $key) {
+                if (isset($images[$key])) { $img = $images[$key]; break; }
+            }
+            if ($img === null || !is_array($img['source']) || count($img['source']) !== 1 || $img['source'][0]['href'] !== '' || $img['source'][0]['type'] === '') { continue; }
+            if ($ours === null) { $ours = $this->ownedPreloadKeys($html); }
+            $theirs = self::mediaForm($attrs['media'] ?? '');
+            $covered = false;
+            foreach (array_intersect_key($keys, $ours) as $key => $unused) {
+                if (in_array('', $ours[$key], true) || in_array($theirs, $ours[$key], true)) { $covered = true; break; }
+            }
+            if ($covered) {
+                $this->dropped('page-covered');
+                $parked[$token] = '';
+                continue;
+            }
+            $this->dropped('page-typed');
+            $parked[$token] = self::mirrorTag($tag, ($attrs['href'] ?? '') !== '', $img);
+        }
+        return $parked;
+    }
+
+    private static function mediaForm($media)
+    {
+        return strtolower((string) preg_replace('/\s+/', '', (string) $media));
+    }
+
+    private function ownedPreloadKeys($html)
+    {
+        $offers = [];
+        if (preg_match_all('/<link\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/i', $html, $links)) {
+            foreach ($links[0] as $link) {
+                if (preg_match('/\bid\s*=\s*["\']wpc-lcp-img-preload[^"\']*["\']/i', $link)) {
+                    $attrs = self::hintAttributes($link);
+                    $offers[] = [$attrs['href'] ?? '', $attrs['imagesrcset'] ?? '', self::mediaForm($attrs['media'] ?? '')];
+                }
+            }
+        }
+        foreach ($this->written as $device => $candidate) {
+            if (strpos((string) $candidate['id'], 'wpc-lcp-img-preload') !== 0) { continue; }
+            $where = $candidate['device'] ?? $device;
+            $scope = $where === 'both' ? '' : ($where === 'mobile' ? self::MEDIA_MOBILE : self::MEDIA_DESKTOP);
+            foreach ($candidate['arms'] !== [] ? $candidate['arms'] : [$candidate] as $offer) {
+                $media = $offer['media'] ?? ($offer['source_media'] ?? $scope);
+                $offers[] = [html_entity_decode((string) $offer['href'], ENT_QUOTES), html_entity_decode((string) $offer['imagesrcset'], ENT_QUOTES), self::mediaForm(html_entity_decode((string) $media, ENT_QUOTES))];
+            }
+        }
+        $keys = [];
+        foreach ($offers as $offer) {
+            foreach (array_merge([$offer[0]], wpc_srcset_urls($offer[1])) as $url) {
+                $key = $url === '' ? '' : self::imageKey($url);
+                if ($key !== '') { $keys[$key][] = $offer[2]; }
+            }
+        }
+        return $keys;
     }
 
     /**
@@ -2509,12 +3930,12 @@ final class wps_ic_image_preload_set
      * and "1" otherwise, so a stored copy says which tag the Link header repeats. Only a tag still in the document under the id the set gave it, still
      * a high-priority image preload, is marked. Combined renders and candidates written as arms carry no image header. Zone references independently mark a zone preconnect and at most one existing font preconnect at the front of the head.
      */
-    public function markLinkHeader($html, $device, $combined, $zoneHost = '')
+    public function markLinkHeader($html, $device, $combined, $zoneHost = '', $imageOnly = false)
     {
         if (!is_string($html)) {
             return $html;
         }
-        if (stripos($html, 'data-wpc-lh') !== false) {
+        if (!$imageOnly && stripos($html, 'data-wpc-lh') !== false) {
             $foreign = 0;
             $html = preg_replace_callback('/<link\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>/i', function ($tagMatch) use (&$foreign) {
                 $stripped = preg_replace('/\sdata-wpc-lh(?:\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>"\']+))?(?=[\s\/>])/i', '', $tagMatch[0]);
@@ -2527,7 +3948,8 @@ final class wps_ic_image_preload_set
                 wpc_belt_receipt('lh-foreign-mark-stripped', ['n' => $foreign, 'device' => (string) $device], true);
             }
         }
-        if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('link_header_preconnects') === 1) {
+        $own = class_exists('wps_ic_js_delay_v3') && wps_ic_js_delay_v3::wpc_own_assets_after_hero();
+        if (!$imageOnly && !$own && function_exists('wpc_policy_cohort') && wpc_policy_cohort('link_header_preconnects') === 1) {
             $html = $this->markLinkPreconnects($html, $zoneHost);
         }
         if ($combined || !isset($this->written[$device])) {
@@ -2554,10 +3976,26 @@ final class wps_ic_image_preload_set
             $address = (string) (wpc_srcset_urls($srcsetMatch[2])[0] ?? '');
         }
         $host = strtolower((string) parse_url(html_entity_decode($address, ENT_QUOTES), PHP_URL_HOST));
-        $mark = ($zoneHost !== '' && $host === strtolower($zoneHost)) ? 'zone' : '1';
+        $mark = (!$own && $zoneHost !== '' && $host === strtolower($zoneHost)) ? 'zone' : '1';
         $end = strlen($tag) - (substr($tag, -2) === '/>' ? 2 : 1);
-        $marked = substr($tag, 0, $end) . ' data-wpc-lh="' . $mark . '"' . substr($tag, $end);
+        $marked = substr($tag, 0, $end) . ' data-wpc-lh="' . $mark . '"' . ($this->lcpOnly !== [] ? ' data-wpc-lcp-only="1"' : '') . substr($tag, $end);
         return substr($html, 0, (int) $found[0][1]) . $marked . substr($html, (int) $found[0][1] + strlen($tag));
+    }
+
+    public function planProtectsLink(array $attributes)
+    {
+        if ($this->yieldedKeys !== []) {
+            foreach (array_merge([$attributes['href'] ?? ''], wpc_srcset_urls($attributes['imagesrcset'] ?? '')) as $url) {
+                if ($url !== '' && isset($this->yieldedKeys[self::imageKey(html_entity_decode($url, ENT_QUOTES))])) { return true; }
+            }
+        }
+        foreach (array_merge(array_values($this->written), array_values($this->sliderLcp)) as $candidate) {
+            if ($candidate['id'] !== '' && ($candidate['origin'] === 'plan' || $candidate['rank'] <= self::RANK_LCP_MEASURED)
+                && preg_match('/^' . preg_quote($candidate['id'], '/') . '(?:-[md])?(?:-\d+)?$/D', $attributes['id'] ?? '')) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Marks the zone connection and one existing font connection independently of the LCP candidate. */
@@ -2673,8 +4111,16 @@ final class wps_ic_image_preload_set
         return $pictures;
     }
 
+    /** Whether this render uses the measured or directed preload emitter. */
+    public static function ownsPreloadLane($device, $combined)
+    {
+        return (function_exists('wpc_policy_cohort') && wpc_policy_cohort('preload_lcp_only') === 1)
+            || wps_ic_atf_observation::planPreloadOwns($device, $combined);
+    }
+
     /** Ids this set writes. A buffer tag carrying one is not the page's own. */
-    const OWN_ID_PATTERN = '/\bid\s*=\s*["\']wpc-(?:lcp-img-preload|lcp-hero-preload|lcp-bg-preload[^"\']*|atf-bg-preload|atf-unlazy-preload|header-logo-preload|crit-bg-preload)(?:-\d+)?["\']/i';
+    const OWN_ID_PATTERN = '/\bid\s*=\s*["\']wpc-(?:lcp-img-preload|lcp-hero-preload|lcp-bg-preload[^"\']*|atf-bg-preload|atf-unlazy-preload|header-logo-preload(?:-d)?|crit-bg-preload)(?:-\d+)?["\']/i';
+    const DIRECTED_OWN_ID_PATTERN = '/\sid\s*=\s*["\']wpc-(?:lcp-img-preload|lcp-hero-preload|lcp-bg-preload(?:-wire)?|atf-bg-preload|atf-unlazy-preload|header-logo-preload|crit-bg-preload|slider-first-preload|carousel-start-preload|widget-fast-preload|img-lqip-wide|modern-preload)(?:-[md])?(?:-\d+)?["\']/i';
 
     /**
      * Every <link rel="preload" as="image"> the page itself wrote (none of our ids) is taken in
@@ -2720,6 +4166,16 @@ final class wps_ic_image_preload_set
             $srcset = preg_match('/\bimagesrcset\s*=\s*(["\'])(.*?)\1/i', $tag, $srcsetMatch) ? trim($srcsetMatch[2]) : '';
             $named = ($href !== '') ? $href : (string) (wpc_srcset_urls($srcset)[0] ?? '');
             $key = self::imageKey($named);
+            if ($this->sliderDummyVetoes !== []) {
+                foreach (array_merge([$named], wpc_srcset_urls($srcset)) as $url) {
+                    if (isset($this->sliderDummyVetoes[self::imageKey($url)])) {
+                        $pageCounts['dropped']++;
+                        $this->dropped('slider_img');
+                        $replacements[] = [$link[1], strlen($link[0]), ''];
+                        continue 2;
+                    }
+                }
+            }
             $media = preg_match('/\bmedia\s*=\s*(["\'])(.*?)\1/i', $tag, $mediaMatch) ? strtolower($mediaMatch[2]) : '';
             $maxWidth = strpos($media, 'max-width') !== false;
             $minWidth = strpos($media, 'min-width') !== false;
@@ -2881,6 +4337,120 @@ final class wps_ic_image_preload_set
         return false;
     }
 
+    private static function requestUrls(array $hint)
+    {
+        $urls = wpc_srcset_urls(html_entity_decode($hint['imagesrcset'] ?? '', ENT_QUOTES));
+        return $urls !== [] ? $urls : [html_entity_decode($hint['href'] ?? '', ENT_QUOTES)];
+    }
+
+    private static function requestUrl($url, $base)
+    {
+        $url = trim(html_entity_decode((string) $url, ENT_QUOTES));
+        if ($url === '' || $url[0] === '#' || stripos($url, 'data:') === 0) {
+            return '';
+        }
+        $parts = parse_url($base);
+        $scheme = strtolower($parts['scheme'] ?? 'https');
+        $authority = $scheme . '://' . ($parts['host'] ?? '') . (isset($parts['port']) ? ':' . $parts['port'] : '');
+        if (strpos($url, '//') === 0) {
+            $url = $scheme . ':' . $url;
+        } elseif (!preg_match('~^[a-z][a-z0-9+.-]*:~i', $url)) {
+            $path = $parts['path'] ?? '/';
+            if ($url[0] === '/') {
+                $url = $authority . $url;
+            } elseif ($url[0] === '?') {
+                $url = $authority . $path . $url;
+            } else {
+                $url = $authority . substr($path, 0, strrpos($path, '/') + 1) . $url;
+            }
+        }
+        $url = wps_cdn_rewrite::wpc_cio_rebase_resolve(substr($url, 0, strcspn($url, '#')));
+        return preg_replace_callback('~^(https?)://([^/?]+)~i', static function ($m) {
+            $scheme = strtolower($m[1]);
+            return $scheme . '://' . preg_replace($scheme === 'https' ? '/:443$/' : '/:80$/', '', strtolower($m[2]));
+        }, $url);
+    }
+
+    private static function requestSet($href, $imagesrcset, $base)
+    {
+        $urls = [];
+        $listed = trim(html_entity_decode((string) $imagesrcset, ENT_QUOTES));
+        foreach ($listed !== '' ? wpc_srcset_urls($listed) : [$href] as $url) {
+            $url = self::requestUrl($url, $base);
+            if ($url !== '') {
+                $urls[$url] = true;
+            }
+        }
+        $urls = array_keys($urls);
+        sort($urls);
+        return implode("\n", $urls);
+    }
+
+    private static function requestSets(array $candidate, $base)
+    {
+        $sets = [];
+        foreach ($candidate['arms'] !== [] ? $candidate['arms'] : [$candidate] as $arm) {
+            $set = self::requestSet($arm['href'] ?? '', $arm['imagesrcset'] ?? '', $base);
+            if ($set !== '') {
+                $sets[] = $set;
+            }
+        }
+        return $sets === [] ? [''] : $sets;
+    }
+
+    private static function documentPreloads($html, $base)
+    {
+        $masked = wps_rewriteLogic::wpc_mask_inert($html);
+        $rows = [];
+        if (!preg_match_all('#' . wps_rewriteLogic::openTag('link') . '#i', $masked, $links, PREG_OFFSET_CAPTURE)) {
+            return $rows;
+        }
+        foreach ($links[0] as list($tag, $offset)) {
+            $tag = substr($html, $offset, strlen($tag));
+            if (preg_match(self::OWN_ID_PATTERN, $tag)) {
+                continue;
+            }
+            $attrs = self::hintAttributes($tag);
+            if (strtolower(trim($attrs['rel'] ?? '')) !== 'preload' || strtolower(trim($attrs['as'] ?? '')) !== 'image') {
+                continue;
+            }
+            $set = self::requestSet($attrs['href'] ?? '', $attrs['imagesrcset'] ?? '', $base);
+            if ($set !== '') {
+                $rows[] = ['set' => $set, 'media' => strtolower(trim($attrs['media'] ?? ''))];
+            }
+        }
+        return $rows;
+    }
+
+    private static function withoutDocumentPreloads(array $candidate, array $existing, $base)
+    {
+        if ($existing === []) {
+            return $candidate;
+        }
+        $media = $candidate['device'] === 'mobile' ? self::MEDIA_MOBILE : ($candidate['device'] === 'desktop' ? self::MEDIA_DESKTOP : '');
+        $arms = $candidate['arms'] !== [] ? $candidate['arms'] : [['href' => $candidate['href'], 'imagesrcset' => $candidate['imagesrcset'], 'imagesizes' => $candidate['imagesizes'], 'type' => $candidate['type']]];
+        $remaining = [];
+        foreach ($arms as $arm) {
+            $set = self::requestSet($arm['href'] ?? '', $arm['imagesrcset'] ?? '', $base);
+            $covered = false;
+            foreach ($existing as $row) {
+                $covered = $covered || ($row['set'] === $set && ($row['media'] === '' || $row['media'] === 'all'
+                    || ($media !== '' && $row['media'] === $media && empty($arm['boxes']))));
+            }
+            if (!$covered) {
+                $remaining[] = $arm;
+            }
+        }
+        if ($remaining === []) {
+            return null;
+        }
+        if (count($remaining) === count($arms)) {
+            return $candidate;
+        }
+        $candidate['arms'] = $candidate['arms'] === [] ? [] : $remaining;
+        return $candidate;
+    }
+
     /** The candidate with the address of the hero's one file where it names another rendition of the picture, for a candidate that serves the phone alone and whose rendition the document does not paint. */
     private function heroOwned(array $candidate, $renderDevice, $combined, $html)
     {
@@ -2996,7 +4566,21 @@ final class wps_ic_image_preload_set
 
     private static function serves(array $candidate, $device)
     {
-        return $candidate['device'] === 'both' || $candidate['device'] === $device;
+        if ($candidate['device'] !== 'both' && $candidate['device'] !== $device) {
+            return false;
+        }
+        if ($candidate['header_pick'] && $candidate['arms'] !== []) {
+            $deviceBox = self::mediaBox($device === 'mobile' ? self::MEDIA_MOBILE : self::MEDIA_DESKTOP);
+            foreach ($candidate['arms'] as $arm) {
+                foreach ($arm['boxes'] ?? [] as $box) {
+                    if (self::boxAnd($box, $deviceBox) !== null) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        return true;
     }
 
     private static function compareCandidates(array $a, array $b)
@@ -3020,10 +4604,13 @@ final class wps_ic_image_preload_set
      */
     private function resolve(array $candidate, $html, array $images, &$documentUrls, $renderDevice, array $devices = [])
     {
+        if ($candidate['origin'] === 'measured-only') {
+            return $candidate;
+        }
         if ($candidate['origin'] === 'lcp-hint') {
             return $this->resolveLcpHint($candidate, $html);
         }
-        if (!empty($candidate['arms'])) {
+        if ($candidate['header_pick'] || !empty($candidate['arms'])) {
             return $candidate;
         }
         // An image candidate names an element: it mirrors the <img> that will use it, so the
@@ -3042,13 +4629,14 @@ final class wps_ic_image_preload_set
                 }
                 return $candidate;
             }
+            if ($img['source'] === false && $this->lcpOnly !== []) { return null; }
             if (is_array($img['source'])) {
                 $arms = $img['source'];
                 $candidate['href'] = $arms[0]['href'];
                 $candidate['imagesrcset'] = $arms[0]['imagesrcset'];
                 $candidate['imagesizes'] = $arms[0]['imagesizes'];
                 $candidate['type'] = $arms[0]['type'];
-                if (count($arms) > 1 || self::boxesMedia($arms[0]['boxes']) !== '') {
+                if ($this->lcpOnly !== [] || count($arms) > 1 || self::boxesMedia($arms[0]['boxes']) !== '') {
                     $candidate['arms'] = $arms;
                 }
                 return $candidate;
@@ -3073,7 +4661,7 @@ final class wps_ic_image_preload_set
         if ($candidate['kind'] === self::KIND_BACKGROUND && !empty($candidate['paint_exact'])) {
             return $this->paintedExact($candidate, $html, $renderDevice, $devices);
         }
-        $followed = $this->followed($candidate, $html, $devices === [] ? [$renderDevice] : $devices);
+        $followed = $candidate['origin'] === 'plan' ? null : $this->followed($candidate, $html, $devices === [] ? [$renderDevice] : $devices);
         if ($followed !== null) {
             return $followed;
         }
@@ -3152,7 +4740,8 @@ final class wps_ic_image_preload_set
         };
         $painted = isset($spec['painted']) && is_string($spec['painted']) ? $spec['painted'] : '';
         if ($painted !== '' && self::paintsUrl($html, $painted)) {
-            return $take($painted);
+            $typed = $this->typedLead($candidate, $html, $devices === [] ? [$renderDevice] : $devices);
+            return $typed !== null ? $typed : $take($painted);
         }
         $followed = $this->followed($candidate, $html, $devices === [] ? [$renderDevice] : $devices);
         if ($followed !== null) {
@@ -3254,7 +4843,9 @@ final class wps_ic_image_preload_set
                 }
                 $url = $attrs[$isLink ? 'href' : 'src'] ?? '';
                 $srcset = $attrs[$isLink ? 'imagesrcset' : 'srcset'] ?? '';
-                $named = array_merge([$url], wpc_srcset_urls($srcset));
+                $ndSource = (!$isLink && class_exists('WPC_Negotiated_Delivery', false))
+                    ? (WPC_Negotiated_Delivery::metaless_source($tag) ?? '') : '';
+                $named = array_merge([$url, $ndSource], wpc_srcset_urls($srcset));
                 $matches = false;
                 foreach ($named as $address) {
                     $matches = $matches || ($address !== '' && stripos($address, 'data:') !== 0 && self::imageKey($address) === $key);
@@ -3270,7 +4861,8 @@ final class wps_ic_image_preload_set
                         $candidate['imagesrcset'] = esc_attr($srcset);
                         $candidate['imagesizes'] = esc_attr($attrs['sizes'] ?? $attrs['data-sizes'] ?? '');
                     }
-                    if ($url !== '' && stripos($url, 'data:') !== 0 && self::imageKey($url) === $key) {
+                    if ($url !== '' && stripos($url, 'data:') !== 0
+                        && (self::imageKey($url) === $key || ($ndSource !== '' && self::imageKey($ndSource) === $key))) {
                         $candidate['href'] = esc_url($url);
                     }
                 }
@@ -3294,6 +4886,10 @@ final class wps_ic_image_preload_set
                 }
             }
         }
+        $typed = $this->typedLead($candidate, $live, $candidate['device'] === 'both' ? ['mobile', 'desktop'] : [$candidate['device']]);
+        if ($typed !== null) {
+            return $typed;
+        }
         $urls = self::documentUrls($live, $candidate['kind'] === self::KIND_BACKGROUND);
         $candidate['href'] = esc_url(self::renditionInDocument(html_entity_decode($candidate['href'], ENT_QUOTES), $urls, $candidate['kind'] === self::KIND_BACKGROUND));
         if (class_exists('wps_rewriteLogic')) {
@@ -3309,10 +4905,35 @@ final class wps_ic_image_preload_set
         if ($paintedFile === '' || !self::paintsUrl($html, $paintedFile)) {
             return null;
         }
+        $typed = $this->typedLead($candidate, $html, $devices);
+        if ($typed !== null) {
+            return $typed;
+        }
         $candidate['href'] = function_exists('esc_url') ? (string) esc_url($paintedFile) : htmlspecialchars($paintedFile, ENT_QUOTES);
         $candidate['imagesrcset'] = '';
         $candidate['imagesizes'] = '';
         $candidate['type'] = '';
+        return $candidate;
+    }
+
+    /** The background candidate renamed to the first typed candidate of the image-set the document paints its picture from, with that candidate's type=, or null (off_imageset_typed_preload, a phone pin that paints the picture, no such set). */
+    private function typedLead(array $candidate, $html, array $devices)
+    {
+        if ($candidate['kind'] !== self::KIND_BACKGROUND || $candidate['key'] === ''
+            || (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_imageset_typed_preload') === 1)) {
+            return null;
+        }
+        if (in_array('mobile', $devices, true) && self::phonePin($html, $candidate['key']) !== '') {
+            return null;
+        }
+        $lead = self::imageSetLead($html, $candidate['key']);
+        if ($lead === null) {
+            return null;
+        }
+        $candidate['href'] = function_exists('esc_url') ? (string) esc_url($lead[0]) : htmlspecialchars($lead[0], ENT_QUOTES);
+        $candidate['imagesrcset'] = '';
+        $candidate['imagesizes'] = '';
+        $candidate['type'] = function_exists('esc_attr') ? (string) esc_attr($lead[1]) : htmlspecialchars($lead[1], ENT_QUOTES);
         return $candidate;
     }
 
@@ -3408,8 +5029,14 @@ final class wps_ic_image_preload_set
      * data: placeholder counts as lazy and is keyed by the file it will load. An eager element
      * always takes the key: it is the one a preload can serve.
      */
-    private static function documentImages($html)
+    private static function documentImages($html, $includeSrcset = false)
     {
+        $indexed = self::matchingMarkup($html);
+        if ($indexed !== null) { $html = $indexed; }
+        if (class_exists('wps_ic_lazy_verdict', false)) { wps_ic_lazy_verdict::noteMatchScan($html); }
+        if (class_exists('wps_ic_lazy_verdict', false) && wps_ic_lazy_verdict::hasMatchDocument()) {
+            $html = preg_replace('/<!--.*?-->|<(script|style|noscript|template)\b[^>]*>.*?<\/\1\s*>/is', '', $html);
+        }
         $images = [];
         if (stripos($html, '<img') === false || !preg_match_all('#' . wps_rewriteLogic::IMG_TAG . '#i', $html, $tags, PREG_OFFSET_CAPTURE)) {
             return $images;
@@ -3443,17 +5070,29 @@ final class wps_ic_image_preload_set
                     continue;
                 }
             }
-            $key = self::imageKey($real);
-            if ($key === '' || (isset($images[$key]) && !$images[$key]['lazy'])) {
+            $ndSource = class_exists('WPC_Negotiated_Delivery', false) ? WPC_Negotiated_Delivery::metaless_source($tag) : null;
+            $key = self::imageKey($ndSource ?? $real);
+            if ($key === '' || (!$includeSrcset && isset($images[$key]) && !$images[$key]['lazy'])) {
                 continue;
             }
-            $images[$key] = [
+            $image = [
                 'src'    => $src,
                 'lazy'   => $lazy,
                 'srcset' => preg_match('/(?<![-\w])srcset\s*=\s*["\']([^"\']+)["\']/i', $tag, $srcset) ? trim($srcset[1]) : '',
                 'sizes'  => preg_match('/(?<![-\w])sizes\s*=\s*["\']([^"\']+)["\']/i', $tag, $sizes) ? trim($sizes[1]) : '',
             ];
-            $images[$key]['source'] = $pictureFrom < 0 ? null : self::pictureArms(substr($html, $pictureFrom, $at - $pictureFrom), $images[$key]);
+            $image['source'] = $pictureFrom < 0 ? null : self::pictureArms(substr($html, $pictureFrom, $at - $pictureFrom), $image);
+            $keys = [$key];
+            if ($ndSource !== null) { $keys[] = self::imageKey($real); }
+            if ($includeSrcset) { foreach (wpc_srcset_urls($image['srcset']) as $url) { $keys[] = self::imageKey($url); } }
+            if ($includeSrcset && $pictureFrom >= 0 && preg_match_all('#' . wps_rewriteLogic::openTag('source') . '#i', substr($html, $pictureFrom, $at - $pictureFrom), $sources)) {
+                foreach ($sources[0] as $source) {
+                    foreach (wpc_srcset_urls(self::hintAttributes($source)['srcset'] ?? '') as $url) { $keys[] = self::imageKey($url); }
+                }
+            }
+            foreach (array_unique($keys) as $imageKey) {
+                if ($imageKey !== '' && (!isset($images[$imageKey]) || $images[$imageKey]['lazy'])) { $images[$imageKey] = $image; }
+            }
         }
         return $images;
     }
@@ -3474,7 +5113,8 @@ final class wps_ic_image_preload_set
             $seen = true;
             $typed = (bool) preg_match('/(?<![-\w])type\s*=\s*["\']([^"\']*)["\']/i', $source, $match);
             $type = $typed ? strtolower(trim($match[1])) : '';
-            $box = self::mediaBox(preg_match('/(?<![-\w])media\s*=\s*["\']([^"\']*)["\']/i', $source, $match) ? $match[1] : '');
+            $media = preg_match('/(?<![-\w])media\s*=\s*["\']([^"\']*)["\']/i', $source, $match) ? $match[1] : '';
+            $box = self::mediaBox($media);
             if (($typed && $type !== 'image/avif' && $type !== 'image/webp') || stripos($srcset, 'data:') === 0 || $box === null) {
                 return false;
             }
@@ -3516,6 +5156,7 @@ final class wps_ic_image_preload_set
                 'imagesizes'  => $img['srcset'] !== '' ? $img['sizes'] : '',
                 'type'        => '',
                 'boxes'       => $rest,
+                'fallback'    => true,
             ];
         }
         return $arms;
@@ -3654,6 +5295,9 @@ final class wps_ic_image_preload_set
      *  srcset, href or data-*src attribute], each in document order, and the document itself as 'html'. */
     private static function documentUrls($html, $inlineStyles = false)
     {
+        $indexed = self::matchingMarkup($html);
+        if ($indexed !== null) { $html = $indexed; }
+        if (class_exists('wps_ic_lazy_verdict', false)) { wps_ic_lazy_verdict::noteMatchScan($html); }
         $urls = ['css' => [], 'markup' => []];
         if (preg_match_all('/<style\b[^>]*>(.*?)<\/style>/is', $html, $styles)) {
             foreach ($styles[1] as $css) {
@@ -3700,7 +5344,7 @@ final class wps_ic_image_preload_set
      * entities (&quot;, &#038;) and JSON escapes (\/, \u0026) are undone; a settings value that
      * does not parse as JSON names nothing. Each URL comes back attribute-safe, in document order.
      */
-    private static function builderBackgroundUrls($html)
+    public static function builderBackgroundUrls($html)
     {
         $found = [];
         $take = static function ($url) use (&$found) {
@@ -3804,6 +5448,116 @@ final class wps_ic_image_preload_set
             }
         }
         return $href;
+    }
+
+    /**
+     * [address, mime] of the first candidate of the image-set the document paints the picture $key from, when that candidate carries a type() and the
+     * document's image-sets of the picture all lead with that one address; null otherwise, or when an image-set naming the picture sits in a nested
+     * rule or on a lazy-load selector. Style blocks for every medium (top-level rules) and style attributes are read.
+     */
+    private static function imageSetLead($html, $key)
+    {
+        $key = (string) $key;
+        if ($key === '' || stripos((string) $html, 'image-set(') === false) {
+            return null;
+        }
+        $leads = [];
+        $blocked = false;
+        $plainWins = function ($body) use ($key) {
+            $win = null;
+            foreach ((array) preg_split('/;(?![^(]*\))/', (string) $body) as $at => $declaration) {
+                if (!preg_match('/^\s*(?:background|background-image)\s*:(.*)$/is', (string) $declaration, $parts)) {
+                    continue;
+                }
+                $value = $parts[1];
+                $plain = (string) preg_replace('/(?<![\w-])(?:-webkit-)?image-set\(((?:[^()]|\([^()]*\))*)\)/i', '', $value);
+                $isPlain = false;
+                if (preg_match_all('/url\(\s*(["\']?)([^"\')\s]+)\1\s*\)/i', $plain, $urls)) {
+                    foreach ($urls[2] as $url) {
+                        $isPlain = $isPlain || self::imageKey(html_entity_decode($url, ENT_QUOTES)) === $key;
+                    }
+                }
+                $isSet = $plain !== $value;
+                if (!$isPlain && !$isSet) {
+                    continue;
+                }
+                $rank = [preg_match('/!\s*important\s*$/i', trim($value)) ? 1 : 0, $at];
+                if ($win === null || $rank >= $win[0]) {
+                    $win = [$rank, $isPlain];
+                }
+            }
+            return $win !== null && $win[1];
+        };
+        $plainOf = function ($body) use ($key) {
+            $plain = (string) preg_replace('/(?<![\w-])(?:-webkit-)?image-set\(((?:[^()]|\([^()]*\))*)\)/i', '', (string) $body);
+            if (preg_match_all('/url\(\s*(["\']?)([^"\')\s]+)\1\s*\)/i', $plain, $urls)) {
+                foreach ($urls[2] as $url) {
+                    if (self::imageKey(html_entity_decode($url, ENT_QUOTES)) === $key) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        $read = function ($body) use ($key, &$leads, &$blocked) {
+            $found = false;
+            if (!preg_match_all('/(?<![\w-])(?:-webkit-)?image-set\(((?:[^()]|\([^()]*\))*)\)/i', (string) $body, $sets)) {
+                return false;
+            }
+            foreach ($sets[1] as $set) {
+                $first = null;
+                $named = false;
+                $candidates = preg_split('/,(?![^(]*\))/', $set);
+                foreach ((array) $candidates as $at => $item) {
+                    if (preg_match('/^\s*url\(\s*(["\']?)([^"\')\s]+)\1\s*\)(.*)$/is', (string) $item, $part)) {
+                        $url = html_entity_decode($part[2], ENT_QUOTES);
+                        $named = $named || self::imageKey($url) === $key;
+                        if ($at === 0) {
+                            $first = [$url, preg_match('/type\(\s*["\']([^"\']+)["\']\s*\)/i', $part[3], $type) ? $type[1] : ''];
+                        }
+                    }
+                }
+                if (!$named) {
+                    continue;
+                }
+                $found = true;
+                if ($first === null || $first[1] === '' || self::imageKey($first[0]) !== $key) {
+                    $blocked = true;
+                    continue;
+                }
+                $leads[$first[0]] = $first[1];
+            }
+            return $found;
+        };
+        if (preg_match_all('/<style\b([^>]*)>(.*?)<\/style>/is', (string) $html, $styles, PREG_SET_ORDER)) {
+            foreach ($styles as $style) {
+                $forAll = !preg_match('/\bmedia\s*=\s*(["\'])(.*?)\1/i', $style[1], $mediaAttr) || in_array(strtolower(trim($mediaAttr[2])), ['', 'all'], true);
+                foreach (self::cssRules($style[2], $forAll) as $rule) {
+                    if ($read($rule['body'])) {
+                        $blocked = $blocked || !$rule['top'] || self::lazySelector($rule['sel']) || $plainWins($rule['body']);
+                    } elseif ($plainOf($rule['body'])) {
+                        $blocked = true;
+                    }
+                }
+            }
+        }
+        $outside = (string) preg_replace('/<(style|script|template|noscript)\b[^>]*>.*?<\/\1>/is', '', (string) $html);
+        if (preg_match_all('/<[a-z][^>]*\sstyle\s*=\s*(["\'])(.*?)\1[^>]*>/is', $outside, $tags, PREG_SET_ORDER)) {
+            foreach ($tags as $tag) {
+                $classes = preg_match('/\sclass\s*=\s*(["\'])(.*?)\1/is', $tag[0], $classAttr) ? $classAttr[2] : '';
+                $style = html_entity_decode($tag[2], ENT_QUOTES);
+                if ($read($style)) {
+                    $blocked = $blocked || self::lazySelector($classes) || $plainWins($style);
+                } elseif ($plainOf($style)) {
+                    $blocked = true;
+                }
+            }
+        }
+        if ($blocked || count($leads) !== 1) {
+            return null;
+        }
+        $address = (string) key($leads);
+        return [$address, (string) $leads[$address]];
     }
 
     /**
@@ -4008,23 +5762,28 @@ final class wps_ic_image_preload_set
      * device's media, a 'both' candidate none — unless, on a combined-crit render, it won only
      * one device's slot: then it is that device's preload and says so.
      */
-    private static function tagsFor(array $candidate, array $wonDevices, $combined)
+    private static function tagsFor(array $candidate, array $wonDevices, $combined, $custom)
     {
         $device = $candidate['device'];
         if ($device === 'both' && $combined && count($wonDevices) === 1) {
             $device = $wonDevices[0];
         }
         $media = ($device === 'mobile') ? self::MEDIA_MOBILE : (($device === 'desktop') ? self::MEDIA_DESKTOP : '');
+        if (array_key_exists('source_media', $candidate)) { $media = $candidate['source_media']; }
+        if (!empty($candidate['plan_media'])) {
+            $queries = explode(',', $candidate['plan_media']);
+            $media = implode(', ', array_map(function ($query) use ($media) { return ($media !== '' && $media !== trim($query) ? $media . ' and ' : '') . trim($query); }, $queries));
+        }
         if (empty($candidate['arms'])) {
             return "\n" . self::tag($candidate['fetchpriority'], $candidate['id'], $candidate['href'],
-                $candidate['imagesrcset'], $candidate['imagesizes'], $media, $candidate['type']);
+                $candidate['imagesrcset'], $candidate['imagesizes'], $media, $candidate['type'], $candidate['crossorigin'], $candidate['measured_until'] ?? 0, $custom);
         }
         $out = '';
         $n = 0;
         $deviceBox = self::mediaBox($media);
         foreach ($candidate['arms'] as $arm) {
             $armMedia = isset($arm['media']) ? (string) $arm['media'] : '';
-            if (isset($arm['boxes'])) {
+            if (isset($arm['boxes']) && empty($arm['verbatim_media'])) {
                 $within = [];
                 foreach ($arm['boxes'] as $box) {
                     $cut = self::boxAnd($box, $deviceBox);
@@ -4042,7 +5801,7 @@ final class wps_ic_image_preload_set
                 isset($arm['imagesrcset']) ? (string) $arm['imagesrcset'] : '',
                 isset($arm['imagesizes']) ? (string) $arm['imagesizes'] : '',
                 $armMedia,
-                isset($arm['type']) ? (string) $arm['type'] : '');
+                isset($arm['type']) ? (string) $arm['type'] : '', $candidate['crossorigin'], 0, $custom);
             $n++;
         }
         return $out;
@@ -4050,7 +5809,7 @@ final class wps_ic_image_preload_set
 
     /** One tag, attributes in the canonical order: rel, as, fetchpriority, id, href, imagesrcset,
      *  imagesizes, media, type. */
-    private static function tag($fetchpriority, $id, $href, $imagesrcset, $imagesizes, $media, $type)
+    private static function tag($fetchpriority, $id, $href, $imagesrcset, $imagesizes, $media, $type, $crossorigin = '', $measuredUntil = 0, $custom = false)
     {
         return '<link rel="preload" as="image"'
             . ($fetchpriority !== '' ? ' fetchpriority="' . $fetchpriority . '"' : '')
@@ -4060,6 +5819,9 @@ final class wps_ic_image_preload_set
             . ($imagesizes !== '' ? ' imagesizes="' . $imagesizes . '"' : '')
             . ($media !== '' ? ' media="' . $media . '"' : '')
             . ($type !== '' ? ' type="' . $type . '"' : '')
+            . ($crossorigin !== '' ? ' crossorigin="' . $crossorigin . '"' : '')
+            . ($measuredUntil > 0 ? ' data-wpc-measured-until="' . $measuredUntil . '"' : '')
+            . ($custom ? ' data-wpc-custom-preload="1"' : '')
             . '>';
     }
 
@@ -4222,9 +5984,9 @@ final class wps_ic_render_context
     public $sliderImgStash = [];
 
     /** Read the current document with parked image tags visible at their original positions. */
-    public function imageReadDocument($html)
+    public function imageReadDocument($html, $includeSliderImages = true)
     {
-        return $this->lazyVerdict instanceof wps_ic_lazy_verdict ? $this->lazyVerdict->imageReadDocument($html) : $html;
+        return $this->lazyVerdict instanceof wps_ic_lazy_verdict ? $this->lazyVerdict->imageReadDocument($html, $includeSliderImages) : $html;
     }
     /** @var array  The <link> and <script> start tags that carry integrity= which stage_integrity_stash parked, keyed by token. The 'integrity_pins' window's closer gives them back and clears it, at stage_integrity_restore on a full run or from the runner's finally on a stop, a bail or a throw. */
     public $integrityStash = [];
@@ -4264,6 +6026,8 @@ final class wps_ic_render_context
      *              variant exists on disk ('no-variant') or an exclude matched ('excluded').
      *              Logged once per render as the nextgen-picture receipt. */
     public $nextgenPictureCounts = ['built' => 0, 'no-variant' => 0, 'excluded' => 0];
+    /** @var array<string, string> Excluded image tags keyed by their render tokens. */
+    public $excludedImageTags = [];
     /** @var string[]  The settings keys the AMP squash turned off for this render (delay-js,
      *                 inline-js); empty on a page that is not AMP. For the trace and debug views. */
     public $ampSquashed = [];
@@ -4289,6 +6053,8 @@ final class wps_ic_render_context
     public $delayModeActive = false;
     /** @var bool  The v3 delay engine already ran its process_html pass. */
     public $delayV3Ran = false;
+    /** @var bool  The v3 delay engine holds jQuery native for this render. */
+    public $jqueryHeld = false;
     /** @var bool Collect diagnostics only for a requested stage trace. */
     public $traceEnabled = false;
     /** @var string Bounded keep reasons from this render's delay engine. */
@@ -4343,6 +6109,10 @@ final class wps_ic_render_context
     public $heroLqip = null;
 
     /** @var array Stage-specific counts printed in the stage trace when recorded. */
+    public $plainImageUrlsRan = false;
+    public $planPriorityFallbackRan = false;
+    /** @var wps_ic_plan_rules|null The landed rules and their render receipts. */
+    public $planRules = null;
     public $stageDetails = [];
 
     /** @var array  Open windows as a LIFO stack of [name, closer]; one name may be open twice. */
@@ -4452,6 +6222,13 @@ final class wps_ic_render_pipeline
         $this->prof = function_exists('wpc_prof_cp'); // hoisted: one lookup per table, not one per stage
     }
 
+    private static $currentContext = null;
+
+    public static function currentContext()
+    {
+        return self::$currentContext;
+    }
+
     private function resolveName($raw)
     {
         $raw = is_string($raw) ? preg_replace('/[^A-Za-z0-9_]/', '', $raw) : '';
@@ -4484,6 +6261,8 @@ final class wps_ic_render_pipeline
         $GLOBALS['wpc_copy_lqip'] = 'none:stage-not-run';
         $GLOBALS['wpc_copy_jq'] = 'none:not-run';
         $ctx = new wps_ic_render_context($lane, $html);
+        $previousContext = self::$currentContext;
+        self::$currentContext = $ctx;
         $ctx->traceEnabled = !empty($this->get['wpc_stages']);
         $this->log = [];
         $this->returnedPristine = false;
@@ -4528,8 +6307,13 @@ final class wps_ic_render_pipeline
                 if ($isStopAfter) { break; }
             }
         } finally {
+            unset($GLOBALS['wpc_armed']);
             // Windows close even when a stage throws; the exception still reaches the envelope.
-            $html = $ctx->closeOpenWindows($html);
+            try {
+                $html = $ctx->closeOpenWindows($html);
+            } finally {
+                self::$currentContext = $previousContext;
+            }
         }
         if ($this->prof) { wpc_prof_cp($prefix . 'end'); }
         wpc_render_belt_flush(!$ctx->returnPristine);

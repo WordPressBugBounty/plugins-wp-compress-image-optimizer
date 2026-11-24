@@ -1030,6 +1030,7 @@ class WPC_Modern_Delivery
      */
     public static function build_picture($img_tag_html, $attachment_id, $original_src, $preserved_attrs, $is_lcp, $readOnly = false)
     {
+        if (wps_ic_lazy_verdict::forRequest()->planKeepsLoading($img_tag_html)) { return null; }
         if (!self::is_processable($attachment_id)) return null;
 
 
@@ -1234,6 +1235,10 @@ class WPC_Modern_Delivery
             $fetch = '';
         }
 
+        if ($heroVerdict->planHighAllowed($img_tag_html) !== null && preg_match('/\sfetchpriority\s*=\s*(["\']?)high\1(?=[\s\/>])/i', $img_tag_html)) {
+            $fetch = ' fetchpriority="high"';
+        }
+
         // Capture LCP for preload emission
         if ($is_lcp) {
             self::set_lcp_candidate($attachment_id, $meta, $variants, $sizes);
@@ -1282,6 +1287,7 @@ class WPC_Modern_Delivery
         $html .= ' />';
         $html .= '</picture>';
 
+        wps_ic_lazy_verdict::notePlanBuiltPriority($html, $img_tag_html);
         return $html;
     }
 
@@ -1292,7 +1298,8 @@ class WPC_Modern_Delivery
     public static function rewrite_buffer($buffer, $imagePreloads = null, $imageReader = null)
     {
         if (!self::is_active()) return $buffer;
-        if (empty($buffer) || strpos($buffer, '<img') === false) return $buffer;
+        if (empty($buffer) || (strpos($buffer, '<img') === false
+            && !($imageReader instanceof wps_ic_lazy_verdict && $imageReader->hasExcludedImages()))) return $buffer;
 
         // Reset per-request state
         self::$lcp_candidate = null;
@@ -1303,6 +1310,7 @@ class WPC_Modern_Delivery
 
         $pattern = class_exists('wps_rewriteLogic') ? wps_rewriteLogic::IMG_TAG : '<img([^>]+)/?>';
         if ($imageReader instanceof wps_ic_lazy_verdict) { $pattern = $imageReader->imageScanPattern($pattern); }
+        wps_ic_picture_wrap::scan($buffer);
         $rewritten = preg_replace_callback('~' . $pattern . '~i', function ($matches) use ($imageReader) {
             $tag = $imageReader instanceof wps_ic_lazy_verdict ? $imageReader->imageTag($matches[0]) : $matches[0];
             if ($tag !== $matches[0]) {
@@ -1311,6 +1319,7 @@ class WPC_Modern_Delivery
             }
             return self::rewrite_img_callback($matches);
         }, $buffer);
+        wps_ic_picture_wrap::release();
         $buffer = is_string($rewritten) ? $rewritten : $buffer;
 
 
@@ -1345,6 +1354,7 @@ class WPC_Modern_Delivery
         $flag_default = defined('WPC_OFFLOADED_PICTURE') ? (bool) WPC_OFFLOADED_PICTURE : true;
         if (!apply_filters('wpc_offloaded_picture', $flag_default, $src)) return null;
         if (!is_string($src) || $src === '' || stripos($src, 'data:') === 0) return null;
+        if (class_exists('WPC_Delivery_Resolver') && !WPC_Delivery_Resolver::zone_ready()) return null;
 
         // The src may already be a /q:i/.../u:ORIGIN transform (cdn-rewrite ran first) — recover the origin.
         $origin_src = $src;
@@ -1436,7 +1446,8 @@ class WPC_Modern_Delivery
         // Skip if has data-wpc-skip attribute
         if (strpos($attrs_str, 'data-wpc-skip') !== false) return $original_tag;
         if (strpos($attrs_str, 'modern-delivery') !== false) return $original_tag;
-        if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_picture_skip_img($original_tag)) return $original_tag;
+        if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_picture_skip_img($original_tag, $readOnly)) return $original_tag;
+        if (wps_ic_picture_wrap::blocks($original_tag)) return $original_tag;
 
         // Parse attrs
         $attrs = self::parse_img_attrs($attrs_str);

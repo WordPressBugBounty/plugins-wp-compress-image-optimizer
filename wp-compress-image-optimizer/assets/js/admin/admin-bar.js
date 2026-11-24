@@ -110,6 +110,15 @@ jQuery(document).ready((function($) {
             }), 18e4);
         } catch (e) {}
     }
+    function wpcBarModalStyle() {
+        if (document.getElementById("wpc-bar-modal-style")) {
+            return;
+        }
+        var style = document.createElement("style");
+        style.id = "wpc-bar-modal-style";
+        style.textContent = ".wpc-bar-modal{position:fixed;top:0;right:0;bottom:0;left:0;z-index:1000000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.5)}.wpc-bar-modal-box{box-sizing:border-box;width:100%;max-width:420px;padding:22px 24px;border-radius:8px;background:#fff;color:#1d2327;box-shadow:0 10px 40px rgba(0,0,0,.25);font:14px/1.5 -apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,sans-serif}.wpc-bar-modal-title{margin:0 0 8px;font-size:16px;line-height:1.35;font-weight:600;color:#1d2327}.wpc-bar-modal-body{margin:0;font-size:14px;line-height:1.5;color:#3c434a}.wpc-bar-modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.wpc-bar-modal-actions button{min-height:34px;padding:0 14px;border:1px solid #c3c4c7;border-radius:4px;background:#f6f7f7;color:#2c3338;font:inherit;cursor:pointer}.wpc-bar-modal-actions button.wpc-bar-modal-cancel,.wpc-bar-modal-actions button.wpc-bar-modal-cancel:active,.wpc-bar-modal-actions button.wpc-bar-modal-cancel:focus-visible{border-color:#c3c4c7!important;background:#f6f7f7!important;color:#2c3338!important;box-shadow:none!important;text-shadow:none!important}.wpc-bar-modal-actions button.wpc-bar-modal-cancel:hover,.wpc-bar-modal-actions button.wpc-bar-modal-cancel:focus{border-color:#8c8f94!important;background:#f0f0f1!important;color:#2c3338!important}.wpc-bar-modal-actions button.wpc-bar-modal-ok,.wpc-bar-modal-actions button.wpc-bar-modal-ok:focus-visible{border-color:#2271b1!important;background:#2271b1!important;color:#fff!important;box-shadow:none!important;text-shadow:none!important}.wpc-bar-modal-actions button.wpc-bar-modal-ok:hover,.wpc-bar-modal-actions button.wpc-bar-modal-ok:focus{border-color:#135e96!important;background:#135e96!important;color:#fff!important}.wpc-bar-modal-actions button.wpc-bar-modal-ok:active{border-color:#0a4b78!important;background:#0a4b78!important;color:#fff!important}.wpc-bar-modal-actions button:focus-visible{outline:2px solid #2271b1!important;outline-offset:2px}";
+        (document.head || document.documentElement).appendChild(style);
+    }
     function wpcBarConfirm(item, onConfirm) {
         var data = item.find(".wpc-bar-confirm");
         if (!data.length) {
@@ -128,20 +137,24 @@ jQuery(document).ready((function($) {
         var title = document.createElement("h2");
         title.className = "wpc-bar-modal-title";
         title.id = "wpc-bar-modal-title";
+        title.setAttribute("dir", "auto");
         title.textContent = data.attr("data-title");
         var body = document.createElement("p");
         body.className = "wpc-bar-modal-body";
         body.id = "wpc-bar-modal-body";
+        body.setAttribute("dir", "auto");
         body.textContent = data.attr("data-body");
         var actions = document.createElement("div");
         actions.className = "wpc-bar-modal-actions";
         var cancel = document.createElement("button");
         cancel.type = "button";
         cancel.className = "wpc-bar-modal-cancel";
+        cancel.setAttribute("dir", "auto");
         cancel.textContent = data.attr("data-cancel");
         var ok = document.createElement("button");
         ok.type = "button";
         ok.className = "wpc-bar-modal-ok";
+        ok.setAttribute("dir", "auto");
         ok.textContent = data.attr("data-ok");
         actions.appendChild(cancel);
         actions.appendChild(ok);
@@ -186,6 +199,7 @@ jQuery(document).ready((function($) {
             }
         };
         document.addEventListener("keydown", onKey, true);
+        wpcBarModalStyle();
         document.body.appendChild(overlay);
         ok.focus();
     }

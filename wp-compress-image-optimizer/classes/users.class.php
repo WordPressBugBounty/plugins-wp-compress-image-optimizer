@@ -88,7 +88,9 @@ class wps_ic_users extends wps_ic{
 
     public static function isProtectedOption($name)
     {
-        return in_array(strtolower(trim((string) $name)), ['wpc_role_grants', 'wpc_role_grants_seeded', 'wpc_role_grants_dropped'], true);
+        return in_array(strtolower(trim((string) $name)), [
+            'wpc_role_grants', 'wpc_role_grants_seeded', 'wpc_role_grants_dropped', 'wpc_review_ask',
+        ], true);
     }
 
 

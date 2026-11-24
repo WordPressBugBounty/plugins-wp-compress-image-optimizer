@@ -5,7 +5,7 @@ Tags:  wpcompress, performance, image optimization, cache, speed
 Requires PHP: 8.0
 Requires at least: 6.5
 Tested up to: 7.1
-Stable tag: 7.30.95
+Stable tag: 7.31.01
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -221,6 +221,19 @@ Yes, in addition to our incredible live chat support you can visit our help desk
 6. Example Results from Aggressive Mode + Smart Optimization
 
 == Changelog ==
+
+= 7.31.01 =
+* Mobile: Menus And Elementor Popups Open On First Tap; No Double-Fired Taps.
+* First-Screen Sliders And Carousels Show All Slides And Arrows.
+* WebP/AVIF Served Only When Available In Every Required Size.
+* WebP/AVIF Images (Logos Etc.) Keep Theme Styling And Correct Size.
+* Fixed Broken Mini-Cart Icons Caused By Malformed Srcset.
+* Scripts Using jQuery On Page Load Now Run After jQuery And Its Plugins.
+* Delayed Scripts Wait For The Main Image; First-Screen Images No Longer Appear Before The Heading.
+* Sites With An Unverified Cloudflare Hostname Are Cached Again; Agency Portal Requests No Longer Rejected.
+* Settings Saves Are Queued With Retry; Save Button Shows Pending Work.
+* White-Label Sites Never Show The Plugin Name.
+* Report Changes And Undo Confirmation Moved To Delay JavaScript Settings.
 
 = 7.30.95 =
 * Security Fix for Visitor Reports Changing Site Settings

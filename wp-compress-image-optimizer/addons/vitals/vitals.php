@@ -624,21 +624,68 @@ if (!function_exists('wpc_vitals_rollup')) {
         return $out;
     }
 
+    function wpc_vitals_cohort_on($name)
+    {
+        if (function_exists('wpc_policy_cohort')) {
+            return (int) wpc_policy_cohort($name) === 1;
+        }
+        return function_exists('wpc_policy_cohort_stored') && wpc_policy_cohort_stored($name);
+    }
+
+    function wpc_vitals_push_off()
+    {
+        if (!apply_filters('wpc_vitals_push', true) || !apply_filters('wpc_rum_beacon', true) || !wpc_vitals_enabled()) {
+            return true;
+        }
+        $rate = (int) apply_filters('wpc_rum_sample_rate', function_exists('wpc_stored_rum_sample_rate') ? wpc_stored_rum_sample_rate() : 50);
+        if ($rate < 1) {
+            return true;
+        }
+        return !function_exists('wpc_rum_census_endpoint') || !function_exists('wpc_rum_census_post');
+    }
+
     function wpc_vitals_push($now = null)
     {
         try {
             $now = $now === null ? time() : (int) $now;
-            if (!apply_filters('wpc_vitals_push', true) || !apply_filters('wpc_rum_beacon', true) || !wpc_vitals_enabled()) {
+            $verdict = wpc_vitals_push_attempt($now);
+            if ($verdict !== 'off' && $verdict !== 'day') {
+                $seen = $verdict . ':' . gmdate('Ymd', $now);
+                if (get_option('wpc_vitals_push_seen', '') !== $seen) {
+                    update_option('wpc_vitals_push_seen', $seen, false);
+                }
+            }
+            return $verdict;
+        } catch (\Throwable $e) {
+            return 'error';
+        }
+    }
+
+    function wpc_vitals_push_echo()
+    {
+        try {
+            $seen = get_option('wpc_vitals_push_seen', '');
+            $seen = is_string($seen) && preg_match('/^[a-z]+:\d{8}$/', $seen) ? $seen : 'pending';
+            $days = 0;
+            $daily = get_option('wpc_vitals_daily', []);
+            foreach (is_array($daily) ? array_keys($daily) : [] as $k) {
+                if (preg_match('/^\d{8}$/', (string) $k)) {
+                    $days++;
+                }
+            }
+            return ['vitals_push_seen' => wpc_vitals_push_off() ? 'off' : $seen, 'vitals_days' => $days];
+        } catch (\Throwable $e) {
+            return ['vitals_push_seen' => 'error', 'vitals_days' => 0];
+        }
+    }
+
+    function wpc_vitals_push_attempt($now)
+    {
+        try {
+            if (wpc_vitals_push_off()) {
                 return 'off';
             }
-            $rate = (int) apply_filters('wpc_rum_sample_rate', function_exists('wpc_stored_rum_sample_rate') ? wpc_stored_rum_sample_rate() : 50);
-            if ($rate < 1) {
-                return 'off';
-            }
-            if (!function_exists('wpc_rum_census_endpoint') || !function_exists('wpc_rum_census_post')) {
-                return 'off';
-            }
-            if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('vitals_push') !== 1) {
+            if (!wpc_vitals_cohort_on('vitals_push')) {
                 return 'cohort';
             }
             $options = (array) get_option(defined('WPS_IC_OPTIONS') ? WPS_IC_OPTIONS : 'wps_ic');
@@ -710,10 +757,27 @@ if (!function_exists('wpc_vitals_rollup')) {
         }
     }
 
-    add_action('admin_init', function () {
-        if (wpc_vitals_enabled() && function_exists('wp_next_scheduled') && !wp_next_scheduled('wpc_vitals_rollup')) {
-            wp_schedule_event(time() + 300, 'daily', 'wpc_vitals_rollup');
+    function wpc_vitals_sched_any_on()
+    {
+        return !wpc_vitals_cohort_on('off_vitals_sched_any') && apply_filters('wpc_vitals_sched_any', true) !== false;
+    }
+
+    function wpc_vitals_rollup_schedule($anyRequest)
+    {
+        if (!function_exists('wp_next_scheduled') || !function_exists('wp_schedule_event') || wp_next_scheduled('wpc_vitals_rollup')) {
+            return;
         }
+        if (!wpc_vitals_enabled() || ($anyRequest && !wpc_vitals_sched_any_on())) {
+            return;
+        }
+        wp_schedule_event(time() + 300, 'daily', 'wpc_vitals_rollup');
+    }
+
+    add_action('admin_init', function () {
+        wpc_vitals_rollup_schedule(false);
+    }, 40);
+    add_action('init', function () {
+        wpc_vitals_rollup_schedule(true);
     }, 40);
 }
 
@@ -1138,6 +1202,7 @@ if (!function_exists('wpc_body_js_cfg')) {
     function wpc_body_js_split_on()
     {
         return function_exists('wpc_policy_cohort') && (wpc_policy_cohort('own_scripts_after_load') === 1
+            || wpc_policy_cohort('own_assets_after_hero') === 1
             || (wpc_policy_cohort('body_js_after_hero') === 1 && ((function_exists('wpc_after_hero_on') && wpc_after_hero_on())
                 || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on()) || wpc_policy_cohort('starter_hero_painted') === 1)));
     }
@@ -1149,7 +1214,9 @@ if (!function_exists('wpc_body_js_cfg')) {
         $afterHero = function_exists('wpc_faces_after_lcp_on') && wpc_faces_after_lcp_on();
         $instruments = $section === 'early' || ($section === 'all' && wpc_body_js_split_on());
         $own = function_exists('wpc_policy_cohort') && wpc_policy_cohort('own_scripts_after_load') === 1;
-        $memoKey = $section . (int) $afterHero . (int) $instruments . (int) $own;
+        $rumRuntime = function_exists('wpc_rum_runtime_on') && wpc_rum_runtime_on();
+        $plan = $section !== 'late' && class_exists('wps_ic_atf_observation') && wps_ic_atf_observation::planRulesSeen();
+        $memoKey = $section . (int) $afterHero . (int) (function_exists('wpc_faces_after_lcp_all_on') && wpc_faces_after_lcp_all_on()) . (int) $instruments . (int) $own . (int) $rumRuntime . (int) $plan;
         if (isset($memos[$memoKey])) {
             return $memos[$memoKey];
         }
@@ -1164,10 +1231,11 @@ if (!function_exists('wpc_body_js_cfg')) {
             $parts[] = 'try{var ct=cfg("rt");if(ct){(function(M,A){try{' . wps_ic_fonts::font_rt_code() . '}catch(e){}})(ct.M,ct.A)}}catch(x){}';
         }
         if ($section !== 'late' && class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_rum_beacon_code')) {
-            $rum = str_replace(["'__AX__?action=wpc_rum_census'", "'__DU__'", "'__GU__'", "'__PV__'", "'__ZH__'", '__RATE__', '__CA__'],
-                ["cr.ax+'?action=wpc_rum_census'", 'cr.du', 'cr.gu', 'cr.pv', 'cr.zh', 'cr.r', 'cr.ca'], wps_cdn_rewrite::wpc_rum_beacon_code());
+            $rum = str_replace(["'__AX__?action=wpc_rum_census'", '__RUM_AJAX__', "'__DU__'", "'__GU__'", "'__PV__'", "'__ZH__'", '__RATE__', '__CA__', '__CLOSE__'],
+                ["cr.ax+'?action=wpc_rum_census'", 'cr.ax', 'cr.du', 'cr.gu', 'cr.pv', 'cr.zh', 'cr.r', 'cr.ca', 'cr.closeAny'], wps_cdn_rewrite::wpc_rum_beacon_code($plan));
             if (!preg_match('/__[A-Z]{2,6}__/', $rum)) {
-                $parts[] = 'try{var cr=cfg("rum");if(cr){(function(addEventListener){' . $rum . '})(wl)}}catch(x){}';
+                $notInline = $rumRuntime ? '&&!document.getElementById("wpc-rum-beacon")' : '';
+                $parts[] = 'try{var cr=cfg("rum");if(cr' . $notInline . '){(function(addEventListener){' . $rum . '})(wl)}}catch(x){}';
             }
         }
         if ($section !== 'late' && function_exists('wpc_policy_cohort') && wpc_policy_cohort('doc_trim') === 1 && class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_device_check_file_code')) {

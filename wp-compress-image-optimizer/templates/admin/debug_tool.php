@@ -693,6 +693,9 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
             }
             $wpc_dd   = ['resolver_loaded' => class_exists('WPC_Delivery_Resolver')];
             $wpc_dd['wpc_delivery_state']    = get_option('wpc_delivery_state', null);
+            if (is_array($wpc_dd['wpc_delivery_state'])) {
+                unset($wpc_dd['wpc_delivery_state']['fp_unsettled']);
+            }
             $wpc_dd['wpc_delivery_override'] = get_option('wpc_delivery_override', null);
             $wpc_dd_s = get_option(WPS_IC_SETTINGS);
             $wpc_dd_g = function ($k) use ($wpc_dd_s) { return (is_array($wpc_dd_s) && isset($wpc_dd_s[$k])) ? $wpc_dd_s[$k] : '(unset)'; };

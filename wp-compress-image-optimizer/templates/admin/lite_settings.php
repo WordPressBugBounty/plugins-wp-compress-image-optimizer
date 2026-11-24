@@ -13,12 +13,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // For Lite Settings
 $settings = get_option(WPS_IC_SETTINGS);
-if (empty($settings['imagesPreset']) || empty($settings['cdnAll'])) {
-    if (!empty($settings['generate_adaptive']) || !empty($settings['retina']) || !empty($settings['generate_webp'])) {
+if (!isset($settings['imagesPreset']) || !isset($settings['cdnAll'])) {
+    if (!isset($settings['imagesPreset']) && (!empty($settings['generate_adaptive']) || !empty($settings['retina']) || !empty($settings['generate_webp']))) {
         $settings['imagesPreset'] = '1';
     }
 
-    if (!empty($settings['css']) || !empty($settings['js']) || !empty($settings['fonts']) || !empty($settings['serve']['jpg']) && !empty($settings['serve']['gif']) || !empty($settings['serve']['png']) || !empty($settings['serve']['svg'])) {
+    if (!isset($settings['cdnAll']) && (!empty($settings['css']) || !empty($settings['js']) || !empty($settings['fonts']) || !empty($settings['serve']['jpg']) && !empty($settings['serve']['gif']) || !empty($settings['serve']['png']) || !empty($settings['serve']['svg']))) {
         $settings['cdnAll'] = '1';
     }
 
@@ -37,6 +37,11 @@ if (!empty($_GET['resetTest']) && wpc_admin_nonce_ok($_GET)) {
 $options = get_option(WPS_IC_OPTIONS);
 
 if (!empty($_POST)) {
+    $wpcFormFence = wpc_settings_save_begin();
+    if (!$wpcFormFence) {
+        $GLOBALS['wpc_settings_save_failed'] = true;
+    } else {
+    try {
     $sentSettings = $_POST['options'];
 
     $optionsClass = new wps_ic_options();
@@ -69,6 +74,7 @@ if (!empty($_POST)) {
         (isset($sentSettings['cache']['advanced']) && $sentSettings['cache']['advanced'] == '1') ? '1' : '0');
 
 
+    $wpcFormBefore = (array) get_option(WPS_IC_SETTINGS);
     update_option(WPS_IC_SETTINGS, $newSettings);
 
     $cache = new wps_ic_cache_integrations();
@@ -77,7 +83,7 @@ if (!empty($_POST)) {
     $options_class = new wps_ic_options();
     $purgeList = $options_class->getPurgeList($options);
 
-    $cache::purgeAll(false, false, false, false);
+    wpc_settings_save_effects($wpcFormBefore, [], true);
 
     if (in_array('combine', $purgeList)) {
         $cache::purgeCombinedFiles();
@@ -88,8 +94,7 @@ if (!empty($_POST)) {
     }
 
     if (in_array('cdn', $purgeList)) {
-        $cacheLogic = new wps_ic_cache();
-        $cacheLogic->purgeCDN(false);
+        wpc_settings_save_queue('cdn-purge');
 	    $cache::purgePreloads();
     }
 
@@ -128,6 +133,15 @@ if (!empty($_POST)) {
         // Add WP_CACHE to wp-config.php
         $htacces->setWPCache(false);
         $htacces->removeAdvancedCache();
+    }
+    } finally {
+        wpc_settings_save_end();
+    }
+    }
+    if (empty($GLOBALS['wpc_settings_save_failed'])) {
+        wpc_clear_state_notice('settings_save');
+    } else {
+        wpc_set_state_notice('settings_save', 'error', __('Save incomplete. Retry', WPS_IC_TEXTDOMAIN));
     }
 }
 
@@ -317,6 +331,7 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                 </div>
             </div>
             <!-- Header End -->
+<?php if (function_exists('wpc_render_state_notices')) { wpc_render_state_notices(true, 'review_ask'); } ?>
 
             <!-- Body Start -->
             <div class="wpc-settings-flex-body">
@@ -1096,6 +1111,7 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
             <!-- Body End -->
 
         </form>
+        <?php if (function_exists('wpc_report_effects_list')) { echo wpc_report_effects_list(); } ?>
     </div>
 <script>
 (function(){

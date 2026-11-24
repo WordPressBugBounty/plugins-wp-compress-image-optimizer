@@ -109,7 +109,7 @@ if (!function_exists('wpc_stale_serve_plan')) {
         if (defined('WPS_IC_CACHE') && function_exists('wpc_fs_link_below') && wpc_fs_link_below(WPS_IC_CACHE, $dir)) {
             return;
         }
-        foreach (['index.html_br', 'index.html_gzip', 'index.html', 'index.html_md5', 'stale.html_br', 'stale.html_gzip', 'stale.html', 'wpc-rewarm43.txt', 'links.txt', 'head.json', 'cohort.txt'] as $copy_file) {
+        foreach (['index.html_br', 'index.html_brtail', 'index.html_gzip', 'index.html', 'index.html_md5', 'stale.html_br', 'stale.html_gzip', 'stale.html', 'stale-rendered.txt', 'wpc-rewarm43.txt', 'links.txt', 'head.json', 'cohort.txt'] as $copy_file) {
             @unlink($dir . $prefix . $copy_file);
         }
     }
@@ -120,8 +120,7 @@ class wps_advancedCache
 
     private $siteUrl;
     private $urlKey;
-    private $cacheExists = false;
-    private $cachedHtml = '';
+    private $cacheCopy;
 
     private $host;
     private $cachePath;
@@ -312,8 +311,9 @@ class wps_advancedCache
     }
 
 
-    public function cacheExists($prefix = '')
+    public function cacheExists($prefix = '', $trace = false)
     {
+        $this->cacheCopy = null;
         if (!empty($prefix)) {
             $prefix = $prefix . '_';
         }
@@ -326,39 +326,26 @@ class wps_advancedCache
         }
         // The copy family is part of the file prefix from here on: every name below is the
         // device's local-only copy when that family is on disk.
-        $prefix .= wpc_copy_family_on_disk($this->cachePath, $prefix);
-        if (function_exists('wpc_stale_serve_plan') && wpc_stale_serve_plan($this->cachePath, $prefix) === 'miss') {
-            wpc_stale_unlink_copies($this->cachePath, $prefix);
+        $family = wpc_copy_family_on_disk($this->cachePath, $prefix);
+        $stale = wpc_stale_serve_plan($this->cachePath, $prefix . $family);
+        if ($stale === 'miss') {
+            wpc_stale_unlink_copies($this->cachePath, $prefix . $family);
             return false;
         }
-        foreach (['stale.html_gzip', 'stale.html'] as $staleFile) {
-            if (@file_exists($this->cachePath . $prefix . $staleFile) && (int) @filesize($this->cachePath . $prefix . $staleFile) > 0) {
-                return true;
-            }
+        if ($stale === 'stale' && wpc_stale_skip_newer_post($this->cachePath, $prefix . $family, (string) $this->urlKey)) {
+            return false;
         }
-
-        if (function_exists('gzencode')) {
-            if (file_exists($this->cachePath . $prefix . 'index.html' . '_gzip') && filesize($this->cachePath . $prefix . 'index.html' . '_gzip') > 0) {
-                return true;
-            }
+        if (!$trace && !$this->cacheableQuery()) {
+            return false;
         }
-
-        if (file_exists($this->cachePath . $prefix . 'index.html') && filesize($this->cachePath . $prefix . 'index.html') > 0) {
-            return true;
-        }
-
-        return false;
+        $brotli = !$trace && (strpos($_SERVER['HTTP_ACCEPT_ENCODING'] ?? '', 'br') !== false
+            || (isset($_SERVER['HTTP_CF_RAY']) && (!function_exists('apply_filters') || apply_filters('wpc_br_cf_passthrough', true))));
+        $this->cacheCopy = wpc_admit_cached_page($this->cachePath, $prefix, $family, $stale === 'stale', $trace, $brotli);
+        return $this->cacheCopy !== null;
     }
 
-
-    public function getCache($prefix = '')
+    private function cacheableQuery()
     {
-
-
-        if (wpc_warm_request()) {
-            return;
-        }
-
         // Path-keyed mirror: never serve it for query URLs beyond marketing params.
         // v7.10.598 — same predicate as the WRITE gate (cacheHtml::saveCache), so read and write
         // cannot disagree about which query strings are cacheable. This file is include_once'd by
@@ -369,7 +356,7 @@ class wps_advancedCache
             if (class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'queryIsCacheable')) {
                 if (!wps_ic_url_key::queryIsCacheable($queryString)) {
                     wpc_miss_note('query');
-                    return;
+                    return false;
                 }
             } else {
                 parse_str($queryString, $queryParams);
@@ -377,12 +364,20 @@ class wps_advancedCache
                     $queryKey = strtolower((string) $queryKey);
                     if (strpos($queryKey, 'utm_') !== 0
                         && !in_array($queryKey, ['fbclid', 'gclid', 'gclsrc', 'dclid', 'msclkid', 'mc_cid', 'mc_eid', 'ref', '_ga', 'igshid', 'ttclid'], true)) {
-                        return;
+                        return false;
                     }
                 }
             }
         }
+        return true;
+    }
 
+    public function getCache($prefix = '')
+    {
+        $copy = $this->cacheCopy;
+        if ($copy === null) {
+            return false;
+        }
 
         try {
             // The cron heartbeat asks wp-cron.php of THIS install: wpc_loopback_install_url() keeps a
@@ -403,76 +398,15 @@ class wps_advancedCache
             }
         } catch (\Throwable $e) {
         }
-        if (!empty($prefix)) {
-            $prefix = $prefix . '_';
-        }
-        $wpc_family = wpc_copy_family_on_disk($this->cachePath, $prefix);
-        $prefix .= $wpc_family;
-
-        $stalePlan = function_exists('wpc_stale_serve_plan') ? wpc_stale_serve_plan($this->cachePath, $prefix) : 'fresh';
-        $baseFileName = 'index.html';
-        if ($stalePlan === 'stale' && !@file_exists($this->cachePath . $prefix . 'index.html') && !@file_exists($this->cachePath . $prefix . 'index.html_gzip')) {
-            $baseFileName = 'stale.html';
-        }
-
-        // v7.10.647 — Brotli lane (spec R2: payload substitution inside the lane the
-        // request already took; R1 pairing is the writers' job, so presence == paired).
-        // Note readgzfile below INFLATES and re-lets the server compress — this branch
-        // ships the pre-compressed q11 body as-is, so it is strictly cheaper.
-        // v7.10.662 — CF passthrough. Serve the pre-compressed q11 blob when the client accepts
-        // br directly, OR when the request arrived through Cloudflare (HTTP_CF_RAY present).
-        // Behind CF the origin never sees Accept-Encoding (the edge strips it — B2's finding),
-        // but PROVEN on wpspeedkit.com: CF forwards our Content-Encoding:br to br-capable
-        // clients AND decompresses it for the rest, so serving br unconditionally is safe there
-        // and ships our q11 (~16% smaller than CF's own on-the-fly ~q4-5 brotli). With NEITHER
-        // signal we must not serve br — a non-br client with no negotiating layer in front would
-        // get undecodable bytes. Filter kill-switch, default on; guarded for the drop-in where
-        // apply_filters may not be loaded yet.
-        $acceptEncoding = isset($_SERVER['HTTP_ACCEPT_ENCODING']) ? $_SERVER['HTTP_ACCEPT_ENCODING'] : '';
-        $cloudflarePassthrough = isset($_SERVER['HTTP_CF_RAY'])
-            && (!function_exists('apply_filters') || apply_filters('wpc_br_cf_passthrough', true));
-        if (strpos($acceptEncoding, 'br') !== false || $cloudflarePassthrough) {
-            $brotliFile = $this->cachePath . $prefix . $baseFileName . '_br';
-            // A _br is always the current html's pair: every html writer unlinks it before writing
-            // (cacheHtml::saveGzCache), and the only land re-checks the md5 sidecar after writing
-            // (html-br-land.php). The serve-time mtime comparison that re-proved it on every hit
-            // is gone; a blob present here is served.
-            if (@file_exists($brotliFile) && @is_readable($brotliFile) && (int) @filesize($brotliFile) > 512) {
-                $this->setupCacheHeaders($brotliFile, 'br', $wpc_family);
-                wpc_hit_kick((string) $this->urlKey);
-                if ($stalePlan === 'stale') {
-                    wpc_serve_stale_copy($this->cachePath, $prefix, $this->userFolder !== '');
-                }
-                wpc_send_header('Content-Encoding: br');
-                readfile($brotliFile);
-                exit;
-            }
-        }
-
-        if (function_exists('readgzfile')) {
-            $gzipFile = $this->cachePath . $prefix . $baseFileName . '_gzip';
-            if (file_exists($gzipFile) && is_readable($gzipFile)) {
-                $this->setupCacheHeaders($this->cachePath . $prefix . $baseFileName . '_gzip', 'gzip', $wpc_family);
-                wpc_hit_kick((string) $this->urlKey);
-                if ($stalePlan === 'stale') {
-                    wpc_serve_stale_copy($this->cachePath, $prefix, $this->userFolder !== '');
-                }
-                if (!wpc_send_gzip_copy($gzipFile)) {
-                    readgzfile($gzipFile);
-                }
-                exit;
-            }
-        }
-
-        if (file_exists($this->cachePath . $prefix . $baseFileName) && is_readable($this->cachePath . $prefix . $baseFileName)) {
-            $this->setupCacheHeaders($this->cachePath . $prefix . $baseFileName, 'html', $wpc_family);
+        wpc_serve_cache_copy($copy + ['public' => $this->userFolder === ''], function () use ($copy) {
+            $ages = $this->setupCacheHeaders($copy['path'], $copy['type'], $copy['family'], $copy);
             wpc_hit_kick((string) $this->urlKey);
-            if ($stalePlan === 'stale') {
-                wpc_serve_stale_copy($this->cachePath, $prefix, $this->userFolder !== '');
+            if ($copy['stale']) {
+                $private = $this->userFolder !== '' || ($copy['until'] !== 0 && $ages === null);
+                wpc_serve_stale_copy($this->cachePath, $copy['prefix'], $private);
             }
-            readfile($this->cachePath . $prefix . $baseFileName);
-            exit;
-        }
+            return $ages;
+        });
     }
 
     // v7.10.717 — instrument parity serve: the armed clean-key copy with the trace beacon
@@ -494,20 +428,11 @@ class wps_advancedCache
             if ($isMobile && $acceptsWebp) { $devicePrefix = 'mobile-webp'; }
             elseif ($isMobile) { $devicePrefix = 'mobile'; }
             elseif ($acceptsWebp) { $devicePrefix = 'webp'; }
-            if (!$this->cacheExists($devicePrefix) || $this->cacheExpired() || !$this->cacheValid()) {
+            if (!$this->cacheExists($devicePrefix, true) || $this->cacheExpired() || !$this->cacheValid()) {
                 return false;
             }
-            $filePrefix = $devicePrefix !== '' ? $devicePrefix . '_' : '';
-            $filePrefix .= wpc_copy_family_on_disk($this->cachePath, $filePrefix);
-            $html = '';
-            $plainFile = $this->cachePath . $filePrefix . 'index.html';
-            $gzipFile = $this->cachePath . $filePrefix . 'index.html_gzip';
-            if (@is_readable($plainFile) && (int) @filesize($plainFile) >= 1024) {
-                $html = (string) @file_get_contents($plainFile);
-            } elseif (function_exists('gzdecode') && @is_readable($gzipFile) && (int) @filesize($gzipFile) >= 200) {
-                $html = (string) @gzdecode((string) @file_get_contents($gzipFile));
-            }
-            if ($html === '' || stripos($html, '</html>') === false) {
+            $html = $this->cacheCopy['html'] ?? wpc_cache_copy_html($this->cacheCopy);
+            if (!is_string($html) || stripos($html, '</html>') === false) {
                 return false;
             }
             $headAt = stripos($html, '<head');
@@ -517,6 +442,11 @@ class wps_advancedCache
             }
             $out = substr($html, 0, $headTagEnd + 1) . "\n" . $script . substr($html, $headTagEnd + 1);
             if (!headers_sent()) {
+                if ($this->cacheCopy['until'] !== 0) {
+                    wpc_drop_cache_control_overrides();
+                    header_remove('Expires');
+                    wpc_send_header('X-LiteSpeed-Cache-Control: no-cache');
+                }
                 header('Content-Type: text/html; charset=UTF-8');
                 header('Cache-Control: private, no-store, max-age=0', true);
                 header('Server-Timing: wpc-cache;desc=hit', false);
@@ -536,16 +466,20 @@ class wps_advancedCache
      * A copy kept in a signed-in visitor's folder goes out the same way, whatever its family: it is
      * that visitor's page, and a shared cache must neither hold it nor tag it.
      */
-    public function setupCacheHeaders($cache_filepath, $type = 'gzip', $family = '')
+    public function setupCacheHeaders($cache_filepath, $type = 'gzip', $family = '', array $copy = [])
     {
         $wpc_signed_in_copy = $this->userFolder !== '';
         $wpc_localonly = (string) $family !== '' || $wpc_signed_in_copy;
+        $deadline = $copy['until'] ?? 0;
+        if ($deadline !== 0) {
+            wpc_drop_cache_control_overrides();
+        }
         // Session cookies make CDNs refuse to store the response; cached-file serves are
         // anonymous by definition.
         if (function_exists('header_remove')) {
             @header_remove('Set-Cookie');
         }
-        wpc_send_header('Last-Modified: ' . gmdate('D, d M Y H:i:s', filemtime($cache_filepath)) . ' GMT');
+        wpc_send_header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $copy['mtime'] ?? filemtime($cache_filepath)) . ' GMT');
 
 
         $browserMaxAge = max(0, (int) apply_filters('wpc_html_max_age', 300));
@@ -572,9 +506,10 @@ class wps_advancedCache
             wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s') . ' GMT');
             // The reason the render stored this copy private (wpc_copy_reason_label, wpc-fs.php).
             wpc_send_header('X-WPC-CC: local-only-' . ($wpc_signed_in_copy ? 'signed-in' : wpc_copy_reason_label($cache_filepath)));
-        } else {
+        } elseif ($deadline === 0) {
+            $now = time();
             wpc_send_header('Cache-Control: ' . wpc_cc_freshness($browserMaxAge, $edgeMaxAge, wpc_edge_swr()));
-            wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s', time() + $browserMaxAge) . ' GMT');
+            wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s', $now + $browserMaxAge) . ' GMT');
         }
         // v7.10.658 (B2-R4) — the cached document is served in more than one encoding (raw
         // brotli on the _br branch; inflated-then-server-recompressed on gzip/html). Emit Vary
@@ -596,7 +531,7 @@ class wps_advancedCache
 
         // (stored headers), readable same-origin via the navigation entry's serverTiming.
         wpc_send_header('Server-Timing: wpc-cache;desc=hit', false);
-        $wpc_cohort_stamp = $wpc_localonly ? '' : wpc_copy_cohort_stamp($cache_filepath);
+        $wpc_cohort_stamp = $wpc_localonly ? '' : ($copy['cohort']['stamp'] ?? wpc_copy_cohort_stamp($cache_filepath));
         if ($wpc_cohort_stamp !== '') {
             wpc_send_header('Server-Timing: wpc-coh;desc=' . $wpc_cohort_stamp, false);
         }
@@ -610,6 +545,9 @@ class wps_advancedCache
 		    if ($wpc_signed_in_copy) {
 			    $wpc_edge_directives += ['surrogate-key' => 1, 'x-litespeed-cache-control' => 1, 'x-litespeed-tag' => 1, 'x-accel-expires' => 1, 'xkey' => 1, 'x-cache-tags' => 1];
 		    }
+            if ($deadline !== 0) {
+                $wpc_edge_directives += ['cache-control' => 1, 'expires' => 1];
+            }
 		    // Check if cache file exists
 		    if (file_exists($headerCacheFile)) {
 
@@ -628,18 +566,22 @@ class wps_advancedCache
 			    // Apply cached headers that aren't already defined
 			    if (is_array($cachedHeaders)) {
 				    foreach ($cachedHeaders as $name => $value) {
-					    if (!isset($existingHeaders[$name]) && !isset($wpc_edge_directives[strtolower((string) $name)])) {
+					    if (!isset($existingHeaders[$name]) && !isset($wpc_edge_directives[strtolower((string) $name)])
+                            && ($deadline === 0 || !wpc_cache_control_override((string) $name))) {
 						    wpc_send_header($name . ': ' . $value);
 					    }
 				    }
 			    }
 		    }
 
-        if (!$wpc_localonly && function_exists('wpc_link_headers_send_copy')) {
-            wpc_link_headers_send_copy($cache_filepath);
+        if ($deadline === 0 && !$wpc_localonly && function_exists('wpc_link_headers_send_copy')) {
+            wpc_link_headers_send_copy($cache_filepath, null, $copy);
         }
 
         wpc_send_header('X-Cache-By: Advanced Cache - ' . $type);
+        if ($deadline !== 0 && !$wpc_localonly) {
+            return [$browserMaxAge, $edgeMaxAge];
+        }
     }
 
     public function is_mobile()
@@ -668,6 +610,22 @@ class wps_advancedCache
         self::removeDirectory(WPS_IC_CACHE . $urlKey);
         if (class_exists('wps_ic_cache_integrations')) {
             wps_ic_cache_integrations::purgeVariantFolders($urlKey);
+        }
+    }
+
+    public static function wipeCriticalKeepStores($dir)
+    {
+        $dir = rtrim((string) $dir, '/');
+        foreach ((array) @scandir($dir) as $entry) {
+            if ($entry === '.' || $entry === '..' || in_array($entry, ['used-css', 'inv2', '.kicklocks', 'sidecar', 'combined'], true)) {
+                continue;
+            }
+            $path = $dir . '/' . $entry;
+            if (is_dir($path) && !is_link($path)) {
+                self::removeDirectory($path);
+            } else {
+                @unlink($path);
+            }
         }
     }
 
@@ -721,7 +679,7 @@ class wps_advancedCache
             if (class_exists('wps_ic_cache_integrations') && method_exists('wps_ic_cache_integrations', 'wipeCriticalPreservingStores')) {
                 wps_ic_cache_integrations::wipeCriticalPreservingStores(WPS_IC_CRITICAL);
             } else {
-                self::removeDirectory(WPS_IC_CRITICAL);
+                self::wipeCriticalKeepStores(WPS_IC_CRITICAL);
             }
             global $wpdb;
             $options_table = $wpdb->options;

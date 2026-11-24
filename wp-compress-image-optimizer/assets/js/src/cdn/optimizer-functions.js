@@ -1,3 +1,17 @@
+function wpcSetImageUrl(target, field, url, image) {
+    var previous = target[field];
+    target[field] = url;
+    if (target[field] === previous) return;
+    try {
+        image = image || target;
+        if (image.__wpcRtSwapped) return;
+        var rt = window.__wpcRt || (window.__wpcRt = {});
+        var how = window.wpcHeroPaintedHow;
+        rt.swaps = (rt.swaps || 0) + (how === "entry" || how === "swap" ? 0 : 1);
+        image.__wpcRtSwapped = 1;
+    } catch (e) {}
+}
+
 function SetupNewApiURL(newApiURL, imgWidth, imageElement) {
     if (imgWidth > 0 && !imageElement.classList.contains('wpc-excluded-adaptive')) {
         if (imgWidth > 2560) {

@@ -50,24 +50,24 @@ class wps_ic_notices extends wps_ic {
     wp_enqueue_style('wps_admin_notices_style', WPS_IC_URI . 'assets/css/admin_notices.min.css');
   }
 
-  public function connect_api_notice() {
-    if (get_option('wps_ic_allow_local') == 'true') {
-      add_action('admin_notices', array($this, 'activate_list_mode'));
-    }
-
+  public static function connect_api_notice() {
     if (empty(parent::$api_key)) {
-      add_action('all_admin_notices', array($this, 'connect_api_message'));
+      wpc_set_state_notice('api_connection', 'info', __('Connect this site for faster load times.', WPS_IC_TEXTDOMAIN),
+        wpc_settings_page_url(), __('Get Started', WPS_IC_TEXTDOMAIN));
+    } else {
+      wpc_clear_state_notice('api_connection');
     }
-  }
 
-  public function activate_list_mode() {
-    $this->templates->get_notice('activate_list_mode');
-  }
-
-  public function connect_api_message() {
-    $screen = get_current_screen();
-    if ($screen->id == 'upload' || $screen->id == 'plugins') {
-      $this->templates->get_notice('connect_api_message');
+    $state = wpc_state_notices_list()['media_list_mode'] ?? [];
+    if (!empty($state['dismissed'])) {
+      update_option('wps_ic_list_mode_notice', 'hide');
+    }
+    if (get_option('wps_ic_allow_local') == 'true' && !get_option('wps_ic_list_mode_notice')
+      && (get_user_option('media_library_mode') ?: 'grid') === 'grid') {
+      wpc_set_state_notice('media_list_mode', 'info', __('Switch to list mode to compress single images.', WPS_IC_TEXTDOMAIN),
+        admin_url('upload.php?mode=list'), __('Go to List Mode', WPS_IC_TEXTDOMAIN));
+    } else {
+      wpc_clear_state_notice('media_list_mode');
     }
   }
 
@@ -121,8 +121,6 @@ class wps_ic_admin_notice {
       }
     }
 
-    //Uncomment this to show default wp notices, if you do that, check render_notice() to not show double notices on our page
-    //add_action('admin_notices', [$this, 'render_notice']);
   }
 
   public function render_notice() {

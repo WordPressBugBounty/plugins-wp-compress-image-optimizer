@@ -97,8 +97,7 @@ if (!function_exists('wpc_host_cache_adapters')) {
                 if ($pid <= 0) {
                     return 'no-url-api';
                 }
-                WpeCommon::purge_varnish_cache($pid);
-                return 'post:' . $pid;
+                return wpc_settings_save_operation_ok(WpeCommon::purge_varnish_cache($pid)) ? 'post:' . $pid : 'error';
             },
         ];
         $a['kinsta'] = [
@@ -106,8 +105,7 @@ if (!function_exists('wpc_host_cache_adapters')) {
             'purge'  => function ($url) {
                 $k = isset($GLOBALS['kinsta_cache']) ? $GLOBALS['kinsta_cache'] : null;
                 if (is_object($k) && !empty($k->kinsta_cache_purge) && method_exists($k->kinsta_cache_purge, 'purge_url')) {
-                    $k->kinsta_cache_purge->purge_url($url);
-                    return 'url';
+                    return wpc_settings_save_operation_ok($k->kinsta_cache_purge->purge_url($url)) ? 'url' : 'error';
                 }
                 return 'no-url-api';
             },
@@ -121,8 +119,7 @@ if (!function_exists('wpc_host_cache_adapters')) {
                 if ($root && apply_filters('wpc_host_cache_purge_sg_root', false, $url) !== true) {
                     return 'root-refused';
                 }
-                sg_cachepress_purge_cache($url);
-                return $root ? 'subtree' : 'url';
+                return wpc_settings_save_operation_ok(sg_cachepress_purge_cache($url)) ? ($root ? 'subtree' : 'url') : 'error';
             },
         ];
         $a['pantheon'] = [
@@ -130,27 +127,27 @@ if (!function_exists('wpc_host_cache_adapters')) {
             'purge'  => function ($url) {
                 $path = (string) parse_url($url, PHP_URL_PATH);
                 $r = pantheon_wp_clear_edge_paths([$path === '' ? '/' : $path]);
-                return (function_exists('is_wp_error') && is_wp_error($r)) ? 'error' : 'path';
+                return wpc_settings_save_operation_ok($r) ? 'path' : 'error';
             },
         ];
         $a['vip'] = [
             'detect' => function () { return function_exists('wpvip_purge_edge_cache_for_url') || function_exists('wpcom_vip_purge_edge_cache_for_url'); },
             'purge'  => function ($url) {
                 if (function_exists('wpvip_purge_edge_cache_for_url')) {
-                    wpvip_purge_edge_cache_for_url($url);
+                    $r = wpvip_purge_edge_cache_for_url($url);
                 } else {
-                    wpcom_vip_purge_edge_cache_for_url($url);
+                    $r = wpcom_vip_purge_edge_cache_for_url($url);
                 }
-                return 'url';
+                return wpc_settings_save_operation_ok($r) ? 'url' : 'error';
             },
         ];
         $a['batcache'] = [
             // WordPress.com Atomic, Pressable, older VIP: the copy is versioned per URL in the object cache.
             'detect' => function () { return function_exists('batcache_clear_url') && isset($GLOBALS['batcache']) && is_object($GLOBALS['batcache']); },
             'purge'  => function ($url) {
-                batcache_clear_url($url);
-                batcache_clear_url(wpc_host_cache_other_form($url));
-                return 'url';
+                $a = batcache_clear_url($url);
+                $b = batcache_clear_url(wpc_host_cache_other_form($url));
+                return wpc_settings_save_operation_ok($a) && wpc_settings_save_operation_ok($b) ? 'url' : 'error';
             },
         ];
         $a['litespeed'] = [
@@ -159,15 +156,15 @@ if (!function_exists('wpc_host_cache_adapters')) {
         ];
         $a['rocket'] = [
             'detect' => function () { return function_exists('rocket_clean_files'); },
-            'purge'  => function ($url) { rocket_clean_files($url); return 'url'; },
+            'purge'  => function ($url) { return wpc_settings_save_operation_ok(rocket_clean_files($url)) ? 'url' : 'error'; },
         ];
         $a['w3tc'] = [
             'detect' => function () { return function_exists('w3tc_flush_url'); },
-            'purge'  => function ($url) { w3tc_flush_url($url); return 'url'; },
+            'purge'  => function ($url) { return wpc_settings_save_operation_ok(w3tc_flush_url($url)) ? 'url' : 'error'; },
         ];
         $a['wpsc'] = [
             'detect' => function () { return function_exists('wpsc_delete_url_cache'); },
-            'purge'  => function ($url) { wpsc_delete_url_cache($url); return 'url'; },
+            'purge'  => function ($url) { return wpc_settings_save_operation_ok(wpsc_delete_url_cache($url)) ? 'url' : 'error'; },
         ];
         $a['breeze'] = [
             // Breeze has a whole-cache action only; maybeFullPurgeFullOnlyLayers owns it.
@@ -183,8 +180,7 @@ if (!function_exists('wpc_host_cache_adapters')) {
                 return is_array($cf) && !empty($cf['token']) && !empty($cf['zone']);
             },
             'purge'  => function ($url) {
-                wps_ic_cache::purgeEdgeHtmlUrls([$url, wpc_host_cache_other_form($url)], true);
-                return 'url';
+                return wps_ic_cache::purgeEdgeHtmlUrls([$url, wpc_host_cache_other_form($url)], true) === false ? 'error' : 'url';
             },
         ];
         return $a;
@@ -308,8 +304,13 @@ if (!function_exists('wpc_host_cache_purge_url')) {
             }
             $opts = is_array($opts) ? $opts : [];
             $retry = !empty($opts['retry']);
+            $confirmed = !empty($opts['settings-save']);
             $clean = wpc_host_cache_clean_url($url);
             if ($clean === '') {
+                return [];
+            }
+            if (wpc_settings_save_active()) {
+                wpc_settings_save_queue('host-purge', [$clean, $context, $skip, $opts]);
                 return [];
             }
             $skip = array_map('strval', (array) ($skip === null ? wpc_host_cache_owned_layers() : $skip));
@@ -320,7 +321,7 @@ if (!function_exists('wpc_host_cache_purge_url')) {
             // A flip is held back by the URL window only when the purge inside it was a flip too
             // (both flips in one request = one purge); a landing just before never throttles it.
             $held = ($win > 0) ? get_transient($tk) : false;
-            if (!$retry && $held && (!$flip || $held === 'flip')) {
+            if (!$confirmed && !$retry && $held && (!$flip || $held === 'flip')) {
                 wpc_host_cache_log('host-cache-throttled', $clean, ['why' => 'url', 'ctx' => (string) $context]);
                 return ['throttled' => 'url'];
             }
@@ -362,10 +363,10 @@ if (!function_exists('wpc_host_cache_purge_url')) {
             // No host integration at all: a PURGE to the site's own host, only when the site asks.
             if ($detected === 0 && apply_filters('wpc_host_cache_generic_purge', false, $clean)) {
                 $r = wp_remote_request($clean, [
-                    'method' => 'PURGE', 'blocking' => false, 'timeout' => 2, 'redirection' => 0, 'sslverify' => false,
+                    'method' => 'PURGE', 'blocking' => $confirmed, 'timeout' => 2, 'redirection' => 0, 'sslverify' => false,
                     'headers' => ['X-Purge-Method' => 'default'],
                 ]);
-                $layers['generic'] = (function_exists('is_wp_error') && is_wp_error($r)) ? 'error' : 'sent';
+                $layers['generic'] = ($confirmed ? wpc_settings_save_http_ok($r) : !is_wp_error($r)) ? 'sent' : 'error';
             }
             $st = wpc_host_cache_state();
             $st['last'] = ['at' => time(), 'ctx' => substr((string) $context, 0, 40), 'url' => $clean, 'layers' => $layers];
@@ -374,12 +375,12 @@ if (!function_exists('wpc_host_cache_purge_url')) {
             // Nothing purgeable and no platform to name: the self-GET could only measure the origin.
             // Atomic and any named platform keep it (their edge is what the check is for).
             $verifiable = $layers !== [] || wpc_host_cache_platform() !== '';
-            if (!$retry && wpc_host_cache_is_home($clean) && $verifiable) {
+            if (!$confirmed && !$retry && wpc_host_cache_is_home($clean) && $verifiable) {
                 wpc_host_cache_verify_schedule(time(), 1);
             }
             return $layers;
         } catch (\Throwable $e) {
-            return [];
+            return !empty($opts['settings-save']) ? ['host' => 'error'] : [];
         }
     }
 }
@@ -495,6 +496,24 @@ if (!function_exists('wpc_host_cache_stale_decide')) {
         $mint = (int) ($obs['served_mint'] ?? 0);
         return (int) ($obs['code'] ?? 0) === 200 && $mint > 0 && (int) $ref > 0 && $mint < (int) $ref - max(0, (int) $grace);
     }
+}
+
+function wpc_host_cache_save_verified($url, $reference)
+{
+    if (!wpc_host_cache_purge_on()) {
+        return true;
+    }
+    $response = wp_remote_get($url, ['timeout' => 10, 'redirection' => 3, 'limit_response_size' => 1048576]);
+    if (!wpc_settings_save_http_ok($response)) {
+        return false;
+    }
+    $headers = $response['headers'] ?? [];
+    if (is_object($headers) && method_exists($headers, 'getAll')) {
+        $headers = $headers->getAll();
+    }
+    $observed = wpc_host_cache_observe((int) wp_remote_retrieve_response_code($response),
+        array_change_key_case((array) $headers), (string) wp_remote_retrieve_body($response));
+    return !wpc_host_cache_stale_decide($observed, $reference, 0);
 }
 
 if (!function_exists('wpc_host_cache_verify_run')) {

@@ -8,7 +8,7 @@ $fontsMode = !empty($fontSettings['replace-fonts']) ? $fontSettings['replace-fon
 if (!empty($_GET['purgeFontCache']) && !$wps_ic->isAgencyPortal()) {
     if (current_user_can('manage_wpc_settings') && wp_verify_nonce(isset($_GET['wps_ic_nonce']) && is_scalar($_GET['wps_ic_nonce']) ? (string) $_GET['wps_ic_nonce'] : '', 'wps_ic_nonce_action')) {
         $fonts = new wps_ic_fonts();
-        $fonts->scanAndLocalize(site_url(), true);
+        $fonts->scanAndLocalize(home_url(), true);
     }
 
     echo '<script>window.location.href = "' . esc_url(admin_url('options-general.php?page=' . $wps_ic::$slug . '#scan-fonts')) . '";</script>';
@@ -115,7 +115,7 @@ if (!empty($_GET['purgeFontCache']) && !$wps_ic->isAgencyPortal()) {
 
     <div class="wpc-font-scan-form">
         <div class="wpc-scan-input-group">
-            <input type="text" name="scanUrl" id="wpc-scan-url" value="<?php echo esc_url(get_option('wpc_remote_site_url') ?: site_url()); ?>" placeholder="<?php echo esc_attr__('https://yoursite.com/page-to-scan', WPS_IC_TEXTDOMAIN); ?>" />
+            <input type="text" name="scanUrl" id="wpc-scan-url" value="<?php echo esc_url(get_option('wpc_remote_site_url') ?: home_url()); ?>" placeholder="<?php echo esc_attr__('https://yoursite.com/page-to-scan', WPS_IC_TEXTDOMAIN); ?>" />
             <button type="button" class="wpc-scan-btn" id="wpc-scan-trigger">
                 <svg class="wpc-scan-icon" width="16" height="16" viewBox="0 0 512 512" fill="currentColor"><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352a144 144 0 1 0 0-288 144 144 0 1 0 0 288z"/></svg>
                 <span class="wpc-scan-label"><?php echo esc_html__('Scan', WPS_IC_TEXTDOMAIN); ?></span>

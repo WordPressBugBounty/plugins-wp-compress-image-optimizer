@@ -5,6 +5,7 @@ class wps_ic_htaccess extends wps_ic
 
     /** The insert_with_markers name of the next-gen negotiation block. */
     const WEBP_MARKER = 'WPC Serve WebP';
+    const AVIF_MIME_MARKER = 'WPC AVIF MIME';
     const STATIC_RETIRE_NEXT = 'wpc_static_serve_retire_next';
     const STATIC_RETIRE_BACKOFF = 3600;
     public $htaccessPath;
@@ -759,7 +760,7 @@ HTACCESS;
         $rules .= 'RewriteCond "' . $cache_dir_path . '/index.html' . $enc . '" -s' . PHP_EOL;
         $rules .= 'RewriteRule .* "' . $cacheRoot . $http_host . '%{REQUEST_URI}/index.html' . $enc . '" [L]' . PHP_EOL;
         $rules .= '</IfModule>' . PHP_EOL;
-        return $rules;
+        return self::scopeRules($rules);
     }
 
 
@@ -770,7 +771,10 @@ HTACCESS;
         if (empty($rules)) {
             return false;
         }
-        $content = (string) $this->getContents($this->htaccessPath);
+        $content = $this->getContents($this->htaccessPath);
+        if ($content === false && @file_exists($this->htaccessPath)) {
+            return false;
+        }
         $content = ltrim((string) preg_replace('/\s*#StartWPC-StaticServe.*#EndWPC-StaticServe\s*?/isU', PHP_EOL, $content));
         $block   = '#StartWPC-StaticServe' . PHP_EOL . $rules . '#EndWPC-StaticServe' . PHP_EOL . PHP_EOL;
         return $this->fileSystem()->put_contents($this->htaccessPath, $block . $content);
@@ -1072,6 +1076,121 @@ HTACCESS;
         $rules .= 'RewriteCond %{HTTP:X-Forwarded-Proto} https' . PHP_EOL;
         $rules .= 'RewriteRule .* - [E=WPC_SSL:-https]' . PHP_EOL;
         return $rules;
+    }
+
+    public static function hostScopeOn()
+    {
+        return (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_shared_docroot_scope') !== 1)
+            && apply_filters('wpc_htaccess_host_scope', true) !== false
+            && self::hostScopeBlocked() === '';
+    }
+
+    public static function hostScopeBlocked()
+    {
+        if (function_exists('is_multisite') && is_multisite()) {
+            return 'multisite';
+        }
+        return self::siteHost(function_exists('home_url') ? (string) home_url() : '') === '' ? 'host' : '';
+    }
+
+    public static function siteHost($url)
+    {
+        $host = strtolower((string) wp_parse_url((string) $url, PHP_URL_HOST));
+        if ($host !== '' && preg_match('/[^\x00-\x7f]/', $host) && function_exists('idn_to_ascii')) {
+            $ascii = defined('INTL_IDNA_VARIANT_UTS46') ? @idn_to_ascii($host, 0, INTL_IDNA_VARIANT_UTS46) : @idn_to_ascii($host);
+            $host = is_string($ascii) ? strtolower($ascii) : '';
+        }
+        return preg_match('/^[a-z0-9.-]+$/', $host) ? $host : '';
+    }
+
+    public static function hostAlternation(array $urls = [])
+    {
+        $home = self::siteHost(function_exists('home_url') ? (string) home_url() : '');
+        if ($home === '') {
+            return '';
+        }
+        $hosts = [$home => true];
+        if (!filter_var($home, FILTER_VALIDATE_IP) && strpos($home, '.') !== false) {
+            $twin = strpos($home, 'www.') === 0 ? substr($home, 4) : 'www.' . $home;
+            if (strpos($twin, '.') !== false) {
+                $hosts[$twin] = true;
+            }
+        }
+        foreach ($urls as $url) {
+            $host = self::siteHost($url);
+            if ($host !== '') {
+                $hosts[$host] = true;
+            }
+        }
+        $quoted = array_map('preg_quote', array_keys($hosts));
+        sort($quoted);
+        return implode('|', $quoted);
+    }
+
+    public static function hostCond(array $urls = [])
+    {
+        $alt = self::hostAlternation($urls);
+        return $alt === '' ? '' : 'RewriteCond %{HTTP_HOST} ^(?:' . $alt . ')(?::\d+)?$ [NC]';
+    }
+
+    public static function scopeRules($rules, array $urls = [])
+    {
+        $cond = self::hostScopeOn() ? self::hostCond($urls) : '';
+        if ($cond === '') {
+            return $rules;
+        }
+        $lines = is_array($rules) ? $rules : preg_split('/\R/', (string) $rules);
+        $out = [];
+        $inGroup = false;
+        foreach ($lines as $line) {
+            $head = ltrim((string) $line);
+            if (strpos($head, 'RewriteCond ') === 0) {
+                if (!$inGroup) {
+                    $out[] = $cond;
+                    $inGroup = true;
+                }
+            } elseif (strpos($head, 'RewriteRule ') === 0) {
+                if (!$inGroup) {
+                    $out[] = $cond;
+                }
+                $inGroup = false;
+            }
+            $out[] = $line;
+        }
+        return is_array($rules) ? $out : implode(PHP_EOL, $out);
+    }
+
+    public function removeMarkerBlock($marker)
+    {
+        $this->htaccessPath = $this->getHtaccessPath();
+        if (!$this->htaccessPath) {
+            return true;
+        }
+        $content = @file_get_contents($this->htaccessPath);
+        if (!is_string($content)) {
+            return false;
+        }
+        $q = preg_quote((string) $marker, '/');
+        $stripped = preg_replace('/^# BEGIN ' . $q . '[ \t]*\R.*?^# END ' . $q . '[ \t]*(?:\R\R?|\z)/ms', '', $content);
+        if (!is_string($stripped) || $stripped === $content) {
+            return true;
+        }
+        if (!is_writable($this->htaccessPath)) {
+            return false;
+        }
+        return @file_put_contents($this->htaccessPath, $stripped, LOCK_EX) !== false;
+    }
+
+    public function removeRewriteBlocks()
+    {
+        $this->removeMarkerBlock('WPC Missing Variant Fallback');
+        if (function_exists('delete_option')) {
+            delete_option('wpc_mvf_ver');
+        }
+        $this->removeMarkerBlock(self::WEBP_MARKER);
+        if (function_exists('wpc_fast404_remove_all')) {
+            wpc_fast404_remove_all();
+        }
     }
 
     public function webpRewrite($cache_dir_path)
@@ -1687,16 +1806,16 @@ HTACCESS;
 
     /** The non-comment lines between this block's BEGIN and END markers; [] when there is no block.
      *  insert_with_markers adds WordPress's own comment lines after BEGIN, so those are skipped. */
-    private static function markerBlockLines($content)
+    public static function markerBlockLines($content, $marker = self::WEBP_MARKER)
     {
-        $q = preg_quote(self::WEBP_MARKER, '/');
+        $q = preg_quote($marker, '/');
         if (!preg_match('/^# BEGIN ' . $q . '\R(.*?)^# END ' . $q . '/ms', $content, $m)) {
             return [];
         }
         return self::ruleLines($m[1]);
     }
 
-    private static function ruleLines($text)
+    public static function ruleLines($text)
     {
         $out = [];
         foreach (preg_split('/\R/', (string) $text) as $line) {
@@ -1723,13 +1842,14 @@ HTACCESS;
                 return false;
             }
             $c = (string) $this->getContents($this->htaccessPath);
-            if (strpos($c, 'wpc-mvf-302') !== false) {
+            $rules = self::getMissingVariantFallbackRules();
+            if (self::markerBlockLines($c, 'WPC Missing Variant Fallback') === self::ruleLines(implode("\n", $rules))) {
                 return true;
             }
             if (!function_exists('insert_with_markers')) {
                 require_once ABSPATH . 'wp-admin/includes/misc.php';
             }
-            return (bool) insert_with_markers($this->htaccessPath, 'WPC Missing Variant Fallback', self::getMissingVariantFallbackRules());
+            return (bool) insert_with_markers($this->htaccessPath, 'WPC Missing Variant Fallback', $rules);
         } catch (\Throwable $e) {
             return false;
         }
@@ -1756,7 +1876,7 @@ HTACCESS;
         $r[] = 'RewriteCond %{DOCUMENT_ROOT}%1.png -f';
         $r[] = 'RewriteRule ^ %1.png [R=302,L]';
         $r[] = '</IfModule>';
-        return $r;
+        return self::scopeRules($r);
     }
 
     /** The negotiation block for a cache policy (WPC_Delivery_Resolver::negotiated_cache_policy). */
@@ -1822,7 +1942,53 @@ HTACCESS;
         }
         $webp_rules .= '</IfModule>'.PHP_EOL;
 
-        return $webp_rules;
+        return self::scopeRules($webp_rules);
+    }
+
+    /** The mod_mime block the origin AVIF content-type heal writes. */
+    public static function getAvifMimeRules()
+    {
+        return ['<IfModule mod_mime.c>', 'AddType image/avif .avif', 'AddType image/avif-sequence .avifs', '</IfModule>'];
+    }
+
+    /** Writes the marked AddType block once; answers written, present, not-apache, no-htaccess or not-writable. */
+    public function writeAvifMime()
+    {
+        if (!$this->isApache()) {
+            return 'not-apache';
+        }
+        $this->htaccessPath = $this->getHtaccessPath();
+        if (!$this->htaccessPath) {
+            return 'no-htaccess';
+        }
+        $rules = self::getAvifMimeRules();
+        if (self::markerBlockLines((string) $this->getContents($this->htaccessPath), self::AVIF_MIME_MARKER) === self::ruleLines(implode("\n", $rules))) {
+            return 'present';
+        }
+        if (!is_writable($this->htaccessPath)) {
+            return 'not-writable';
+        }
+        if (!function_exists('insert_with_markers')) {
+            require_once ABSPATH . 'wp-admin/includes/misc.php';
+        }
+        return insert_with_markers($this->htaccessPath, self::AVIF_MIME_MARKER, $rules) ? 'written' : 'not-writable';
+    }
+
+    public function removeAvifMime()
+    {
+        if (function_exists('wpc_origin_avif_mime_forget')) {
+            wpc_origin_avif_mime_forget();
+        }
+        $this->htaccessPath = $this->getHtaccessPath();
+        if (!$this->htaccessPath || !is_writable($this->htaccessPath)) {
+            return;
+        }
+        $content = (string) $this->getContents($this->htaccessPath);
+        $q = preg_quote(self::AVIF_MIME_MARKER, '/');
+        $stripped = preg_replace('/^# BEGIN ' . $q . '[ \t]*\R.*?^# END ' . $q . '[ \t]*(?:\R|\z)/ms', '', $content, 1);
+        if (is_string($stripped) && $stripped !== $content) {
+            @file_put_contents($this->htaccessPath, $stripped, LOCK_EX);
+        }
     }
 
     public function removeWebpReplace()

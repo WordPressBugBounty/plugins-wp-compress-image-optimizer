@@ -145,6 +145,14 @@ final class wps_ic_image_sizing
      */
     public static function stem($url)
     {
+        if (class_exists('wps_ic_atf_observation') && wps_ic_atf_observation::stemJoinOn()) {
+            return wps_ic_atf_observation::joinStem(html_entity_decode((string) $url, ENT_QUOTES));
+        }
+        return self::fileStem($url);
+    }
+
+    public static function fileStem($url)
+    {
         $base = basename((string) preg_replace('/[?#].*$/', '', html_entity_decode((string) $url, ENT_QUOTES)));
         $base = (string) preg_replace('/(\.(?:jpe?g|png|gif|webp|avif|svg|bmp|tiff?))+$/i', '', $base);
         $base = (string) preg_replace('/-\d+x\d+$/', '', $base);
@@ -169,7 +177,7 @@ final class wps_ic_image_sizing
         if (self::off()) {
             return ['sizes' => '', 'why' => 'off'];
         }
-        $stem = wps_ic_atf_observation::joinKey(html_entity_decode((string) $src, ENT_QUOTES), self::stem($src));
+        $stem = wps_ic_atf_observation::joinKey(html_entity_decode((string) $src, ENT_QUOTES), self::fileStem($src));
         $key = $stem . '|' . (int) $tagWidth . '|' . (int) $tagHeight;
         if (!isset($this->sizesAnswers[$key])) {
             $this->sizesAnswers[$key] = self::observedSizes($stem, (int) $tagWidth, (int) $tagHeight, $this->device(), $this->combined());
@@ -260,7 +268,7 @@ final class wps_ic_image_sizing
             if ($src === '' || stripos($src, 'data:') === 0) {
                 $src = $attrs['data-src'] ?? $attrs['data-lazy-src'] ?? $src;
             }
-            $stem = wps_ic_atf_observation::joinKey($src, self::stem($src));
+            $stem = wps_ic_atf_observation::joinKey($src, self::fileStem($src));
             if ($stem === '') {
                 continue;
             }
@@ -301,7 +309,7 @@ final class wps_ic_image_sizing
             }
             return $width;
         }
-        $stem = wps_ic_atf_observation::joinKey((string) $image, self::stem($image));
+        $stem = wps_ic_atf_observation::joinKey((string) $image, self::fileStem($image));
         $page = self::measuredPage();
         $fact = self::$measuredDocument['page'] ?? '';
         $fact = $fact === $page ? (self::$measuredDocument['images'][$stem] ?? null) : null;
@@ -627,7 +635,7 @@ final class wps_ic_image_sizing
         //    file.
         if (!$offersOtherRungs && class_exists('wps_ic_atf_observation')) {
             $naturalByStem = wps_ic_atf_observation::naturalSizes();
-            $natural = isset($naturalByStem[self::stem($src)]) ? $naturalByStem[self::stem($src)] : [];
+            $natural = isset($naturalByStem[self::fileStem($src)]) ? $naturalByStem[self::fileStem($src)] : [];
             if (count($natural) === 1) {
                 $only = reset($natural);
                 if ($only[0] >= 8 && $only[1] >= 8) {

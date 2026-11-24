@@ -556,8 +556,28 @@ if (!function_exists('wpc_handle_async_ladder_gen')) {
 
 
 if (!function_exists('wpc_generate_ladder_widths')) {
+    function wpc_ladder_refused($set = null)
+    {
+        static $refused = false;
+        if ($set !== null) {
+            $refused = (bool) $set;
+        }
+        return $refused;
+    }
+
+    function wpc_ladder_settled($set = null)
+    {
+        static $settled = false;
+        if ($set !== null) {
+            $settled = (bool) $set;
+        }
+        return $settled;
+    }
+
     function wpc_generate_ladder_widths($attachmentId, $widths, $trigger_source = 'unknown', $t_start = null)
     {
+        wpc_ladder_refused(false);
+        wpc_ladder_settled(false);
         $attachmentId = (int) $attachmentId;
         if ($attachmentId <= 0 || empty($widths)) return false;
         if (!class_exists('wps_local_compress')) return false;
@@ -585,6 +605,7 @@ if (!function_exists('wpc_generate_ladder_widths')) {
             'triggerContext' => 'ladder_' . $trigger_source,
         ]);
         $ok = !empty($result['ok']);
+        wpc_ladder_refused(!$ok && !empty($result['refused']));
         $total_ms = (int) round((microtime(true) - $t_start) * 1000);
         wpc_update_ladder_stats([
             'event'          => $ok ? 'success' : 'failed',
@@ -689,24 +710,85 @@ if (!function_exists('wpc_register_async_ladder_gen_ajax')) {
 }
 
 
+if (!function_exists('wpc_prewarm_claim')) {
+    function wpc_prewarm_claim()
+    {
+        global $wpdb;
+        $now = time();
+        $mine = ($now + 180) . ':' . uniqid('', true);
+        $insert = $wpdb->prepare("INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", 'wpc_prewarm_lock', $mine);
+        $claimed = (int) $wpdb->query($insert) === 1;
+        if (!$claimed) {
+            wp_cache_delete('wpc_prewarm_lock', 'options');
+            wp_cache_delete('notoptions', 'options');
+            $held = (string) get_option('wpc_prewarm_lock', '');
+            if ($held !== '' && (int) $held > $now) {
+                return false;
+            }
+            if ($held !== '') {
+                $gone = (int) $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name = %s AND BINARY option_value = %s", 'wpc_prewarm_lock', $held));
+                if ($gone !== 1) {
+                    return false;
+                }
+            }
+            $claimed = (int) $wpdb->query($insert) === 1;
+        }
+        wp_cache_delete('wpc_prewarm_lock', 'options');
+        wp_cache_delete('notoptions', 'options');
+        wp_cache_delete('alloptions', 'options');
+        if (!$claimed) {
+            return false;
+        }
+        $GLOBALS['wpc_prewarm_claim'] = $mine;
+        return true;
+    }
+
+    function wpc_prewarm_release()
+    {
+        global $wpdb;
+        $mine = (string) ($GLOBALS['wpc_prewarm_claim'] ?? '');
+        unset($GLOBALS['wpc_prewarm_claim']);
+        if ($mine !== '') {
+            $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name = %s AND BINARY option_value = %s", 'wpc_prewarm_lock', $mine));
+            wp_cache_delete('wpc_prewarm_lock', 'options');
+            wp_cache_delete('notoptions', 'options');
+        }
+    }
+}
+
 if (!function_exists('wpc_register_prewarm_ajax')) {
     function wpc_register_prewarm_ajax()
     {
         if (!wpc_loopback_token_ok('prewarm')) {
             wp_die('', '', ['response' => 403]);
         }
-        // Single-flight: N concurrent fires must never mean N pinned ~90s workers.
-        if (get_transient('wpc_prewarm_lock')) {
-            wp_die('', '', ['response' => 200]);
-        }
-        set_transient('wpc_prewarm_lock', 1, 180);
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
+            wp_die('busy', '', ['response' => 503]);
+        }
+        // Single-flight: N concurrent fires must never mean N pinned ~90s workers.
+        $coalesced = !wpc_prewarm_claim();
+        ignore_user_abort(true);
+        status_header(202);
+        if (!headers_sent()) {
+            header('Content-Type: text/plain; charset=UTF-8');
+            header('Content-Length: 6');
+        }
+        echo 'queued';
+        if (function_exists('wpc_finish_request') && !wpc_finish_request()) {
+            while (ob_get_level() > 0 && @ob_end_flush()) {
+            }
+            flush();
+        }
+        if ($coalesced) {
             wp_die('', '', ['response' => 200]);
         }
-        @set_time_limit(120);
-        ignore_user_abort(true);
-        if (function_exists('wpc_modern_delivery_prewarm')) {
-            wpc_modern_delivery_prewarm();
+        try {
+            @set_time_limit(120);
+            if (function_exists('wpc_modern_delivery_prewarm')) {
+                wpc_modern_delivery_prewarm();
+            }
+        } finally {
+            wpc_prewarm_release();
         }
         wp_die('', '', ['response' => 200]);
     }
@@ -1210,25 +1292,35 @@ if (!function_exists('wpc_run_lazy_variant_ladder')) {
             $opt_mode = wpc_get_optimization_mode();
             if ($opt_mode === 'manual') {
                 error_log('[WPC LazyLadder] image=' . $attachmentId . ' skipped (manual mode — no auto-encoding)');
+                wpc_ladder_refused(true);
                 return false;
             }
             if (strpos($opt_mode, 'lazy_') === 0
                 && function_exists('wpc_use_v2_protocol') && wpc_use_v2_protocol()
                 && function_exists('wpc_lazy_trigger_v2')) {
                 error_log('[WPC LazyLadder] image=' . $attachmentId . ' routed to v2 path (mode=' . $opt_mode . ')');
-                return wpc_lazy_trigger_v2($attachmentId);
+                $queued = wpc_lazy_trigger_v2($attachmentId);
+                $gateRefused = !$queued && class_exists('wps_ic_image_optimize') && wps_ic_image_optimize::refusal($attachmentId, 'lazy') !== null;
+                wpc_ladder_refused($gateRefused);
+                wpc_ladder_settled(!$queued && !$gateRefused && !empty(get_post_meta($attachmentId, 'ic_local_variants', true)));
+                return $queued;
             }
         }
 
         $lock_key = 'wpc_lazy_lock_' . $attachmentId;
-        if (get_transient($lock_key)) return false;
+        if (get_transient($lock_key)) {
+            wpc_ladder_settled(true);
+            return false;
+        }
         set_transient($lock_key, 1, 300);
 
         try {
 
 
             $parent_path = get_attached_file($attachmentId);
-            if (!$parent_path || !file_exists($parent_path)) return false;
+            if (!$parent_path || !file_exists($parent_path)) {
+                return false;
+            }
 
             // The rungs go through the dispatch door, which refuses them (ladder-retired) until
             // decision D5 on the ladder is taken; this leg sends nothing. Before, it resized each
@@ -1238,6 +1330,7 @@ if (!function_exists('wpc_run_lazy_variant_ladder')) {
                 'triggerContext' => 'ladder_' . $trigger_source,
             ]);
             $ok = !empty($result['ok']);
+            wpc_ladder_refused(!$ok && !empty($result['refused']));
 
             $duration_ms = (int) round((microtime(true) - $t_start) * 1000);
             error_log('[WPC LazyLadder] image=' . $attachmentId . ' widths=' . count($widths) . ' dispatched=' . ($ok ? 1 : 0) . ' duration=' . $duration_ms . 'ms trigger=' . $trigger_source);
@@ -1704,7 +1797,7 @@ if (!function_exists('wpc_log_variant_emitted')) {
  * optimized output. Bounded: max 20 images, 10s timeout per image.
  */
 if (!function_exists('wpc_modern_delivery_prewarm')) {
-    function wpc_modern_delivery_prewarm()
+    function wpc_modern_delivery_prewarm($confirmed = false)
     {
         @set_time_limit(120);
         update_option('wpc_prewarm_status', ['state' => 'running', 'started_at' => time(), 'prewarmed' => 0], false);
@@ -1724,6 +1817,7 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
         $seen_attachments = [];
         $prewarmed = 0;
         $failed_pages = 0;
+        $failed_images = 0;
         $start_time = time();
 
         foreach ($urls as $url) {
@@ -1799,6 +1893,8 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
                 // Synchronously generate (blocks activation — user expects progress)
                 if (wpc_generate_ladder_widths($aid, $missing, 'prewarm')) {
                     $prewarmed++;
+                } elseif (!wpc_ladder_refused() && !wpc_ladder_settled()) {
+                    $failed_images++;
                 }
             }
         }
@@ -1813,7 +1909,7 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
             'failed_pages' => $failed_pages,
         ], false);
 
-        return $prewarmed;
+        return $confirmed && ($failed_pages || $failed_images) ? false : $prewarmed;
     }
 }
 

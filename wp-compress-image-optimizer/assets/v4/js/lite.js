@@ -268,34 +268,21 @@ jQuery(document).ready((function($) {
                 checked: submittedChanges[settingName] === "1" ? "true" : "false"
             };
         }));
-        var purgeKeys = changes.map((function(c) {
-            return c.name;
-        }));
-        $.ajax({
-            url: ajaxurl,
-            type: "POST",
-            timeout: 12e4,
-            data: {
-                action: "wps_ic_ajax_v2_checkbox_batch",
-                changes: JSON.stringify(changes),
-                wps_ic_nonce: wpc_ajaxVar.nonce,
-                apikey: wpc_ajaxVar.apikey || ""
-            },
-            success: function(response) {
-                if (!response || response.success === false) hadError = true;
-                onAllSaved();
-            },
-            error: function() {
-                hadError = true;
-                onAllSaved();
-            }
+        window.wpcSubmitSettingsSave(ajaxurl, {
+            action: "wps_ic_ajax_v2_checkbox_batch",
+            changes: JSON.stringify(changes),
+            wps_ic_nonce: wpc_ajaxVar.nonce,
+            apikey: wpc_ajaxVar.apikey || ""
+        }, onAllSaved, function () {
+            hadError = true;
+            onAllSaved();
         });
         function onAllSaved() {
             saveInFlight = false;
             $btn.prop("disabled", false).attr("aria-disabled", "false");
             if (hadError) {
                 $btn.removeClass("wpc-saving").css("pointer-events", "");
-                $btn.html(btnOrigHTML);
+                $btn.text(wpc_ajaxVar.settingsSaveRetry || "Save incomplete. Retry");
                 $pill.css("animation", "headShake 0.5s");
                 setTimeout((function() {
                     if (requestGeneration !== saveGeneration || saveInFlight) return;
@@ -315,11 +302,6 @@ jQuery(document).ready((function($) {
                     pendingChanges[name] = checked ? "1" : "0";
                 }
             }));
-            $.post(ajaxurl, {
-                action: "wps_ic_purge_after_save",
-                wps_ic_nonce: wpc_ajaxVar.nonce,
-                changed_keys: purgeKeys
-            });
             $btn.removeClass("wpc-saving");
             if (Object.keys(pendingChanges).length > 0) {
                 $btn.css("pointer-events", "").html(btnOrigHTML);

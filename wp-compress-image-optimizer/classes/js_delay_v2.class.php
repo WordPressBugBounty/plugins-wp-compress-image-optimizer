@@ -269,9 +269,7 @@ class wps_ic_js_delay_v2
         $this->script_registry = array();
         $this->script_id = 0;
 
-        $pattern = '/<script\b[^>]*>(.*?)<\/script>/si';
-
-        $html = preg_replace_callback($pattern, array($this, 'process_script_tag'), $html);
+        $html = $this->rewrite_script_tags($html);
 
         //Integrations
         $html = $this->elementor_integration($html);
@@ -296,6 +294,49 @@ class wps_ic_js_delay_v2
         $html = str_replace('<script type="wpc-delay-placeholder"></script>', $delay_script, $html);
 
         return $html;
+    }
+
+    protected function rewrite_script_tags($html, &$restoredQueue = 0)
+    {
+        preg_match_all('/<script\b[^>]*>(.*?)<\/script>/si', $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $edits = [];
+        $moves = [];
+        $ranges = [];
+        foreach ($tags as $tag) {
+            list($original, $offset) = $tag[0];
+            $first = count($this->script_registry);
+            $edit = $this->process_script_tag([$original, $tag[1][0]]);
+            if ($edit === $original) {
+                continue;
+            }
+            $edits[$offset] = $edit;
+            $last = count($this->script_registry);
+            if ($last > $first) {
+                $moves[$offset] = [wps_ic_script_graph::PARK];
+            } elseif (preg_match('~^<script\b([^>]*)>~i', $edit, $opening)
+                && !wps_ic_script_graph::parse_time(wps_ic_jquery_dependency::attributes($opening[1]))) {
+                $moves[$offset] = [wps_ic_script_graph::DEFER];
+            }
+            $ranges[$offset] = [$first, $last, preg_match('/^<script\b[^>]*\ssrc=/i', $original)];
+        }
+        $restored = wps_ic_script_graph::for_request()->protected_tags($html, $moves);
+        foreach ($restored as $offset => $keep) {
+            unset($edits[$offset]);
+            list($first, $last, $external) = $ranges[$offset];
+            for ($position = $first; $position < $last; $position++) {
+                if ($external && !empty($this->script_registry[$position]['attributes']['data-wpc-queue'])) {
+                    $restoredQueue++;
+                }
+                unset($this->script_registry[$position]);
+            }
+        }
+        if ($restored !== []) {
+            $this->script_registry = array_values($this->script_registry);
+            if (function_exists('wpc_render_belt_note')) {
+                wpc_render_belt_note('script-dependency-eager', ['n' => count($restored)]);
+            }
+        }
+        return wps_ic_script_graph::replace_tags($html, $tags, $edits);
     }
 
     protected function elementor_integration($html)
@@ -600,12 +641,19 @@ class wps_ic_js_delay_v2
                 $may_defer = false;
             }
         }
+        if ($may_defer && method_exists($this, 'wpc_fdj_holds') && $this->wpc_fdj_holds($attributes)) {
+            $may_defer = false;
+        }
 
+        // The defer this path adds carries data-wpc-defer like every other defer the plugin writes:
+        // the split pass only takes back marked defers, so an unmarked one stayed deferred under a
+        // dependent it moved back to parse (Elementor's frontend-modules under frontend.min.js:
+        // "elementorModules is not defined", ticket 12295 noktal).
         if ($this->should_exclude_script($attributes, $script_content)) {
             // Excluded from delay — but still add defer if user opted in via "Scripts to Defer"
             if ($may_defer && $this->should_defer_script($attributes)) {
                 if (strpos($full_script, 'defer') === false && strpos($full_script, 'async') === false) {
-                    return str_replace('<script ', '<script defer ', $full_script);
+                    return str_replace('<script ', '<script defer data-wpc-defer="1" ', $full_script);
                 }
             }
             return $full_script;
@@ -616,7 +664,7 @@ class wps_ic_js_delay_v2
                 return $full_script;
             }
             if (strpos($full_script, 'defer') === false && strpos($full_script, 'async') === false) {
-                return str_replace('<script ', '<script defer ', $full_script);
+                return str_replace('<script ', '<script defer data-wpc-defer="1" ', $full_script);
             }
             return $full_script;
         }

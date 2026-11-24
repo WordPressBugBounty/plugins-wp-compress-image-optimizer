@@ -252,6 +252,21 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             else nativeAdd.call(window, "load", function() { setTimeout(run, 0); }, { once: true });
         };
     }();
+window.wpcElementorActionSelector = "a[href^='#elementor-action'], a[href^='%23elementor-action']";
+window.wpcElementorAction = function(a) {
+    try {
+        var h = decodeURIComponent(a.getAttribute("href") || "");
+        if (h.indexOf("#elementor-action:") !== 0) { return null; }
+        var am = h.match(/[:&]action=([^&]+)/);
+        return am ? { name: am[1], href: h } : null;
+    } catch (z) { return null; }
+};
+window.wpcUrlActionBound = function(name) {
+    try {
+        var ef = window.elementorFrontend, ua = ef && ef.utils && ef.utils.urlActions;
+        return !!(ua && ua.actions && typeof ua.actions[name] === "function");
+    } catch (z) { return false; }
+};
 !function() {
     "use strict";
     if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.cssOnly === 1) {
@@ -466,13 +481,42 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         } catch (z) {}
         return false;
     }
+    function wpcDomDescriptor(target, name) {
+        for (var proto = target; proto; proto = Object.getPrototypeOf(proto)) {
+            var descriptor = Object.getOwnPropertyDescriptor(proto, name);
+            if (descriptor) return descriptor;
+        }
+    }
+    function wpcDomCall(active, owner, target, args) {
+        if (typeof owner !== "function" || active.some(function(call) {
+            return call.owner === owner && call.target === target && Object.is(call.args[0], args[0]) && Object.is(call.args[1], args[1]);
+        })) return;
+        active.push({ owner: owner, target: target, args: args });
+        try { return owner.apply(target, args); } finally { active.pop(); }
+    }
+    function wpcDomMethod(target, name, skipOwn) {
+        var active = [], inherited = function(receiver) {
+            var proto = Object.getPrototypeOf(target);
+            return proto && Reflect.get(proto, name, receiver);
+        };
+        var initial = inherited(target), own = !skipOwn && Object.prototype.hasOwnProperty.call(target, name) && target[name];
+        return function() {
+            var current = inherited(this);
+            var owner = current === initial && own && !active.some(function(call) { return call.owner === own; }) ? own : current;
+            return wpcDomCall(active, owner, this, arguments);
+        };
+    }
     // A keyless Maps loader (key=&) can never initialize — 365KB of dead weight some
     // form plugins inject at runtime. Refuse the src at set-time; keyed Maps untouched.
     !function() {
         try {
             var mk = function(v) {
                 return /maps\.googleapis\.com\/maps\/api\/js/.test(String(v)) && /[?&]key=(?:&|$)/.test(String(v));
-            }, ce = document.createElement, sd = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "src");
+            };
+            var previousCreate = document.createElement, previousFlush = window.wpcFlushHeavyEmbeds;
+            var legacyGate = previousFlush && !previousFlush.wpcLiveEmbedOwners;
+            var create = previousCreate.wpcEmbedCreateBase || wpcDomMethod(document, "createElement", legacyGate);
+            var wrapped = new WeakMap();
             // v7.21.186 — LANE-ESCAPE BELT. A kept/deferred script can inject at runtime a src the
             // registry already delays (Elementor's frontend pulls its own carousel engine the moment
             // it initializes widgets), bypassing the delayed copy and landing the widget-init task in
@@ -481,14 +525,12 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             // injector's onload chain resolves normally. Kill: wpcDelayV3Cfg.parkEscape=0.
             var pp = function(v) {
                 try {
-                    var an = ce.call(document, "a");
-                    an.href = String(v);
-                    return an.pathname || "";
+                    return new URL(String(v), document.baseURI || location.href).pathname;
                 } catch (z) {
                     return "";
                 }
             };
-            var pk = function(el, v) {
+            var pk = function(el, v, write) {
                 try {
                     if (window.__wpcParkedSrcReleased || window.__wpcEarlyBuild) return false;
                     if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.parkEscape === 0) return false;
@@ -512,62 +554,93 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                             var q = window.__wpcParkedSrcQueue || [];
                             window.__wpcParkedSrcQueue = [];
                             for (var j = 0; j < q.length; j++) {
-                                try { sd.set.call(q[j][0], q[j][1]); } catch (z3) {}
+                                try { q[j][2](q[j][1]); } catch (z3) {}
                             }
                         };
                     }
                     var p2 = pp(v);
                     if (p2 && p2 !== "/" && window.__wpcParkedScriptPaths[p2]) {
-                        window.__wpcParkedSrcQueue.push([el, v]);
+                        window.__wpcParkedSrcQueue.push([el, v, write]);
                         return true;
                     }
                 } catch (z) {}
                 return false;
             };
-            var fd = (typeof HTMLIFrameElement !== "undefined") ? Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "src") : null;
             window.__wpcHeavyEmbedQueue = window.__wpcHeavyEmbedQueue || [];
             window.wpcFlushHeavyEmbeds = function() {
                 window.__wpcHeavyEmbedsReleased = 1;
                 var q = window.__wpcHeavyEmbedQueue || [];
                 window.__wpcHeavyEmbedQueue = [];
                 for (var j = 0; j < q.length; j++) {
-                    try { q[j][0].call(q[j][1], q[j][2]); } catch (z3) {}
+                    try {
+                        var el = q[j][1];
+                        if (legacyGate && !q[j][3] && el && (el.tagName === "IFRAME" || el.tagName === "SCRIPT")) {
+                            wrap(el, el.tagName === "SCRIPT", true);
+                            var write = wrapped.get(el);
+                            if (write) write(q[j][2]);
+                            else el.src = q[j][2];
+                        } else q[j][0].call(el, q[j][2]);
+                    } catch (z3) {}
                 }
                 try { window.wpcRestoreAllParkedBackgrounds && window.wpcRestoreAllParkedBackgrounds(); } catch (z4) {}
             };
+            window.wpcFlushHeavyEmbeds.wpcLiveEmbedOwners = 1;
             var eg = function(el, v, setter) {
                 if (!wpcHeavyEmbedHeld(v)) return false;
-                window.__wpcHeavyEmbedQueue.push([setter, el, v]);
+                window.__wpcHeavyEmbedQueue.push([setter, el, v, 1]);
                 try { el.setAttribute("data-wpc-embed-held", "1"); } catch (z) {}
                 return true;
             };
-            document.createElement = function(tag) {
-                var el = ce.apply(document, arguments);
-                var tl = String(tag).toLowerCase();
-                if (sd && tl === "script") try {
+            var wrap = function(el, script, skipOwn) {
+                var inherited = function() { return wpcDomDescriptor(Object.getPrototypeOf(el), "src") || {}; };
+                var initial = inherited();
+                if (wrapped.has(el) || !initial.set) return;
+                try {
+                    var active = [], attr = wpcDomMethod(el, "setAttribute", skipOwn), attrValues = [];
+                    var ownSrc = !skipOwn && Object.getOwnPropertyDescriptor(el, "src");
+                    var srcOwner = function(kind) {
+                        var current = inherited()[kind], previous = ownSrc && ownSrc[kind];
+                        return previous && current === initial[kind] && !active.some(function(call) { return call.owner === previous; }) ? previous : current;
+                    };
+                    var reentering = function(v) {
+                        return attrValues.includes(v) || active.some(function(call) { return call.args.length && Object.is(call.args[0], v); });
+                    };
+                    var writeSrc = function(v) {
+                        var own = Object.getOwnPropertyDescriptor(el, "src");
+                        if (!own || own.set !== setSrc) { el.src = v; return; }
+                        wpcDomCall(active, srcOwner("set"), el, [ v ]);
+                    };
+                    var setSrc = function(v) {
+                        if (!reentering(v) && (script && (mk(v) || pk(el, v, writeSrc)) || eg(el, v, writeSrc))) return;
+                        wpcDomCall(active, srcOwner("set"), el, [ v ]);
+                    };
+                    var forwardAttr = function(n, v) {
+                        if (String(n).toLowerCase() !== "src") return attr.apply(this, arguments);
+                        attrValues.push(v);
+                        try { return attr.apply(this, arguments); } finally { attrValues.pop(); }
+                    };
+                    var setAttr = function(n, v) {
+                        if (!reentering(v) && String(n).toLowerCase() === "src") {
+                            var writeAttr = function(x) {
+                                if (el.setAttribute === setAttr) forwardAttr.call(el, n, x);
+                                else el.setAttribute(n, x);
+                            };
+                            if (script && (mk(v) || pk(el, v, writeAttr)) || eg(el, v, writeAttr)) return;
+                        }
+                        return forwardAttr.apply(this, arguments);
+                    };
                     Object.defineProperty(el, "src", {
                         configurable: true,
-                        get: function() { return sd.get.call(el); },
-                        set: function(v) { if (!mk(v) && !pk(el, v) && !eg(el, v, function(x) { sd.set.call(this, x); })) sd.set.call(el, v); }
+                        get: function() { return wpcDomCall(active, srcOwner("get"), el, []); },
+                        set: setSrc
                     });
-                    var sa = el.setAttribute;
-                    el.setAttribute = function(n, v) {
-                        if (String(n).toLowerCase() === "src" && (mk(v) || pk(el, v) || eg(el, v, function(x) { sa.call(this, "src", x); }))) return;
-                        return sa.apply(el, arguments);
-                    };
+                    el.setAttribute = setAttr;
+                    wrapped.set(el, writeSrc);
                 } catch (e) {}
-                if (fd && tl === "iframe") try {
-                    Object.defineProperty(el, "src", {
-                        configurable: true,
-                        get: function() { return fd.get.call(el); },
-                        set: function(v) { if (!eg(el, v, function(x) { fd.set.call(this, x); })) fd.set.call(el, v); }
-                    });
-                    var fa = el.setAttribute;
-                    el.setAttribute = function(n, v) {
-                        if (String(n).toLowerCase() === "src" && eg(el, v, function(x) { fa.call(this, "src", x); })) return;
-                        return fa.apply(el, arguments);
-                    };
-                } catch (e) {}
+            };
+            document.createElement = function() {
+                var el = create.apply(this, arguments);
+                if (el && (el.tagName === "SCRIPT" || el.tagName === "IFRAME")) wrap(el, el.tagName === "SCRIPT");
                 return el;
             };
         } catch (e) {}
@@ -850,6 +923,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             // async/defer are IDL properties here, not content attributes: a fresh element
             // defaults async=true, so the retry would be order-free without this.
             n.async = s.async, n.defer = s.defer,
+            wpcEntryOf && wpcEntryOf.has(s) && wpcEarlyBind(n, wpcEntryOf.get(s)),
             wpcEarlySrc(n, o, s), n.setAttribute("data-wpc-fb", "1"),
             y.call(n, "load", fb, { once: !0 }), y.call(n, "error", fb, { once: !0 }),
             setTimeout(fb, 30000),
@@ -1198,8 +1272,25 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }
         } catch (x) { wpcKeepDisabled = true; wpcKeepDrop(); }
     }
+    var wpcDelayedOn = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.tapNavOnce === 1);
+    var wpcDelayedRun = 0, wpcDelayedEls = wpcDelayedOn && "function" == typeof WeakSet ? new WeakSet : null;
     function wpcKeepInvoke(fn, target, args) {
-        return fn.apply(target, args || []);
+        if (!wpcDelayedOn) { return fn.apply(target, args || []); }
+        wpcDelayedRun++;
+        try { return fn.apply(target, args || []); } finally { wpcDelayedRun--; }
+    }
+    function wpcDelayedOrigin() {
+        var cs = document.currentScript;
+        return wpcDelayedRun > 0 || !!(cs && wpcDelayedEls && wpcDelayedEls.has(cs));
+    }
+    if (wpcDelayedOn) { window.wpcDelayedOrigin = wpcDelayedOrigin; }
+    if (wpcDelayedOn) {
+        window.setTimeout = function(fn) {
+            if ("function" != typeof fn || !wpcDelayedOrigin()) { return wpcNativeTimeout.apply(window, arguments); }
+            var args = Array.prototype.slice.call(arguments);
+            args[0] = function() { return wpcKeepInvoke(fn, this, arguments); };
+            return wpcNativeTimeout.apply(window, args);
+        };
     }
     function wpcKeepSet(el, key, value) {
         var proto = el.tagName === "SELECT" ? HTMLSelectElement.prototype : el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -1276,12 +1367,19 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }, 250);
         } catch (x) { wpcKeepDisabled = true; wpcKeepDrop(); }
     }
-    var wpcQueueTrigger = "";
+    var wpcQueueTrigger = "", wpcQueueCause = "queue", wpcRegistryCause = "gesture", wpcReplayCause;
     function wpcQueueRelease(registry, gestureAccepted, trigger) {
         if (registry === true && wpcTrustedCohort() && !gestureAccepted && !wpcHardStart() && !wpcRegistryOpen && !(trigger === "content-hidden" && wpcContentHiddenReason())) return;
-        if (!wpcQueueOpen) wpcQueueTrigger = trigger || (registry === true ? "registry" : "explicit");
+        var cause = trigger === "cap" || trigger === "content-hidden" ? "timeout" : registry === true ? "gesture" : "queue";
+        if (cause === "gesture") wpcLcpFinalize();
+        if (cause === "gesture" && !wpcLcpGo) wpcNativeTimeout.call(window, wpcLcpPass, 0);
+        if (!wpcQueueOpen) {
+            wpcQueueTrigger = trigger || (registry === true ? "registry" : "explicit");
+            wpcQueueCause = cause;
+        }
         wpcQueueOpen = true;
         if (registry === true) {
+            if (!wpcRegistryOpen) wpcRegistryCause = cause;
             wpcRegistryOpen = true;
             try {
                 if (typeof window.wpcOwnRootClass === "function") {
@@ -1313,7 +1411,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         }
         if (+cfg.pageHiddenReplay === 1) cfg.replayLoadOnce = 1;
         if (wpcScriptQueue || wpcReleaseAfterQueue) wpcQueueRelease(true, false, "content-hidden");
-        else D();
+        else D("timeout");
         window.wpcContentHiddenStart = reason;
     }
     function wpcQueueNativeScript() {
@@ -1327,6 +1425,15 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         pageshow: [],
         visibilitychange: []
     }, y = EventTarget.prototype.addEventListener.__wpcCR || EventTarget.prototype.addEventListener, f = EventTarget.prototype.removeEventListener, h = EventTarget.prototype.dispatchEvent;
+    var wpcAddListener, wpcRemoveListener, wpcDispatchEvent, wpcOwnersHeld = false;
+    window.wpcRestoreOwners = function() {
+        if (wpcScriptQueue) return;
+        if ("function" == typeof window.wpcReplayHeld && window.wpcReplayHeld()) { wpcOwnersHeld = true; return; }
+        wpcOwnersHeld = false;
+        if (EventTarget.prototype.addEventListener === wpcAddListener) EventTarget.prototype.addEventListener = wpcStickyLifecycle ? wpcStickyAddEventListener : y;
+        if (EventTarget.prototype.removeEventListener === wpcRemoveListener) EventTarget.prototype.removeEventListener = wpcStickyLifecycle ? wpcStickyRemoveEventListener : f;
+    };
+    window.wpcOwnersHeld = function() { return wpcOwnersHeld; };
     var wpcHeadLoads = "function" == typeof WeakMap && window.wpcEmbedLoads instanceof WeakMap ? window.wpcEmbedLoads : null, wpcHeadBefore = wpcHeadLoads && "function" == typeof WeakSet && window.wpcEmbedBefore instanceof WeakSet ? window.wpcEmbedBefore : null, wpcEmbedSeen = "function" == typeof WeakMap && "function" == typeof WeakSet ? new WeakMap : null, wpcEmbedAtBoot = wpcEmbedSeen ? new WeakSet : null, wpcRtFull = !1;
     try {
         wpcEmbedSeen && (y.call(document, "load", function(e) {
@@ -1349,20 +1456,9 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     // ours is now too: report the native value, always. The staged l walk still drives
     // the synthetic readystatechange/DCL/load replay for captured listeners — the event
     // side needs no lie from the getter.
-    var wpcRealRS = (function() {
-        try {
-            var rg = Object.getOwnPropertyDescriptor(Document.prototype, "readyState").get;
-            rg.call(document);
-            return function() { return rg.call(document); };
-        } catch (e) {
-            return function() { return l; };
-        }
-    })();
-    Object.defineProperty(document, "readyState", {
-        get: function() {
-            return wpcRealRS();
-        }
-    });
+    function wpcRealRS() {
+        try { return document.readyState || l; } catch (e) { return l; }
+    }
     if (wpcScriptQueue || wpcReleaseAfterQueue) {
         wpcQueueDcl = !!window.wpcDelayV3Cfg.scriptQueueDcl || wpcRealRS() === "complete";
         try {
@@ -1486,14 +1582,20 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     var wpcClickEls = "function" != typeof WeakSet ? null : wpcClickWide ? window.wpcClickBoundEls : new WeakSet;
     window.wpcClickBoundEls = wpcClickEls;
     window.wpcClickWide = wpcClickWide;
-    function wpcClickNote(el) {
+    function wpcClickNote(el, fn, opts) {
         if (wpcClickEls && el && 1 === el.nodeType) {
             try { wpcClickEls.add(el); } catch (z) {}
         }
+        if (typeof window.wpcReplayClickBound === "function") window.wpcReplayClickBound(el, fn, opts);
     }
     function wpcQueueProperty(target, name, type) {
-        var descriptor = Object.getOwnPropertyDescriptor(target, name), proto = target;
-        while (!descriptor && (proto = Object.getPrototypeOf(proto))) descriptor = Object.getOwnPropertyDescriptor(proto, name);
+        var own = Object.getOwnPropertyDescriptor(target, name), active = [];
+        var inherited = function() { return wpcDomDescriptor(Object.getPrototypeOf(target), name) || {}; };
+        var initial = inherited().set;
+        var forward = function(value) {
+            var live = inherited().set;
+            return wpcDomCall(active, own && live === initial ? own.set : live, target, [ value ]);
+        };
         var current = target[name], held = false, entry = null, revision = 0, delivered = "";
         try {
             Object.defineProperty(target, name, {
@@ -1501,13 +1603,21 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 enumerable: true,
                 get: function() { return current; },
                 set: function(fn) {
+                    if (active.length) { forward(fn); return; }
                     current = fn;
                     revision++;
-                    if (!c || wpcQueueNativeScript() || wpcRealRS() !== "complete") {
-                        descriptor && descriptor.set && descriptor.set.call(target, fn);
+                    if (wpcStickyLifecycle && target === window && type === "load") {
+                        if (entry) entry.removed = true;
+                        forward(null);
+                        entry = typeof fn === "function" ? { target: target, listener: fn } : null;
+                        if (entry) wpcStickyQueueLoad(entry);
                         return;
                     }
-                    descriptor && descriptor.set && descriptor.set.call(target, null);
+                    if (!c || wpcQueueNativeScript() || wpcRealRS() !== "complete") {
+                        forward(fn);
+                        return;
+                    }
+                    forward(null);
                     if (!held) {
                         held = true;
                         entry = { target: target, listener: function(ev) {
@@ -1551,13 +1661,19 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     }
     if (window.WPC_STRICT_ORDER = !!window.WPC_STRICT_ORDER, function() {
         try {
-            var e = document.write.bind(document);
+            if (typeof document.write !== "function") return;
+            var write = wpcDomMethod(document, "write");
             document.write = function() {
-                return window.WPC_STRICT_ORDER = !0, e.apply(document, arguments);
+                return window.WPC_STRICT_ORDER = !0, write.apply(document, arguments);
             };
         } catch (e) {}
-    }(), EventTarget.prototype.addEventListener = function(t, r, n) {
-        if (wpcScriptQueue && wpcQueueNativeScript()) return y.call(this, t, r, n);
+    }(), EventTarget.prototype.addEventListener = wpcAddListener = function(t, r, n) {
+        if (wpcScriptQueue && wpcQueueNativeScript()) {
+            var result = y.call(this, t, r, n);
+            if (t === "click" && typeof window.wpcReplayClickBound === "function") window.wpcReplayClickBound(this, r, n);
+            return result;
+        }
+        if (wpcStickyLifecycle && t === "load" && this === window) return wpcStickyAddEventListener.call(this, t, r, n);
         if (wpcScriptQueue && ((t === "DOMContentLoaded" && (this === document || this === window)) || this === document && t === "readystatechange" || this === window && t === "load")) {
             var target = this, cap = typeof n === "boolean" ? n : !!(n && n.capture), list = p[t];
             if (!r || n && n.signal && n.signal.aborted) return;
@@ -1588,14 +1704,22 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         if ("click" === t && wpcEarlyLane && !wpcEv.jqAdd && this && 1 === this.nodeType && wpcEarlyLaneBinds()) try { wpcEarlyBoundEls.add(this); } catch (z) {}
         if (("load" === t || "error" === t) && a(this)) return y.call(this, t, r, n);
         if ("load" === t && !s && null != this && this !== window && this !== document) return wpcElementLoadListener(this, r, n);
+        var wpcLate = wpcAdsLateOwn(t, this);
+        if (wpcLate && t in p) return p[t].push({
+            target: this,
+            listener: r,
+            options: n,
+            by: wpcLate
+        }), void wpcAdsLateKick(wpcLate);
         var o = !1;
         return ("DOMContentLoaded" !== t || d) && ("load" !== t || s) ? "readystatechange" === t && "complete" !== l ? o = !0 : ("pageshow" === t || "visibilitychange" === t) && !eventsReplayed && (o = !0) : o = !0,
         o && t in p ? (e("Intercepting event listener for:", t), void p[t].push({
             target: this,
             listener: r,
-            options: n
-        })) : (y.call(this, t, r, n), "click" === t && wpcClickNote(this), void ((wpcEv.on || wpcEv.re) && wpcEvOnAdd(this, t, r)));
-    }, EventTarget.prototype.removeEventListener = function(t, r, n) {
+            options: n,
+            by: wpcAdsBy()
+        })) : (y.call(this, t, r, n), "click" === t && wpcClickNote(this, r, n), void ((wpcEv.on || wpcEv.re) && wpcEvOnAdd(this, t, r)));
+    }, EventTarget.prototype.removeEventListener = wpcRemoveListener = function(t, r, n) {
         if (wpcScriptQueue && p[t]) {
             var cap = typeof n === "boolean" ? n : !!(n && n.capture);
             p[t].forEach(function(x) { if (x.target === this && x.original === r && x.cap === cap) x.removed = true; }, this);
@@ -1607,8 +1731,9 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             } catch (z) {}
         }
         if ("load" === t && null != this && this !== window && this !== document) for (var o = "boolean" == typeof n ? n : !(!n || !n.capture), i = 0; i < p.load.length; i++) "held" in p.load[i] && p.load[i].target === this && p.load[i].listener === r && p.load[i].cap === o && (p.load[i].removed = !0);
-        return f.call(this, t, r, n);
-    }, EventTarget.prototype.dispatchEvent = function(t) {
+        if ("click" === t && window.wpcLateClickOff) { window.wpcLateClickOff(this, r, n); }
+        return wpcStickyLifecycle ? wpcStickyRemoveEventListener.call(this, t, r, n) : f.call(this, t, r, n);
+    }, EventTarget.prototype.dispatchEvent = wpcDispatchEvent = function(t) {
         return "load" !== t.type && "error" !== t.type || !a(this) ? (-1 !== [ "load", "DOMContentLoaded", "readystatechange", "pageshow" ].indexOf(t.type) && (u.push({
             type: t.type,
             target: this,
@@ -1641,9 +1766,20 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     function wpcInstallJqueryReadyTrap() {
         var jq = window.jQuery;
         if (!jq || !jq.fn || !jq.fn.ready || jq.fn.__wpcJqReadyTrapInstalled) return;
+        var nativeReady = jq.fn.ready;
         g = jq;
         jq.fn.__wpcJqReadyTrapInstalled = 1;
         jq.fn.ready = function(t) {
+            if (!c) {
+                var batch = wpcStickyBatch;
+                if (batch && batch.ready) {
+                    wpcStickyNoteReady(batch, jq);
+                    var target = this, args = arguments;
+                    batch.ready.push(function() { nativeReady.apply(target, args); });
+                    return this;
+                }
+                return nativeReady.apply(this, arguments);
+            }
             if (c && v && wpcReadyDrain && !wpcReadyIn) {
                 return wpcReadyDrain.push(t), this;
             }
@@ -1671,6 +1807,21 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }
             return e("Capturing jQuery ready callback"), m.push(t), this;
         };
+        if (wpcStickyBatch && jq.ready && typeof jq.ready.then === "function" && typeof jq.Deferred === "function") {
+            var nativeThen = jq.ready.then;
+            jq.ready.then = function() {
+                var batch = wpcStickyBatch;
+                if (batch && batch.ready) {
+                    wpcStickyNoteReady(batch, jq);
+                    var target = this, args = arguments, result = jq.Deferred();
+                    batch.ready.push(function() {
+                        nativeThen.apply(target, args).progress(result.notify).done(result.resolve).fail(result.reject);
+                    });
+                    return result.promise();
+                }
+                return nativeThen.apply(this, arguments);
+            };
+        }
     }
     // THE ONE PRELOAD GATE. Every preload path funnels through w(), so the burst limit lives here
     // rather than at the call sites: capping only wpcPreloadDelayed left b()'s batch loop still
@@ -1748,6 +1899,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     }
     function w(e, t, r) {
         if (wpcScriptQueue && !c) return;
+        if (!c && !wpcLcpOk()) return void wpcAfterLcp(function() { w(e, t, r); });
         if (e) {
             e = wpcJsSrc(e);
             if ((wpcScriptQueue || wpcReleaseAfterQueue) && wpcHeavyEmbedHeld(e)) return;
@@ -1786,7 +1938,8 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     }
     function E(e) {
         var a = document.createElement("script");
-        return a.type = e.type || "text/javascript", e.src ? (a.src = wpcJsSrc(t(e.src, !!e.encoded)),
+        return a.type = e.type || "text/javascript", e.src ? (
+        a.src = wpcJsSrc(t(e.src, !!e.encoded)),
         r(a, e.attributes), n(e) ? a.async = !0 : (a.async = !1, (e.defer || e.attributes && e.attributes.defer) && (a.defer = !0), 
         e.attributes && e.attributes.nomodule && (a.noModule = !0)), {
             el: a,
@@ -1812,8 +1965,12 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     function C(e, t, early) {
         early || wpcMediaPull();
         wpcSidOf && t && wpcSidOf.set(e, t);
+        wpcDelayedEls && wpcDelayedEls.add(e);
         var r = document.querySelector('script[data-script-id="' + t + '"]');
         r && r.parentNode ? r.parentNode.replaceChild(e, r) : (document.head || document.body || document.documentElement).appendChild(e);
+    }
+    function wpcJqUses(t) {
+        return /jQuery|\$\s*\(/.test(t || "");
     }
     function wpcJqGate(t, r) {
         // A jquery tag can be pending (defer not executed yet / origin-failover in flight)
@@ -1821,7 +1978,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         // them to the shadow and loses the handlers. Gate on REAL capability (fn.on).
         // On timeout with a provably incapable jQuery, SKIP (named warn): landing would
         // throw the same lost-handler outcome as an uncaught error instead of a warn.
-        if (!/jQuery|\$\s*\(/.test(t || "")) return r(!1);
+        if (!wpcJqUses(t)) return r(!1);
         if (!document.querySelector('script[src*="jquery"]')) return r(!1);
         var a = Date.now();
         !function o() {
@@ -1853,7 +2010,8 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                     var d = E(a), s = d.el, u = d.inline, p = function() {
                         wpcProvMark(a.id), o++, c();
                     };
-                    early && "function" == typeof WeakMap && (wpcEntryOf = wpcEntryOf || new WeakMap).set(s, a);
+                    early && wpcEarlyBind(s, a);
+                    if (wpcStickyBatch && wpcStickyBatch.entry === a) s.setAttribute("data-wpc-sticky-batch", a.id);
                     var tag = early ? wpcEarlyLaneAdd(a) : "";
                     if (u) {
                         // inline: land through the jQuery-capability gate, then resolve
@@ -1875,6 +2033,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 }(a), h = !1, g = function() {
                     h || (h = !0, wpcProvMark(a.id), o++, c());
                 };
+                early && wpcEarlyBind(f, a);
                 y.call(f, "load", g, {
                     once: !0
                 }), y.call(f, "error", wpcFbErr(f, g), {
@@ -1972,7 +2131,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                                             }), (function() {
                                                 wpcKeepReplayEnd();
                                                 setTimeout((function() {
-                                                    if (!wpcScriptQueue) { EventTarget.prototype.addEventListener = y; EventTarget.prototype.removeEventListener = f; }
+                                                    window.wpcRestoreOwners();
                                                     wpcEvClose();
                                                     var r = new Event("pageshow");
                                                     h.call(window, r);
@@ -2005,6 +2164,10 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                                                                     e("WPCContentLoaded dispatch error:", t);
                                                                 }
                                                                 window.wpcScriptsLoadedAt = performance.now();
+                                                                try {
+                                                                    var rt = window.__wpcRt || (window.__wpcRt = {});
+                                                                    rt.release = { ms: Math.round(window.wpcScriptsLoadedAt), cause: wpcReplayCause };
+                                                                } catch (x) {}
                                                                 var c = new CustomEvent("wpc-scripts-loaded", {
                                                                     detail: {
                                                                         totalScripts: Array.isArray(wpcScriptRegistry) ? wpcScriptRegistry.length : 0
@@ -2087,7 +2250,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }), 20);
         };
         if (e("Replaying captured events and restoring prototypes"), eventsReplayed = !0,
-        EventTarget.prototype.dispatchEvent = h,
+        EventTarget.prototype.dispatchEvent === wpcDispatchEvent && (EventTarget.prototype.dispatchEvent = h),
         "loading" === l) {
             l = "interactive";
             var r = new Event("readystatechange");
@@ -2626,6 +2789,205 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                     }
                 }
             };
+            var popupInterim = null, popupQueued = null;
+            var wpcPopupEvidence = function(ev, info) {
+                wpcHamburgerDebugLog("popup-" + ev, info);
+                try {
+                    var e = window.wpcMenuFirstTapEvidence || (window.wpcMenuFirstTapEvidence = []);
+                    if (e.length < 30) { e.push([Math.round(performance.now()), "popup-" + ev, info || ""]); }
+                } catch (z) {}
+            };
+            var wpcPopupProLive = function(id) {
+                try {
+                    var pf = window.elementorProFrontend, ef = window.elementorFrontend;
+                    return !!(pf && pf.modules && pf.modules.popup && ef && ef.documentsManager && ef.documentsManager.documents
+                        && (id === undefined || ef.documentsManager.documents[id]));
+                } catch (z) { return false; }
+            };
+            var wpcPopupParse = function(a) {
+                try {
+                    var am0 = window.wpcElementorAction(a), h = am0 ? am0.href : "", am = am0 ? [0, am0.name] : null;
+                    if (!am || (am[1] !== "popup:open" && am[1] !== "popup:close")) { return null; }
+                    if (am[1] === "popup:close") { return { action: am[1], id: null, toggle: false }; }
+                    var m = h.match(/[:&]settings=([^&]+)/), s = m ? JSON.parse(atob(m[1])) : null;
+                    return s && /^[0-9]+$/.test(String(s.id)) ? { action: am[1], id: String(s.id), toggle: !!s.toggle } : null;
+                } catch (z) { return null; }
+            };
+            var wpcPopupRealDoc = function(id) {
+                var list = document.querySelectorAll(".elementor-popup-modal:not([data-wpc-interim])");
+                for (var i = 0; i < list.length; i++) {
+                    var d = list[i].querySelector('[data-elementor-id="' + id + '"]');
+                    if (d) { return d; }
+                }
+                return null;
+            };
+            var wpcPopupHoldCancel = function(id) {
+                try { if (typeof window.wpcPopupHoldCancel === "function") { window.wpcPopupHoldCancel(id); } } catch (z) {}
+            };
+            var wpcPopupSetting = function(st, key) {
+                var w = window.innerWidth || 1024, v;
+                if (w <= 767 && st[key + "_mobile"]) { v = st[key + "_mobile"]; }
+                else if (w <= 1024 && st[key + "_tablet"]) { v = st[key + "_tablet"]; }
+                else { v = st[key]; }
+                return v;
+            };
+            var wpcPopupInterimClose = function(why) {
+                var cur = popupInterim;
+                if (!cur) { return; }
+                popupInterim = null;
+                try { cur.w.parentNode && cur.w.parentNode.removeChild(cur.w); } catch (z) {}
+                try { if (cur.scroll) { document.body.classList.remove("dialog-prevent-scroll"); } } catch (z) {}
+                if (why !== "handoff") { wpcPopupHoldCancel(cur.id); }
+                wpcPopupEvidence(why === "handoff" ? "handoff" : "close", why);
+            };
+            var wpcPopupOnShow = function(e) {
+                try {
+                    var d = e && e.detail, cur = popupInterim;
+                    if (!cur || cur.handing || !d || String(d.id) !== cur.id) { return; }
+                    cur.handing = 1;
+                    var s = document.createElement("style"), sel = "#elementor-popup-modal-" + cur.id + ":not([data-wpc-interim]) .dialog-widget-content";
+                    s.textContent = sel + "{animation:none!important}";
+                    (document.head || document.documentElement).appendChild(s);
+                    var frames = 0, swap = function() {
+                        if (popupInterim !== cur) { return; }
+                        var real = wpcPopupRealDoc(cur.id), ok = false;
+                        try {
+                            var m = real && real.closest(".elementor-popup-modal"), r = real && real.getBoundingClientRect();
+                            ok = !!(r && r.width > 0 && r.height > 0 && getComputedStyle(m).position === "fixed" && getComputedStyle(m).display !== "none");
+                        } catch (z) { ok = true; }
+                        if (ok || ++frames > 90) { wpcPopupInterimClose("handoff"); return; }
+                        requestAnimationFrame(swap);
+                    };
+                    swap();
+                    var tries = 0, lift = function() {
+                        var c = document.querySelector(sel);
+                        if (tries++ < 50 && c && cur.anim && c.classList.contains(cur.anim)) { setTimeout(lift, 100); return; }
+                        try { s.parentNode && s.parentNode.removeChild(s); } catch (z) {}
+                    };
+                    setTimeout(lift, cur.dur + 100);
+                } catch (z) {}
+            };
+            var wpcPopupInterimOpen = function(id, doc) {
+                if (popupInterim || wpcPopupProLive(id) || !doc.isConnected) { return; }
+                var st = {};
+                try { st = JSON.parse(doc.getAttribute("data-elementor-settings") || "{}") || {}; } catch (z) {}
+                var w = document.createElement("div"), c = document.createElement("div"), x = document.createElement("div"), msg = document.createElement("div");
+                w.id = "elementor-popup-modal-" + id;
+                w.className = "dialog-widget dialog-lightbox-widget dialog-type-buttons dialog-type-lightbox elementor-popup-modal"
+                    + (typeof st.classes === "string" && /^[\w -]+$/.test(st.classes) ? " " + st.classes : "");
+                w.setAttribute("data-wpc-interim", id);
+                w.setAttribute("role", "dialog");
+                w.setAttribute("aria-modal", "true");
+                c.className = "dialog-widget-content dialog-lightbox-widget-content animated";
+                var anim = wpcPopupSetting(st, "entrance_animation"), dur = st.entrance_animation_duration && +st.entrance_animation_duration.size > 0 ? +st.entrance_animation_duration.size * 1000 : 0;
+                anim = typeof anim === "string" && /^[A-Za-z]+$/.test(anim) ? anim : "";
+                if (anim) {
+                    c.classList.add(anim);
+                    setTimeout(function() { c.classList.remove(anim); }, dur || 1200);
+                }
+                x.className = "dialog-close-button dialog-lightbox-close-button";
+                x.setAttribute("role", "button");
+                x.setAttribute("tabindex", "0");
+                x.setAttribute("aria-label", "Close");
+                x.innerHTML = '<svg aria-hidden="true" class="e-font-icon-svg e-eicon-close" viewBox="0 0 1000 1000" xmlns="http://www.w3.org/2000/svg"><path d="M742 167L500 408 258 167C246 154 233 150 217 150 196 150 179 158 167 167 154 179 150 196 150 212 150 229 154 242 171 254L408 500 167 742C138 771 138 800 167 829 196 858 225 858 254 829L496 587 738 829C750 842 767 846 783 846 800 846 817 842 829 829 842 817 846 804 846 783 846 767 842 750 829 737L588 500 833 258C863 229 863 200 833 171 804 137 775 137 742 167Z"></path></svg>';
+                msg.className = "dialog-message dialog-lightbox-message";
+                if (!document.getElementById("wpc-popup-interim-css")) {
+                    var base = document.createElement("style"), iw = ":where([data-wpc-interim])";
+                    base.id = "wpc-popup-interim-css";
+                    base.textContent = iw + " .dialog-widget-content{background-color:var(--e-a-bg-default);border-radius:3px;box-shadow:2px 8px 23px 3px rgba(0,0,0,.2);overflow:hidden;position:absolute}"
+                        + iw + " .dialog-message{box-sizing:border-box;line-height:1.5}"
+                        + iw + " .dialog-close-button{color:var(--e-a-color-txt);cursor:pointer;font-size:15px;inset-inline-end:15px;line-height:1;margin-block-start:15px;position:absolute;transition:var(--e-a-transition-hover)}"
+                        + iw + ".dialog-type-lightbox{background-color:rgba(0,0,0,.8);bottom:0;height:100%;left:0;position:fixed;-webkit-user-select:none;-moz-user-select:none;user-select:none;width:100%;z-index:9999}";
+                    (document.head || document.documentElement).appendChild(base);
+                }
+                var copy = doc.cloneNode(true);
+                ["data-elementor-type", "data-elementor-id", "data-elementor-settings", "data-elementor-post-type"].forEach(function(a) { copy.removeAttribute(a); });
+                copy.setAttribute("data-wpc-interim-doc", id);
+                copy.style.setProperty("display", "block");
+                msg.appendChild(copy);
+                c.appendChild(msg);
+                if (st.close_button_position === "outside") { w.appendChild(x); } else { c.insertBefore(x, c.firstChild); }
+                w.appendChild(c);
+                document.body.appendChild(w);
+                popupInterim = { id: id, w: w, bg: !st.prevent_close_on_background_click, esc: !st.prevent_close_on_esc_key, anim: anim, dur: dur || 1200, scroll: !!st.prevent_scroll };
+                if (popupInterim.scroll) { document.body.classList.add("dialog-prevent-scroll"); }
+                wpcPopupEvidence("interim-open", id);
+                if (!wpcPopupInterimOpen.armed) {
+                    wpcPopupInterimOpen.armed = 1;
+                    window.addEventListener("elementor/popup/show", wpcPopupOnShow);
+                    document.addEventListener("keydown", function(k) {
+                        if (popupInterim && popupInterim.esc && (k.key === "Escape" || k.keyCode === 27)) { wpcPopupInterimClose("esc"); }
+                    }, true);
+                }
+                var cur = popupInterim, polls = 0, poll = function() {
+                    if (popupInterim !== cur || cur.handing || ++polls > 240) { return; }
+                    var owed = false;
+                    try { owed = typeof window.wpcPopupHoldPending === "function" && window.wpcPopupHoldPending(id); } catch (z) {}
+                    if (!owed && wpcPopupProLive(id)) {
+                        wpcPopupEvidence("ask-pro", id);
+                        try { window.elementorProFrontend.modules.popup.showPopup({ id: +id }); } catch (z) {}
+                        if (popupInterim !== cur) { return; }
+                    }
+                    if (wpcPopupRealDoc(id)) { wpcPopupOnShow({ detail: { id: id } }); return; }
+                    setTimeout(poll, 250);
+                };
+                setTimeout(poll, 250);
+            };
+            var wpcPopupTap = function(ev) {
+                try {
+                    if (ev.__wpcReplay || ev.isTrusted === false) { return; }
+                    if (window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.popupInterim === 0
+                        || window.wpcDelayV3Cfg.elementorHeal !== undefined && +window.wpcDelayV3Cfg.elementorHeal === 0)) { return; }
+                    var t = ev.target;
+                    if (!t || !t.closest) { return; }
+                    var a = t.closest(window.wpcElementorActionSelector), info = a ? wpcPopupParse(a) : null;
+                    if (popupInterim && !popupInterim.w.isConnected) { popupInterim = null; }
+                    if (popupInterim) {
+                        if (popupInterim.w.contains(t)) {
+                            if (info && info.action === "popup:open" && info.id !== popupInterim.id) { return; }
+                            ev.__wpcInterim = 1;
+                            if (t.closest(".dialog-close-button") || (t === popupInterim.w && popupInterim.bg) || (info && info.action === "popup:close")) {
+                                ev.preventDefault();
+                                wpcPopupInterimClose(t === popupInterim.w ? "backdrop" : "button");
+                            } else if (info) {
+                                ev.preventDefault();
+                            }
+                            return;
+                        }
+                        if (info && info.action === "popup:open" && info.id === popupInterim.id && info.toggle) {
+                            ev.__wpcInterim = 1;
+                            ev.preventDefault();
+                            wpcPopupInterimClose("toggle");
+                        }
+                        return;
+                    }
+                    if (!info || info.action !== "popup:open" || wpcPopupProLive(info.id)) { return; }
+                    var id = info.id, doc = document.querySelector('[data-elementor-type="popup"][data-elementor-id="' + id + '"]');
+                    if (!doc || doc.closest(".elementor-popup-modal")) { return; }
+                    if (popupQueued) {
+                        popupQueued = null;
+                        ev.__wpcInterim = 1;
+                        ev.preventDefault();
+                        wpcPopupHoldCancel(id);
+                        wpcPopupEvidence("queue-cancel", id);
+                        return;
+                    }
+                    if (!wpcHamburgerCssLive()) {
+                        var q = popupQueued = { id: id }, frames = 0;
+                        wpcPopupEvidence("queue-open", id);
+                        var wpcPopupAwaitCss = function() {
+                            if (popupQueued !== q) { return; }
+                            if (wpcHamburgerCssLive() || frames > 600) { popupQueued = null; wpcPopupInterimOpen(id, doc); return; }
+                            frames++;
+                            requestAnimationFrame(wpcPopupAwaitCss);
+                        };
+                        requestAnimationFrame(wpcPopupAwaitCss);
+                    } else {
+                        wpcPopupInterimOpen(id, doc);
+                    }
+                } catch (z) {}
+            };
+            document.addEventListener("click", wpcPopupTap, true);
             var wpcHamburgerClickHandler = function(ev) {
                 try {
                     if (hamburgerStoodDown) { return; }
@@ -2769,7 +3131,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                         for (var i = 0; i < wpcJqueryArrivalArms.length; i++) {
                             try { wpcJqueryArrivalArms[i](v); } catch (x) {}
                         }
-                        try { if (c) { wpcInstallJqueryReadyTrap(); } } catch (x) {}
+                        try { if (c || wpcStickyBatch) { wpcInstallJqueryReadyTrap(); } } catch (x) {}
                     }
                 });
             }
@@ -2829,7 +3191,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     window.wpcFireMissedElementorInitHandlers = function() {
         var names = [];
         try {
-            if (wpcElementorHealingDisabled()) { return names; }
+            if (wpcElementorHealingDisabled() || wpcStickyBatch && !wpcStickyLifecycle.ready) { return names; }
             window.wpcWrapRunReadyTrigger();
             var jq = window.jQuery;
             if (!jq || !jq._data || !window.elementorFrontend || !elementorFrontend.hooks
@@ -2841,14 +3203,15 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             var done = window.wpcElementorInitHandlersRan, maybe = window.wpcElementorInitHandlersMaybeMissed;
             var ev = jq._data(window, "events");
             var cur = ev && ev["elementor/frontend/init"] ? ev["elementor/frontend/init"].slice() : [];
-            var late = [];
+            var late = [], owned = jq.wpcStickyInitOwned;
             for (var i = 0; i < cur.length; i++) {
-                var h = cur[i] && cur[i].handler;
-                if (!h || h.wpcIsInitSentinel || done.indexOf(h) !== -1) { continue; }
+                var record = cur[i], h = record && record.handler;
+                if (!h || h.wpcIsInitSentinel || (owned ? record.wpcStickyRan : done.indexOf(h) !== -1)) { continue; }
                 // fire never observed by the sentinel: a pre-sentinel handler may have run
                 // in a dispatch we could not see — never risk the double-bind
-                if (!window.wpcElementorInitSentinelFired && maybe.indexOf(h) !== -1 && !wpcElementorProHandlerMissedInit(h)) { continue; }
-                late.push(h);
+                if (!window.wpcElementorInitSentinelFired && (owned ? record.wpcStickyMaybeMissed : maybe.indexOf(h) !== -1)
+                    && !wpcElementorProHandlerMissedInit(h)) { continue; }
+                late.push(owned ? record : h);
             }
             if (!late.length) { return names; }
             var oa = elementorFrontend.hooks.addAction;
@@ -2862,8 +3225,14 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             try { evt = jq.Event("elementor/frontend/init"); } catch (z) {}
             window.wpcRegistrarInvokedAt = performance.now();
             for (var j = 0; j < late.length; j++) {
-                done.push(late[j]);
-                try { late[j].call(window, evt); } catch (z) {}
+                try {
+                    if (owned) {
+                        wpcStickyFireJquery(jq, "elementor/frontend/init", late[j]);
+                    } else {
+                        done.push(late[j]);
+                        late[j].call(window, evt);
+                    }
+                } catch (z) {}
             }
             elementorFrontend.hooks.addAction = oa;
         } catch (z) {}
@@ -2923,12 +3292,13 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             wpcMarkElementorPreBootFire();
             wpcArmElementorInitCapture();
             var n = 0;
-            var go = function() {
+            var go = function(afterSticky) {
                 try {
-                    if (c) { return; }
+                    if (c && !(afterSticky && s)) { return; }
+                    if (wpcStickyBatch && !wpcStickyLifecycle.ready) { return; }
                     wpcMarkElementorPreBootFire();
                     if (!window.elementorFrontend || !elementorFrontend.elements || !window.jQuery || !jQuery._data) {
-                        if (n++ < 40) { setTimeout(go, 250); }
+                        if (!afterSticky && n++ < 40) { setTimeout(go, 250); }
                         return;
                     }
                     var names = window.wpcFireMissedElementorInitHandlers ? window.wpcFireMissedElementorInitHandlers() : [];
@@ -2937,15 +3307,17 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             };
             var start = function() { setTimeout(go, 250); };
             "complete" === document.readyState ? start() : y.call(window, "load", start, { once: true });
+            return go;
         } catch (z) {}
     }
     wpcOnJqueryArrival("readyEvent", wpcArmJqueryReadyEventOnInstance);
-    wpcHealElementorAtBoot();
+    var wpcStickyBootHeal = wpcHealElementorAtBoot();
     var wpcPressNow = null, wpcMediaHeld = null, wpcMediaNow = 0;
     function wpcPressStart(t) {
+        var cause = t.type === "wpc-onload" ? "load" : t.__wpcOwn ? t.__wpcStartCause : "gesture";
         wpcPressNow = t;
         try {
-            wpcEarlyTapStart(t, D);
+            wpcEarlyTapStart(t, function() { D(cause); });
         } finally {
             wpcPressNow = null;
         }
@@ -3054,13 +3426,22 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             return x.p;
         }));
     }
-    function D() {
+    function D(cause) {
+        if (cause === "gesture") wpcLcpFinalize();
+        if (cause === "gesture" && !wpcLcpGo) wpcNativeTimeout.call(window, wpcLcpPass, 0);
+        if (wpcStickyBatch) { if (!wpcStickyBatch.replay) wpcStickyBatch.cause = cause; wpcStickyBatch.replay = true; return; }
         if ((wpcScriptQueue || wpcReleaseAfterQueue) && !wpcQueueOpen) return;
         if (wpcScriptQueue && !wpcQueueDcl) return;
         if (wpcReleaseAfterQueue && !wpcQueueDcl) { wpcQueueOpen = true; return; }
         if (window.wpcJqueryDeferMarker && !window.wpcJqueryDeferMarker.r) {
-            window.wpcJqueryDeferMarker.cb = D;
+            window.wpcJqueryDeferMarker.cb = function() { D(cause); };
             return;
+        }
+        if (!c) {
+            var cfg = window.wpcDelayV3Cfg;
+            if (wpcScriptQueue || wpcReleaseAfterQueue) wpcReplayCause = wpcQueueCause;
+            else if (cause === "gesture" || cause === "timeout" || cause === "load") wpcReplayCause = cause;
+            else wpcReplayCause = cfg && (+cfg.carouselStart === 2 || +cfg.widgetStart === 2) ? "load" : null;
         }
         if (!c && wpcScriptQueue) {
             window.wpcScriptQueueReleasedAt = performance.now();
@@ -3099,13 +3480,16 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                                         else wpcQueueContinue = resume;
                                     });
                                 });
+                                wpcReplayCause = wpcRegistryCause;
                                 wpcReplayRestart();
                             }
                             pendingRegistry = held;
                         } else { L(); return; }
                     }
                     wpcEarlyBusy && await Promise.race([ wpcEarlyBusy, wpcEarlyPause(4e3) ]);
+                    wpcAdsOpen && await Promise.race([ wpcAdsOpen, wpcEarlyPause(4e3) ]);
                     if (!wpcScriptQueue) pendingRegistry = wpcScriptRegistry;
+                    wpcAdsLate = [];
                     wpcEv.on = 0;
                     var wpcAoMs = window.wpcDelayV3Cfg ? +window.wpcDelayV3Cfg.asyncOrderMs : 0, wpcAoOrd = wpcAoMs > 0 && Array.isArray(pendingRegistry) && pendingRegistry.some((function(x) {
                         return !!(x && x.ao);
@@ -3115,8 +3499,8 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                         return c && !i ? 1 : !c && i ? -1 : 0;
                     })), window.WPC_STRICT_ORDER) {
                         e("STRICT mode enabled (document.write detected or forced). Loading sequentially.");
-                        for (var t = 0; t < pendingRegistry.length; t++) await S(pendingRegistry[t]);
-                        return L(), void (i = !1);
+                        for (var t = 0; t < pendingRegistry.length; t++) wpcAdsLate.length && await wpcAdsDrain(pendingRegistry[t]), await S(pendingRegistry[t]);
+                        return wpcAdsLate.length && await wpcAdsDrain(), L(), void (i = !1);
                     }
                     // Zoned registries replay classic batches one-at-a-time: async=false append
                     // order cannot hold across an origin retry (the failed slot has already been
@@ -3159,6 +3543,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                         }));
                         wpcJumpReq && await wpcJumpRun();
                         var d = r.classicBatches[l];
+                        wpcAdsLate.length && await wpcAdsDrain(d[0]);
                         if (wpcSidOf) {
                             d = d.filter((function(x) {
                                 return !x.__wpcJump;
@@ -3213,7 +3598,9 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                             }));
                         } else await S(d[0]);
                     }
+                    wpcAdsLate.length && await wpcAdsDrain();
                     for (var f = 0; f < r.moduleChain.length; f++) await S(r.moduleChain[f]);
+                    wpcAdsLate.length && await wpcAdsDrain();
                     L();
                 } catch (t) {
                     e("Error in resource loading sequence", t);
@@ -3227,7 +3614,8 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     function wpcEvRecord(el, ev, data, jq, only) {
         try {
             var type = String("string" == typeof ev ? ev : ev && ev.type || "").split(".")[0];
-            if (!type || wpcEvDeny.test(type) || "ready" === type && el === document) return;
+            if (!type || wpcEvDeny.test(type) || "ready" === type && el === document
+                || wpcStickyLifecycle && type === "elementor/frontend/init" && el === window) return;
             if (!jq && ev.isTrusted !== !1) return;
             if (wpcEv.log.length >= 40) {
                 wpcEarlyRc().cap++;
@@ -3419,8 +3807,10 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }));
         } catch (z) {}
     }
-    var wpcEarlyBusy = null;
-    var wpcEarlyStep = null, wpcEarlyWatched = [], wpcEntryOf = null;
+    var wpcEarlyBusy = null, wpcEarlyMenuLane = null, wpcEarlyFlight = {};
+    var wpcStickyIds = [], wpcStickyBatch = null, wpcStickyLifecycle = null;
+    var wpcEarlyStep = null, wpcEarlySteps = [], wpcEarlyOrig = null, wpcAdsList = null, wpcAdsOpen = null, wpcAdsLate = null, wpcEarlyWatched = [], wpcEntryOf = null, wpcAdsSettled = [], wpcAdsTimerOwner = null, wpcAdsLateWired = 0, wpcAdsLateReady = [], wpcAdsFired = {}, wpcAdsDeliver = 0;
+    wpcAdsWatch();
     var wpcEarlyBoundEls = "function" == typeof WeakSet ? new WeakSet : null, wpcEarlyBoundJq = [], wpcEarlyLane = null, wpcEarlyPlumb = null, wpcEarlyLearn = null;
     function wpcEarlyFrames(skip) {
         var out = [], lim = Error.stackTraceLimit, raised = "number" == typeof lim;
@@ -3505,13 +3895,171 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             cap: 0
         };
     }
+    function wpcEarlyBind(el, entry) {
+        if ("function" != typeof WeakMap) return;
+        wpcEntryOf = wpcEntryOf || new WeakMap;
+        wpcEntryOf.set(el, entry);
+        wpcEntryOf.set(entry, el);
+    }
+    function wpcEarlyOwn() {
+        try {
+            var cs = document.currentScript;
+            return cs && wpcEntryOf && wpcEntryOf.get(cs) || null;
+        } catch (z) {
+            return null;
+        }
+    }
+    function wpcAdsBy() {
+        var own = wpcAdsList && (wpcEarlyOwn() || wpcAdsTimerOwner);
+        return own && wpcAdsList.indexOf(own) !== -1 ? own : void 0;
+    }
+    function wpcAdsLateOn() {
+        var cfg = window.wpcDelayV3Cfg;
+        return !(cfg && cfg.adsLateOff);
+    }
+    function wpcAdsLateOwn(type, target) {
+        var own = !c && wpcAdsLateOn() && wpcAdsBy();
+        if (!own || wpcAdsSettled.indexOf(own) === -1) return void 0;
+        return ("pageshow" === type || "load" === type ? target === window : "readystatechange" === type ? target === document : "DOMContentLoaded" === type && (target === window || target === document)) ? own : void 0;
+    }
+    function wpcAdsLateKick(own) {
+        setTimeout((function() {
+            wpcEarlyFlush(wpcAdsMark(own), c && wpcAdsLateReady.length ? 1 : 0, wpcAdsLateReady);
+        }), 0);
+    }
+    function wpcAdsHasFired(type) {
+        if (wpcAdsFired[type]) return !0;
+        try {
+            var nav = performance.getEntriesByType("navigation")[0];
+            return !!nav && ("readystatechange" === type ? nav.domComplete > 0 : nav.loadEventEnd > 0);
+        } catch (z) {
+            return !1;
+        }
+    }
+    function wpcAdsWatch() {
+        var cfg = window.wpcDelayV3Cfg;
+        if (!cfg || !cfg.adsAfterLcp || cfg.adsLateOff) return;
+        [ [ window, "load" ], [ window, "pageshow" ], [ document, "readystatechange" ] ].forEach((function(w) {
+            y.call(w[0], w[1], (function() {
+                "readystatechange" === w[1] && "complete" !== wpcRealRS() || (wpcAdsFired[w[1]] = 1);
+            }));
+        }));
+    }
+    function wpcAdsProp(target, name, type) {
+        var base = wpcDomDescriptor(target, name), parked = null, stand = null;
+        if (!base || "function" != typeof base.get || "function" != typeof base.set) return;
+        try {
+            Object.defineProperty(target, name, {
+                configurable: !0,
+                enumerable: base.enumerable,
+                get: function() {
+                    var v = parked && parked.fn || base.get.call(this);
+                    if ("function" != typeof v || !wpcAdsHasFired(type) || !wpcAdsBy()) return v;
+                    if (parked && !parked.ran && parked.fn === v) return v;
+                    stand && stand[0] === v || (stand = [ v, function() {
+                        if (!wpcAdsDeliver) return v.apply(this, arguments);
+                    } ]);
+                    return stand[1];
+                },
+                set: function(fn) {
+                    var own = !c && wpcAdsLateOn() && wpcAdsBy();
+                    parked && !parked.ran && (parked.fn = null);
+                    parked = null;
+                    if (!own || "function" != typeof fn || !wpcAdsHasFired(type)) return base.set.call(this, fn);
+                    var q = parked = {
+                        target: target,
+                        by: own,
+                        fn: fn,
+                        ran: 0,
+                        listener: function(ev) {
+                            q.ran = 1;
+                            wpcAdsDeliver++;
+                            try {
+                                "function" == typeof q.fn && q.fn.call(target, ev);
+                            } finally {
+                                wpcAdsDeliver--;
+                            }
+                        }
+                    };
+                    base.set.call(this, function() {
+                        if (q.ran && "function" == typeof q.fn && (!c || window.wpcScriptsLoadedAt)) return q.fn.apply(this, arguments);
+                    });
+                    p[type].push(q);
+                    wpcAdsSettled.indexOf(own) !== -1 && wpcAdsLateKick(own);
+                }
+            });
+        } catch (z) {}
+    }
+    function wpcAdsLateWire() {
+        if (wpcAdsLateWired || !wpcAdsLateOn()) return;
+        wpcAdsLateWired = 1;
+        [ "setTimeout", "setInterval" ].forEach((function(name) {
+            var orig = window[name];
+            if ("function" != typeof orig) return;
+            window[name] = function(fn) {
+                if ("function" != typeof fn) return orig.apply(this, arguments);
+                var own = wpcAdsBy(), args = Array.prototype.slice.call(arguments);
+                own && (args[0] = function() {
+                    var prev = wpcAdsTimerOwner;
+                    wpcAdsTimerOwner = own;
+                    try {
+                        return fn.apply(this, arguments);
+                    } finally {
+                        wpcAdsTimerOwner = prev;
+                    }
+                });
+                return orig.apply(this, args);
+            };
+        }));
+        wpcAdsProp(window, "onload", "load");
+        wpcAdsProp(document, "onreadystatechange", "readystatechange");
+        wpcAdsProp(window, "onpageshow", "pageshow");
+    }
     function wpcEarlyNote(kind) {
         var st = wpcEarlyStep;
         if (!st || st.added || wpcEarlyLearn) return;
         try {
-            var cs = document.currentScript;
-            (cs && wpcEntryOf && wpcEntryOf.get(cs) === st.entry || st.file && String(new Error().stack).toLowerCase().indexOf(st.file) !== -1) && (st.added = kind);
+            var own = wpcEarlyOwn();
+            (own ? own === st.entry : st.file && String(new Error().stack).toLowerCase().indexOf(st.file) !== -1) && (st.added = kind);
         } catch (z) {}
+    }
+    function wpcEarlyUrl(entry) {
+        var el = wpcEntryOf && wpcEntryOf.get(entry);
+        return el && el.src ? String(el.src).split(/[?#]/)[0] : "";
+    }
+    function wpcEarlyOther(step, name, file) {
+        for (var i = 0; i < wpcEarlySteps.length; i++) {
+            var o = wpcEarlySteps[i];
+            if (o !== step && (o.url && o.url === name && step.url !== name || o.tag && o.tag === file && step.tag !== file)) return !0;
+        }
+        return !1;
+    }
+    function wpcEarlyEnd(step) {
+        var at = wpcEarlySteps.indexOf(step);
+        at !== -1 && wpcEarlySteps.splice(at, 1);
+    }
+    function wpcAdsFit(list) {
+        var jq = window.jQuery, brings = !!(jq && jq.fn && jq.fn.on);
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].src) {
+                brings = brings || /\/jquery(?:\.min)?\.js(?:[?#]|$)/i.test(wpcJsDecode(list[i].src, !!list[i].encoded));
+            } else if (!brings && wpcJqUses(wpcJsDecode(list[i].content || "", !!list[i].encoded))) {
+                return !1;
+            }
+        }
+        return !0;
+    }
+    function wpcAdsTypes() {
+        return wpcAdsLateOn() ? [ "DOMContentLoaded", "readystatechange", "load", "pageshow" ] : [ "DOMContentLoaded", "readystatechange", "load" ];
+    }
+    function wpcAdsMark(entry) {
+        var mark = {};
+        wpcAdsTypes().forEach((function(type) {
+            mark[type] = p[type].filter((function(q) {
+                return q.by !== entry;
+            }));
+        }));
+        return mark;
     }
     function wpcEarlyWatch(on) {
         if (!on) {
@@ -3559,7 +4107,9 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     }
     function wpcEarlyCall(x) {
         try {
-            if ("load" === x[0]) {
+            if ("ready" === x[0]) {
+                wpcKeepInvoke(x[1][1], undefined, [ x[1][0] ]);
+            } else if ("load" === x[0]) {
                 wpcFireLoad(x[1]);
             } else if ("function" == typeof x[1].listener) {
                 x[1].listener.call(x[1].target, new Event(x[0]));
@@ -3568,16 +4118,24 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }
         } catch (z) {
             e("early listener deferred to replay end:", z);
-            p[x[0]].push(x[1]);
+            "ready" === x[0] ? m.push(x[1][1]) : p[x[0]].push(x[1]);
         }
     }
-    function wpcEarlyFlush(mark, jump) {
-        if (c && !jump) return;
+    function wpcEarlyFlush(mark, jump, ready, types) {
+        if (c && !jump) {
+            ready && ready.splice(0).forEach((function(r) {
+                wpcEarlyCall([ "ready", r ]);
+            }));
+            return;
+        }
         var due = [], later = [];
-        [ "DOMContentLoaded", "readystatechange", "load" ].forEach((function(type) {
+        (types || (ready ? wpcAdsTypes() : [ "DOMContentLoaded", "readystatechange", "load" ])).forEach((function(type) {
             var keep = [];
+            "load" === type && ready && ready.splice(0).forEach((function(r) {
+                due.push([ "ready", r ]);
+            }));
             p[type].forEach((function(q) {
-                mark[type].indexOf(q) === -1 && !("load" === type && "held" in q) && !wpcEarlyOwnHandle(q, type) ? ("load" === type && !wpcEarlyLoaded() ? later : due).push([ type, q ]) : keep.push(q);
+                mark[type].indexOf(q) === -1 && (ready || !q.by) && !("load" === type && "held" in q) && !wpcEarlyOwnHandle(q, type) ? ("load" === type && !wpcEarlyLoaded() ? later : due).push([ type, q ]) : keep.push(q);
             }));
             p[type] = keep;
         }));
@@ -3605,13 +4163,222 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     function wpcEarlyBack(orig, entry) {
         var reg = window.wpcScriptRegistry;
         if (!Array.isArray(reg) || reg.indexOf(entry) !== -1) return;
+        wpcAdsList && wpcEarlyOrig && wpcEarlyOrig.indexOf(entry) !== -1 && (orig = wpcEarlyOrig);
         for (var oi = orig.indexOf(entry), at = 0, i = 0; i < reg.length; i++) orig.indexOf(reg[i]) < oi && at++;
         reg.splice(at, 0, entry);
     }
-    async function wpcEarlyRun(ids) {
+    async function wpcAdsDrain(before) {
+        for (;wpcAdsLate.length && (!before || wpcEarlyOrig.indexOf(wpcAdsLate[0]) < wpcEarlyOrig.indexOf(before)); ) await S(wpcAdsLate.shift());
+    }
+    function wpcAdsHand(entry) {
+        wpcAdsLate.push(entry);
+        i || wpcAdsDrain();
+    }
+    function wpcEarlyReadyHold(queue, entry) {
+        var jq = window.jQuery, fn = jq && jq.fn, ready = fn && fn.ready, off = 0;
+        if ("function" != typeof ready) return function() {};
+        var hold = function(t) {
+            if ("function" != typeof t || wpcAdsBy() !== entry) return ready.apply(this, arguments);
+            if (off) {
+                if (c || !wpcAdsLateOn() || wpcAdsSettled.indexOf(entry) === -1) return ready.apply(this, arguments);
+                wpcAdsLateReady.push([ jq, t ]);
+                wpcAdsLateKick(entry);
+                return this;
+            }
+            queue.push([ jq, t ]);
+            return this;
+        };
+        fn.ready = hold;
+        return function() {
+            off = 1;
+            wpcAdsLateOn() || fn.ready !== hold || (fn.ready = ready);
+        };
+    }
+    function wpcStickyNoteReady(batch, jq) {
+        wpcEarlyNote("ready");
+        if (batch.instances.indexOf(jq) === -1) batch.instances.push(jq);
+    }
+    function wpcStickyReleaseReady(batch) {
+        var jq = window.jQuery, queue = batch.ready;
+        if (jq && jq.fn && typeof jq.fn.ready === "function" && batch.instances.indexOf(jq) === -1) batch.instances.push(jq);
+        batch.ready = null;
+        queue.forEach(function(register) { register(); });
+        return Promise.race([ Promise.all(batch.instances.map(function(instance) {
+            return new Promise(function(done) {
+                instance(document).ready(function() { done(); });
+            });
+        })), wpcEarlyPause(1e4) ]);
+    }
+    function wpcStickyJqueryEvent(jq, type, onAdd, canRun) {
+        var special = jq.event.special[type] || (jq.event.special[type] = {});
+        var add = special.add, handle = special.handle;
+        special.add = function(record) {
+            if (add) add.apply(this, arguments);
+            if (this === window) onAdd(record);
+        };
+        special.handle = function(event) {
+            var record = event.handleObj;
+            if (this === window && record.wpcStickyOwned) {
+                if (record.wpcStickyRan || canRun && !canRun(record)) return;
+                record.wpcStickyRan = true;
+            }
+            return (handle || record.handler).apply(this, arguments);
+        };
+    }
+    function wpcStickyFireJquery(jq, type, record) {
+        var events = jq._data(window, "events"), list = events && events[type];
+        if (!list || list.indexOf(record) === -1 || record.wpcStickyRan) return;
+        var event = jq.Event(type, {
+            target: window, currentTarget: window, delegateTarget: window, handleObj: record, data: record.data
+        });
+        jq.event.special[type].handle.call(window, event);
+    }
+    function wpcArmStickyInit(jq) {
+        if (!jq || !jq._data || !jq.event || !jq.event.special || jq.wpcStickyInitOwned || wpcElementorHealingDisabled()) return;
+        jq.wpcStickyInitOwned = true;
+        var type = "elementor/frontend/init", events = jq._data(window, "events");
+        var ran = window.wpcElementorInitHandlersRan || [], maybe = window.wpcElementorInitHandlersMaybeMissed || [];
+        (events && events[type] || []).forEach(function(record) {
+            record.wpcStickyOwned = true;
+            record.wpcStickyRan = ran.indexOf(record.handler) !== -1;
+            record.wpcStickyMaybeMissed = maybe.indexOf(record.handler) !== -1;
+        });
+        wpcStickyJqueryEvent(jq, type, function(record) {
+            record.wpcStickyOwned = true;
+            if (wpcStickyLifecycle.ready && wpcStickyBootHeal && (!c || s)) {
+                Promise.resolve().then(function() { wpcStickyBootHeal(true); });
+            }
+        });
+    }
+    function wpcStickyFlushLoad() {
+        var lifecycle = wpcStickyLifecycle;
+        if (lifecycle.ready && lifecycle.loaded) lifecycle.loads.splice(0).forEach(wpcFireLoad);
+    }
+    function wpcStickyQueueLoad(entry) {
+        var listener = entry.listener;
+        entry.listener = function(event) {
+            if (entry.removed || entry.ran || entry.signal && entry.signal.aborted) return;
+            entry.ran = true;
+            if (entry.once) wpcStickyDropLoad(entry);
+            if (typeof listener === "function") return listener.call(this, event);
+            if (listener && typeof listener.handleEvent === "function") return listener.handleEvent(event);
+        };
+        if (c && !s) {
+            p.load.push(entry);
+            return;
+        }
+        var lifecycle = wpcStickyLifecycle;
+        lifecycle.loads.push(entry);
+        if (lifecycle.ready && lifecycle.loaded && !lifecycle.loadQueued) {
+            lifecycle.loadQueued = true;
+            Promise.resolve().then(function() {
+                lifecycle.loadQueued = false;
+                wpcStickyFlushLoad();
+            });
+        }
+    }
+    function wpcStickyDropLoad(entry) {
+        entry.removed = true;
+        var list = wpcStickyLifecycle.listeners, index = list.indexOf(entry);
+        if (index !== -1) list.splice(index, 1);
+    }
+    function wpcStickyAddEventListener(type, listener, options) {
+        if (type !== "load" || this !== window) return y.apply(this, arguments);
+        var lifecycle = wpcStickyLifecycle;
+        if (wpcStickyJqs.some(function(jq) { return jq._data(window, "handle") === listener; })) {
+            return y.apply(this, arguments);
+        }
+        var cap = wpcImgCap(options), signal = options && options.signal;
+        if (!listener || signal && signal.aborted || lifecycle.listeners.some(function(record) {
+            return record.original === listener && record.cap === cap && !(record.signal && record.signal.aborted);
+        })) return;
+        var record = { target: window, original: listener, listener: listener, cap: cap, signal: signal, once: options && options.once };
+        wpcEarlyNote("listener");
+        lifecycle.listeners.push(record);
+        wpcStickyQueueLoad(record);
+    }
+    function wpcStickyRemoveEventListener(type, listener, options) {
+        if (type === "load" && this === window) {
+            var cap = wpcImgCap(options);
+            wpcStickyLifecycle.listeners.slice().forEach(function(record) {
+                if (record.original === listener && record.cap === cap) wpcStickyDropLoad(record);
+            });
+            p.load = p.load.filter(function(record) {
+                return record.target !== window || record.listener !== listener || wpcImgCap(record.options) !== cap;
+            });
+        }
+        return f.apply(this, arguments);
+    }
+    var wpcStickyJqs = [];
+    function wpcArmStickyLoad(jq) {
+        if (!jq || !jq._data || !jq.event || !jq.event.special || wpcStickyJqs.indexOf(jq) !== -1) return;
+        wpcStickyJqs.push(jq);
+        wpcStickyJqueryEvent(jq, "load", function(record) {
+            var lifecycle = wpcStickyLifecycle, replay = c && !s;
+            if (!lifecycle && (!replay || wpcScriptQueue)) return;
+            record.wpcStickyOwned = true;
+            record.wpcStickyReplayLoad = replay;
+            wpcStickyQueueLoad({ target: window, listener: function() { wpcStickyFireJquery(jq, "load", record); } });
+        }, function(record) {
+            var lifecycle = wpcStickyLifecycle;
+            return lifecycle ? lifecycle.ready && (record.wpcStickyReplayLoad ? s : lifecycle.loaded) : s;
+        });
+    }
+    function wpcArmStickyLifecycle() {
+        var lifecycle = wpcStickyLifecycle = { ready: false, loaded: wpcEarlyLoaded(), loads: [], listeners: [] };
+        if (!lifecycle.loaded) y.call(window, "load", function() {
+            lifecycle.loaded = true;
+            wpcStickyFlushLoad();
+        }, { once: true });
+        if (!wpcScriptQueue) wpcQueueProperty(window, "onload", "load");
+        wpcOnJqueryArrival("stickyInit", wpcArmStickyInit);
+        if (wpcCountersReplayOff) wpcOnJqueryArrival("stickyLoad", wpcArmStickyLoad);
+    }
+    var wpcCountersReplayOff = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.countersLoadReplayOff === 1);
+    if (!wpcCountersReplayOff) wpcOnJqueryArrival("stickyLoad", wpcArmStickyLoad);
+    function wpcStickyNativeDcl() {
+        var dcl = wpcRealRS() === "complete";
+        try {
+            var nav = performance.getEntriesByType("navigation")[0];
+            dcl = dcl || !!(nav && nav.domContentLoadedEventStart > 0)
+                || !!(performance.timing && performance.timing.domContentLoadedEventStart > 0);
+        } catch (z) {}
+        if (dcl) return;
+        return new Promise(function(done) {
+            var ready = function() {
+                f.call(document, "DOMContentLoaded", ready);
+                f.call(window, "load", ready);
+                done();
+            };
+            y.call(document, "DOMContentLoaded", ready);
+            y.call(window, "load", ready);
+        });
+    }
+    async function wpcStickyFinish() {
+        var batch = wpcStickyBatch;
+        try {
+            await wpcStickyNativeDcl();
+            wpcEarlyFlush(batch.mark, false, null, [ "DOMContentLoaded", "readystatechange" ]);
+            await wpcStickyReleaseReady(batch);
+            wpcStickyLifecycle.ready = true;
+            if (wpcStickyBootHeal) wpcStickyBootHeal(true);
+            wpcStickyFlushLoad();
+            wpcEarlyFlush(batch.mark, false, null, [ "load" ]);
+        } finally {
+            wpcStickyBatch = null;
+            if (batch.replay) D(batch.cause);
+        }
+    }
+    async function wpcEarlyRun(ids, ads) {
         await wpcRegistryBodies();
         var reg = window.wpcScriptRegistry, list = [];
         if (!Array.isArray(reg)) return;
+        var sticky = !ads && wpcStickyIds.length && ids.some(function(id) { return wpcStickyIds.indexOf(id) !== -1; });
+        if (sticky) {
+            ids = reg.filter(function(entry) {
+                return entry && (ids.indexOf(entry.id) !== -1 || wpcStickyIds.indexOf(entry.id) !== -1);
+            }).map(function(entry) { return entry.id; });
+        }
         for (var i = 0; i < ids.length; i++) {
             var hit = null;
             for (var j = 0; j < reg.length; j++) {
@@ -3623,62 +4390,137 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             if (!hit || hit.ext || hit.io) return;
             list.push(hit);
         }
-        var orig = reg.slice(), step = null, onErr = function(ev) {
+        if (ads) {
+            list.sort((function(a, b) {
+                return reg.indexOf(a) - reg.indexOf(b);
+            }));
+            if (!wpcAdsFit(list)) return;
+            wpcAdsList = list;
+        }
+        var lastSticky = -1;
+        if (sticky) for (var si = 0; si < list.length; si++) {
+            if (wpcStickyIds.indexOf(list[si].id) !== -1) lastSticky = si;
+        }
+        wpcEarlyOrig = wpcEarlyOrig || reg.slice();
+        var orig = reg.slice(), step = null, shut = null, onErr = function(ev) {
             try {
                 if (!step) return;
                 var t = ev && ev.target;
                 if (t && t !== window && "SCRIPT" === t.tagName) {
-                    t.getAttribute("data-wpc-early") && (t.getAttribute("data-wpc-fb") || !wpcOriginOf(t.src)) && (step.threw = 1);
+                    var batchId = t.getAttribute("data-wpc-sticky-batch");
+                    if (batchId !== null && batchId !== String(step.entry.id)) return;
+                    t.getAttribute("data-wpc-early") && (!wpcEntryOf || wpcEntryOf.get(t) === step.entry) && (t.getAttribute("data-wpc-fb") || !wpcOriginOf(t.src)) && (step.threw = step.failed = 1);
                     return;
                 }
                 if (!ev || "string" != typeof ev.message) return;
-                var file = String(ev.filename || "").split(/[?#]/)[0].split("/").pop().toLowerCase();
-                (step.inline ? step.live : file && file === step.file) && (step.threw = 1);
+                var name = String(ev.filename || "").split(/[?#]/)[0], file = name.split("/").pop().toLowerCase();
+                (step.inline ? step.live : file && file === step.file) && !wpcEarlyOther(step, name, file) && (step.threw = 1);
             } catch (z) {}
         };
         wpcEv.on = 1;
         y.call(window, "error", onErr, !0);
+        ads && wpcAdsLateWire();
         try {
             for (var k = 0; k < list.length; k++) {
                 if (c) return;
                 var cur = window.wpcScriptRegistry, at = Array.isArray(cur) ? cur.indexOf(list[k]) : -1;
                 if (at < 0) continue;
                 cur.splice(at, 1);
-                var mark = wpcEarlyMark(), pending;
+                var mark = ads ? null : wpcEarlyMark(), pending, readyQ = ads ? [] : null, readyDrop = null;
+                var stickyStep = sticky && wpcStickyIds.indexOf(list[k].id) !== -1;
+                if (stickyStep) {
+                    if (!wpcStickyBatch) {
+                        wpcStickyBatch = { mark: mark, entry: null, ready: [], instances: [], replay: false };
+                        if (!wpcStickyLifecycle) wpcArmStickyLifecycle();
+                        wpcInstallJqueryReadyTrap();
+                    }
+                    wpcStickyBatch.entry = list[k];
+                }
                 step = {
                     inline: !list[k].src,
                     live: !0,
                     file: wpcEarlyFile(list[k]),
+                    tag: list[k].src ? "" : "wpc-early-" + String(list[k].id || "").replace(/[^\w-]/g, "_").toLowerCase() + ".js",
+                    url: "",
                     threw: 0,
+                    failed: 0,
                     added: "",
                     entry: list[k]
                 };
-                wpcEarlyStep = step;
-                wpcEarlyWatch(!0);
+                wpcEarlySteps.push(step);
+                if (ads) {
+                    readyDrop = wpcEarlyReadyHold(readyQ, list[k]);
+                    ads.indexOf(list[k].id) === -1 && (wpcAdsOpen = new Promise((function(done) {
+                        shut = done;
+                    })));
+                } else {
+                    wpcEarlyStep = step;
+                    wpcEarlyWatch(!0);
+                }
                 wpcEarlyRc().ran++;
+                wpcEarlyFlight[list[k].id] = 1;
                 window.__wpcEarlyBuild = list[k].src ? 1 : 0;
                 try {
                     pending = S(list[k], !0);
                 } finally {
                     window.__wpcEarlyBuild = 0;
                 }
-                await pending;
+                step.url = wpcEarlyUrl(list[k]);
+                if (ads && wpcAdsLateOn()) {
+                    var wpcAdsStall = await Promise.race([ pending.then((function() {
+                        return 0;
+                    })), wpcEarlyPause(3e4).then((function() {
+                        return 1;
+                    })) ]);
+                    wpcAdsStall && e("ads: no answer from", list[k].id, "in 30000 ms, the slice goes on");
+                } else await pending;
                 step.live = !1;
                 await wpcEarlyPause(20);
-                wpcEarlyWatch(!1);
-                wpcEarlyStep = null;
-                if (step.threw) {
-                    step.added ? wpcEarlyRc().kept++ : (wpcEarlyRc().back++, wpcEarlyBack(orig, list[k]));
-                    return;
+                wpcEarlyEnd(step);
+                delete wpcEarlyFlight[list[k].id];
+                if (ads) {
+                    readyDrop();
+                    if (step.failed || step.threw && ads.indexOf(list[k].id) === -1) {
+                        mark = wpcAdsMark(list[k]);
+                        for (var type in mark) p[type] = mark[type];
+                        readyQ.length = 0;
+                        wpcEarlyRc().back++;
+                        wpcAdsLate ? wpcAdsHand(list[k]) : wpcEarlyBack(orig, list[k]);
+                        return;
+                    }
+                    step.threw && wpcEarlyRc().kept++;
+                    mark = wpcAdsMark(list[k]);
+                } else {
+                    wpcEarlyWatch(!1);
+                    wpcEarlyStep = null;
+                    if (step.threw && !(stickyStep && step.failed)) {
+                        step.added ? wpcEarlyRc().kept++ : (wpcEarlyRc().back++, wpcEarlyBack(orig, list[k]));
+                        if (k < lastSticky) continue;
+                        return;
+                    }
                 }
-                wpcEarlyFlush(mark);
+                if (k === lastSticky) await wpcStickyFinish();
+                else if (ads || !wpcStickyBatch) wpcEarlyFlush(mark, 0, readyQ);
+                ads && wpcAdsSettled.push(list[k]);
+                shut && (shut(), shut = wpcAdsOpen = null);
             }
             return list.length;
         } finally {
             f.call(window, "error", onErr, !0);
-            wpcEarlyWatch(!1);
-            wpcEarlyStep = null;
+            step && wpcEarlyEnd(step);
+            for (var fl = 0; fl < list.length; fl++) delete wpcEarlyFlight[list[fl].id];
+            shut && (shut(), shut = wpcAdsOpen = null);
+            if (ads) {
+                readyDrop && readyDrop();
+                readyQ && readyQ.splice(0).forEach((function(r) {
+                    wpcEarlyCall([ "ready", r ]);
+                }));
+            } else {
+                wpcEarlyWatch(!1);
+                wpcEarlyStep = null;
+            }
             step = null;
+            if (sticky && wpcStickyBatch) await wpcStickyFinish();
         }
     }
     function wpcEarlyTapEntry(target) {
@@ -3686,6 +4528,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         if (!map || "object" != typeof map || !Array.isArray(reg) || !target || "function" != typeof target.closest) return null;
         for (var sel in map) {
             if (!Object.prototype.hasOwnProperty.call(map, sel) || !map[sel] || !Array.isArray(map[sel].i) || !map[sel].i.length) continue;
+            if (map[sel].k === "sticky") continue;
             try {
                 if (!target.closest(sel)) continue;
             } catch (z) {
@@ -3696,9 +4539,13 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                     return r && r.id === id;
                 }));
             }));
+            var fly = wpcNativeHold() && map[sel].i.some((function(id) {
+                return wpcEarlyFlight[id];
+            }));
             return {
                 kind: map[sel].k,
-                ran: !left.length && wpcEarlyRc().ran > 0,
+                ran: !left.length && wpcEarlyRc().ran > 0 && !fly,
+                fly: fly,
                 left: left
             };
         }
@@ -3726,7 +4573,48 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     }
     function wpcEarlyAnswered(target) {
         var hit = wpcEarlyTapEntry(target);
-        return !!hit && hit.ran || !!target && "function" == typeof target.closest && wpcEarlyBoundTap(target);
+        return !!hit && hit.ran && !wpcBindWait(target) || !!target && "function" == typeof target.closest && (wpcEarlyBoundTap(target) || wpcNativeHold() && wpcKeptBinderTap(target));
+    }
+    function wpcBindWait(target) {
+        return "function" == typeof window.wpcBindNamed && !!window.wpcBindNamed(target) && !wpcEarlyBoundTap(target);
+    }
+    function wpcNativeHold() {
+        var cfg = window.wpcDelayV3Cfg;
+        return !!cfg && 1 === +cfg.menuNativeHold;
+    }
+    var wpcTapInteractive = 'button,a,[role="button"],[aria-expanded],[aria-controls]';
+    var wpcTapWord = /(?:^|[\s_-])(?:toggle|toggler|hamburger|burger|navicon|mobile[-_]?(?:nav|menu)|menu[-_]?(?:bar|btn|button|trigger|icon|open|opener))(?:$|[\s_-])/i, wpcTapList = 'ul,ol,li,nav,[role="menu"],[role="menubar"]';
+    function wpcTapControl(target) {
+        var node = target;
+        try {
+            var control = target.closest(wpcTapInteractive);
+            if (control) return control;
+            for (; node && 1 === node.nodeType; node = node.parentElement) if (wpcTapWord.test((node.getAttribute("class") || "") + " " + (node.id || ""))) return node;
+        } catch (z) {}
+        return null;
+    }
+    function wpcWrapperToggle(control, wrap) {
+        if (control.matches(wpcTapInteractive) || /(?:^|[\s_-])(?:sub[-_]?(?:menu|nav|arrow)|dropdown|menu-item)(?:$|[\s_-])/i.test((control.getAttribute("class") || "") + " " + (control.id || "")) || control.querySelector(wpcTapInteractive + "," + wpcTapList)) return !1;
+        for (var node = control; node && node !== wrap; node = node.parentElement) if (node.matches(wpcTapList)) return !1;
+        return !0;
+    }
+    function wpcNamedToggle(named, target) {
+        if (named.matches(wpcTapInteractive)) return !0;
+        if (named.querySelector(wpcTapInteractive + "," + wpcTapList)) return !1;
+        if (target === named) return !0;
+        for (var all = named.querySelectorAll("[class],[id]"), seen = !1, i = 0; i < all.length; i++) if (wpcTapWord.test((all[i].getAttribute("class") || "") + " " + (all[i].id || ""))) {
+            if (all[i].contains(target)) return !0;
+            seen = !0;
+        }
+        return !seen;
+    }
+    function wpcKeptBinderTap(target) {
+        var list = window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.tapNative, control = Array.isArray(list) ? wpcTapControl(target) : null;
+        if (Array.isArray(list)) for (var i = 0; i < list.length; i++) try {
+            var named = target.closest(list[i]);
+            if (named && (control && control !== named && named.contains(control) ? wpcWrapperToggle(control, named) : wpcNamedToggle(named, target))) return !0;
+        } catch (z) {}
+        return !1;
     }
     function wpcLaneJqOpen() {
         var cfg = window.wpcDelayV3Cfg, jq = window.jQuery;
@@ -3856,9 +4744,9 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 }
             }
             var flying = wpcEarlyBusy, shut = !!(window.wpcJqueryDeferMarker && !window.wpcJqueryDeferMarker.r) && !wpcLaneJqOpen();
-            if (!c && (!flying || tapCfg && (1 === +tapCfg.tapFirst || joins)) && ev && /^(?:pointerdown|touchstart|click)$/.test(ev.type) && wpcRealRS() !== "loading" && (!shut || after || wpcPreTapMenu)) {
-                var hit = wpcEarlyTapEntry(ev.target);
-                if (hit && "menu_toggle" === hit.kind && (hit.left.length || joins && flying)) {
+            if (!c && ev && /^(?:pointerdown|touchstart|click)$/.test(ev.type) && wpcRealRS() !== "loading" && (!shut || after || wpcPreTapMenu)) {
+                var plain = !flying || tapCfg && (1 === +tapCfg.tapFirst || joins), hold = wpcNativeHold(), hit = plain || hold ? wpcEarlyTapEntry(ev.target) : null, mine = plain || hold && !!hit && (hit.fly || flying === wpcEarlyMenuLane && hit.left.length > 0);
+                if (mine && hit && "menu_toggle" === hit.kind && (hit.left.length || hit.fly || joins && flying)) {
                     wpcEarlyRc().tap = (wpcEarlyRc().tap || 0) + 1;
                     var fire = function() {
                         var busy = shut ? wpcEarlyBusy : flying, now = shut ? wpcEarlyTapEntry(ev.target) : hit;
@@ -3913,6 +4801,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         var target = ev.target;
         if (!target || "function" != typeof target.closest) return !1;
         if (window.wpcEarlyAnswered && window.wpcEarlyAnswered(target)) return !0;
+        if (wpcNativeHold()) return wpcKeptBinderTap(target);
         var list = cfg.tapNative;
         if (Array.isArray(list)) for (var i = 0; i < list.length; i++) try {
             if (target.closest(list[i])) return !0;
@@ -4112,8 +5001,16 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     }
     function wpcEarlyArm() {
         var cfg = window.wpcDelayV3Cfg, ids = cfg && cfg.menuEarly, after = !!cfg && 1 === +cfg.tapAfterChain;
+        if (!c && wpcNativeHold() && Array.isArray(cfg.tapNative) && cfg.tapNative.length) window.wpcEarlyAnswered = wpcEarlyAnswered;
         if (!Array.isArray(ids) || !ids.length || c) return;
-        if (after) try {
+        var selectors = cfg.menuEarlySel;
+        if (selectors) Object.keys(selectors).forEach(function(selector) {
+            var row = selectors[selector], batch = row && (row.sticky || (row.k === "sticky" && row.i));
+            if (selector.length <= 200 && /^\.elementor-element-[\w-]+$/.test(selector) && Array.isArray(batch)) {
+                wpcStickyIds = wpcStickyIds.concat(batch);
+            }
+        });
+        if (after) wpcAfterLcp(function() { try {
             var held = window.wpcScriptRegistry;
             if (Array.isArray(held)) for (var h = 0; h < held.length; h++) {
                 var one = held[h], url = one && one.src && !one.io && !one.ext && ids.indexOf(one.id) !== -1 ? one.src : "";
@@ -4126,14 +5023,18 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 pre.setAttribute("fetchpriority", "low");
                 (document.head || document.documentElement).appendChild(pre);
             }
-        } catch (z) {}
+        } catch (z) {} });
         window.wpcEarlyAnswered = wpcEarlyAnswered;
         wpcOnJqueryArrival("earlyEvents", wpcEvArmJq);
         var fired = 0, seen = 0, lateWaited = 0, lateSheets = !!document.querySelector('link[rel="wpc-late-stylesheet"]'), go = function() {
             if (fired || c) return;
             fired = 1;
             var run = function() {
-                if (c || wpcEarlyBusy) return;
+                if (c) return;
+                if (wpcEarlyBusy) {
+                    if (wpcStickyIds.length) wpcEarlyBusy.then(run);
+                    return;
+                }
                 if (wpcRealRS() === "loading" || window.wpcJqueryDeferMarker && !window.wpcJqueryDeferMarker.r && !wpcLaneJqOpen()) {
                     setTimeout(run, after ? 50 : 250);
                     return;
@@ -4142,13 +5043,15 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                     if ((lateWaited += 100) <= 5e3) setTimeout(run, 100);
                     return;
                 }
-                wpcEarlyBusy = wpcEarlyRun(ids.slice()).catch((function() {})).then((function() {
-                    wpcEarlyBusy = null;
+                wpcEarlyMenuLane = wpcEarlyBusy = wpcEarlyRun(ids.slice()).catch((function() {})).then((function() {
+                    wpcEarlyBusy = wpcEarlyMenuLane = null;
                 }));
             };
-            "function" == typeof window.requestIdleCallback ? window.requestIdleCallback(run, {
-                timeout: after ? 200 : 2e3
-            }) : setTimeout(run, 0);
+            wpcAfterLcp(function() {
+                "function" == typeof window.requestIdleCallback ? window.requestIdleCallback(run, {
+                    timeout: after ? 200 : 2e3
+                }) : setTimeout(run, 0);
+            });
         }, earlyAt = typeof cfg.menuEarlyLcp !== "undefined", lcpDelay = earlyAt ? +cfg.menuEarlyLcp || 0 : typeof cfg.lateCssLcp !== "undefined" ? +cfg.lateCssLcp : 2e3;
         if ((earlyAt || lcpDelay > 0) && window.PerformanceObserver) try {
             var po = new PerformanceObserver((function(l) {
@@ -4171,6 +5074,218 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }), earlyAt ? 0 : typeof cfg.lateCssTimer !== "undefined" ? +cfg.lateCssTimer : 2500);
         };
         "complete" === document.readyState ? afterLoad() : y.call(window, "load", afterLoad, {
+            once: !0
+        });
+    }
+    function wpcAdsArm() {
+        var cfg = window.wpcDelayV3Cfg;
+        if (!cfg || c) return;
+        wpcLcpLaneArm(cfg.adsAfterLcp, Array.isArray(cfg.adsOnce) ? cfg.adsOnce : [], 0);
+        wpcLcpLaneArm(cfg.lazyAfterLcp, null, 1);
+        wpcLcpLaneArm(cfg.wcAfterLcp, null, 2);
+    }
+    function wpcPageCssSettled() {
+        try {
+            if (document.querySelector('link[rel="wpc-stylesheet"],link[rel="wpc-mobile-stylesheet"],link[rel="wpc-late-stylesheet"],style[type="wpc-stylesheet"],style[type="wpc-mobile-stylesheet"],style[type="wpc-late-stylesheet"],link[data-wpc-tm][media="print"]')) return false;
+            var rl = document.querySelectorAll("link[data-wpc-rest]");
+            for (var j = 0; j < rl.length; j++) {
+                if (rl[j].getAttribute("href")) {
+                    if (rl[j].getAttribute("media") === "print") return false;
+                    continue;
+                }
+                var q = rl[j].getAttribute("data-wpc-ucss-rest") || "all", hit = true;
+                try { hit = q === "all" || !window.matchMedia || window.matchMedia(q).matches; } catch (e) {}
+                if (hit) return false;
+            }
+            var ls = document.querySelectorAll('link[rel="stylesheet"]');
+            for (var i = 0; i < ls.length; i++) {
+                var m = ls[i].getAttribute("media") || "";
+                if (m === "not all" || m === "print") continue;
+                if (!ls[i].sheet) return false;
+            }
+            return true;
+        } catch (e) { return true; }
+    }
+    function wpcWcGalleryReserve() {
+        try {
+            if (document.getElementById("wpc-wcgal-reserve")) return;
+            var gal = ".woocommerce-product-gallery:not(:has(.flex-viewport)) .woocommerce-product-gallery__image:nth-child(n+2)",
+                css = ".woocommerce-product-gallery .flex-control-thumbs li img{aspect-ratio:auto 1/1}" + gal + " img{aspect-ratio:1/1;object-fit:cover}" + gal + "{vertical-align:top}";
+            var g = document.querySelector(".woocommerce-product-gallery.woocommerce-product-gallery--with-images"),
+                n = g ? g.querySelectorAll(".woocommerce-product-gallery__image").length : 0;
+            if (n > 1 && !g.querySelector(".flex-viewport,.flex-control-thumbs")) {
+                var probe = document.createElement("style"), ol = document.createElement("ol");
+                probe.textContent = css;
+                document.head.appendChild(probe);
+                ol.className = "flex-control-thumbs";
+                ol.style.visibility = "hidden";
+                for (var i = 0; i < n; i++) {
+                    var li = document.createElement("li");
+                    li.appendChild(document.createElement("img"));
+                    ol.appendChild(li);
+                }
+                var box = g.getBoundingClientRect(), first = g.querySelector(".woocommerce-product-gallery__image").getBoundingClientRect();
+                g.appendChild(ol);
+                var ps = getComputedStyle(ol).position, rows = ps === "absolute" || ps === "fixed" ? 0 : ol.getBoundingClientRect().height, total = first.height + rows;
+                g.removeChild(ol);
+                document.head.removeChild(probe);
+                if (box.width > 0 && first.height > 0 && rows > 0 && total > box.height + 1) css += ".woocommerce-product-gallery.woocommerce-product-gallery--with-images:not(:has(.flex-viewport)){aspect-ratio:" + box.width.toFixed(2) + "/" + total.toFixed(2) + "}";
+            }
+            var st = document.createElement("style");
+            st.id = "wpc-wcgal-reserve";
+            st.textContent = css;
+            document.head.appendChild(st);
+        } catch (e) {}
+    }
+    function wpcWcGalleryReserveDrop(left) {
+        try {
+            var st = document.getElementById("wpc-wcgal-reserve");
+            if (!st || document.querySelector(".woocommerce-product-gallery .flex-viewport")) return;
+            if (left > 0) return void wpcNativeTimeout.call(window, function() {
+                wpcWcGalleryReserveDrop(left - 1);
+            }, 250);
+            st.parentNode && st.parentNode.removeChild(st);
+        } catch (e) {}
+    }
+    function wpcLcpLaneArm(ids, once, lazy) {
+        if (!Array.isArray(ids) || !ids.length || c) return;
+        var fired = 0, seen = 0, loadAt = -1, waits = 0, cssWaits = 0, cssCapped = 0, run = function() {
+            if (fired || c || window.__wpcEngaged) return;
+            if (!wpcLcpOk()) return void wpcAfterLcp(run);
+            if (lazy === 2 && !wpcPageCssSettled()) {
+                if (++cssWaits <= 150) return void wpcNativeTimeout.call(window, run, 100);
+                cssCapped = 1;
+            }
+            if (lazy && wpcEarlyBusy) return void wpcEarlyBusy.then(run);
+            if (lazy && (wpcRealRS() === "loading" || window.wpcJqueryDeferMarker && !window.wpcJqueryDeferMarker.r)) {
+                if (++waits <= 30) wpcNativeTimeout.call(window, run, 100);
+                return;
+            }
+            fired = 1;
+            if (lazy === 2 && !cssCapped && window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.wcReserve) wpcWcGalleryReserve();
+            if (lazy) {
+                var reg = window.wpcScriptRegistry, live = Array.isArray(reg) ? ids.filter((function(id) {
+                    return reg.some((function(r) {
+                        return r && r.id === id;
+                    }));
+                })) : ids.slice();
+                wpcEarlyBusy = wpcEarlyRun(live).catch((function() {})).then((function() {
+                    wpcEarlyBusy = null;
+                    if (lazy === 2) wpcWcGalleryReserveDrop(16);
+                }));
+                return;
+            }
+            wpcEarlyRun(ids.slice(), once).catch((function() {}));
+        }, idle = function() {
+            "function" == typeof window.requestIdleCallback ? window.requestIdleCallback(run, {
+                timeout: 200
+            }) : setTimeout(run, 0);
+        }, settle = function() {
+            loadAt = performance.now();
+            wpcLcpLoadMark();
+            seen ? idle() : setTimeout((function() {
+                (wpcLcpFin || !wpcLcpSeen) && (lazy ? idle : run)();
+            }), lazy ? 1500 : 3e3);
+        };
+        wpcLcpWatch(function(got) {
+            if (seen) return;
+            seen = 1;
+            var last = got[got.length - 1];
+            if (loadAt < 0) return;
+            if (lazy || !(last && last.startTime > loadAt)) return void idle();
+            setTimeout(run, Math.max(0, loadAt + 3e3 - performance.now()));
+        }, 1);
+        wpcEarlyLoaded() ? setTimeout(settle, 0) : y.call(window, "load", (function() {
+            setTimeout(settle, 0);
+        }), {
+            once: !0
+        });
+    }
+    var wpcLcpSeen = null, wpcLcpSubs = null, wpcLcpFinSubs = [], wpcLcpFin = 0, wpcLcpLoaded = 0, wpcLcpTok = 0, wpcLcpPo = null, wpcLcpGo = 0, wpcLcpWait = null;
+    function wpcLcpWatch(cb, fin) {
+        if (fin) {
+            if (wpcLcpFin) return void cb(wpcLcpSeen || []);
+            wpcLcpFinSubs.push(cb);
+        } else if (wpcLcpSeen) return void cb(wpcLcpSeen);
+        else if (wpcLcpSubs) return void wpcLcpSubs.push(cb);
+        else wpcLcpSubs = [ cb ];
+        if (wpcLcpPo || !window.PerformanceObserver) return;
+        wpcLcpSubs = wpcLcpSubs || [];
+        try {
+            wpcLcpPo = new PerformanceObserver((function(l) {
+                var got = l.getEntries();
+                if (!got.length || wpcLcpFin) return;
+                var first = !wpcLcpSeen;
+                wpcLcpSeen = got;
+                if (first) {
+                    var subs = wpcLcpSubs.splice(0);
+                    for (var k = 0; k < subs.length; k++) try { subs[k](got); } catch (z) {}
+                }
+                wpcLcpTick();
+            }));
+            wpcLcpPo.observe({
+                type: "largest-contentful-paint",
+                buffered: !0
+            });
+        } catch (z) {}
+    }
+    function wpcLcpTick() {
+        if (wpcLcpFin || !wpcLcpSeen) return;
+        if (document.visibilityState === "hidden") return void wpcLcpFinalize();
+        if (!wpcLcpLoaded) return;
+        var tok = ++wpcLcpTok;
+        wpcNativeTimeout.call(window, (function() {
+            tok === wpcLcpTok && wpcLcpFinalize();
+        }), 500);
+    }
+    function wpcLcpLoadMark() {
+        wpcLcpLoaded = 1;
+        wpcLcpTick();
+    }
+    function wpcLcpFinalize() {
+        if (wpcLcpFin) return;
+        wpcLcpFin = 1;
+        try {
+            wpcLcpPo && wpcLcpPo.disconnect();
+        } catch (z) {}
+        var subs = wpcLcpFinSubs.splice(0);
+        for (var k = 0; k < subs.length; k++) try { subs[k](wpcLcpSeen || []); } catch (z) {}
+    }
+    function wpcLcpOn() {
+        var cfg = window.wpcDelayV3Cfg;
+        return !!cfg && +cfg.preLcp === 1;
+    }
+    function wpcLcpOk() {
+        return wpcLcpGo === 1 || !wpcLcpOn() || document.visibilityState === "hidden";
+    }
+    function wpcLcpPass() {
+        if (wpcLcpGo) return;
+        wpcLcpGo = 1;
+        window.wpcLcpPassedAt = Math.round(performance.now());
+        var list = wpcLcpWait ? wpcLcpWait.splice(0) : [];
+        for (var k = 0; k < list.length; k++) try { list[k](); } catch (z) {}
+    }
+    function wpcAfterLcp(fn) {
+        if (wpcLcpOk()) return void fn();
+        (wpcLcpWait || (wpcLcpWait = [])).push(fn);
+    }
+    function wpcFpRelease() {
+        if (!document.getElementById("wpc-fps")) return;
+        document.documentElement.classList.add("wpc-fps-go");
+        var held = document.querySelectorAll("img.wpc-fps");
+        for (var k = 0; k < held.length; k++) held[k].classList.remove("wpc-fps");
+    }
+    function wpcLcpGateArm() {
+        if (!wpcLcpOn() || wpcLcpGo) return;
+        wpcLcpWatch(wpcLcpPass);
+        wpcNativeTimeout.call(window, (function() { wpcEarlyLoaded() || wpcLcpPass(); }), (+window.wpcDelayV3Cfg.timeout > 0 ? +window.wpcDelayV3Cfg.timeout : 60) * 1e3);
+        var settle = function() {
+            wpcLcpLoadMark();
+            wpcLcpSeen || wpcNativeTimeout.call(window, wpcLcpPass, 1500);
+        };
+        wpcEarlyLoaded() ? setTimeout(settle, 0) : y.call(window, "load", (function() {
+            setTimeout(settle, 0);
+        }), {
             once: !0
         });
     }
@@ -4198,10 +5313,54 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                     done();
                 }));
             };
-            step();
+            wpcAfterLcp(step);
         }));
         return Promise.race([ work, wpcEarlyPause(1500) ]);
     }
+    // WPC_PLAN_BUILD_BEGIN
+    function wpcPlanRun(entry) {
+        var mark = wpcEarlyMark(), run;
+        window.__wpcEarlyBuild = entry.src ? 1 : 0;
+        try { run = S(entry, true); } finally { window.__wpcEarlyBuild = 0; }
+        return Promise.race([ run, wpcEarlyPause(5000) ]).then(function() { return wpcEarlyPause(20); }).then(function() {
+            wpcEarlyFlush(mark, c ? 1 : 0, null);
+        }).catch(function() {});
+    }
+    function wpcPlanRunAll(entries) {
+        return entries.reduce(function(chain, entry) { return chain.then(function() { return wpcPlanRun(entry); }); }, Promise.resolve());
+    }
+    function wpcArmPlanAfterLcp() {
+        var plan = window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.planAfterLcp;
+        if (!Array.isArray(plan) || !plan.length) return;
+        var remaining = function() { return Math.max(0, 3000 - performance.now()); };
+        var release = function() {
+            if (!plan) return;
+            if (!wpcLcpOk()) return void wpcAfterLcp(release);
+            var pending = plan;
+            plan = null;
+            window.wpcPlanLcp = null;
+            clearTimeout(cap);
+            wpcPlanRunAll(pending);
+        };
+        var cap = wpcNativeTimeout.call(window, release, remaining());
+        window.wpcPlanLcp = function() {
+            if (typeof window.requestIdleCallback === "function") {
+                window.requestIdleCallback(release, { timeout: Math.max(1, remaining()) });
+            } else {
+                wpcNativeTimeout.call(window, release, 0);
+            }
+        };
+    }
+    function wpcArmPlanInteraction() {
+        var pending = window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.planInteraction;
+        if (!Array.isArray(pending) || !pending.length) return;
+        window.wpcReleasePlanInteraction = function() {
+            window.wpcReleasePlanInteraction = null;
+            wpcPlanRunAll(pending.splice(0));
+        };
+        if (window.wpcPlanGesture === 1) window.wpcReleasePlanInteraction();
+    }
+    // WPC_PLAN_BUILD_END
     var wpcAnalyticsDone = 0;
     function wpcAnalyticsArm() {
         var cfg = window.wpcDelayV3Cfg, plan = cfg && cfg.analyticsBoot;
@@ -4244,9 +5403,11 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         var fire = function() {
             timer = 0;
             if (fired || c || window.__wpcEngaged) return;
-            "function" == typeof window.requestIdleCallback ? window.requestIdleCallback(run, {
-                timeout: 2e3
-            }) : wpcNativeTimeout.call(window, run, 0);
+            wpcAfterLcp(function() {
+                "function" == typeof window.requestIdleCallback ? window.requestIdleCallback(run, {
+                    timeout: 2e3
+                }) : wpcNativeTimeout.call(window, run, 0);
+            });
         };
         var begin = function() {
             if (fired || c || timer || document.visibilityState !== "visible") return;
@@ -4319,9 +5480,10 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         if (n = typeof window.pageYOffset === "number" ? window.pageYOffset : (document.documentElement || {}).scrollTop || 0,
         a = typeof window.pageXOffset === "number" ? window.pageXOffset : (document.documentElement || {}).scrollLeft || 0,
         (n > 0 || a > 0) && (!wpcTrustedCohort() || window.wpcHardSeen === 1)) return e("Page already scrolled; starting immediately"), T = !0,
-        void D();
+        void D("gesture");
         var n, a, o = [ "mousemove", "mouseover", "pointermove", "pointerdown", "wheel", "click", "keydown", "touchstart", "scroll" ];
         function c(t, again) {
+            if (t && (t.type === "wpc-onload" || t.__wpcOwn) && !wpcLcpOk()) return void wpcAfterLcp(function() { c(t, again); });
             if (t && t.isTrusted === false && window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.trusted === 1) return;
             if (wpcFineMoveShort(t)) return;
             if (wpcHintEvent(t)) {
@@ -4373,36 +5535,55 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         }(), !wpcScriptQueue && !wpcReleaseAfterQueue && window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.startOnLoad === 1 && function() {
             var go = function() {
                 setTimeout((function() {
-                    T || I();
-                    c({ type: "wpc-onload" });
+                    wpcAfterLcp(function() {
+                        T || I();
+                        c({ type: "wpc-onload" });
+                    });
                 }), 0);
             };
             "complete" === document.readyState ? go() : y.call(window, "load", go, { once: !0 });
         }(), window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.timeout > 0 && (O = setTimeout((function() {
-            T || (e("Fallback timer reached; starting load"), T = !0, o.forEach((function(e) {
-                document.removeEventListener(e, c, {
-                    passive: !0
-                });
-            })), I(), D());
+            wpcAfterLcp(function() {
+                T || (e("Fallback timer reached; starting load"), T = !0, o.forEach((function(e) {
+                    document.removeEventListener(e, c, {
+                        passive: !0
+                    });
+                })), I(), D("timeout"));
+            });
         }), +window.wpcDelayV3Cfg.timeout * 1e3));
     }();
     try {
+        window.wpcAfterLcp = wpcAfterLcp;
+        window.wpcLcpOk = wpcLcpOk;
+        window.wpcLcpHuman = function() { wpcLcpOn() && !wpcLcpGo && wpcLcpPass(); wpcLcpFinalize(); };
+        wpcAfterLcp(wpcFpRelease);
+        wpcLcpGateArm();
         if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.replayKeepTyped === 1) {
             D.wpcKeepTypedRestore = function() { wpcKeepRestore(wpcKeepReplay); };
             D.wpcKeepTypedSubmit = wpcKeepDropForm;
         }
         window.wpcStartDelayed = D;
+        if (wpcLcpOn()) {
+            window.wpcStartDelayed = function(cause) {
+                cause === "gesture" ? D(cause) : wpcAfterLcp(function() { D(cause); });
+            };
+            window.wpcStartDelayed.wpcKeepTypedRestore = D.wpcKeepTypedRestore;
+            window.wpcStartDelayed.wpcKeepTypedSubmit = D.wpcKeepTypedSubmit;
+        }
         if (window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.pageHiddenStart) {
             window.wpcStartContentHidden = wpcStartContentHidden;
-            if (wpcContentHiddenReason()) wpcStartContentHidden();
+            if (wpcContentHiddenReason()) window.wpcStartContentHidden();
         }
         if (wpcScriptQueue || wpcReleaseAfterQueue) {
             window.wpcReleaseScriptQueue = wpcQueueRelease;
             var queueCap = +window.wpcDelayV3Cfg.scriptQueue || +window.wpcDelayV3Cfg.releaseAfterQueue;
             var queueLoad = function() {
                 wpcQueueDcl = true;
-                if (window.requestIdleCallback) window.requestIdleCallback(function() { wpcQueueRelease(false, false, "load-idle"); }, { timeout: queueCap });
-                else setTimeout(function() { wpcQueueRelease(false, false, "load-task"); }, 0);
+                var queueGo = function() {
+                    if (window.requestIdleCallback) window.requestIdleCallback(function() { wpcQueueRelease(false, false, "load-idle"); }, { timeout: queueCap });
+                    else setTimeout(function() { wpcQueueRelease(false, false, "load-task"); }, 0);
+                };
+                wpcQueueOpen ? queueGo() : wpcAfterLcp(queueGo);
             };
             if (wpcRealRS() === "complete") queueLoad();
             else y.call(window, "load", queueLoad, { once: true });
@@ -4410,7 +5591,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 if (!c || !d) return;
                 wpcEach(p.readystatechange, function(t) { try { wpcKeepInvoke(t.listener, t.target, [ ev ]); } catch (x) { e("readystatechange error:", x); } }, function() {});
             });
-            setTimeout(function() { wpcQueueRelease(false, false, "cap"); }, queueCap);
+            setTimeout(function() { wpcAfterLcp(function() { wpcQueueRelease(false, false, "cap"); }); }, queueCap);
             if (wpcHardStart()) wpcQueueRelease(true, false, "preboot-gesture");
         }
         wpcSidOf && [ "pointerdown", "touchstart" ].forEach((function(k) {
@@ -4427,8 +5608,13 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         window.wpcPaintFirst = wpcPaintFirst;
         window.wpcHardNote = wpcHardNote;
         window.wpcFreshWrite = wpcFreshWrite;
+        // WPC_PLAN_BUILD_BEGIN
+        wpcArmPlanAfterLcp();
+        wpcArmPlanInteraction();
+        // WPC_PLAN_BUILD_END
         wpcAnalyticsArm();
         wpcEarlyArm();
+        wpcAdsArm();
         if (typeof WPC_V6 !== "undefined" && WPC_V6) {
             try {
                 window.wpcV6 && window.wpcV6.boot({
@@ -4610,7 +5796,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
 (function() {
     "use strict";
     if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.cssOnly === 1) return; // v7.23.15 — cssOnly: no replay, nothing to respond to
-    var done = false, pending = null;
+    var done = false, pending = null, replayQueue = [];
     // v7.10.617 — pointer bookkeeping for the parked-hover replay below. Touch input
     // has no hover concept, so any touchstart stands the whole belt down.
     var lastPointer = null, touchSeen = false;
@@ -4634,14 +5820,18 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     // so the first tap was neither held nor replayed and the mobile menu simply did nothing.
     // Verified identical markup across Elementor sites.
     var menuFix = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.menuFix === 1);
+    var wpcTapNavOnce = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.tapNavOnce === 1);
     var clickSkip = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.clickSkip === 1);
     var statelessToggleSelector = ".site-navigation-toggle, .oxy-menu-toggle";
-    var menuToggleSelector = ".menu-item-has-children > a, li[aria-haspopup] > a, a[aria-haspopup], a[aria-expanded], .elementor-menu-toggle, [role=button][aria-expanded], button[aria-expanded], .menu-toggle, .navbar-toggler" + (menuFix ? ", " + statelessToggleSelector : "");
-    var popupActionSelector = "a[href^='#elementor-action']";
+    var queueCohort = !!(window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.scriptQueue > 0 || +window.wpcDelayV3Cfg.releaseAfterQueue > 0));
+    var queueToggleSelector = ".mobile_nav > .mobile_menu_bar";
+    var menuToggleSelector = ".menu-item-has-children > a, li[aria-haspopup] > a, a[aria-haspopup], a[aria-expanded], .elementor-menu-toggle, [role=button][aria-expanded], button[aria-expanded], .menu-toggle, .navbar-toggler" + (menuFix ? ", " + statelessToggleSelector : "") + (queueCohort ? ", " + queueToggleSelector : "");
+    var popupInterimOn = !(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.popupInterim === 0);
+    var popupActionSelector = popupInterimOn ? window.wpcElementorActionSelector : "a[href^='#elementor-action']";
     var lightboxSelector = "a[data-elementor-open-lightbox=yes], a[data-elementor-open-lightbox=default], a[data-elementor-lightbox-slideshow], a.glightbox, a.fancybox, a.lightbox, a[data-fancybox]";
     var lightboxHold = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.lightboxHold === 1);
     var heldActionSelector = "a.ajax_add_to_cart, a[href='#'], a[href^='#'][role=button]" + (lightboxHold ? ", " + lightboxSelector : "");
-    var wpcClickAlreadyBound = function(el) {
+    var wpcClickAlreadyBound = function(el, own) {
         if (el.getAttribute("onclick")) { return true; }
         var jq = window.jQuery;
         if (!jq || typeof jq._data !== "function") { return false; }
@@ -4652,8 +5842,9 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             if (!list) { continue; }
             for (var h = 0; h < list.length; h++) {
                 if (!list[h].selector) { if (n === el) { return true; } continue; }
+                if (own && !wpcBindOwn(list[h].selector)) { continue; }
                 try {
-                    if (clickSkip) { var c = el.closest(list[h].selector); if (c && n.contains(c)) { return true; } }
+                    if (clickSkip || own) { var c = el.closest(list[h].selector); if (c && n.contains(c)) { return true; } }
                     else if (el.matches(list[h].selector)) { return true; }
                 } catch (e) { if (!clickSkip) { return true; } }
             }
@@ -4677,7 +5868,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     // toggle only classes, inline styles or hidden on the panel. JS-writable attributes ONLY:
     // computed styles are excluded because used-css media flips change them in exactly this
     // window with no handler involved.
-    var scriptsLoadedDone = 0, lastReplayAt = 0;
+    var scriptsLoadedAt = 0, scriptsLoadedDone = 0, replayTimer = 0;
     var wpcToggleStateSnapshot = function(t, withParent) {
         var s = (t.getAttribute("aria-expanded") || "") + "|" + (t.getAttribute("class") || "");
         if (withParent) {
@@ -4695,7 +5886,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     };
     var wpcPopupVisible = function() {
         var out = [], list = [];
-        try { list = document.querySelectorAll(".elementor-popup-modal"); } catch (e) {}
+        try { list = document.querySelectorAll(".elementor-popup-modal:not([data-wpc-interim])"); } catch (e) {}
         for (var i = 0; i < list.length; i++) {
             var shown = !list[i].hidden;
             if (shown) { try { var cs = window.getComputedStyle(list[i]); shown = cs.display !== "none" && cs.visibility !== "hidden"; } catch (e) {} }
@@ -4704,35 +5895,47 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         return out;
     };
     var wpcPopupEffect = function(p) {
+        if (p.ua) { return !!p.dispatched; }
         if (p.seen) { return true; }
-        var now = location.hash !== p.hash;
-        if (!now) {
-            var v = wpcPopupVisible();
-            for (var i = 0; i < v.length && !now; i++) { now = p.shown.indexOf(v[i]) < 0; }
-        }
+        var visible = wpcPopupVisible();
+        var wasOpen = p.modalId && p.shown.some(function(modal) { return modal.id === p.modalId; });
+        var now = wasOpen ? !p.popupToggle || !visible.some(function(modal) { return modal.id === p.modalId; })
+            : visible.some(function(modal) {
+                return p.shown.indexOf(modal) === -1
+                    && (!p.modalId || modal.id.indexOf("elementor-popup-modal-") !== 0 || modal.id === p.modalId);
+            });
         if (now) { p.seen = 1; }
         return now;
     };
-    var wpcPopupWatch = function(p) {
-        var n = 0, iv = setInterval(function() {
-            if (wpcPopupEffect(p) || ++n > 160) { clearInterval(iv); }
-        }, 125);
-    };
     var wpcReplayKey = function(p) {
-        if (p.pop) { return wpcPopupEffect(p) ? "1" : "0"; }
+        if (p.pop) { return (wpcPopupEffect(p) ? "1|" : "0|") + location.hash; }
         return p.a !== null
             ? (p.t.getAttribute("aria-expanded") || "") + "|" + (p.t.getAttribute("class") || "")
             : wpcToggleStateSnapshot(p.t, p.stateless);
     };
-    var wpcEndReplay = function() {
-        var p = pending;
-        pending = null;
-        if (p && typeof p.w === "function") { p.w(); }
+    window.wpcReplayHeld = function() { return replayQueue.length > 0; };
+    var wpcPopupOwed = function(id, fn) {
+        var any = false;
+        replayQueue.forEach(function(p) {
+            if (p.pop && !p.h && (!id || p.modalId === "elementor-popup-modal-" + id)) { any = true; if (fn) { fn(p); } }
+        });
+        return any;
     };
+    window.wpcPopupHoldPending = function(id) { return wpcPopupOwed(id); };
+    window.wpcPopupHoldCancel = function(id) { wpcPopupOwed(id, function(p) { p.h = 1; }); };
+    var wpcEndReplay = function(p) {
+        if (!p) return;
+        if (pending === p) pending = null;
+        var index = replayQueue.indexOf(p);
+        if (index !== -1) replayQueue.splice(index, 1);
+        if (!replayQueue.length) { clearTimeout(replayTimer); replayTimer = 0; if (window.wpcOwnersHeld()) window.wpcRestoreOwners(); }
+        if (typeof p.w === "function") p.w();
+    };
+    var wpcReplayRungs = [450, 700, 1000, 1400, 1900];
     var wpcReplayWatchTypes = ["pointerdown", "touchstart", "click", "keydown"];
     var wpcReplayWatch = function(p) {
         if (p.w !== undefined) { return; }
-        var last = wpcReplayKey(p), mo = null, cap = 0;
+        var mo = null, cap = 0;
         var end = function() {
             clearTimeout(cap);
             for (var i = 0; i < wpcReplayWatchTypes.length; i++) {
@@ -4742,18 +5945,18 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             p.w = 0;
         };
         var human = function(ev) {
-            if (pending !== p) { end(); return; }
-            if (ev.isTrusted === true) { p.h = 1; }
+            if (replayQueue.indexOf(p) === -1) { end(); return; }
+            if (ev.isTrusted === true && p.reached) { p.h = 1; }
         };
         var moved = function() {
-            if (pending !== p) { end(); return; }
-            var now = wpcReplayKey(p);
-            if (now !== last) { last = now; p.m = 1; }
+            if (replayQueue.indexOf(p) === -1) { end(); return; }
+            if (p.settle && wpcReplayKey(p) !== p.key) { p.m = 1; }
         };
         p.w = end;
         try {
+            var listen = window.wpcNativeAddEventListener || EventTarget.prototype.addEventListener;
             for (var i = 0; i < wpcReplayWatchTypes.length; i++) {
-                document.addEventListener(wpcReplayWatchTypes[i], human, { capture: true, passive: true });
+                listen.call(document, wpcReplayWatchTypes[i], human, { capture: true, passive: true });
             }
             if (typeof MutationObserver === "function") {
                 mo = new MutationObserver(moved);
@@ -4768,22 +5971,232 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         } catch (e) {}
         cap = setTimeout(end, 20000);
     };
+    var wpcBindNamed = window.wpcBindNamed = function(target) {
+        var cfg = window.wpcDelayV3Cfg, list = cfg && cfg.menuBindWait;
+        if (!Array.isArray(list) || !target || "function" != typeof target.closest) return null;
+        for (var i = 0; i < list.length; i++) try {
+            var hit = target.closest(list[i]);
+            if (hit) return hit;
+        } catch (z) {}
+        return null;
+    };
+    var wpcBindOwn = window.wpcBindOwn = function(selector) {
+        var cfg = window.wpcDelayV3Cfg, list = cfg && cfg.menuBindWait;
+        if (!Array.isArray(list) || "string" != typeof selector) return false;
+        var norm = function(s) { return String(s).replace(/\s*([>+~])\s*/g, "$1").replace(/\s+/g, " ").trim(); };
+        var parts = selector.split(",").map(norm);
+        return parts.some(function(part) {
+            return list.some(function(entry) {
+                var e = norm(entry);
+                return !!e && (part === e || part.length > e.length && part.slice(-e.length) === e && /[ >]/.test(part.charAt(part.length - e.length - 1)));
+            });
+        });
+    };
+    var wpcBindOpen = function(target) {
+        var named = wpcBindNamed(target);
+        return named && !wpcReplayBound({ t: named }) ? named : null;
+    };
+    var wpcReplayBound = function(p) {
+        if (p.ua) { return window.wpcUrlActionBound(p.ua); }
+        if (p.pop) {
+            var pro = window.elementorProFrontend;
+            return !!(pro && pro.modules && pro.modules.popup);
+        }
+        var recorded = window.wpcClickBoundEls;
+        return !!(p.bindSeen || recorded && recorded.has(p.t) || wpcClickAlreadyBound(p.t, !!wpcBindNamed(p.t)));
+    };
+    var wpcLate = [], wpcLateSeq = 0;
+    var wpcCapture = function(opts) { return typeof opts === "boolean" ? opts : !!(opts && opts.capture); };
+    window.wpcReplayClickBound = function(owner, fn, opts) {
+        if (!owner) return;
+        replayQueue.forEach(function(p) {
+            if (owner === p.t || !p.bn && (owner === window || owner === document || owner.contains && owner.contains(p.t))) p.bindSeen = 1;
+        });
+        if (wpcTapNavOnce && fn && (pending || replayQueue.length) && window.wpcDelayedOrigin() && wpcLate.length < 1000) { wpcLate.push({ o: owner, r: fn, c: wpcCapture(opts), n: opts, s: ++wpcLateSeq, off: false }); }
+    };
+    if (wpcTapNavOnce) {
+        window.wpcLateClickOff = function(owner, fn, opts) {
+            var c = wpcCapture(opts);
+            wpcLate.forEach(function(e) { if (e.o === owner && e.r === fn && e.c === c) { e.off = true; } });
+        };
+    }
+    var wpcDiffFire = function(p) {
+        var ev = new MouseEvent("click", { bubbles: true, cancelable: true, view: window, clientX: p.x, clientY: p.y });
+        var cur = null, phase = 0, imm = false, nodes = [], jq = window.jQuery, data = jq && typeof jq._data === "function" ? jq._data : null;
+        var stopImm = ev.stopImmediatePropagation;
+        ev.__wpcReplay = true;
+        var def = function(k, get) { try { Object.defineProperty(ev, k, { get: get, configurable: true }); } catch (e) {} };
+        def("target", function() { return p.t; });
+        def("currentTarget", function() { return cur; });
+        def("eventPhase", function() { return phase; });
+        ev.stopImmediatePropagation = function() { imm = true; return stopImm.call(this); };
+        for (var n = p.t; n; n = n.parentNode) { nodes.push(n); }
+        nodes.push(window);
+        var run = function(fn, self) { try { return fn.call(self, ev); } catch (e) { setTimeout(function() { throw e; }, 0); } };
+        var fire = function(n, capture) {
+            cur = n;
+            phase = n === p.t ? 2 : capture ? 1 : 3;
+            wpcLate.slice().forEach(function(e) {
+                if (imm || e.off || e.o !== n || e.c !== capture || e.s <= p.sq || p.fd.has(e) || e.n && e.n.signal && e.n.signal.aborted) { return; }
+                try { if (data && data(n, "handle") === e.r) { return; } } catch (x) {}
+                p.fd.add(e);
+                if (e.n && e.n.once) { e.off = true; }
+                if (typeof e.r === "function") { run(e.r, n); } else if (e.r && typeof e.r.handleEvent === "function") { run(e.r.handleEvent, e.r); }
+            });
+            if (capture || imm) { return; }
+            var fn = null, evs = null;
+            try { fn = n.onclick; } catch (x) {}
+            if (typeof fn === "function" && p.rp.get(n) !== fn) {
+                p.rp.set(n, fn);
+                if (run(fn, n) === false) { ev.preventDefault(); }
+            }
+            try { evs = data && (n.nodeType === 1 || n === document || n === window) ? data(n, "events") : null; } catch (x) {}
+            var recs = evs && evs.click ? evs.click.slice() : [], undo = [];
+            if (!recs.some(function(r) { return !p.fd.has(r); })) { return; }
+            recs.forEach(function(r) {
+                if (!p.fd.has(r)) { p.fd.add(r); return; }
+                var h = r.handler;
+                r.handler = function() {};
+                undo.push(function() { r.handler = h; });
+            });
+            try { run(jq.event.dispatch, n); } finally { undo.forEach(function(u) { u(); }); }
+        };
+        for (var i = nodes.length - 1; i >= 0 && !ev.cancelBubble; i--) { fire(nodes[i], true); }
+        for (i = 0; i < nodes.length && !ev.cancelBubble; i++) { fire(nodes[i], false); }
+        return ev;
+    };
+    var wpcReplayDiff = function(p) {
+        var ev = wpcDiffFire(p);
+        if (ev.defaultPrevented || p.cx) { return ev; }
+        var a = p.t.closest ? p.t.closest("a[href]") : null;
+        if (a ? wpcCanNavigate({ href: a.getAttribute("href") }) : p.t.closest && p.t.closest("button, input[type=submit]")) { wpcActivate(p); }
+        return ev;
+    };
+    var wpcReplayEvent = function(p) {
+        if (wpcTapNavOnce && !p.pop && p.fd) { return wpcReplayDiff(p); }
+        var ev = new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            view: window,
+            clientX: p.x,
+            clientY: p.y
+        });
+        ev.__wpcReplay = true;
+        p.t.dispatchEvent(ev);
+        return ev;
+    };
+    var wpcEffectScope = function(t) {
+        var scope = [], n = t.parentElement, menu = /(^|[^a-z])(menu|nav)/i;
+        while (n && n !== document.body && n !== document.documentElement) {
+            scope.push(n);
+            if (/^(NAV|HEADER)$/.test(n.tagName) || "navigation" === n.getAttribute("role") || menu.test(n.id + " " + n.getAttribute("class"))) { return scope; }
+            n = n.parentElement;
+        }
+        return scope.slice(0, 1);
+    };
+    var wpcEffectMoved = function(p, recs) {
+        var cid = p.t.getAttribute("aria-controls"), panel = cid ? document.getElementById(cid) : p.t.nextElementSibling;
+        var scope = wpcEffectScope(p.t);
+        for (var i = 0; i < recs.length; i++) {
+            var n = recs[i].target, name = recs[i].attributeName;
+            if (!n || n.nodeType !== 1 || !(n === p.t || p.t.contains(n) || scope.indexOf(n) !== -1 || panel && panel.nodeType === 1 && (n === panel || panel.contains(n)))) { continue; }
+            var now = n.getAttribute(name), was = recs[i].oldValue;
+            if ("class" === name ? wpcPreClassKey(now) !== wpcPreClassKey(was) : now !== was) { return true; }
+        }
+        return false;
+    };
+    var wpcEffectWatch = function() {
+        var recs = [], mo = null;
+        try {
+            mo = new MutationObserver(function(list) { recs.push.apply(recs, list); });
+            mo.observe(document.documentElement, { attributes: true, subtree: true, attributeOldValue: true, attributeFilter: ["class", "style", "aria-expanded", "aria-hidden", "hidden"] });
+        } catch (e) { mo = null; }
+        return function() {
+            if (mo) { recs.push.apply(recs, mo.takeRecords()); mo.disconnect(); mo = null; }
+            return recs;
+        };
+    };
+    var wpcCanNavigate = function(p) { return !!p.href && p.href.charAt(0) !== "#" && p.href.indexOf("javascript:") !== 0; };
+    var wpcActivate = function(p) {
+        var click = new MouseEvent("click", { bubbles: true, cancelable: true, view: window, clientX: p.x, clientY: p.y });
+        click.__wpcActivate = true;
+        try { p.t.dispatchEvent(click); } catch (e) {}
+    };
+    if (wpcTapNavOnce) { (window.wpcNativeAddEventListener || EventTarget.prototype.addEventListener).call(window, "click", function(e) { if (e.__wpcActivate) { e.stopImmediatePropagation(); } }, true); }
+    var wpcDispatchReplayClick = function(p) {
+        p.key = wpcReplayKey(p);
+        var wasBound = wpcReplayBound(p);
+        var body = document.body, bodyClass = body && body.className;
+        wpcReplayWatch(p);
+        p.dispatched = 1;
+        p.n = (p.n || 0) + 1;
+        p.last = Date.now();
+        var take = wpcTapNavOnce && !p.pop ? wpcEffectWatch() : null;
+        try {
+            var ev = wpcReplayEvent(p);
+            if (take) { var recs = take(); if (wpcEffectMoved(p, recs) || wpcCanNavigate(p)) { p.m = 1; } }
+            p.reached = !p.pop && (!p.href && ev.defaultPrevented || body && body.className !== bodyClass);
+            p.settle = wasBound || p.reached;
+            if (wpcReplayKey(p) !== p.key) { p.m = 1; }
+        } catch (e) {}
+    };
+    var wpcScheduleReplay = function(delay) {
+        if (!replayTimer && replayQueue.length) replayTimer = setTimeout(function() {
+            replayTimer = 0;
+            replayQueue.slice().forEach(wpcVerifyReplayedToggle);
+            wpcScheduleReplay(50);
+        }, delay);
+    };
     var wpcEarlySet = window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.menuEarly;
     if (Array.isArray(wpcEarlySet) && wpcEarlySet.length) window.wpcEarlyTapReplay = function(target) {
-        var p = pending;
-        if (done || !p || !p.t || !p.t.isConnected || !target || !(p.t === target || p.t.contains(target) || target.contains(p.t))) { return; }
+        if (!target || done) return;
+        var p = replayQueue.find(function(held) { return held.t === target || held.t.contains(target) || target.contains(held.t); }) || pending;
+        if (!p || !p.t || !p.t.isConnected || !(p.t === target || p.t.contains(target) || target.contains(p.t))) { return; }
         if (p.h || p.m) { return; }
+        if (!p.pop && wpcBindNamed(p.t) && !wpcReplayBound(p)) { return; }
         if (p.tog && wpcToggleStateSnapshot(p.t, p.stateless) !== p.s) {
-            pending = null;
+            wpcEndReplay(p);
             return;
         }
-        p.c = p.t.getAttribute("class") || "";
-        if (p.tog) { wpcReplayWatch(p); p.dispatched = 1; lastReplayAt = Date.now(); } else { pending = null; }
-        try {
-            var ev = new MouseEvent("click", { bubbles: true, cancelable: true, view: window, clientX: p.x, clientY: p.y });
-            ev.__wpcReplay = true;
-            p.t.dispatchEvent(ev);
-        } catch (e) {}
+        if (p.tog || p.pop) {
+            if (p.ua && !wpcReplayBound(p)) { return; }
+            if (!p.dispatched) wpcDispatchReplayClick(p);
+        } else {
+            wpcEndReplay(p);
+            try { wpcReplayEvent(p); } catch (e) {}
+        }
+    };
+    var wpcVerifyReplayedToggle = function(p) {
+        if (!p.t.isConnected || p.h || p.m || p.pop && wpcPopupEffect(p)) { wpcEndReplay(p); return; }
+        if (typeof WPC_V6 !== "undefined" && WPC_V6) {
+            try { if (window.wpcV6 && window.wpcV6.menuServiced(p)) { wpcEndReplay(p); return; } } catch (e) {}
+        }
+        var now = Date.now(), afterLoad = scriptsLoadedDone && now - scriptsLoadedAt;
+        if (p.nativeUntil && wpcReplayKey(p) !== p.nativeKey || p.bn && p.dispatched && !p.pop || p.dispatched && (p.settle || p.a !== null && !p.pop) && wpcReplayKey(p) !== p.key || p.n > wpcReplayRungs.length) {
+            wpcEndReplay(p);
+            return;
+        }
+        if (p.nativeUntil && now >= p.nativeUntil) p.nativeUntil = 0;
+        var aria = p.t.getAttribute("aria-expanded"), bound = wpcReplayBound(p);
+        var canNavigate = p.href && p.href.charAt(0) !== "#" && p.href.indexOf("javascript:") !== 0;
+        var waitsForBind = canNavigate && !p.stateless && p.a === null && aria === null && !bound;
+        if (now - p.at >= 20000 || scriptsLoadedDone && afterLoad >= 12000 || waitsForBind && scriptsLoadedDone && afterLoad >= 1500) {
+            wpcEndReplay(p);
+            if (waitsForBind && !p.dispatched) {
+                if (wpcTapNavOnce) { try { wpcReplayEvent(p); } catch (e) {} }
+                else { try { location.href = p.href; } catch (e) {} }
+            }
+            return;
+        }
+        var beforeLoad = p.pop ? bound : window.__wpcParkedSrcReleased
+            && (bound || p.a === null && aria !== null) && !(Array.isArray(wpcEarlySet) && wpcEarlySet.length);
+        var laneReady = p.ua ? bound : scriptsLoadedDone || beforeLoad && !(wpcTapNavOnce && canNavigate);
+        var bindHold = !p.pop && !bound && !(scriptsLoadedDone && afterLoad >= 10000) && !!wpcBindNamed(p.t);
+        var next = Math.max(p.nativeUntil || 0, p.dispatched ? (p.settle ? p.last + 450 : bound ? 0 : p.last + wpcReplayRungs[p.n - 1]) : p.at + 60);
+        if (laneReady && !waitsForBind && !bindHold && now >= next && (bound || (p.n || 0) < wpcReplayRungs.length)) {
+            if (!p.ua) done = true;
+            wpcDispatchReplayClick(p);
+        }
     };
     var wpcMenuLiveTap = function(t) {
         return "function" == typeof window.wpcMenuLiveTap && window.wpcMenuLiveTap(t);
@@ -4802,7 +6215,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         if (typeof WPC_V7 !== "undefined" && WPC_V7) {
             try { if (window.wpcV7DOM && window.wpcV7DOM.tap) { window.wpcV7DOM.tap(ev); } } catch (e) {}
         }
-        if (done || ev.__wpcReplay || ev.isTrusted === false) {
+        if (done && !replayQueue.length || ev.__wpcReplay || ev.isTrusted === false || ev.__wpcInterim) {
             return;
         }
         if (wpcMenuLiveTap(ev.target)) {
@@ -4817,13 +6230,39 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         if (!t || !t.closest) {
             return;
         }
+        var held = replayQueue.find(function(p) { return p.t === t || p.t.contains(t); });
+        if (held) {
+            if (held.pop || held.href && !wpcReplayBound(held)) ev.preventDefault();
+            wpcCheckNativeReplayEffect(held);
+            return;
+        }
         if (wpcNativeSummary(t)) {
             return;
         }
         var tog = null;
-        try { tog = t.closest(menuToggleSelector); } catch (e) {}
-        var pop = null;
-        if (!tog) { try { pop = t.closest(popupActionSelector); if (pop && !/(?:^#elementor-action:|&)action=popup:open(?:&|$)/.test(decodeURIComponent(pop.getAttribute("href") || ""))) { pop = null; } } catch (e) { pop = null; } }
+        var pop = null, popupAction = "", modalId = "", popupToggle = false, urlActionName = "";
+        try {
+            pop = t.closest(popupActionSelector);
+            if (!popupInterimOn) {
+                popupAction = pop ? decodeURIComponent(pop.getAttribute("href") || "") : "";
+                if (!/(?:^#elementor-action:|&)action=popup:open(?:&|$)/.test(popupAction)) pop = null;
+            } else {
+                var urlAction = pop ? window.wpcElementorAction(pop) : null;
+                popupAction = urlAction ? urlAction.href : "";
+                if (!urlAction) { pop = null; }
+                else if (urlAction.name !== "popup:open") {
+                    if (window.wpcUrlActionBound(urlAction.name)) { pop = null; } else { urlActionName = urlAction.name; }
+                }
+            }
+        } catch (e) { pop = null; }
+        if (pop && !urlActionName) try {
+            var encodedSettings = /(?:^|&)settings=([^&]+)/.exec(popupAction);
+            var settings = encodedSettings && JSON.parse(atob(encodedSettings[1]));
+            if (settings && settings.id) modalId = "elementor-popup-modal-" + settings.id;
+            popupToggle = !!(settings && settings.toggle);
+        } catch (e) {}
+        if (!pop) { try { tog = t.closest(menuToggleSelector) || wpcBindOpen(t); } catch (e) {} }
+        if (!tog && !pop && (done || replayQueue.length)) return;
         if (!tog && !pop && (clickSkip && wpcClickServiced(t) || window.wpcEarlyAnswered && window.wpcEarlyAnswered(t))) {
             return;
         }
@@ -4832,7 +6271,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         // CHANGED — an outcome test, not a capability test.
         var ariaExpandedAtClick = tog ? tog.getAttribute("aria-expanded") : null;
         var stateless = false;
-        try { stateless = !!(menuFix && tog && ariaExpandedAtClick === null && tog.matches(statelessToggleSelector)); } catch (e) {}
+        try { stateless = !!(tog && ariaExpandedAtClick === null && (menuFix && tog.matches(statelessToggleSelector) || queueCohort && tog.matches(queueToggleSelector))); } catch (e) {}
         var act = null;
         if (!tog && !pop && !scriptsLoadedDone) {
             try { act = t.closest(heldActionSelector); } catch (e) {}
@@ -4859,16 +6298,21 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         if (tog || act || pop) {
             ev.preventDefault();
         }
-        if (pop && !pop.__wpcPopupHold) {
-            pop.__wpcPopupHold = 1;
-            pop.addEventListener("click", function(replayed) {
-                if (replayed.__wpcReplay) { replayed.preventDefault(); }
+        var anchor = pop || tog && tog.tagName === "A" && tog;
+        if (anchor && !anchor.__wpcReplayHold) {
+            anchor.__wpcReplayHold = 1;
+            (window.wpcNativeAddEventListener || EventTarget.prototype.addEventListener).call(anchor, "click", function(replayed) {
+                if (replayed.__wpcReplay) {
+                    if (!wpcTapNavOnce) { replayed.preventDefault(); }
+                    else if (!wpcCanNavigate({ href: anchor.getAttribute("href") })) { Event.prototype.preventDefault.call(replayed); }
+                }
             });
         }
         if (act) {
             setTimeout(function() {
-                if (done || !pending || pending.t !== act) { return; }
+                if (done || !pending || pending.t !== act || pending.m) { return; }
                 done = true;
+                var held = pending;
                 pending = null;
                 if ((act.getAttribute("href") || "").charAt(0) === "#") { return; }
                 if (lightboxHold) {
@@ -4876,6 +6320,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                     try { lightbox = act.matches(lightboxSelector); } catch (e) {}
                     if (lightbox && !wpcClickAlreadyBound(act)) { return; }
                 }
+                if (wpcTapNavOnce && held.fd) { try { wpcReplayEvent(held); } catch (e) {} return; }
                 try {
                     var late = new MouseEvent("click", { bubbles: true, cancelable: true, view: window, clientX: ev.clientX, clientY: ev.clientY });
                     late.__wpcReplay = true;
@@ -4885,16 +6330,22 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         }
         pending = {
             t: tog || act || pop || t,
+            at: Date.now(),
             x: ev.clientX,
             y: ev.clientY,
             tog: tog ? 1 : 0,
             pop: pop ? 1 : 0,
-            hash: location.hash,
+            ua: urlActionName,
+            modalId: modalId,
+            popupToggle: popupToggle,
             shown: pop ? wpcPopupVisible() : [],
             a: ariaExpandedAtClick,
             stateless: stateless,
+            bn: wpcBindNamed(tog || act || pop || t) ? 1 : 0,
             s: tog ? wpcToggleStateSnapshot(tog, stateless) : "",
-            c: tog ? (tog.getAttribute("class") || "") : "",
+            fd: wpcTapNavOnce && !pop ? new WeakSet() : null,
+            rp: wpcTapNavOnce && !pop ? new WeakMap() : null,
+            sq: wpcLateSeq,
             // v7.10.636 — a click the page already serviced must not be replayed: thepttv
             // warm profile, click toggled repeat ON, the +60ms one-shot toggled it OFF.
             // v7.10.639 — but the .636 discriminator (lane STARTED at capture) over-reached:
@@ -4907,15 +6358,54 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             j: scriptsLoadedDone,
             href: tog ? tog.getAttribute("href") : ""
         };
-        if (tog && ariaExpandedAtClick === null) {
-            // answered-at-tap: a live handler runs inside this click's dispatch, so aria-expanded "true" one task later is its answer, not a bind stamp
-            (function(held) { setTimeout(function() { held.ans = held.t.getAttribute("aria-expanded") === "true" ? 1 : 0; }, 0); })(pending);
-        }
         if (typeof WPC_V6 !== "undefined" && WPC_V6) {
             pending.v6 = (function() { try { return window.wpcV6 ? window.wpcV6.menuNote(tog || act || t) : null; } catch (e) { return null; } })();
         }
-        if (pop) { wpcPopupWatch(pending); }
+        if (tog || pop) {
+            replayQueue.push(pending);
+            wpcCheckNativeReplayEffect(pending);
+            wpcScheduleReplay(60);
+        }
+        if (!pop && wpcTapNavOnce) { wpcNativeRanOnce(ev, pending); }
     });
+    function wpcWrapHandlers(target, mark, p) {
+        var undo = [], jq = window.jQuery, data = jq && typeof jq._data === "function" ? jq._data : null;
+        var wrap = function(el) {
+            var fn = null, evs = null;
+            try { fn = el.onclick; } catch (e) {}
+            if (typeof fn === "function") {
+                p.rp.set(el, fn);
+                var wrapper = function() { var r = fn.apply(this, arguments); if (r === false) { mark(); } return r; };
+                try { el.onclick = wrapper; undo.push(function() { if (el.onclick === wrapper) { el.onclick = fn; } }); } catch (e) {}
+            }
+            try { evs = data && (el.nodeType === 1 || el === document || el === window) ? data(el, "events") : null; } catch (e) {}
+            if (evs && evs.click) { evs.click.forEach(function(rec) { p.fd.add(rec); }); }
+        };
+        for (var n = target; n; n = n.parentNode) { wrap(n); }
+        wrap(window);
+        return function() { for (var i = 0; i < undo.length; i++) { try { undo[i](); } catch (e) {} } };
+    }
+    function wpcNativeRanOnce(ev, p) {
+        var cancel = 0, nativePrevent = ev.preventDefault;
+        var mark = function() { cancel = 1; };
+        ev.preventDefault = function() { mark(); return nativePrevent.apply(this, arguments); };
+        var undo = wpcWrapHandlers(ev.target, mark, p);
+        setTimeout(function() {
+            delete ev.preventDefault;
+            undo();
+            if (cancel) { p.cx = 1; }
+        }, 0);
+    }
+    function wpcCheckNativeReplayEffect(p) {
+        var before = wpcReplayKey(p);
+        if (wpcReplayBound(p)) {
+            p.nativeKey = before;
+            p.nativeUntil = Date.now() + 250;
+        }
+        setTimeout(function() {
+            if (replayQueue.indexOf(p) !== -1 && wpcReplayKey(p) !== before) { p.m = 1; }
+        }, 0);
+    }
     document.addEventListener("click", wpcHoldClick, true);
     if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.submitHold === 1) {
         var wpcSubmitHeld = [], wpcSubmitTimer = 0;
@@ -4955,7 +6445,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 wpcSubmitHeld.push({ form: form, submitter: ev.submitter || null });
             }
             if (!wpcSubmitTimer) { wpcSubmitTimer = setTimeout(wpcSubmitRelease, +window.wpcDelayV3Cfg.submitHoldMs > 0 ? +window.wpcDelayV3Cfg.submitHoldMs : 3000); }
-            if (typeof window.wpcStartDelayed === "function") { window.wpcStartDelayed(); }
+            if (typeof window.wpcStartDelayed === "function") { window.wpcStartDelayed("gesture"); }
         }, true);
         window.addEventListener("wpc-scripts-loaded", wpcSubmitRelease);
     }
@@ -5008,244 +6498,29 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         }
     } catch (e) {}
     window.addEventListener("wpc-scripts-loaded", (function() {
+        scriptsLoadedAt = Date.now();
         scriptsLoadedDone = 1;
-        // A toggle replay must never navigate. aria-expanded is written by the nav script when
-        // it binds, so its presence is PROOF a handler owns this anchor and will cancel the
-        // default action. No attribute => never bound => do not replay (pre-.565 behaviour).
-        // Poll because binding can trail the replay event by a few hundred ms.
-        var fire = function() {
-            done = true;
-            if (!pending || !pending.t || !pending.t.isConnected) {
-                pending = null;
-                return;
-            }
-            // Non-toggle + page JS was live at capture => the original click was serviced
-            // natively; a replay would run the handler a second time. Toggles are immune
-            // (held via preventDefault + outcome-verified) and keep their path.
-            if (!pending.tog && pending.j) {
-                pending = null;
-                return;
-            }
-            try {
-                var ev = new MouseEvent("click", {
-                    bubbles: true,
-                    cancelable: true,
-                    view: window,
-                    clientX: pending.x,
-                    clientY: pending.y
-                });
-                ev.__wpcReplay = true;
-                pending.t.dispatchEvent(ev);
-            } catch (e) {}
-            pending = null;
-        };
-        // v7.10.616 — REPLAY UNTIL OBSERVED EFFECT. wpc-scripts-loaded means the lane
-        // EXECUTED; Elementor binds toggle handlers asynchronously after init, so one timed
-        // replay can land before the handler exists and the tap is swallowed forever
-        // (receipt: lane executed at 260ms, blind fire at 1.76s, menu never opened, 1 run
-        // in 4). Every attempt is verified through wpcToggleStateSnapshot; an unchanged snapshot means
-        // the click hit nothing bound — retry on the ladder. Snapshot movement at ANY point
-        // means a handler acted — stop, never double-toggle.
-        // v7.10.634 — denser mid-window rungs: Pro's nav chunk fetches ~90ms after the
-        // gesture releases the lane and binds ~1.5-2.5s in; the old 1200->2500->4000 gaps
-        // made the OPEN wait up to 2.5s past binding. Same verified-outcome semantics,
-        // worst-case post-bind wait now <=800ms across the whole bind window.
-        var replayRungDelays = [250, 450, 700, 1000, 1400, 1900, 2500, 3200];
-        var wpcDispatchReplayClick = function() {
-            wpcReplayWatch(pending);
-            lastReplayAt = Date.now();
-            pending.dispatched = 1;
-            try {
-                var ev = new MouseEvent("click", {
-                    bubbles: true,
-                    cancelable: true,
-                    view: window,
-                    clientX: pending.x,
-                    clientY: pending.y
-                });
-                ev.__wpcReplay = true;
-                pending.t.dispatchEvent(ev);
-            } catch (e) {}
-        };
-        // v7.10.635 — EVENT-DRIVEN RUNG. The handler binds moments after its script
-        // (webpack lazy chunk on Elementor Pro) finishes loading; timed rungs left up to
-        // ~800ms between that moment and the next replay. While a replay is owed, every
-        // script that ARRIVES schedules one extra verified attempt 150ms after its load —
-        // the open lands ~150ms after binding regardless of ladder phase. Additive only:
-        // same verified-outcome semantics, ladder unchanged as the fallback.
-        var scriptArrivalObserver = null;
-        // i=1: entry outcome-check runs first, so once any rung's dispatch was serviced
-        // every later chain halts at its check — single-threaded dispatch means a later
-        // rung always observes an earlier rung's effect, never double-toggles.
-        var wpcReplayRungOnScriptLoad = function() {
-            // toggles and Elementor popup action links only; any other pending is
-            // fire()'s single dispatch, never ours to repeat.
-            if (!pending || !(pending.tog || pending.pop) || !pending.t || !pending.t.isConnected) { return; }
-            wpcVerifyReplayedToggle(1);
-        };
-        try {
-            scriptArrivalObserver = new MutationObserver(function(ms) {
-                if (!pending) { try { scriptArrivalObserver.disconnect(); } catch (e) {} return; }
-                for (var a = 0; a < ms.length; a++) {
-                    var ns = ms[a].addedNodes;
-                    for (var b = 0; b < ns.length; b++) {
-                        var n = ns[b];
-                        if (n.tagName === "SCRIPT" && n.src) {
-                            n.addEventListener("load", function() {
-                                setTimeout(wpcReplayRungOnScriptLoad, 150);
-                            }, { once: true });
-                        }
-                    }
-                }
-            });
-            scriptArrivalObserver.observe(document.documentElement, { childList: true, subtree: true });
-        } catch (e) {}
-        var wpcVerifyReplayedToggle = function(i) {
-            if (!pending || !pending.t || !pending.t.isConnected || pending.h || pending.m) {
-                wpcEndReplay();
-                return;
-            }
+        if (replayQueue.length) {
+            wpcScheduleReplay(0);
+        } else {
+            var fire = function() {
+                if (replayQueue.length) return;
+                done = true;
+                var p = pending;
+                wpcEndReplay(p);
+                if (!p || !p.t || !p.t.isConnected || p.j || p.m) return;
+                try { wpcReplayEvent(p); } catch (e) {}
+            };
+            var deferred = false;
             if (typeof WPC_V6 !== "undefined" && WPC_V6) {
-                try { if (window.wpcV6 && window.wpcV6.menuServiced(pending)) { wpcEndReplay(); return; } } catch (e) {}
+                try {
+                    deferred = window.wpcV6 && pending && window.wpcV6.menuDefer(pending, function(p) {
+                        if (pending === p) setTimeout(fire, 60);
+                    }, function() { done = true; });
+                } catch (e) {}
             }
-            if (menuFix && lastReplayAt && Date.now() - lastReplayAt < 400) {
-                setTimeout((function() {
-                    wpcVerifyReplayedToggle(i);
-                }), 420 - (Date.now() - lastReplayAt));
-                return;
-            }
-            // i=0 is entry: the caller already decided a replay is owed (the bind signal
-            // itself moves the snapshot, so an entry check would falsely read "handled").
-            // v7.10.633 — for a toggle that SHIPPED an aria value, success is that VALUE
-            // moving or the toggle's OWN class moving; the panel is bind-noise (SmartMenus
-            // stamps the UL when it binds), so a panel-inclusive snapshot false-succeeded
-            // when the bind landed inside a rung window — the ladder stopped one click
-            // short and the tap was swallowed (hawkeye 2/6, timing-dependent).
-            if (i > 0 || (menuFix && pending.dispatched)) {
-                if (pending.pop) {
-                    if (wpcPopupEffect(pending)) {
-                        wpcEndReplay();
-                        return;
-                    }
-                } else if (pending.a !== null) {
-                    var ariaExpandedOnRung = pending.t.getAttribute("aria-expanded");
-                    if ((ariaExpandedOnRung !== null && ariaExpandedOnRung !== pending.a)
-                        || (pending.t.getAttribute("class") || "") !== pending.c) {
-                        wpcEndReplay();
-                        return;
-                    }
-                } else if (wpcToggleStateSnapshot(pending.t, pending.stateless) !== pending.s) {
-                    wpcEndReplay();
-                    return;
-                }
-            }
-            if (i >= replayRungDelays.length) {
-                wpcEndReplay();
-                return;
-            }
-            // Re-baseline at dispatch time so each verify compares against the state the
-            // click actually landed on.
-            pending.s = wpcToggleStateSnapshot(pending.t, pending.stateless);
-            pending.c = pending.t.getAttribute("class") || "";
-            wpcDispatchReplayClick();
-            setTimeout((function() {
-                wpcVerifyReplayedToggle(i + 1);
-            }), replayRungDelays[i]);
-        };
-        var wait = function(n) {
-            if (!pending || !(pending.tog || pending.pop)) {
-                if (typeof WPC_V6 !== "undefined" && WPC_V6) {
-                    try { if (window.wpcV6 && pending && window.wpcV6.menuDefer(pending, function(p) { if (pending === p) { setTimeout(fire, 60); } }, function() { done = true; })) { return; } } catch (e) {}
-                }
-                setTimeout(fire, 60);
-                return;
-            }
-            if (!pending.t || !pending.t.isConnected) {
-                pending = null;
-                done = true;
-                return;
-            }
-            if (pending.h || pending.m) {
-                done = true;
-                wpcEndReplay();
-                return;
-            }
-            if (typeof WPC_V6 !== "undefined" && WPC_V6) {
-                try { if (window.wpcV6 && window.wpcV6.menuServiced(pending)) { done = true; wpcEndReplay(); return; } } catch (e) {}
-            }
-            if (pending.pop) {
-                done = true;
-                if (wpcPopupEffect(pending)) {
-                    pending = null;
-                    return;
-                }
-                wpcVerifyReplayedToggle(0);
-                return;
-            }
-            if (pending.stateless) {
-                done = true;
-                if (wpcToggleStateSnapshot(pending.t, true) !== pending.s) {
-                    pending = null;
-                    return;
-                }
-                wpcVerifyReplayedToggle(0);
-                return;
-            }
-            if (pending.a === null) {
-                // Had none at click time — which PROVES no handler was bound when the user
-                // clicked, so "already serviced" is impossible here and the snapshot check
-                // must not run: the bind itself writes aria and stamps panel classes, which
-                // would read as serviced and swallow the click. Appearance of the attribute
-                // is the bind signal, unchanged from .565 — the replay is now verified.
-                var ariaExpandedAppeared = pending.t.getAttribute("aria-expanded");
-                if (ariaExpandedAppeared === "true" && pending.ans === 1) {
-                    done = true;
-                    wpcEndReplay();
-                    return;
-                }
-                if (ariaExpandedAppeared !== null) {
-                    done = true;
-                    wpcVerifyReplayedToggle(0);
-                    return;
-                }
-            } else {
-                // v7.10.633 — serviced is the OUTCOME, never panel decoration. Binding
-                // itself stamps panel classes (SmartMenus decorates the UL), so the old
-                // panel-inclusive snapshot read a mid-window bind as "serviced" and the
-                // tap died with no ladder at all (hawkeye 2/6 opens). A shipped
-                // aria-expanded is MAINTAINED by its handler: serviced = its VALUE moved
-                // (bind rewrites "false" as "false"), or the toggle's OWN class moved.
-                var ariaExpandedOnEntry = pending.t.getAttribute("aria-expanded");
-                if ((ariaExpandedOnEntry !== null && ariaExpandedOnEntry !== pending.a)
-                    || (pending.t.getAttribute("class") || "") !== pending.c) {
-                    done = true;
-                    pending = null;
-                    return;
-                }
-                if (n <= 18) {
-                    // Pre-attributed toggle: no navigation to honour and replays are
-                    // verified, so start the ladder at 600ms instead of stranding the tap
-                    // to the deadline.
-                    done = true;
-                    wpcVerifyReplayedToggle(0);
-                    return;
-                }
-            }
-            if (n <= 0) {
-                // Never bound. We cancelled a navigation the user asked for — honour it now
-                // rather than strand them. Same destination, ~1.5 s late, and only on a page
-                // whose nav script never arrived.
-                var href = pending.href;
-                pending = null;
-                done = true;
-                if (href && href.charAt(0) !== "#" && href.indexOf("javascript:") !== 0) {
-                    try { location.href = href; } catch (e) {}
-                }
-                return;
-            }
-            setTimeout((function() { wait(n - 1); }), 50);
-        };
-        wait(30);
+            if (!deferred) setTimeout(fire, 60);
+        }
 
         // v7.10.617 — PARKED-POINTER HOVER REPLAY (the hover twin of the click replay).
         // A first gesture that ENDS on a menu parent is swallowed: the lane executes and
@@ -5570,19 +6845,20 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 || /(^#|[#&])wpch\b/.test(location.hash || "");
         } catch (e) {}
         if (((wpcEng && Date.now() - wpcEng < 6048e5) || visitEvidenced) && !(window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.scriptQueue > 0 || +window.wpcDelayV3Cfg.releaseAfterQueue > 0))) {
-            var kick = function() {
+            var kick = function(cause) {
                 setTimeout((function() {
                     try {
                         window.wpcSwapLateBarrier && window.wpcSwapLateBarrier();
                     } catch (e) {}
                     try {
-                        window.wpcStartDelayed && window.wpcStartDelayed();
+                        window.wpcStartDelayed && window.wpcStartDelayed(cause);
                     } catch (e) {}
                     requestAnimationFrame((function() {
                         requestAnimationFrame((function() {
                             try {
                                 var own = new Event("scroll");
                                 own.__wpcOwn = 1;
+                                own.__wpcStartCause = cause;
                                 document.dispatchEvent(own);
                             } catch (e) {}
                         }));
@@ -5596,11 +6872,12 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 try {
                     nav = performance.getEntriesByType("navigation")[0];
                 } catch (e) {}
-                if ((nav && nav.loadEventEnd > 0) || Date.now() - kickT0 > 6e3) {
+                var loaded = nav && nav.loadEventEnd > 0;
+                if (loaded || Date.now() - kickT0 > 6e3) {
                     try {
                         window.wpcPreloadDelayed && window.wpcPreloadDelayed();
                     } catch (e) {}
-                    kick();
+                    kick(loaded ? "load" : "timeout");
                     return;
                 }
                 setTimeout(kickPoll, 100);
@@ -5721,10 +6998,14 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
     function wpcCvTagContainers() {
         var st = document.getElementById("wpc-cv-containers"), css = st && st.textContent ? String(st.textContent) : "";
         if (!css) return;
+        var cvPosCfg = window.wpcDelayV3Cfg, cvPosFloor = cvPosCfg && 1 === +cvPosCfg.cvPosOff ? -1 : 1.5 * window.innerHeight, cvPosTop = window.pageYOffset || 0;
         var tag = function(sel) {
             try {
-                [].slice.call(document.querySelectorAll(sel)).forEach(function(el) {
-                    el.setAttribute("data-wpc-cv", "1");
+                var found = [].slice.call(document.querySelectorAll(sel)), tops = found.map(function(el) {
+                    return cvPosFloor < 0 ? 0 : el.getBoundingClientRect().top + cvPosTop;
+                });
+                found.forEach(function(el, at) {
+                    tops[at] >= cvPosFloor && el.setAttribute("data-wpc-cv", "1");
                 });
             } catch (z) {}
         };
@@ -6006,6 +7287,27 @@ if (!window.__wpcEngaged) {
         };
         setTimeout(attempt, 100);
     }
+    function wpcStampImageSwap(image) {
+        try {
+            if (!image || image.__wpcRtSwapped) return;
+            var rt = window.__wpcRt || (window.__wpcRt = {}), how = window.wpcHeroPaintedHow;
+            rt.swaps = (rt.swaps || 0) + (how === "entry" || how === "swap" ? 0 : 1);
+            image.__wpcRtSwapped = 1;
+        } catch (e) {}
+    }
+    function wpcRestoreImageSrcset(target, image) {
+        var previous = target.getAttribute("srcset");
+        var value = target.getAttribute("data-srcset");
+        target.setAttribute("srcset", value);
+        if (value !== previous) wpcStampImageSwap(image);
+    }
+    function wpcRemoveParkedPictureSource(source) {
+        var picture = source.parentNode;
+        var img = picture.querySelector("img");
+        var active = source.getAttribute("srcset");
+        picture.removeChild(source);
+        if (active) wpcStampImageSwap(img);
+    }
     // v7.21.238 — NEVER-BLANK IMAGE BELT. Parked imgs (src=data:svg + data-src) depend on
     // the lazy pixel executing; any script failure left placeholders forever (James: "even
     // no crit should not be missing images"). Second restorer, pixel-independent: first
@@ -6027,12 +7329,14 @@ if (!window.__wpcEngaged) {
             });
             parkedPicks.forEach(function(im) {
                 try {
+                    var previous = im.src;
                     im.src = im.getAttribute("data-src");
-                    if (im.getAttribute("data-srcset")) { im.srcset = im.getAttribute("data-srcset"); }
+                    if (im.src !== previous) wpcStampImageSwap(im);
+                    if (im.getAttribute("data-srcset")) { wpcRestoreImageSrcset(im, im); }
                     var pictureParent = im.parentNode;
                     if (pictureParent && pictureParent.tagName === "PICTURE") {
                         [].slice.call(pictureParent.querySelectorAll("source[data-srcset]")).forEach(function(sq) {
-                            sq.setAttribute("srcset", sq.getAttribute("data-srcset"));
+                            wpcRestoreImageSrcset(sq, im);
                             sq.removeAttribute("data-srcset");
                         });
                     }
@@ -6050,17 +7354,17 @@ if (!window.__wpcEngaged) {
                         // shadows a perfectly good img src via currentSrc forever. Remove
                         // the source; the img wins. Real http payloads flip normally.
                         if ((sq.getAttribute("data-srcset") || "").indexOf("data:") === 0) {
-                            sq.parentNode.removeChild(sq);
+                            wpcRemoveParkedPictureSource(sq);
                             return;
                         }
                         var pictureImg = sq.parentNode ? sq.parentNode.querySelector("img") : null;
                         if (pictureImg && (pictureImg.getAttribute("src") || "").indexOf("data:image/svg") === 0) { return; }
-                        sq.setAttribute("srcset", sq.getAttribute("data-srcset"));
+                        wpcRestoreImageSrcset(sq, pictureImg);
                         sq.removeAttribute("data-srcset");
                     } catch (e) {}
                 });
                 [].slice.call(document.querySelectorAll('picture source[srcset^="data:"]')).forEach(function(sq) {
-                    try { sq.parentNode.removeChild(sq); } catch (e) {}
+                    try { wpcRemoveParkedPictureSource(sq); } catch (e) {}
                 });
             }
         } catch (e) {}
@@ -6546,14 +7850,45 @@ if (!window.__wpcEngaged) {
             // .303 — never yank an OPEN shim dropdown: stamping mid-hover killed the
             // :hover rule before smartmenus re-opens on the NEXT pointer event (open ->
             // blink closed -> reopen). Defer the stamp until the pointer leaves the menu.
+            var wpcHoverHoldEvs = [ "pointerover", "pointerout", "pointermove" ], wpcHoverHoldOn = 0, wpcHoverHoldCap = 0, wpcHoverHoldT = 0;
+            var wpcHoverHoldEnd = function() {
+                if (wpcHoverHoldCap) { clearTimeout(wpcHoverHoldCap); wpcHoverHoldCap = 0; }
+                if (wpcHoverHoldT) { clearTimeout(wpcHoverHoldT); wpcHoverHoldT = 0; }
+                if (wpcHoverHoldOn) {
+                    wpcHoverHoldOn = 0;
+                    for (var k = 0; k < wpcHoverHoldEvs.length; k++) { document.removeEventListener(wpcHoverHoldEvs[k], wpcHoverHoldEv, true); }
+                }
+            };
+            var wpcHoverHoldEv = function(e) {
+                if (e && e.isTrusted === false) { return; }
+                if (wpcHoverHoldCap) { clearTimeout(wpcHoverHoldCap); wpcHoverHoldCap = 0; }
+                if (!wpcHoverHoldT) { wpcHoverHoldT = setTimeout(function() { wpcHoverHoldT = 0; wpcStampJsLiveAfterHover(); }, 120); }
+            };
             var wpcStampJsLiveAfterHover = function() {
                 try {
-                    if (document.querySelector(".elementor-nav-menu li.menu-item-has-children:hover")) {
-                        setTimeout(wpcStampJsLiveAfterHover, 250);
-                        return;
+                    var g = document.getElementById("wpc-nav-hover-guard"), on = !!(g && g.hasAttribute("data-wpc-hold"));
+                    var hold = (on && g && g.getAttribute("data-wpc-hold")) || ".elementor-nav-menu li.menu-item-has-children";
+                    var owned = (on && g && g.getAttribute("data-wpc-owned")) || "";
+                    var mouse = !on || !window.matchMedia || window.matchMedia("(hover:hover) and (pointer:fine)").matches;
+                    var elSel = ".elementor-nav-menu li.menu-item-has-children";
+                    var sel = mouse ? hold : (hold.split(",").indexOf(elSel) > -1 ? elSel : "");
+                    var hov = sel ? document.querySelectorAll(sel.split(",").join(":hover,") + ":hover") : [];
+                    for (var i = 0; i < hov.length; i++) {
+                        if (!mouse) { setTimeout(wpcStampJsLiveAfterHover, 250); return; }
+                        if (!owned || !hov[i].matches(owned)) {
+                            if (!on) { setTimeout(wpcStampJsLiveAfterHover, 250); return; }
+                            if (!wpcHoverHoldOn) {
+                                wpcHoverHoldOn = 1;
+                                for (var k = 0; k < wpcHoverHoldEvs.length; k++) { document.addEventListener(wpcHoverHoldEvs[k], wpcHoverHoldEv, { capture: true, passive: true }); }
+                                wpcHoverHoldCap = setTimeout(function() { wpcHoverHoldEnd(); wpcOwnRootClass("wpc-js-live"); }, 30000);
+                            }
+                            return;
+                        }
                     }
+                    wpcHoverHoldEnd();
                     wpcOwnRootClass("wpc-js-live");
                 } catch (e) {
+                    try { wpcHoverHoldEnd(); } catch (x) {}
                     try { wpcOwnRootClass("wpc-js-live"); } catch (x) {}
                 }
             };
@@ -7070,6 +8405,34 @@ if (!window.__wpcEngaged) {
             });
         } catch (e) {}
     }
+    function wpcBundleGuard(el, finish) {
+        var raw = el.getAttribute("data-wpc-fb"), list = [];
+        if (!raw || el.tagName.toLowerCase() !== "link") { return; }
+        try { list = JSON.parse(raw); } catch (e) {}
+        list = (Array.isArray(list) ? list : []).filter(function(h) { return typeof h === "string" && h.length < 600 && /^\/(?!\/)/.test(h); }).slice(0, 64);
+        if (!list.length) { return; }
+        var failed = function(ev) {
+            if (el.__wpcFb) { return; }
+            el.__wpcFb = 1;
+            ev && ev.stopImmediatePropagation();
+            var at = el, pending = list.length, settled = function() { if (--pending === 0 && finish) { finish(true); } };
+            list.forEach(function(h) {
+                var l2 = document.createElement("link");
+                l2.rel = "stylesheet";
+                l2.href = h;
+                l2.addEventListener("load", settled, { once: true });
+                l2.addEventListener("error", settled, { once: true });
+                wpcSheetFallbackAt(at, l2);
+                at = l2;
+            });
+        };
+        el.addEventListener("error", failed, { once: true });
+        el.addEventListener("load", function(ev) {
+            var rules = 0;
+            try { rules = el.sheet ? el.sheet.cssRules.length : 0; } catch (e) { return; }
+            if (!rules) { failed(ev); }
+        }, { once: true });
+    }
     function wpcSheetFallbackAt(el, l2) {
         l2.__wpcSwapOnLoad = 1;
         var p = el.parentNode;
@@ -7176,6 +8539,7 @@ if (!window.__wpcEngaged) {
                     }
                     res();
                 };
+                wpcBundleGuard(el, finish);
                 el.addEventListener("load", (function() {
                     finish(true);
                 }), {
@@ -7375,6 +8739,7 @@ if (!window.__wpcEngaged) {
     // Once the delayed replay has started (D() sets __wpcParkedSrcReleased) an ambient video is
     // no longer held for a gesture: the replayed scripts may be the ones that size it.
     function restoreFrame(el, u) {
+        if (window.wpcLcpOk && !window.wpcLcpOk()) return void window.wpcAfterLcp(function() { if (el.hasAttribute("data-wpc-src")) restoreFrame(el, u); });
         if (window.wpcPaintFirst && window.wpcPaintFirst(function() { restoreFrame(el, u); })) return;
         if (isAmbientMedia(el) && !ambientHuman && !window.__wpcParkedSrcReleased) {
             ambientQ.push(function() {
@@ -7391,14 +8756,7 @@ if (!window.__wpcEngaged) {
             el.removeAttribute("data-wpc-pe");
         }
         var p = el.parentElement, pt = p ? p.tagName.toLowerCase() : "";
-        if (p && (pt === "video" || pt === "audio")) {
-            var so = document.createElement("source");
-            so.src = u;
-            so.type = pt === "audio" ? "audio/mpeg" : "video/mp4";
-            [].slice.call(p.querySelectorAll("source")).forEach((function(x) {
-                x.remove();
-            }));
-            p.appendChild(so);
+        if (p && (pt === "video" || pt === "audio") && !p.querySelector("source[data-wpc-src]")) {
             p.load();
             if (p.hasAttribute("autoplay")) {
                 var pr = p.play();
@@ -7820,7 +9178,7 @@ if (!window.__wpcEngaged) {
             if (deferredStylesSwapped) {
                 swapStyles();
             }
-            frames(false);
+            window.wpcAfterLcp ? window.wpcAfterLcp(function() { frames(false); }) : frames(false);
             wpcRestoreParkedBackgrounds(false);
             framesIO();
         } catch (e) {}
@@ -7844,6 +9202,9 @@ if (!window.__wpcEngaged) {
                     if (l.getEntries().length) {
                         lcpSeen = true;
                         try { lcpObserver.disconnect(); } catch (e) {}
+                        // WPC_PLAN_BUILD_BEGIN
+                        if (window.wpcPlanLcp) window.wpcPlanLcp();
+                        // WPC_PLAN_BUILD_END
                         requestAnimationFrame(function () { wpcSwapDeferredStylesOnce(); });
                     }
                 });
@@ -7977,6 +9338,7 @@ if (!window.__wpcEngaged) {
                 return;
             }
             if (el.tagName.toLowerCase() === "link") {
+                wpcBundleGuard(el, null);
                 el.addEventListener("error", (function() {
                     try {
                         var h = el.getAttribute("href") || "", ai = h.indexOf("/a:");
@@ -8045,8 +9407,8 @@ if (!window.__wpcEngaged) {
         return -1;
     }
     function wpcHasPrivateUseRange(ranges) {
-        return ranges.some(function(range) {
-            return (range[0] >= 0xe000 && range[1] <= 0xf8ff) || range[0] >= 0xf0000;
+        return ranges.length > 0 && ranges.every(function(range) {
+            return range[0] <= range[1] && ((range[0] >= 0xe000 && range[1] <= 0xf8ff) || (range[0] >= 0xf0000 && range[1] <= 0x10ffff));
         });
     }
     function wpcFaceWeights(text) {
@@ -8104,6 +9466,7 @@ if (!window.__wpcEngaged) {
             }
         }
         function scan() {
+            var started = window.performance && performance.now ? performance.now() : 0;
             var body = document.body, elements = [], index = icons && body ? -1 : 0, hidden = null;
             try { elements = document.querySelectorAll("body *"); } catch (e) {}
             var limit = Math.min(elements.length, icons ? 2000 + index : 600);
@@ -8129,6 +9492,7 @@ if (!window.__wpcEngaged) {
                     }
                 } catch (e) { index = limit; }
                 if (index < limit) { setTimeout(step, 0); return; }
+                try { window.wpcIconScan = { ms: Math.round((window.performance && performance.now ? performance.now() : 0) - started), n: Math.max(index, 0), faces: waiters.length }; } catch (e) {}
                 waiters.forEach(function(ready) { try { ready(); } catch (e) {} });
             }
             step();
@@ -8182,6 +9546,12 @@ if (!window.__wpcEngaged) {
     function wpcLateFacesHandover() {
         return !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.lateFacesHandover === 1);
     }
+    function wpcLateFacesHandoverNote() {
+        try {
+            var rt = window.__wpcRt || (window.__wpcRt = {}), armed = rt.armed || (rt.armed = []);
+            if (armed.length < 64 && armed.indexOf("late_faces_handover") < 0) armed.push("late_faces_handover");
+        } catch (x) {}
+    }
     function wpcLateFacesSplit(el) {
         var held = [], block = document.getElementById("wpc-font-faces"), served = [];
         var own = block && block.sheet && block.sheet.cssRules;
@@ -8214,6 +9584,7 @@ if (!window.__wpcEngaged) {
             drop = drop.concat(grp.at);
         }
         drop.sort(function(x, y) { return y - x; }).forEach(function(at) { el.sheet.deleteRule(at); });
+        if (drop.length) wpcLateFacesHandoverNote();
         return held;
     }
     function wpcLateFacesLoad(held, scan) {
@@ -8274,6 +9645,7 @@ if (!window.__wpcEngaged) {
         l.addEventListener("error", open, { once: true });
         setTimeout(open, 4000);
         l.media = "not all";
+        wpcLateFacesHandoverNote();
     }
     function wpcPageCodepoints() {
         var set = {};
@@ -8959,12 +10331,19 @@ if (!window.__wpcEngaged) {
         } catch (e) {}
     }
     function engaged(soft, ev) {
+        // WPC_PLAN_BUILD_BEGIN
+        if (!soft && ev && ev.isTrusted === true
+            && /^(?:pointerdown|keydown|touchstart|wheel|click)$/.test(ev.type) && window.wpcReleasePlanInteraction) {
+            window.wpcReleasePlanInteraction();
+        }
+        // WPC_PLAN_BUILD_END
         if (+cfg.scriptQueue > 0 || +cfg.releaseAfterQueue > 0) {
             if (soft || (+cfg.trusted === 1 && (!ev || ev.isTrusted === false))) return;
             try { window.wpcReleaseScriptQueue && window.wpcReleaseScriptQueue(); } catch (e) {}
             return;
         }
         window.__wpcEngaged = 1;
+        if (!soft) try { window.wpcLcpHuman && window.wpcLcpHuman(); } catch (e) {}
         if (!soft) try { window.wpcReleaseScriptQueue && window.wpcReleaseScriptQueue(true); } catch (e) {}
         try {
             window.wpcFlushHeavyEmbeds && window.wpcFlushHeavyEmbeds();
@@ -9001,6 +10380,7 @@ if (!window.__wpcEngaged) {
                 try {
                     var own = new Event("scroll");
                     own.__wpcOwn = 1;
+                    own.__wpcStartCause = soft ? "load" : "gesture";
                     document.dispatchEvent(own);
                 } catch (e) {}
             }));

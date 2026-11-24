@@ -83,6 +83,16 @@ if (!function_exists('wpc_rail_on')) {
         return true;
     }
 
+    function wpc_rail_queued($hook, $args = [])
+    {
+        global $wpdb;
+        if (!wpc_rail_on() || !is_object($wpdb)) {
+            return false;
+        }
+        $dedupe = substr(md5($hook . '|' . wp_json_encode($args)), 0, 40);
+        return (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM ' . wpc_rail_table() . ' WHERE dedupe = %s', $dedupe)) > 0;
+    }
+
     function wpc_rail_depth()
     {
         global $wpdb;

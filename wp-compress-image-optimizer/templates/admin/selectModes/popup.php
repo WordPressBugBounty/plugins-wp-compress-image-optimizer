@@ -191,8 +191,10 @@
                 </div>
             </div>
             <div class="cdn-popup-save">
+                <p class="wpc-mode-save-error" role="alert" style="display: none;"><?php esc_html_e('Settings could not be saved.', WPS_IC_TEXTDOMAIN); ?></p>
                 <a href="#" class="cdn-popup-save-btn"><img
-                            src="<?php echo WPS_IC_URI; ?>assets/v4/images/popups/selectMode/save.svg" alt="<?php echo esc_attr__('Save', WPS_IC_TEXTDOMAIN); ?>"/><?php esc_html_e('Save Settings', WPS_IC_TEXTDOMAIN); ?></a>
+                            src="<?php echo WPS_IC_URI; ?>assets/v4/images/popups/selectMode/save.svg" alt=""/><span class="wpc-mode-save-label"
+                            data-retry="<?php echo esc_attr__('Retry', WPS_IC_TEXTDOMAIN); ?>"><?php esc_html_e('Save Settings', WPS_IC_TEXTDOMAIN); ?></span></a>
             </div>
         </div>
 

@@ -131,6 +131,7 @@ require_once WPC_V2_DIR . '/v2-rendered-width-beacon.php';
 
 if (!(defined('DOING_CRON') && DOING_CRON)) {
     add_action('wpc_hero_land_scan', ['wps_ic_hero_land', 'scan'], 10, 1);
+    add_action('wpc_hero_land_arm_walk', ['wps_ic_hero_land', 'armWalk']);
     add_action('wpc_hero_land_tick', ['wps_ic_hero_land', 'tick'], 10, 3);
 }
 
