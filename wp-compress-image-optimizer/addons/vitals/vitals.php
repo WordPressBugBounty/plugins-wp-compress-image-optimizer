@@ -559,6 +559,11 @@ if (!function_exists('wpc_vitals_rollup')) {
                     }
                 }
             }
+            $weeks = array_values(array_filter(array_keys($kept), function ($k) { return strpos((string) $k, 'w:') === 0; }));
+            rsort($weeks);
+            foreach (array_slice($weeks, 104) as $wk) {
+                unset($kept[$wk]);
+            }
             update_option('wpc_vitals_daily', $kept, false);
 
             // FIELD BASELINE — first full week's site-wide mobile p75 LCP, captured once: the
@@ -1216,15 +1221,18 @@ if (!function_exists('wpc_body_js_cfg')) {
         $own = function_exists('wpc_policy_cohort') && wpc_policy_cohort('own_scripts_after_load') === 1;
         $rumRuntime = function_exists('wpc_rum_runtime_on') && wpc_rum_runtime_on();
         $plan = $section !== 'late' && class_exists('wps_ic_atf_observation') && wps_ic_atf_observation::planRulesSeen();
-        $memoKey = $section . (int) $afterHero . (int) (function_exists('wpc_faces_after_lcp_all_on') && wpc_faces_after_lcp_all_on()) . (int) $instruments . (int) $own . (int) $rumRuntime . (int) $plan;
+        $icons = class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_flip_icons') ? wps_cdn_rewrite::wpc_flip_icons() : true;
+        $memoKey = $section . ($icons === null ? 'g' : '') . (int) $afterHero . (int) (function_exists('wpc_faces_after_lcp_all_on') && wpc_faces_after_lcp_all_on()) . (int) $instruments . (int) $own . (int) $rumRuntime . (int) $plan;
         if (isset($memos[$memoKey])) {
             return $memos[$memoKey];
         }
         $parts = [];
         if (($section !== 'early' || $own) && function_exists('wpc_late_faces_flip_js')) {
-            $flip = wpc_late_faces_flip_js(null, true, false, $afterHero, null, $own && $section !== 'all' ? $section : '');
+            $flip = wpc_late_faces_flip_js(null, true, false, $afterHero, null, $own && $section !== 'all' ? $section : '', $icons);
             if (is_string($flip) && $flip !== '') {
-                $parts[] = 'try{var cl=cfg("lf");if(cl){(function(ag,hh){' . $flip . '})(cl.ag,cl.h)}}catch(x){}';
+                $parts[] = $icons === null
+                    ? 'try{var cl=cfg("lf");if(cl){(function(ag,hh,iw){' . $flip . '})(cl.ag,cl.h,cl.ic)}}catch(x){}'
+                    : 'try{var cl=cfg("lf");if(cl){(function(ag,hh){' . $flip . '})(cl.ag,cl.h)}}catch(x){}';
             }
         }
         if ($section !== 'late' && class_exists('wps_ic_fonts') && method_exists('wps_ic_fonts', 'font_rt_code')) {
@@ -1276,7 +1284,7 @@ if (!function_exists('wpc_body_js_cfg')) {
                     @mkdir($dir, 0755, true);
                 }
                 $tmp = $path . '.' . substr(md5(uniqid('', true)), 0, 8) . '.tmp';
-                if (!is_dir($dir) || @file_put_contents($tmp, $source, LOCK_EX) === false || !@rename($tmp, $path)) {
+                if (!is_dir($dir) || wpc_fs_put($tmp, $source, LOCK_EX) === false || !@rename($tmp, $path)) {
                     @unlink($tmp);
                     return null;
                 }

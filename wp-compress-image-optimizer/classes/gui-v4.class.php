@@ -92,6 +92,9 @@ class wpc_gui_v4 extends wps_ic
 
         if (empty($options)) {
             self::$options = get_option(WPS_IC_SETTINGS);
+            if (function_exists('wpc_crit_shown_settings') && !$this->isAgencyPortal()) {
+                self::$options = wpc_crit_shown_settings(self::$options);
+            }
         } else {
             self::$options = $options;
         }

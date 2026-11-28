@@ -420,9 +420,7 @@ class wps_ic_combine_js
                 continue;
             }
             $edits[$offset] = '';
-            if (!self::$excludes->strInArray($original, $this->all_excludes)) {
-                $moves[$offset] = [wps_ic_script_graph::PARSE, $offset < $headEnd ? $headEnd : ($bodyEnd >= 0 ? $bodyEnd : PHP_INT_MAX)];
-            }
+            $moves[$offset] = [wps_ic_script_graph::PARSE, $offset < $headEnd ? $headEnd : ($bodyEnd >= 0 ? $bodyEnd : PHP_INT_MAX)];
         }
         if (wps_ic_script_graph::for_request()->protected_tags($html, $moves) !== []) {
             return $this->build($html);
@@ -433,7 +431,7 @@ class wps_ic_combine_js
     public function remove_scripts($tag)
     {
         $tag = $tag[0];
-        if (self::$excludes->strInArray($tag, $this->no_content_excludes) || current_user_can('manage_wpc_settings')) {
+        if (self::$excludes->strInArray($tag, $this->all_excludes) || self::$excludes->strInArray($tag, $this->no_content_excludes) || current_user_can('manage_wpc_settings')) {
             return $tag;
         }
         $src = $this->script_src($tag);

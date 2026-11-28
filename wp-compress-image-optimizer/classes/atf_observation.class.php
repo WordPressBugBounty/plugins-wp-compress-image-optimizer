@@ -120,12 +120,13 @@ class wps_ic_atf_observation
     private static $planEnvelope = null;
     private static $planRaw = null;
     private static $planBytes = 0;
+    private static $planGen = '';
     const SCOPE_ATF = 'atf';
     const SCOPE_OVERSIZED = 'oversized';
     const SCOPE_ALL = 'atf+oversized';
 
     const ATF_COMPLETE_SELF_LIFT_SVC = '3.198.365';
-    const PAGE_ROWS = ['lcp_element', 'lcp', 'atf_images', 'oversized_images', 'cv_containers', 'img_boxes', 'atf_complete', 'plan', 'video_posters', 'carried_from'];
+    const PAGE_ROWS = ['lcp_element', 'lcp', 'atf_images', 'oversized_images', 'cv_containers', 'img_boxes', 'atf_complete', 'plan', 'video_posters', 'carried_from', 'atf_interactive', 'atf_reveal', 'atf_conceal'];
 
     const HERO_LQIP_IMAGE_MAX = 10240;
     const HERO_LQIP_INLINE_MAX = 12288;
@@ -2041,6 +2042,17 @@ class wps_ic_atf_observation
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('img_lqip') === 1;
     }
 
+    public static function imgLqipCombinedOn()
+    {
+        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('img_lqip_combined') === 1
+            && (!function_exists('apply_filters') || apply_filters('wpc_img_lqip_combined', true) !== false);
+    }
+
+    public static function imgLqipCombinedLane()
+    {
+        return self::imgLqipOn() && class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_combined_crit_on() && self::imgLqipCombinedOn();
+    }
+
     public static function imgLqip($device)
     {
         if ($device !== 'mobile' || !self::imgLqipOn()) {
@@ -2057,7 +2069,7 @@ class wps_ic_atf_observation
         if (!class_exists('wps_rewriteLogic')) {
             return [];
         }
-        if (wps_rewriteLogic::wpc_combined_crit_on()) {
+        if (wps_rewriteLogic::wpc_combined_crit_on() && !self::imgLqipCombinedOn()) {
             return ['state' => 'skipped', 'why' => 'combined-crit'];
         }
         $document = self::document(true);
@@ -2143,6 +2155,20 @@ class wps_ic_atf_observation
         $vw = $r['vp']['w'];
         if ($vw > self::IMG_LQIP_PHONE_MAX || $image['w'] * $image['h'] < min($nat['w'] * $nat['h'], $area * pow(self::IMG_LQIP_PHONE_MAX / $vw, 2))) {
             return $refuse('bound');
+        }
+        if (wps_rewriteLogic::wpc_combined_crit_on()) {
+            $desktop = self::lcpElement('desktop', true);
+            if ($desktop !== []) {
+                $shared = false;
+                foreach (['url', 'entry_url', 'net_url', 'zone_url', 'src'] as $field) {
+                    if (isset($desktop[$field]) && is_string($desktop[$field]) && self::heroLqipFile($desktop[$field], true) === $key) {
+                        $shared = true;
+                    }
+                }
+                if (!$shared) {
+                    return $refuse('desktop-hero');
+                }
+            }
         }
         return [
             'state'    => 'ok',
@@ -3066,7 +3092,7 @@ class wps_ic_atf_observation
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('plan_obey') === 1 && class_exists('wps_ic_plan_rules');
     }
 
-    const PLAN_RULES = ['keep_early', 'after_lcp', 'on_interaction', 'lazy', 'drop_preload', 'reorder'];
+    const PLAN_RULES = ['keep_early', 'after_lcp', 'on_interaction', 'lazy', 'drop_preload', 'reorder', 'css_defer', 'css_inline', 'own_host', 'hero_phone', 'img_after_lcp', 'video_after_lcp', 'font_after_lcp', 'img_swap'];
     const PLAN_RULE_LIMIT = 16;
 
     public static function planRulesSeen()
@@ -3126,6 +3152,7 @@ class wps_ic_atf_observation
                         $ttl = isset($raw->ttl_days) && is_int($raw->ttl_days) && $raw->ttl_days >= 1 && $raw->ttl_days <= 30 ? $raw->ttl_days : 30;
                         $modified = @filemtime($file);
                         $state = $modified === false || time() - (int) $modified > $ttl * 86400 ? 'expired' : 'obj';
+                        self::$planGen = $state === 'obj' ? $raw->gen : '';
                         $why = $state === 'expired' ? 'expired' : '';
                     }
                 }
@@ -3232,9 +3259,30 @@ class wps_ic_atf_observation
         return $out;
     }
 
+    /** The validated mobile hero_phone entries of one decoded lcp.json (cron reads, no request needed), [] when the plan is off, killed or invalid. */
+    public static function planHeroPhone(array $document)
+    {
+        $plan = $document['plan'] ?? null;
+        if (!self::planOn() || !is_array($plan) || ($plan['v'] ?? null) !== 1 || !is_array($plan['m']['hero_phone'] ?? null)
+            || (function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_plan_hero_phone') === 1)) { return []; }
+        $list = self::planRuleList('hero_phone', json_decode((string) json_encode($plan['m']['hero_phone'])));
+        return $list === null ? [] : $list;
+    }
+
+    /** The validated img_swap entries of one leg ('mobile' or 'desktop') of one decoded lcp.json, [] when the plan is off, killed or invalid. */
+    public static function planImgSwap(array $document, $device)
+    {
+        $plan = $document['plan'] ?? null;
+        $leg = $device === 'mobile' ? 'm' : 'd';
+        if (!self::planOn() || !is_array($plan) || ($plan['v'] ?? null) !== 1 || !is_array($plan[$leg]['img_swap'] ?? null)
+            || (function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_plan_img_swap') === 1)) { return []; }
+        $list = self::planRuleList('img_swap', json_decode((string) json_encode($plan[$leg]['img_swap'])));
+        return $list === null ? [] : $list;
+    }
+
     private static function planRuleList($verb, $value)
     {
-        if (!is_array($value) || count($value) > self::PLAN_RULE_LIMIT) { return null; }
+        if (!is_array($value) || count($value) > (in_array($verb, ['after_lcp', 'on_interaction', 'img_after_lcp', 'video_after_lcp'], true) ? 2 * self::PLAN_RULE_LIMIT : self::PLAN_RULE_LIMIT)) { return null; }
         $rules = [];
         foreach ($value as $entry) {
             if (!is_object($entry)) { return null; }
@@ -3247,12 +3295,32 @@ class wps_ic_atf_observation
                 $rules[] = ['order' => $entry->order];
                 continue;
             }
-            if (array_diff(array_keys(get_object_vars($entry)), ['url', 'sel', 'match'])
-                || !isset($entry->url) || !wps_ic_plan_rules::address($entry->url, $verb === 'lazy')) { return null; }
+            if ($verb === 'font_after_lcp') {
+                $named = get_object_vars($entry);
+                if (count($named) !== 1) { return null; }
+                if (isset($entry->family)) {
+                    if (!is_string($entry->family) || trim($entry->family) === '' || strlen($entry->family) > 100 || preg_match('/[\x00-\x1f\x7f"\'<>\\\\{};]/', $entry->family)) { return null; }
+                    $rules[] = ['family' => trim($entry->family)];
+                } elseif (isset($entry->url) && is_string($entry->url) && wps_ic_plan_rules::address($entry->url)) {
+                    $rules[] = ['url' => $entry->url];
+                } else {
+                    return null;
+                }
+                continue;
+            }
+            $named = in_array($verb, ['img_after_lcp', 'video_after_lcp'], true);
+            $swap = in_array($verb, ['hero_phone', 'img_swap'], true);
+            if (array_diff(array_keys(get_object_vars($entry)), $swap ? ($verb === 'img_swap' ? ['url', 'sel', 'match', 'to', 'src'] : ['url', 'sel', 'match', 'to']) : ['url', 'sel', 'match'])
+                || (!isset($entry->url) && !($named && isset($entry->sel) && $entry->sel !== ''))
+                || (isset($entry->url) && !wps_ic_plan_rules::address($entry->url, $swap || in_array($verb, ['lazy', 'img_after_lcp'], true)))) { return null; }
+            if ($swap && (!isset($entry->to) || !is_string($entry->to) || !self::planUrl($entry->to, $toWhy, false)
+                || !wps_ic_plan_rules::address($entry->to, true))) { return null; }
+            if ($verb === 'img_swap' && (!preg_match('/\.(?:jpe?g|png|webp|avif)$/i', (string) parse_url($entry->to, PHP_URL_PATH)))) { return null; }
             if (property_exists($entry, 'sel') && (!is_string($entry->sel) || strlen($entry->sel) > 512
                 || !preg_match('/^(?:[a-z][a-z0-9-]*)?(?:#[a-zA-Z_][\w-]*|(?:\.[a-zA-Z_][\w-]*)+)$/D', $entry->sel))) { return null; }
-            if (property_exists($entry, 'match') && $entry->match !== 'path') { return null; }
-            $rules[] = ['url' => $entry->url, 'sel' => $entry->sel ?? '', 'match' => $entry->match ?? 'exact'];
+            if (property_exists($entry, 'match') && $entry->match !== 'path' && ($entry->match !== 'prefix' || !in_array($verb, ['after_lcp', 'on_interaction', 'img_after_lcp', 'video_after_lcp'], true))) { return null; }
+            $rules[] = ['url' => $entry->url ?? '', 'sel' => $entry->sel ?? '', 'match' => $entry->match ?? 'exact'] + ($swap ? ['to' => $entry->to] : [])
+                + ($verb === 'img_swap' && isset($entry->src) ? ['src' => is_string($entry->src) && strlen($entry->src) <= 2048 ? $entry->src : false] : []);
         }
         return $rules;
     }
@@ -3283,9 +3351,10 @@ class wps_ic_atf_observation
         return false;
     }
 
-    /** Whether the original directive file resolves inside the install's existing file owner. */
-    public static function planFileExists($url)
+    /** Whether the original directive file resolves inside the install's existing file owner; $file is its path when that owner is this install's disk. */
+    public static function planFileExists($url, &$file = null)
     {
+        $file = '';
         $url = self::heroInner($url);
         if (preg_match('#^https?://[^/]+/m:0/a:(https?://.+)$#i', $url, $wrapped)) { $url = $wrapped[1]; }
         $parts = parse_url($url);
@@ -3293,8 +3362,10 @@ class wps_ic_atf_observation
         if (is_array($parts) && !empty($parts['host']) && in_array(strtolower($parts['host']), $zones, true)) {
             return !wps_rewriteLogic::wpc_image_preload_missing($url);
         }
-        $file = self::installFile($url);
-        return $file !== '' && @is_file($file);
+        $path = self::installFile($url);
+        if ($path === '' || !@is_file($path)) { return false; }
+        $file = $path;
+        return true;
     }
 
     /** One bounded receipt shape for every verb and both report surfaces. */
@@ -3302,7 +3373,8 @@ class wps_ic_atf_observation
     {
         $reason = $why === null ? ($verb['why'] ?? '') : $why;
         $allowed = ['', 'invalid', 'expired', 'gen_mismatch', 'too_large', 'reserved', 'killed', 'version', 'absent_derive', 'absent_none', 'map_failed', 'missing_file', 'no_element', 'follow_preload', 'device_scope', 'setting_off', 'js_owned', 'page_owns', 'ambiguous_source', 'stale_30d', 'stale_7d_bg', 'not_in_page',
-            'ambiguous', 'consent', 'kept', 'render_critical', 'first_screen', 'no_measure', 'lcp', 'jquery_order', 'dependency', 'conflict', 'unsupported', 'no_loader', 'forced_delay', 'ads', 'excluded', 'author_loading', 'author_priority', 'leading_count', 'selector', 'user_preload'];
+            'ambiguous', 'consent', 'kept', 'render_critical', 'first_screen', 'no_measure', 'lcp', 'jquery_order', 'dependency', 'conflict', 'unsupported', 'no_loader', 'forced_delay', 'ads', 'excluded', 'author_loading', 'author_priority', 'leading_count', 'selector', 'user_preload',
+            'unreported', 'not_local', 'size', 'pending', 'no_copy', 'not_stylesheet', 'not_font', 'head_order', 'text_lcp', 'owner_off', 'landing_failed', 'not_mobile', 'not_owned', 'not_on_page', 'user_exclude', 'css_background', 'not_landed', 'bad_format', 'bad_src'];
         return ['seen' => empty($verb['seen']) ? 0 : 1, 'applied' => min(4096, max(0, (int) $applied)), 'skipped' => min(4096, max(0, (int) $skipped)),
             'why' => in_array($reason, $allowed, true) ? $reason : 'invalid']
             + (isset($verb['plan_why']) && is_string($verb['plan_why']) && preg_match('/^[A-Za-z0-9_-]{1,40}$/D', $verb['plan_why']) ? ['plan_why' => $verb['plan_why']] : []);
@@ -3321,6 +3393,13 @@ class wps_ic_atf_observation
             }
         }
         return $out;
+    }
+
+    /** The generation of the validated, unexpired plan this request read; '' when none. */
+    public static function planGen()
+    {
+        if (self::$planEnvelope === null) { self::plan('mobile'); }
+        return self::$planGen;
     }
 
     /** The fresh, confirmed LCP identity from this page's own record, including backgrounds; null withholds automatic preloads. */
@@ -3932,11 +4011,41 @@ class wps_ic_atf_observation
         }
         if (isset($document['page']['url_key'])) {
             $asked = $key === null ? self::folderPageUrl($file) : (function_exists('wpc_land_page_url') ? (string) wpc_land_page_url($key) : '');
-            if (self::foreignBodyNoted($document, $asked, basename(dirname($file)), 'hero-document')) {
+            $foreign = self::foreignBodyNoted($document, $asked, basename(dirname($file)), 'hero-document');
+            self::$foreignSources['hero' . ($key === null ? '' : ':' . $key)] = $foreign;
+            if ($foreign) {
                 return self::withoutPageRows($document);
             }
         }
         return $document;
+    }
+
+    /** A crit folder's lcp.json as the folder's own page reads it: another page's body loses its page rows and sets $foreign. Null when absent or unreadable. */
+    public static function folderDocument($dir, &$foreign = null)
+    {
+        $foreign = false;
+        $file = rtrim((string) $dir, '/') . '/lcp.json';
+        if (!@is_readable($file)) {
+            return null;
+        }
+        $document = json_decode((string) @file_get_contents($file), true);
+        if (!is_array($document)) {
+            return null;
+        }
+        $folder = basename(dirname($file));
+        if (isset($document['page']['url_key']) && function_exists('wpc_land_page_url')
+            && self::foreignBody($document, (string) wpc_land_page_url($folder), $folder)) {
+            $foreign = true;
+            return self::withoutPageRows($document);
+        }
+        return $document;
+    }
+
+    /** True when this request's own page document is another page's body, whose page rows the owner stripped. */
+    public static function foreignPageRows()
+    {
+        self::document(true);
+        return !empty(self::$foreignSources['page']);
     }
 
     public static function foreignRowsOn()
@@ -3948,10 +4057,10 @@ class wps_ic_atf_observation
     {
         if (!is_array($document) || !isset($document['page']['url_key']) || !is_string($document['page']['url_key'])
             || trim($document['page']['url_key']) === '' || trim((string) $pageUrl) === ''
-            || !function_exists('wpc_crit_latest_key_verdict') || !class_exists('wps_ic_url_key') || !self::foreignRowsOn()) {
+            || !function_exists('wpc_crit_latest_key_foreign') || !class_exists('wps_ic_url_key') || !self::foreignRowsOn()) {
             return false;
         }
-        if (wpc_crit_latest_key_verdict(['url_key' => $document['page']['url_key']], (string) $pageUrl) !== false) {
+        if (!wpc_crit_latest_key_foreign(['url_key' => $document['page']['url_key']], (string) $pageUrl)) {
             return false;
         }
         $keys = new wps_ic_url_key();
@@ -4154,6 +4263,7 @@ class wps_ic_atf_observation
         self::$documentMtimes = [];
         self::$foreignSources = [];
         self::$foreignLast = [];
+        self::$planGen = '';
         self::$planEnvelope = null;
         self::$planRaw = null;
         self::$planBytes = 0;

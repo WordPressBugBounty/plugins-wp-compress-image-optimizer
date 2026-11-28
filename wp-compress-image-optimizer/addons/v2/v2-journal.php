@@ -1,4 +1,7 @@
 <?php
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../cache/wpc-shim.php';
+}
 
 
 if (!defined('ABSPATH')) {
@@ -105,7 +108,7 @@ function wpc_v2_journal_has_image($imageID) {
     if ($imageID <= 0) return false;
     $dir = wpc_v2_journal_dir();
     if ($dir === '') return false;
-    $g = glob($dir . '/*-' . $imageID . '-*.jsonl');
+    $g = wpc_glob($dir . '/*-' . $imageID . '-*.jsonl');
     return is_array($g) && !empty($g);
 }
 
@@ -120,8 +123,8 @@ function wpc_v2_journal_image_files($imageID) {
     $dir = wpc_v2_journal_dir();
     if ($dir === '') return [];
     $files = array_merge(
-        (array) glob($dir . '/*-' . $imageID . '-*.jsonl'),
-        (array) glob($dir . '/' . $imageID . '-*.jsonl')
+        (array) wpc_glob($dir . '/*-' . $imageID . '-*.jsonl'),
+        (array) wpc_glob($dir . '/' . $imageID . '-*.jsonl')
     );
     return array_values(array_unique(array_filter($files, 'is_string')));
 }

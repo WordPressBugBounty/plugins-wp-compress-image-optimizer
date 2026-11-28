@@ -54,7 +54,7 @@ function wpc_v2_sse_stream($request)
     // Disable PHP buffering layers.
     @ini_set('output_buffering', 'off');
     @ini_set('zlib.output_compression', false);
-    while (ob_get_level()) { @ob_end_flush(); }
+    wpc_close_output_buffers(true);
 
     // SSE headers.
     header('Content-Type: text/event-stream; charset=UTF-8');

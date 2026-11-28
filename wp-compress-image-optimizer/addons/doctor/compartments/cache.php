@@ -181,7 +181,7 @@ if (!class_exists('wps_ic_doctor_cache')) {
         public static function fetch_once($url, $device)
         {
             $args = ['timeout' => 10, 'redirection' => 0, 'sslverify' => false, 'cookies' => [],
-                'headers' => ['X-WPC-Diag' => function_exists('wpc_warm_header_for') ? wpc_warm_header_for($url, 'diag') : '1', 'User-Agent' => self::PROBE_AGENTS[$device] ?? self::PROBE_AGENTS['desktop'], 'Cache-Control' => 'no-cache']];
+                'headers' => ['X-WPC-Diag' => function_exists('wpc_warm_header_for') ? wpc_warm_header_for($url, 'diag') : '1', 'X-WPC-Debug' => '1', 'User-Agent' => self::PROBE_AGENTS[$device] ?? self::PROBE_AGENTS['desktop'], 'Cache-Control' => 'no-cache']];
             $began = microtime(true);
             if (function_exists('wpc_render_guard_self_fetch')) {
                 wpc_render_guard_self_fetch($url);
@@ -212,7 +212,7 @@ if (!class_exists('wps_ic_doctor_cache')) {
             }
             $row['headers'] = $headers;
             // A file hit answers with the drop-in's or the reader's hit marker.
-            $row['hit'] = stripos($headers['server-timing'] ?? '', 'desc=hit') !== false || isset($headers['x-cache-by']);
+            $row['hit'] = preg_match('/(?:^|,)\s*wpc-cache\s*;\s*desc="?hit\b/i', (string) ($headers['server-timing'] ?? '')) === 1 || isset($headers['x-cache-by']);
             $row['body'] = (string) wp_remote_retrieve_body($response);
             return $row;
         }

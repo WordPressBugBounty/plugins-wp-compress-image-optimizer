@@ -665,6 +665,7 @@ HTACCESS;
 
 
         $http_host = $this->removeUrlProtocol(home_url());
+        $http_host = strstr($http_host, '/', true) ?: $http_host;
         $homeIsHttps = stripos((string) home_url(), 'https://') === 0;
         $sslCond = $homeIsHttps ? 'RewriteCond %{ENV:WPC_SSL} =-https' . PHP_EOL : '';
 
@@ -750,12 +751,6 @@ HTACCESS;
             $rules .= 'RewriteCond %{HTTP:Cookie} !(' . $cookies . ') [NC]' . PHP_EOL;
         }
         $rules .= $this->mandatoryCookieConditions();
-
-        // TODO: Excluded URLs from Cache?
-        $excludedCacheUrls = false;
-        if ($excludedCacheUrls) {
-            $rules .= 'RewriteCond %{REQUEST_URI} !^(' . $excludedCacheUrls . ')$ [NC]' . PHP_EOL;
-        }
 
         $rules .= 'RewriteCond "' . $cache_dir_path . '/index.html' . $enc . '" -s' . PHP_EOL;
         $rules .= 'RewriteRule .* "' . $cacheRoot . $http_host . '%{REQUEST_URI}/index.html' . $enc . '" [L]' . PHP_EOL;
@@ -993,7 +988,11 @@ HTACCESS;
         }
         $nonce  = 'wpc-static-selftest-' . substr(md5(uniqid('', true)), 0, 12);
         $marker = 'WPCSTATICOK' . $nonce;
-        $dir    = WPS_IC_CACHE . $host . '/' . $nonce . '/';
+        $homePath = trim((string) wp_parse_url(home_url(), PHP_URL_PATH), '/');
+        if (strpos($homePath, '..') !== false) {
+            return false;
+        }
+        $dir    = WPS_IC_CACHE . $host . '/' . ($homePath !== '' ? $homePath . '/' : '') . $nonce . '/';
         if (!file_exists($dir)) {
             @mkdir(rtrim($dir, '/'), 0777, true);
         }
@@ -1127,6 +1126,15 @@ HTACCESS;
         return implode('|', $quoted);
     }
 
+    public static function uploadHostUrls()
+    {
+        if (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('htaccess_upload_hosts') !== 1) {
+            return [];
+        }
+        $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : null;
+        return (is_array($up) && !empty($up['baseurl'])) ? [(string) $up['baseurl']] : [];
+    }
+
     public static function hostCond(array $urls = [])
     {
         $alt = self::hostAlternation($urls);
@@ -1160,25 +1168,58 @@ HTACCESS;
         return is_array($rules) ? $out : implode(PHP_EOL, $out);
     }
 
+    public static function stripMarkerBlock($content, $marker)
+    {
+        $q = preg_quote((string) $marker, '/');
+        $out = preg_replace('/^# BEGIN ' . $q . '[ \t]*\R.*?^# END ' . $q . '[ \t]*(?:\R\R?|\z)/ms', '', (string) $content);
+        return is_string($out) ? $out : (string) $content;
+    }
+
+    public static function rewriteLocked($file, $edit)
+    {
+        if (!is_string($file) || $file === '' || !@is_file($file)) {
+            return false;
+        }
+        if (!@is_writable($file)) {
+            $content = @file_get_contents($file);
+            if (!is_string($content)) {
+                return false;
+            }
+            $new = $edit($content);
+            return !is_string($new) || $new === $content;
+        }
+        $fp = @fopen($file, 'c+');
+        if (!$fp) {
+            return false;
+        }
+        $ok = false;
+        if (flock($fp, LOCK_EX)) {
+            rewind($fp);
+            $content = stream_get_contents($fp);
+            if (is_string($content)) {
+                $new = $edit($content);
+                if (!is_string($new) || $new === $content) {
+                    $ok = true;
+                } else {
+                    rewind($fp);
+                    $ok = ftruncate($fp, 0) && fwrite($fp, $new) === strlen($new) && fflush($fp);
+                }
+            }
+            flock($fp, LOCK_UN);
+        }
+        fclose($fp);
+        return $ok;
+    }
+
     public function removeMarkerBlock($marker)
     {
         $this->htaccessPath = $this->getHtaccessPath();
         if (!$this->htaccessPath) {
             return true;
         }
-        $content = @file_get_contents($this->htaccessPath);
-        if (!is_string($content)) {
-            return false;
-        }
-        $q = preg_quote((string) $marker, '/');
-        $stripped = preg_replace('/^# BEGIN ' . $q . '[ \t]*\R.*?^# END ' . $q . '[ \t]*(?:\R\R?|\z)/ms', '', $content);
-        if (!is_string($stripped) || $stripped === $content) {
-            return true;
-        }
-        if (!is_writable($this->htaccessPath)) {
-            return false;
-        }
-        return @file_put_contents($this->htaccessPath, $stripped, LOCK_EX) !== false;
+        return self::rewriteLocked($this->htaccessPath, function ($content) use ($marker) {
+            return self::stripMarkerBlock($content, $marker);
+        });
     }
 
     public function removeRewriteBlocks()
@@ -1191,6 +1232,7 @@ HTACCESS;
         if (function_exists('wpc_fast404_remove_all')) {
             wpc_fast404_remove_all();
         }
+        $this->removeAvifMime();
     }
 
     public function webpRewrite($cache_dir_path)
@@ -1213,11 +1255,9 @@ HTACCESS;
         $cookies[] = 'wptouch_switch_toggle';
         $cookies[] = 'comment_author_';
         $cookies[] = 'comment_author_email_';
-        if (function_exists('wpc_cache_phase_on') && wpc_cache_phase_on('p4')) {
-            $lists = $this->dropInCookieLists();
-            foreach (array_merge($lists['variant'], $lists['exclude'], $lists['personal'], $lists['commerce']) as $name) {
-                $cookies[] = preg_quote($name, '/');
-            }
+        $lists = $this->dropInCookieLists();
+        foreach (array_merge($lists['variant'], $lists['exclude'], $lists['personal'], $lists['commerce']) as $name) {
+            $cookies[] = preg_quote($name, '/');
         }
         return implode('|', array_unique($cookies));
     }
@@ -1261,9 +1301,6 @@ HTACCESS;
      */
     private function mandatoryCookieConditions()
     {
-        if (!function_exists('wpc_cache_phase_on') || !wpc_cache_phase_on('p4')) {
-            return '';
-        }
         $rules = '';
         foreach ($this->dropInCookieLists()['mandatory'] as $name) {
             $rules .= 'RewriteCond %{HTTP:Cookie} (?:^|;\\s*)' . preg_quote($name, '/') . (substr($name, -1) === '_' ? '[^=;]*' : '') . '=(?!0?(?:;|\\s*$))' . PHP_EOL;
@@ -1387,7 +1424,18 @@ HTACCESS;
         return $verdict;
     }
 
-    private function writeWPCacheConstant($status, $runtimeActive)
+    public function wpCacheWouldChange($status)
+    {
+        $status = (bool) $status;
+        if ($status && self::pageCacheBlocked()) {
+            return false;
+        }
+        $path = function_exists('wpc_wp_config_path') ? wpc_wp_config_path() : '';
+        $this->configPath = $path === '' ? false : $path;
+        return $this->writeWPCacheConstant($status, defined('WP_CACHE') && WP_CACHE, true) === 'would-write';
+    }
+
+    private function writeWPCacheConstant($status, $runtimeActive, $dryRun = false)
     {
         $definePattern = '/define\(\s*[\'"]WP_CACHE[\'"]\s*,\s*(true|false)\s*\);/si';
 
@@ -1435,6 +1483,10 @@ HTACCESS;
 
         if (!$this->isWriteable($this->configPath)) {
             return $status ? 'not-writable' : 'disabled';
+        }
+
+        if ($dryRun) {
+            return 'would-write';
         }
 
         $written = wpc_fs_put($this->configPath, $newContents);
@@ -1518,12 +1570,96 @@ HTACCESS;
         }, $contents);
     }
 
+    const DROPIN_BAKE_OPTION = 'wpc_dropin_bake';
+
+    private static function dropinBakeKeyOn()
+    {
+        return (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_dropin_bake_key') !== 1) && apply_filters('wpc_dropin_bake_key', true) !== false;
+    }
+
+    private static function bakeValues()
+    {
+        $settings = get_option(WPS_IC_SETTINGS);
+
+        if (!class_exists('wps_ic_url_key') && is_readable(WPS_IC_DIR . 'traits/url_key.php')) {
+            include_once WPS_IC_DIR . 'traits/url_key.php';
+        }
+
+        $values = [];
+        $values['WPC_CACHE_DEVELOPER_MODE'] = (!empty($settings['developer_mode']) && $settings['developer_mode'] === '1') ? 'on' : 'off';
+        $values['WPC_CACHE_LOGGED_IN'] = (!empty($settings['cache']['cache-logged-in']) && $settings['cache']['cache-logged-in'] == '1') ? 'true' : 'false';
+        $values['WPC_CACHE_COOKIES'] = self::bakedList(wps_ic_url_key::cacheCookiesFromSettings());
+        $values['WPC_EXCLUDE_COOKIES'] = self::bakedList(wps_ic_url_key::excludeCookiesFromSettings());
+        $values['WPC_MANDATORY_COOKIES'] = self::bakedList(wps_ic_url_key::mandatoryCookiesFromSettings());
+        $values['WPC_PERSONAL_COOKIES'] = (class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'personalCookieNames'))
+            ? var_export(array_values(array_map('strval', wps_ic_url_key::personalCookieNames())), true) : 'false';
+
+        $query_params_list = [];
+        $ignore_query_params_list = [];
+        if (!empty($settings['cache']['query-params']) && $settings['cache']['query-params'] == 1) {
+            $query_params_setting = get_option('wps_ic_cache_query_params', []);
+            if (!empty($query_params_setting['params'])) {
+                $query_params_list = $query_params_setting['params'];
+            }
+            if (!empty($query_params_setting['exclude_params'])) {
+                $ignore_query_params_list = $query_params_setting['exclude_params'];
+            }
+        }
+        $values['WPC_CACHE_QUERY_PARAMS'] = self::bakedList(apply_filters('wps_ic_cache_query_params', $query_params_list));
+        $values['WPC_IGNORE_QUERY_PARAMS'] = self::bakedList(apply_filters('wps_ic_ignore_query_params', $ignore_query_params_list));
+
+        $urlExcludes = get_option('wpc-url-excludes');
+        $cacheExcludes = get_option('wpc-excludes');
+        $values['WPC_URL_EXCLUDES'] = is_array($urlExcludes) && is_array($urlExcludes['exclude-url-from-all'] ?? null) ? self::bakedList($urlExcludes['exclude-url-from-all']) : 'false';
+        $values['WPC_CACHE_EXCLUDES'] = is_array($cacheExcludes) && is_array($cacheExcludes['cache'] ?? null) ? self::bakedList($cacheExcludes['cache']) : 'false';
+
+        $values['WPC_HOME_PATH'] = (class_exists('wps_ic_url_key') && !(function_exists('is_multisite') && is_multisite()))
+            ? var_export((string) wps_ic_url_key::homePath(), true) : 'false';
+
+        $values['WPC_TIER_CACHE'] = (get_option('wpc_tier_cache', '') === '1'
+            && class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'tierKey')
+            && wps_ic_url_key::tierKey(false) !== '') ? 'true' : 'false';
+
+        return $values;
+    }
+
+    private static function bakeFromValues($template, array $values)
+    {
+        $contents = $template;
+        $contents = preg_replace_callback("/#WPC_CACHE_LOGGED_IN_START\r?\n(.+?)\r?\n#WPC_CACHE_LOGGED_IN_END/s", function () use ($values) {
+            return "#WPC_CACHE_LOGGED_IN_START\n define('WPC_CACHE_LOGGED_IN' , " . $values['WPC_CACHE_LOGGED_IN'] . " );\n#WPC_CACHE_LOGGED_IN_END";
+        }, $contents);
+        $contents = preg_replace_callback("/#WPC_TIER_CACHE_START\r?\n(.+?)\r?\n#WPC_TIER_CACHE_END/s", function () use ($values) {
+            return "#WPC_TIER_CACHE_START\n define('WPC_TIER_CACHE' , " . $values['WPC_TIER_CACHE'] . " );\n#WPC_TIER_CACHE_END";
+        }, $contents);
+        $developer = $values['WPC_CACHE_DEVELOPER_MODE'] === 'on' ? " define('DONOTCACHEPAGE', true);\n return;" : ' ';
+        $contents = preg_replace_callback("/#WPC_CACHE_DEVELOPER_MODE_START\r?\n(.+?)\r?\n#WPC_CACHE_DEVELOPER_MODE_END/s", function () use ($developer) {
+            return "#WPC_CACHE_DEVELOPER_MODE_START\n" . $developer . "\n#WPC_CACHE_DEVELOPER_MODE_END";
+        }, $contents);
+        foreach (['WPC_CACHE_COOKIES', 'WPC_EXCLUDE_COOKIES', 'WPC_MANDATORY_COOKIES', 'WPC_PERSONAL_COOKIES', 'WPC_CACHE_QUERY_PARAMS', 'WPC_IGNORE_QUERY_PARAMS', 'WPC_URL_EXCLUDES', 'WPC_CACHE_EXCLUDES', 'WPC_HOME_PATH'] as $block) {
+            $contents = self::bakeBlock($contents, $block, $values[$block]);
+        }
+        return $contents;
+    }
+
+    private function dropinBakeKey($values)
+    {
+        $version = defined('WPC_PLUGIN_VERSION') ? (string) WPC_PLUGIN_VERSION : '';
+        $template = (string) @md5_file(WPS_IC_DIR . 'templates/samples/advancedCacheSample.php');
+        return sha1($version . '|' . $template . '|' . serialize($values));
+    }
+
+    private function dropinBakeFinish($verdict)
+    {
+        $this->refreshStaticServeBlock();
+        return $verdict;
+    }
+
     public function setAdvancedCache()
     {
         if (self::pageCacheBlocked()) {
             return 'blocked';
         }
-        $error = false;
         $this->advancedCachePath = $this->getAdvancedCachePath();
 
         if (!$this->advancedCachePath) {
@@ -1538,150 +1674,48 @@ HTACCESS;
             return 'foreign';
         }
 
-        // Is the file writeable?
-        if ($this->exists($this->advancedCachePath) && !$this->isWriteable($this->advancedCachePath)) {
-            $error = true;
-            $this->notice('not-writeable-adv-cache');
+        $values = self::bakeValues();
+        $keyOn = self::dropinBakeKeyOn();
+        $key = $keyOn ? $this->dropinBakeKey($values) : '';
+
+        if ($keyOn && $this->exists($this->advancedCachePath)) {
+            $record = get_option(self::DROPIN_BAKE_OPTION);
+            if (is_array($record) && isset($record[0], $record[1]) && $record[0] === $key && $record[1] === @sha1_file($this->advancedCachePath)) {
+                return $this->dropinBakeFinish('unchanged');
+            }
         }
 
-        // Is the file readable?
         if ($this->exists($this->advancedCachePath) && !$this->isReadble($this->advancedCachePath)) {
-            $error = true;
             $this->notice('not-readable-adv-cache');
+            return 'not-writable';
         }
 
-        if ($error) return 'not-writable';
-
-        // Get Contents
         $advancedCacheSample = $this->getContents(WPS_IC_DIR . 'templates/samples/advancedCacheSample.php');
+        if (empty($advancedCacheSample)) {
+            return 'no-template';
+        }
 
-        // Only write if changed
         $currentAdvancedCache = '';
         if (file_exists($this->advancedCachePath)) {
             $currentAdvancedCache = file_get_contents($this->advancedCachePath);
         }
 
-        if (!empty($advancedCacheSample)) {
-            global $wp_filter;
-            $settings = get_option(WPS_IC_SETTINGS);
+        $newContents = self::bakeFromValues($advancedCacheSample, $values);
 
-            $cacheLoggedIn = 'false';
-            if (!empty($settings['cache']['cache-logged-in']) && $settings['cache']['cache-logged-in'] == '1') {
-                $cacheLoggedIn = 'true';
-            }
-
-            // Set cache logged in const in advanced-cache
-            $pattern = "#WPC_CACHE_LOGGED_IN_START\r?\n(.+?)\r?\n#WPC_CACHE_LOGGED_IN_END";
-            $replacement = "#WPC_CACHE_LOGGED_IN_START\n define('WPC_CACHE_LOGGED_IN' , $cacheLoggedIn );\n#WPC_CACHE_LOGGED_IN_END";
-            $newContents = preg_replace("/$pattern/s", $replacement, $advancedCacheSample);
-
-            // v7.10.743 — the benchmark arms need a signal the DROP-IN can read, and the drop-in
-            // runs before WordPress, so an option is unreadable there. Baked in here instead of
-            // asking for a wp-config edit. Armed ONLY when a tier key already exists, so this one
-            // constant implies both halves of the old two-constant contract; the KEY itself is
-            // never written to a file — it stays an option, read at door time with WP loaded.
-            $tier_cache_literal = 'false';
-            if (get_option('wpc_tier_cache', '') === '1'
-                && class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'tierKey')
-                && wps_ic_url_key::tierKey(false) !== '') {
-                $tier_cache_literal = 'true';
-            }
-            $pattern = "#WPC_TIER_CACHE_START\r?\n(.+?)\r?\n#WPC_TIER_CACHE_END";
-            $replacement = "#WPC_TIER_CACHE_START\n define('WPC_TIER_CACHE' , $tier_cache_literal );\n#WPC_TIER_CACHE_END";
-            $newContents = preg_replace("/$pattern/s", $replacement, $newContents);
-
-            // Set Developer Mode
-            if (!empty($settings['developer_mode']) && $settings['developer_mode'] === '1') {
-                $pattern = "#WPC_CACHE_DEVELOPER_MODE_START\r?\n(.+?)\r?\n#WPC_CACHE_DEVELOPER_MODE_END";
-                $replacement = "#WPC_CACHE_DEVELOPER_MODE_START\n define('DONOTCACHEPAGE', true);\n return;\n#WPC_CACHE_DEVELOPER_MODE_END";
-                $newContents = preg_replace("/$pattern/s", $replacement, $newContents);
-            } else {
-                $pattern = "#WPC_CACHE_DEVELOPER_MODE_START\r?\n(.+?)\r?\n#WPC_CACHE_DEVELOPER_MODE_END";
-                $replacement = "#WPC_CACHE_DEVELOPER_MODE_START\n \n#WPC_CACHE_DEVELOPER_MODE_END";
-                $newContents = preg_replace("/$pattern/s", $replacement, $newContents);
-            }
-
-            // Set the cookie constants in advanced-cache: the three lists come from the one derivation
-            // an install with no drop-in reads at request time (the row and the filters).
-            if (!class_exists('wps_ic_url_key') && is_readable(WPS_IC_DIR . 'traits/url_key.php')) {
-                include_once WPS_IC_DIR . 'traits/url_key.php';
-            }
-            $cookies_list = wps_ic_url_key::cacheCookiesFromSettings();
-            $exclude_cookies_list = wps_ic_url_key::excludeCookiesFromSettings();
-            $mandatory_cookies_list = wps_ic_url_key::mandatoryCookiesFromSettings();
-
-            $newContents = self::bakeBlock($newContents, 'WPC_CACHE_COOKIES', self::bakedList($cookies_list));
-            $newContents = self::bakeBlock($newContents, 'WPC_EXCLUDE_COOKIES', self::bakedList($exclude_cookies_list));
-            $newContents = self::bakeBlock($newContents, 'WPC_MANDATORY_COOKIES', self::bakedList($mandatory_cookies_list));
-
-            // Personal cookies (wps_ic_url_key::personalCookieNames(): the WooCommerce cart, a
-            // password-protected post, a commenter). The drop-in runs before any plugin can add
-            // to the wpc_personal_cookies filter, so the filtered list is baked here and the
-            // drop-in reads it from this constant: one list for the drop-in and WordPress.
-            if (!class_exists('wps_ic_url_key') && is_readable(WPS_IC_DIR . 'traits/url_key.php')) {
-                include_once WPS_IC_DIR . 'traits/url_key.php';
-            }
-            $personalCookiesConstant = (class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'personalCookieNames'))
-                ? var_export(array_values(array_map('strval', wps_ic_url_key::personalCookieNames())), true) : 'false';
-            $personalCookiePattern = "#WPC_PERSONAL_COOKIES_START\r?\n(.+?)\r?\n#WPC_PERSONAL_COOKIES_END";
-            $personalCookieReplacement = "#WPC_PERSONAL_COOKIES_START\ndefine('WPC_PERSONAL_COOKIES', " . $personalCookiesConstant . ");\n#WPC_PERSONAL_COOKIES_END";
-            $newContents = preg_replace("/$personalCookiePattern/s", str_replace(['\\', '$'], ['\\\\', '\\$'], $personalCookieReplacement), $newContents);
-
-            // Query parameters that may vary the cache, and the ones the key ignores. Baked for the
-            // same reason the cookie lists are: url_key.php reads them from the drop-in's constants,
-            // and the drop-in runs before WordPress can answer a get_option(). Defined either way —
-            // `false` when the row is off — so a baked drop-in is always the single source of truth.
-            $query_params_list = [];
-            $ignore_query_params_list = [];
-
-            if (!empty($settings['cache']['query-params']) && $settings['cache']['query-params'] == 1) {
-                $query_params_setting = get_option('wps_ic_cache_query_params', []);
-
-                if (!empty($query_params_setting['params'])) {
-                    $query_params_list = $query_params_setting['params'];
-                }
-
-                if (!empty($query_params_setting['exclude_params'])) {
-                    $ignore_query_params_list = $query_params_setting['exclude_params'];
-                }
-            }
-
-            // Same filter shape the cookie lists offer, so an integration can register the
-            // parameter its own plugin varies on without the site owner typing it in.
-            $query_params_list = apply_filters('wps_ic_cache_query_params', $query_params_list);
-            $ignore_query_params_list = apply_filters('wps_ic_ignore_query_params', $ignore_query_params_list);
-
-            $newContents = self::bakeBlock($newContents, 'WPC_CACHE_QUERY_PARAMS', self::bakedList($query_params_list));
-            $newContents = self::bakeBlock($newContents, 'WPC_IGNORE_QUERY_PARAMS', self::bakedList($ignore_query_params_list));
-
-
-            // ZERO DB queries (was 2 SELECTs per request). Re-baked here on every settings/excludes save.
-            $wpc_url_excludes_opt = get_option('wpc-url-excludes');
-            $wpc_cache_excludes_opt = get_option('wpc-excludes');
-            $newContents = self::bakeBlock($newContents, 'WPC_URL_EXCLUDES',
-                is_array($wpc_url_excludes_opt) && is_array($wpc_url_excludes_opt['exclude-url-from-all'] ?? null) ? self::bakedList($wpc_url_excludes_opt['exclude-url-from-all']) : 'false');
-            $newContents = self::bakeBlock($newContents, 'WPC_CACHE_EXCLUDES',
-                is_array($wpc_cache_excludes_opt) && is_array($wpc_cache_excludes_opt['cache'] ?? null) ? self::bakedList($wpc_cache_excludes_opt['cache']) : 'false');
-
-            if (!class_exists('wps_ic_url_key') && is_readable(WPS_IC_DIR . 'traits/url_key.php')) {
-                include_once WPS_IC_DIR . 'traits/url_key.php';
-            }
-            $homePathConstant = (class_exists('wps_ic_url_key') && !(function_exists('is_multisite') && is_multisite()))
-                ? var_export((string) wps_ic_url_key::homePath(), true) : 'false';
-            $homePathPattern = "#WPC_HOME_PATH_START\r?\n(.+?)\r?\n#WPC_HOME_PATH_END";
-            $homePathReplacement = "#WPC_HOME_PATH_START\ndefine('WPC_HOME_PATH', " . $homePathConstant . ");\n#WPC_HOME_PATH_END";
-            $newContents = preg_replace("/$homePathPattern/s", str_replace(['\\', '$'], ['\\\\', '\\$'], $homePathReplacement), $newContents);
-
+        if ($newContents === $currentAdvancedCache) {
             $verdict = 'unchanged';
-            if ($newContents !== $currentAdvancedCache) {
-                $verdict = wpc_fs_put($this->advancedCachePath, $newContents) === false ? 'not-writable' : 'written';
+        } else {
+            if ($this->exists($this->advancedCachePath) && !$this->isWriteable($this->advancedCachePath)) {
+                $this->notice('not-writeable-adv-cache');
+                return 'not-writable';
             }
-            if (function_exists('wpc_cache_phase_on') && wpc_cache_phase_on('p4')) {
-                $this->refreshStaticServeBlock();
-            }
-            return $verdict;
+            $verdict = wpc_fs_put($this->advancedCachePath, $newContents) === false ? 'not-writable' : 'written';
         }
-        return 'no-template';
+
+        if ($keyOn && $verdict !== 'not-writable') {
+            update_option(self::DROPIN_BAKE_OPTION, [$key, sha1($newContents)], true);
+        }
+        return $this->dropinBakeFinish($verdict);
     }
 
     private function advancedCacheFilePath()
@@ -1737,6 +1771,7 @@ HTACCESS;
         if ($error) return true;
 
         $this->fileSystem()->put_contents($this->advancedCachePath, '');
+        delete_option(self::DROPIN_BAKE_OPTION);
     }
 
     /**
@@ -1876,7 +1911,7 @@ HTACCESS;
         $r[] = 'RewriteCond %{DOCUMENT_ROOT}%1.png -f';
         $r[] = 'RewriteRule ^ %1.png [R=302,L]';
         $r[] = '</IfModule>';
-        return self::scopeRules($r);
+        return self::scopeRules($r, self::uploadHostUrls());
     }
 
     /** The negotiation block for a cache policy (WPC_Delivery_Resolver::negotiated_cache_policy). */
@@ -1942,7 +1977,7 @@ HTACCESS;
         }
         $webp_rules .= '</IfModule>'.PHP_EOL;
 
-        return self::scopeRules($webp_rules);
+        return self::scopeRules($webp_rules, self::uploadHostUrls());
     }
 
     /** The mod_mime block the origin AVIF content-type heal writes. */
@@ -1983,12 +2018,9 @@ HTACCESS;
         if (!$this->htaccessPath || !is_writable($this->htaccessPath)) {
             return;
         }
-        $content = (string) $this->getContents($this->htaccessPath);
-        $q = preg_quote(self::AVIF_MIME_MARKER, '/');
-        $stripped = preg_replace('/^# BEGIN ' . $q . '[ \t]*\R.*?^# END ' . $q . '[ \t]*(?:\R|\z)/ms', '', $content, 1);
-        if (is_string($stripped) && $stripped !== $content) {
-            @file_put_contents($this->htaccessPath, $stripped, LOCK_EX);
-        }
+        self::rewriteLocked($this->htaccessPath, function ($content) {
+            return self::stripMarkerBlock($content, self::AVIF_MIME_MARKER);
+        });
     }
 
     public function removeWebpReplace()

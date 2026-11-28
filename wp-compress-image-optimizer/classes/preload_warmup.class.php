@@ -1000,7 +1000,7 @@ class wps_ic_preload_warmup
 
 
         if (function_exists('gzencode')) {
-            $this->saveGzCacheLocal($cachePath, $body, $cohort, $started);
+            $this->saveGzCacheLocal($cachePath, $body, $cohort, $started, class_exists('wps_ic_url_key') && (string) $url !== '' ? wps_ic_url_key::pageIdentity((string) $url, []) : '');
         }
 
         return 'saved';
@@ -1068,7 +1068,7 @@ class wps_ic_preload_warmup
         return $marked;
     }
 
-    public function saveGzCacheLocal($cachePath, $body, $cohort = '', $started = null)
+    public function saveGzCacheLocal($cachePath, $body, $cohort = '', $started = null, $identity = '')
     {
         if (function_exists('wpc_page_cache_blocked') && wpc_page_cache_blocked()) {
             return;
@@ -1084,6 +1084,9 @@ class wps_ic_preload_warmup
             }
         }
 
+        if (function_exists('wpc_identity_claim')) {
+            wpc_identity_claim($cachePath, $identity);
+        }
         $final = $cachePath . 'index.html' . '_gzip';
         if (function_exists('wpc_copy_mark')) {
             $body = self::markWarmCopy($body, $final);

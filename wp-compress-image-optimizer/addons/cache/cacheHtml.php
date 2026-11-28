@@ -1,4 +1,7 @@
 <?php
+if (is_file(__DIR__ . '/wpc-shim.php')) {
+    include_once __DIR__ . '/wpc-shim.php';
+}
 
 if (!function_exists('wpc_copy_render_inputs')) {
     function wpc_copy_render_inputs($withoutMeasuredPreload = false)
@@ -324,9 +327,7 @@ if (!function_exists('wpc_stale_serve_plan')) {
         if (defined('WPS_IC_CACHE') && function_exists('wpc_fs_link_below') && wpc_fs_link_below(WPS_IC_CACHE, $dir)) {
             return;
         }
-        foreach (['index.html_br', 'index.html_brtail', 'index.html_gzip', 'index.html', 'index.html_md5', 'stale.html_br', 'stale.html_gzip', 'stale.html', 'stale-rendered.txt', 'wpc-rewarm43.txt', 'links.txt', 'head.json', 'cohort.txt'] as $copy_file) {
-            @unlink($dir . $prefix . $copy_file);
-        }
+        wpc_copy_unlink_all($dir, $prefix);
     }
 }
 
@@ -647,11 +648,12 @@ if (!function_exists('wpc_br_prestore')) {
                     fclose($publish);
                     continue;
                 }
-                if ($pair !== null && wpc_fs_put($tailTarget . '.tmp.' . getmypid(), $pair[1]) !== false && @rename($tailTarget . '.tmp.' . getmypid(), $tailTarget)) {
+                $tailTmp = $tailTarget . '.tmp.' . wpc_tmp_token();
+                if ($pair !== null && wpc_fs_put($tailTmp, $pair[1]) !== false && @rename($tailTmp, $tailTarget)) {
                     $pair = null;
                 }
                 if ($pair !== null) {
-                    @unlink($tailTarget . '.tmp.' . getmypid());
+                    @unlink($tailTmp);
                     @unlink($tailTarget);
                 }
                 $written++;
@@ -885,6 +887,7 @@ class wps_cacheHtml
 
     private $host;
     private $cachePath;
+    private $pageIdentity = '';
     private $userFolder = '';
     private $options;
     private $url_key_class;
@@ -907,6 +910,7 @@ class wps_cacheHtml
         $this->userFolder = wps_ic_url_key::userFolder();
 
         $this->cachePath = WPS_IC_CACHE . $this->userFolder . $this->urlKey . wps_ic_url_key::cookieSuffix() . '/';
+        $this->pageIdentity = wps_ic_url_key::pageIdentity();
     }
 
     /**
@@ -1002,6 +1006,9 @@ class wps_cacheHtml
         if (!empty($_GET['disable_cache']) || self::wpc_matched_personal_cookie() !== '') {
             return false;
         }
+        if (self::wpc_load_url_key() && method_exists('wps_ic_url_key', 'serveRefusal') && wps_ic_url_key::serveRefusal(function_exists('is_user_logged_in') ? (bool) is_user_logged_in() : null) !== '') {
+            return false;
+        }
 
         if (!empty($prefix)) {
             $prefix = $prefix . '_';
@@ -1011,6 +1018,9 @@ class wps_cacheHtml
             if (function_exists('ignore_user_abort')) {
                 @ignore_user_abort(true);
             }
+            return false;
+        }
+        if (function_exists('wpc_identity_foreign') && wpc_identity_foreign($this->cachePath, $this->pageIdentity)) {
             return false;
         }
         // The copy family is part of the file prefix from here on: every name below is the
@@ -1027,8 +1037,29 @@ class wps_cacheHtml
         if ($stale === 'stale' && wpc_stale_skip_newer_post($this->cachePath, $prefix . $family, (string) $this->urlKey)) {
             return false;
         }
+        if ($stale === 'stale' && $this->pageIsExcluded()) {
+            return false;
+        }
         $this->cacheCopy = wpc_admit_cached_page($this->cachePath, $prefix, $family, $stale === 'stale');
         return $this->cacheCopy !== null;
+    }
+
+    /** Whether the site's own exclusions (the Cache Exclusions list, a page's Advanced Cache set to off) name this request's page. */
+    private function pageIsExcluded()
+    {
+        if (!function_exists('get_option') || !class_exists('wps_ic_url_key') || (class_exists('wps_ic_cache_integrations') && wps_ic_cache_integrations::excludeRetireOff())) {
+            return false;
+        }
+        $excludes = get_option('wpc-excludes');
+        if (!is_array($excludes)) {
+            return false;
+        }
+        $list = isset($excludes['cache']) ? (is_array($excludes['cache']) ? $excludes['cache'] : explode("\n", (string) $excludes['cache'])) : [];
+        if ($list && wps_ic_url_key::requestCacheExcludedBy($list) !== false) {
+            return true;
+        }
+        $pageKeys = get_option('wpc-excluded-page-keys');
+        return is_array($pageKeys) && isset($pageKeys['keys']) && is_array($pageKeys['keys']) && in_array((string) $this->urlKey, $pageKeys['keys'], true);
     }
 
 
@@ -1631,7 +1662,7 @@ class wps_cacheHtml
                 $css_hash = md5($css);
                 $sidecar_file = $sidecar_dir . $css_hash . '.css';
                 if (!@is_file($sidecar_file) || (int) @filesize($sidecar_file) !== $css_len) {
-                    $tmp_file = $sidecar_file . '.tmp.' . getmypid();
+                    $tmp_file = $sidecar_file . '.tmp.' . wpc_tmp_token();
                     if (wpc_fs_put($tmp_file, $css, LOCK_EX) === false || !@rename($tmp_file, $sidecar_file)) {
                         @unlink($tmp_file);
                         if (function_exists('wpc_cache_first_log')) {
@@ -1965,8 +1996,12 @@ class wps_cacheHtml
         $wpc_wgate = function ($g, $x = []) use ($isWarmRender, $prefix) {
 
 
-            if (!empty($_SERVER['HTTP_X_WPC_DEBUG']) && !headers_sent()) {
-                header('X-WPC-Cache-Save: skip-' . $g, false);
+            if (function_exists('wpc_debug_detail_request') && wpc_debug_detail_request() && !headers_sent()) {
+                if (function_exists('wpc_send_header')) {
+                    wpc_send_header('X-WPC-Cache-Save: skip-' . $g, false);
+                } else {
+                    header('X-WPC-Cache-Save: skip-' . $g, false);
+                }
             }
             if ($isWarmRender) {
                 wpc_cache_first_log('warm-drop-' . $g, (string) $this->urlKey, '', array_merge(['variant' => (string) $prefix], $x));
@@ -2480,15 +2515,6 @@ class wps_cacheHtml
             $prefix = $prefix . '_';
         }
 
-        if ($this->userFolder === '' && ($wpc_variant_cap = wps_ic_url_key::variantFolderOverCap(WPS_IC_CACHE, (string) $this->urlKey, wps_ic_url_key::cookieSuffix())) !== false) {
-            if (function_exists('wpc_cache_first_log') && function_exists('get_transient')
-                && !get_transient('wpc_variant_cap_seen_' . md5((string) $this->urlKey))) {
-                set_transient('wpc_variant_cap_seen_' . md5((string) $this->urlKey), 1, 120);
-                wpc_cache_first_log('variant-cap', (string) $this->urlKey, '', $wpc_variant_cap);
-            }
-            self::wpc_name_early_refusal('variant-cap');
-            return $buffer;
-        }
         // Same race as the constructor's: a concurrent writer may have created it first.
         if (!is_dir($this->cachePath) && !@mkdir(rtrim($this->cachePath, '/'), 0777, true) && !is_dir($this->cachePath)) {
             self::wpc_name_store_refusal('nostore-mkdir-failed');
@@ -2515,13 +2541,9 @@ class wps_cacheHtml
         // dispatch (wpc_gen_dispatch). Creating the folder on every cached render minted one per
         // crawled URL that never got crit: eleven-ecu.de held 400k folders of Filter Everything
         // URLs, each with only tpl.txt (ticket 12006).
-        if ($this->urlKey && function_exists('wpc_compute_tpl_key') && class_exists('wps_ic_url_key') && defined('WPS_IC_CRITICAL')
+        if ($this->urlKey && function_exists('wpc_tpl_key_refresh') && class_exists('wps_ic_url_key') && defined('WPS_IC_CRITICAL')
             && is_dir(rtrim(WPS_IC_CRITICAL, '/') . '/' . $this->urlKey . '/')) {
-            $wpc_tk = wpc_compute_tpl_key();
-            $wpc_td = rtrim(WPS_IC_CRITICAL, '/') . '/' . $this->urlKey . '/';
-            if ($wpc_tk !== '' && (!@file_exists($wpc_td . 'tpl.txt') || trim((string) @file_get_contents($wpc_td . 'tpl.txt')) !== $wpc_tk)) {
-                wpc_fs_put($wpc_td . 'tpl.txt', $wpc_tk);
-            }
+            wpc_tpl_key_refresh($this->urlKey, $this->userFolder === '' && $this->cachePath === WPS_IC_CACHE . $this->urlKey . '/');
         }
 
         if (!empty($this->options['cache']['headers']) && $this->options['cache']['headers'] == '1') {
@@ -2546,13 +2568,6 @@ class wps_cacheHtml
         return $buffer;
     }
 
-    /**
-     * The header set stored beside a copy (the Headers row) from the lines of a response: the one
-     * place it is made, whatever branch the render took. X-WPC-CC describes this render's store
-     * verdict, and the file is shared by both devices and both copy families: replayed on another
-     * copy it would name the wrong one. Set-Cookie is one visitor's: a plugin's session start puts
-     * it on a render, and replayed it would hand that session to every visitor served the copy.
-     */
     public static function storedHeaderSet(array $lines)
     {
         $headers = [];
@@ -2562,7 +2577,7 @@ class wps_cacheHtml
             if (count($parts) == 2 && strcasecmp(trim($parts[0]), 'Link') === 0 && in_array(trim($parts[1]), $ours, true)) {
                 continue;
             }
-            if (count($parts) == 2 && strcasecmp(trim($parts[0]), 'X-WPC-CC') !== 0 && strcasecmp(trim($parts[0]), 'Set-Cookie') !== 0) {
+            if (count($parts) == 2 && strcasecmp(trim($parts[0]), 'X-WPC-CC') !== 0 && strcasecmp(trim($parts[0]), 'X-WPC-Cache') !== 0 && strcasecmp(trim($parts[0]), 'Set-Cookie') !== 0) {
                 $headers[trim($parts[0])] = trim($parts[1]);
             }
         }
@@ -2683,6 +2698,9 @@ class wps_cacheHtml
         $wpc_stored = false;
         $wpc_names = wpc_copy_names($this->cachePath, (string) $prefix, $family);
         $final = $wpc_names['gzip'];
+        if (function_exists('wpc_identity_claim')) {
+            wpc_identity_claim($this->cachePath, $this->pageIdentity);
+        }
         // v7.10.647 — Brotli pairing invariant (R1): the _br sibling dies BEFORE any
         // html write; it may only be recreated by the land handler against the md5
         // sidecar written below. br present => paired, structurally.
@@ -2868,14 +2886,17 @@ class wps_cacheHtml
         return ($host === '' || strlen($host) > 253 || $host[0] === '.' || preg_match('/[\\\\\/\x00-\x20\x7f]/', $host) === 1) ? '' : $host;
     }
 
-    /** Remove the static-mirror copy of the page $uri (mirrorUri()) for one device, if the mirror is on. */
+    /** Remove the static-mirror copy of the page $uri (mirrorUri()) for one device. */
     private function unlinkStaticMirrorCopy($prefix, $uri, $reason = 'localonly')
     {
-        if (!apply_filters('wpc_static_serve', defined('WPC_STATIC_SERVE') && WPC_STATIC_SERVE) || !defined('WPS_IC_CACHE')) {
+        if (!defined('WPS_IC_CACHE')) {
             return;
         }
         $host = self::staticMirrorHost();
         if ($host === '' || wpc_fs_link_below(WPS_IC_CACHE, WPS_IC_CACHE . $host . $uri)) {
+            return;
+        }
+        if (function_exists('wpc_land_mirror_is_key_folder') && wpc_land_mirror_is_key_folder(WPS_IC_CACHE . $host . $uri, (string) $this->urlKey)) {
             return;
         }
         $device = (strpos((string) $prefix, 'mobile') !== false) ? 'mobile_' : '';
@@ -3076,6 +3097,7 @@ class wps_cacheHtml
             if (function_exists('wpc_views_24h_bump')) { wpc_views_24h_bump((string) $this->urlKey); }
             return $ages;
         }, true);
+        return false;
     }
 
     /**
@@ -3208,6 +3230,50 @@ class wps_cacheHtml
         }
         wps_ic_cache_integrations::purgeUrlHtml((string) $this->urlKey, $url, ['context' => 'gone-page', 'warm' => false, 'force' => true]);
         return true;
+    }
+
+    /** Whether this page's own folders, or the static-mirror folder of $url ('' when the page does not own one), hold a copy that would be served. */
+    public function holdsServableCopy($url)
+    {
+        $folders = [rtrim((string) $this->cachePath, '/')];
+        if (class_exists('wps_ic_cache_integrations')) {
+            foreach (wps_ic_cache_integrations::variantFolders((string) $this->urlKey) as $variantDir) {
+                $folders[] = rtrim((string) $variantDir, '/');
+            }
+        }
+        $mirror = $url === '' ? '' : self::staticMirrorDir($url);
+        if ($mirror !== '') {
+            $folders[] = rtrim($mirror, '/');
+        }
+        foreach ($folders as $folder) {
+            foreach ((array) @scandir($folder) as $name) {
+                if (preg_match('/(?:index|stale)\.html(?:_gzip|_br)?$/', (string) $name) === 1) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** The render refused to store this page for a reason that belongs to the page: its own copies leave, once, with nothing sent from the visitor's request. */
+    public function dropCopiesOfExcludedPage()
+    {
+        if (!class_exists('wps_ic_cache_integrations') || wps_ic_cache_integrations::excludeRetireOff()) {
+            return false;
+        }
+        $url = wps_ic_url_key::sanitizeSameHostUrl(wps_ic_url_key::requestHostPath());
+        if ($url === '' || wpc_page_address_differs($this->cachePath, $url)) {
+            return false;
+        }
+        $pathKeyIsOwn = $this->url_key_class->keyFor(wps_ic_url_key::requestHostPath()) === (string) $this->urlKey;
+        if ($pathKeyIsOwn && wps_ic_url_key::requestQuery() !== '') {
+            return false;
+        }
+        $ownUrl = $pathKeyIsOwn ? $url : '';
+        if (!$this->holdsServableCopy($ownUrl)) {
+            return false;
+        }
+        return wps_ic_cache_integrations::retireExcludedPage((string) $this->urlKey, $ownUrl, 'excluded-page', true);
     }
 
     public function removeCacheFiles($post_id, $mode = null)
@@ -3467,15 +3533,13 @@ class wps_cacheHtml
 
     /**
      * The mirror folder of a page address, or '' when the address names none this site keeps: the
-     * mirror is off, the host is not a folder name, the path is not a plain path, or the folder is
-     * reached through a link below the cache root. The one place that resolves a mirror folder,
+     * host is not a folder name, the path is not a plain path, or the folder is
+     * reached through a link below the cache root. The serve switch does not matter: every delete reaches
+     * the folder whether the mirror is on or off. The one place that resolves a mirror folder,
      * for the page's folder delete (removeStaticMirror) and the copy retire (retireStaticMirrorCopies).
      */
     private static function staticMirrorDir($url)
     {
-        if (!apply_filters('wpc_static_serve', defined('WPC_STATIC_SERVE') && WPC_STATIC_SERVE)) {
-            return '';
-        }
         $parts = function_exists('wp_parse_url') ? wp_parse_url((string) $url) : parse_url((string) $url);
         $host  = isset($parts['host']) ? (string) $parts['host'] : '';
         $mirrorHost = self::staticMirrorHost();
@@ -3503,10 +3567,24 @@ class wps_cacheHtml
         return self::staticMirrorDir($url);
     }
 
+    private static function staticMirrorIsStoreFolder($dir, $url)
+    {
+        if (apply_filters('wpc_static_serve', defined('WPC_STATIC_SERVE') && WPC_STATIC_SERVE)) {
+            return false;
+        }
+        if (!class_exists('wps_ic_url_key')) {
+            return true;
+        }
+        $keys = new wps_ic_url_key();
+        $key = (string) $keys->setup((string) $url);
+        $mirror = @realpath((string) $dir);
+        return $key !== '' && $mirror !== false && $mirror === @realpath(rtrim(WPS_IC_CACHE, '/') . '/' . $key);
+    }
+
     public static function removeStaticMirror($url)
     {
         $dir = self::staticMirrorDir($url);
-        if ($dir === '') {
+        if ($dir === '' || self::staticMirrorIsStoreFolder($dir, $url)) {
             return;
         }
         $parts = function_exists('wp_parse_url') ? wp_parse_url((string) $url) : parse_url((string) $url);
@@ -3540,6 +3618,14 @@ class wps_cacheHtml
             self::removeStaticMirror($url);
             return;
         }
+        $front = function_exists('home_url') ? self::staticMirrorDir(home_url('/')) : '';
+        if ($front !== '' && ($dir === $front || strpos($front . '/', $dir . '/') === 0)) {
+            self::removeStaticMirror($url);
+            return;
+        }
+        if (self::staticMirrorIsStoreFolder($dir, $url)) {
+            return;
+        }
         self::removeDirectory($dir);
     }
 
@@ -3551,10 +3637,10 @@ class wps_cacheHtml
      * nothing renders the page again, which nothing does while the server answers it. Answers how
      * many files it removed.
      */
-    public static function retireStaticMirrorCopies($url)
+    public static function retireStaticMirrorCopies($url, $log = true)
     {
         $dir = self::staticMirrorDir($url);
-        if ($dir === '' || !@is_dir($dir)) {
+        if ($dir === '' || !@is_dir($dir) || self::staticMirrorIsStoreFolder($dir, $url)) {
             return 0;
         }
         $removed = 0;
@@ -3563,10 +3649,136 @@ class wps_cacheHtml
                 $removed++;
             }
         }
-        if ($removed && function_exists('wpc_cache_first_log')) {
+        if ($removed && $log && function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('mirror-retired', '', '', ['n' => $removed]);
         }
         return $removed;
+    }
+
+    private static $excludedRetireArmed = false;
+
+    public static function retireExcludedAfterResponse()
+    {
+        if (self::$excludedRetireArmed || !function_exists('add_action')) {
+            return false;
+        }
+        self::$excludedRetireArmed = true;
+        add_action('shutdown', function () {
+            self::$excludedRetireArmed = false;
+            if (function_exists('wpc_finish_request') && empty($GLOBALS['wpc_response_released'])) {
+                wpc_finish_request();
+            }
+            if (function_exists('ignore_user_abort')) {
+                @ignore_user_abort(true);
+            }
+            @set_time_limit(60);
+            self::retireExcludedStaticMirror(true);
+        }, 97);
+        return true;
+    }
+
+    private static function excludedList($option, $value)
+    {
+        $key = $option === 'wpc-excludes' ? 'cache' : 'exclude-url-from-all';
+        return is_array($value) && !empty($value[$key]) ? $value[$key] : [];
+    }
+
+    public static function retireExcludedOnUpdate($option, $old, $new)
+    {
+        return self::excludedList($option, $old) !== self::excludedList($option, $new) ? self::retireExcludedAfterResponse() : false;
+    }
+
+    public static function retireExcludedOnAdd($option, $value)
+    {
+        return self::excludedList($option, $value) !== [] ? self::retireExcludedAfterResponse() : false;
+    }
+
+    public static function retireExcludedContinue()
+    {
+        if (function_exists('ignore_user_abort')) {
+            @ignore_user_abort(true);
+        }
+        @set_time_limit(60);
+        return self::retireExcludedStaticMirror(false);
+    }
+
+    public static function retireExcludedStaticMirror($fresh = true)
+    {
+        $home = function_exists('home_url') ? (string) home_url('/') : '';
+        $root = rtrim((string) self::staticMirrorDir($home), '/');
+        $host = self::staticMirrorHost();
+        if ($root === '' || $host === '' || !@is_dir($root) || !class_exists('wps_ic_url_key') || !function_exists('wpc_land_mirror_sweep_dir')) {
+            return 0;
+        }
+        $held = $fresh ? null : get_option('wpc_excluded_retire_at');
+        $at = is_array($held) && isset($held['at']) && is_string($held['at']) ? trim($held['at'], '/') : '';
+        $run = is_array($held) && isset($held['run']) ? (string) $held['run'] : '';
+        if (!$fresh && ($at === '' || $run === '')) {
+            return 0;
+        }
+        if ($fresh) {
+            $run = md5(microtime(true) . '|' . mt_rand());
+            update_option('wpc_excluded_retire_at', ['run' => $run, 'at' => ''], false);
+        }
+        $cache = get_option('wpc-excludes');
+        $plugin = get_option('wpc-url-excludes');
+        $state = [
+            'seen' => 0, 'limit' => PHP_INT_MAX, 'next' => '', 'n' => 0, 'looked' => 0, 'last' => null,
+            'deadline' => microtime(true) + (float) apply_filters('wpc_excluded_retire_budget', 20),
+            'host' => $host . rtrim((string) wp_parse_url($home, PHP_URL_PATH), '/'), 'base' => rtrim($home, '/'),
+            'visit' => ['wps_cacheHtml', 'retireExcludedVisit'],
+            'lists' => [
+                'cache'  => is_array($cache) && !empty($cache['cache']) ? $cache['cache'] : [],
+                'plugin' => is_array($plugin) && !empty($plugin['exclude-url-from-all']) && is_array($plugin['exclude-url-from-all']) ? $plugin['exclude-url-from-all'] : [],
+            ],
+        ];
+        $done = true;
+        $failed = false;
+        if ($state['lists']['cache'] !== [] || $state['lists']['plugin'] !== []) {
+            try {
+                $done = wpc_land_mirror_sweep_dir($root, '', $at === '' ? [] : array_slice(explode('/', $at), 0, 17), 0, $state);
+            } catch (\Throwable $e) {
+                $done = false;
+                $failed = true;
+            }
+        }
+        if (function_exists('wp_cache_delete')) {
+            wp_cache_delete('wpc_excluded_retire_at', 'options');
+        }
+        $now = get_option('wpc_excluded_retire_at');
+        $mine = is_array($now) && isset($now['run']) && (string) $now['run'] === $run;
+        if ($mine && ($done || $failed)) {
+            delete_option('wpc_excluded_retire_at');
+            if (function_exists('wp_clear_scheduled_hook')) {
+                wp_clear_scheduled_hook('wpc_excluded_retire_continue');
+            }
+        } elseif ($mine) {
+            update_option('wpc_excluded_retire_at', ['run' => $run, 'at' => $state['next']], false);
+            if (function_exists('wp_schedule_single_event') && !wp_next_scheduled('wpc_excluded_retire_continue')) {
+                wp_schedule_single_event(time() + 5, 'wpc_excluded_retire_continue');
+            }
+        }
+        if (function_exists('wpc_cache_first_log')) {
+            wpc_cache_first_log('mirror-retired', '', '', ['n' => $state['n'], 'looked' => $state['looked'], 'why' => 'excluded', 'done' => $done ? 1 : 0] + ($failed ? ['failed' => 1] : []) + ($mine ? [] : ['newer' => 1]));
+        }
+        return $state['n'];
+    }
+
+    public static function retireExcludedVisit($rel, $name, &$state)
+    {
+        if ($state['last'] === $rel) {
+            return;
+        }
+        $state['last'] = $rel;
+        $state['looked']++;
+        $hostPath = $state['host'] . $rel . '/';
+        if ((!empty($state['lists']['cache']) && wps_ic_url_key::cacheExcludedBy($state['lists']['cache'], $hostPath, '') !== false)
+            || (!empty($state['lists']['plugin']) && wps_ic_url_key::excludedBy($state['lists']['plugin'], $hostPath) !== false)) {
+            $state['n'] += self::retireStaticMirrorCopies($state['base'] . $rel . '/', false);
+            if (class_exists('wps_ic_cache_integrations') && !wps_ic_cache_integrations::excludeRetireOff()) {
+                wps_ic_cache_integrations::purgeCacheFiles((new wps_ic_url_key())->keyFor($hostPath));
+            }
+        }
     }
 
     public static function wipeCriticalKeepStores($dir)
@@ -3730,4 +3942,17 @@ class wps_cacheHtml
         return $headers;
     }
 
+}
+
+if (function_exists('add_action')) {
+    foreach (['wpc-excludes', 'wpc-url-excludes'] as $wpc_excluded_mirror_option) {
+        add_action('update_option_' . $wpc_excluded_mirror_option, function ($old, $new) use ($wpc_excluded_mirror_option) {
+            wps_cacheHtml::retireExcludedOnUpdate($wpc_excluded_mirror_option, $old, $new);
+        }, 10, 2);
+        add_action('add_option_' . $wpc_excluded_mirror_option, function ($option, $value) use ($wpc_excluded_mirror_option) {
+            wps_cacheHtml::retireExcludedOnAdd($wpc_excluded_mirror_option, $value);
+        }, 10, 2);
+    }
+    unset($wpc_excluded_mirror_option);
+    add_action('wpc_excluded_retire_continue', ['wps_cacheHtml', 'retireExcludedContinue']);
 }

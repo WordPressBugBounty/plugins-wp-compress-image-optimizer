@@ -40,27 +40,111 @@ class wps_ic_plan
     }
 
     /**
-     * Takes the plan object of an account-status answer (top level or under data) and stores only its
-     * bought flag, so a sale hides the upgrade prompt at the next poll. Returns the stored flag, or
-     * null when the answer carries no plan.bought.
+     * Stores bought and applies a changed plan from a successful account-status answer.
+     * A plan read over an unverified connection is applied only from a second, certificate-checked read.
+     * Returns the stored flag, or null when the answer has no usable plan.bought.
      */
-    public static function note_status($body)
+    public static function note_status($body, $verified = false)
     {
-        $d = self::to_array($body);
-        if (isset($d['data']) && is_array($d['data']) && !isset($d['plan'])) {
-            $d = $d['data'];
-        }
-        if (!isset($d['plan']) || !is_array($d['plan']) || !array_key_exists('bought', $d['plan'])) {
+        $plan = self::status_plan($body);
+        if ($plan === null) {
             return null;
         }
-        $bought = self::truthy($d['plan']['bought']);
+        $bought = self::truthy($plan['bought']);
         $row = get_option(self::PLAN_OPTION, []);
         $row = is_array($row) ? $row : [];
         if (!isset($row['bought']) || (bool) $row['bought'] !== $bought) {
             $row['bought'] = $bought;
             update_option(self::PLAN_OPTION, $row, false);
         }
+        self::apply_changed_plan($plan, (bool) $verified);
         return $bought;
+    }
+
+    /** The plan of a successful account-status answer, or null when it has no usable plan.bought or allow-list. */
+    private static function status_plan($body)
+    {
+        $d = self::to_array($body);
+        if (array_key_exists('success', $d) && $d['success'] !== true) {
+            return null;
+        }
+        if (isset($d['data']) && is_array($d['data']) && !isset($d['plan'])) {
+            $d = $d['data'];
+        }
+        if (!isset($d['plan']) || !is_array($d['plan']) || !array_key_exists('bought', $d['plan'])) {
+            return null;
+        }
+        if (array_key_exists('features', $d['plan'])) {
+            if (!is_array($d['plan']['features'])) {
+                return null;
+            }
+            foreach (self::FEATURE_KEYS as $k) {
+                if (!array_key_exists($k, $d['plan']['features']) || !in_array($d['plan']['features'][$k], [0, 1, '0', '1', false, true], true)) {
+                    return null;
+                }
+            }
+        }
+        return $d['plan'];
+    }
+
+    /** The account-status plan read again with the certificate checked, or null when that read fails or has no usable plan. */
+    private static function verified_status_plan()
+    {
+        $options = get_option(WPS_IC_OPTIONS);
+        if (!defined('WPS_IC_KEYSURL') || !is_array($options) || empty($options['api_key'])) {
+            return null;
+        }
+        $url = add_query_arg(['action' => 'get_account_status_v6', 'apikey' => (string) $options['api_key'], 'range' => 'month', 'hash' => md5((string) mt_rand(999, 9999))], WPS_IC_KEYSURL);
+        $call = wp_remote_get($url, ['timeout' => 10, 'sslverify' => true, 'user-agent' => defined('WPS_IC_API_USERAGENT') ? WPS_IC_API_USERAGENT : 'WP Compress']);
+        if (is_wp_error($call) || (int) wp_remote_retrieve_response_code($call) !== 200) {
+            return null;
+        }
+        return self::status_plan(json_decode((string) wp_remote_retrieve_body($call), true));
+    }
+
+    /** Applies the plan an account-status answer reports when its version or allow-list differs from the stored one; the same plan writes and purges nothing. */
+    private static function apply_changed_plan(array $plan, $verified = false)
+    {
+        $version = isset($plan['version']) ? strtolower((string) $plan['version']) : '';
+        if (!in_array($version, ['free', 'pro'], true) || !in_array(self::version(), ['free', 'pro'], true)) {
+            return false;
+        }
+        if (!isset($plan['features']) || !is_array($plan['features'])) {
+            if ($version !== 'pro') {
+                return false;
+            }
+            $plan['features'] = array_fill_keys(self::FEATURE_KEYS, 1);
+        }
+        $answered = [];
+        foreach (self::FEATURE_KEYS as $k) {
+            $answered[$k] = !empty($plan['features'][$k]) ? 1 : 0;
+        }
+        if ($version === self::version() && $answered === self::features()) {
+            return false;
+        }
+        if (!apply_filters('wpc_plan_poll_apply', true, $plan)) {
+            return false;
+        }
+        if (!$verified) {
+            $checked = self::verified_status_plan();
+            if ($checked === null) {
+                self::receipt('plan-apply-unverified', ['version' => $version]);
+                return false;
+            }
+            $applied = self::apply_changed_plan($checked, true);
+            if (!$applied) {
+                self::receipt('plan-apply-unconfirmed', ['version' => $version]);
+            }
+            return $applied;
+        }
+        $stored = get_option(self::PLAN_OPTION, []);
+        $stored = is_array($stored) ? $stored : [];
+        foreach (['checkout_url', 'dashboard_url', 'account_state'] as $k) {
+            if (!isset($plan[$k]) && isset($stored[$k])) {
+                $plan[$k] = $stored[$k];
+            }
+        }
+        return self::apply_payload($plan, 'poll') !== false;
     }
 
     private static function truthy($v)
@@ -87,8 +171,16 @@ class wps_ic_plan
         return array_fill_keys(self::FEATURE_KEYS, $all);
     }
 
+    public static function crit_override()
+    {
+        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('crit_plan_override') === 1;
+    }
+
     public static function allows($feature)
     {
+        if ($feature === 'crit' && self::crit_override()) {
+            return true;
+        }
         $f = self::features();
         return !isset($f[$feature]) || !empty($f[$feature]);
     }
@@ -261,6 +353,9 @@ class wps_ic_plan
             if ($on) {
                 continue;
             }
+            if ($k === 'crit' && self::crit_override()) {
+                continue;
+            }
             foreach (self::feature_settings($k) as $key) {
                 if (is_array($key)) {
                     if (isset($settings[$key[0]]) && is_array($settings[$key[0]])) {
@@ -293,7 +388,7 @@ class wps_ic_plan
                 delete_option(self::SD_HOLD_OPTION);
             }
         }
-        if (defined('WPS_IC_PRESET') && ($gained || $version !== $prev_version)) {
+        if ($source !== 'poll' && defined('WPS_IC_PRESET') && ($gained || $version !== $prev_version)) {
             update_option(WPS_IC_PRESET, $preset_name);
         }
         if (class_exists('wps_ic_cache_integrations')) {

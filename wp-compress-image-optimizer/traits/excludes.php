@@ -161,7 +161,7 @@ class wps_ic_excludes extends wps_ic
             self::$defaultCombineCSSExcludes[] = 'wp-includes';
         }
 
-        if (!empty(self::$settings['critical']['css']) && self::$settings['critical']['css'] == '1') {
+        if (function_exists('wpc_crit_setting_on') ? wpc_crit_setting_on(self::$settings) : (!empty(self::$settings['critical']['css']) && self::$settings['critical']['css'] == '1')) {
 
             self::$defaultCombineCSSExcludes = array_merge(self::$defaultCombineCSSExcludes, $this->criticalCSSExcludes());
         }

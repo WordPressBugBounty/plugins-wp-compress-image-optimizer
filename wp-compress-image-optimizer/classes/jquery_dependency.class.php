@@ -69,8 +69,8 @@ class wps_ic_jquery_dependency
         if ($src === null) {
             return array('calls' => array());
         }
-        if (preg_match('/(?<![\w$.])(?:window\s*\.\s*)?jQuery\s*=(?!=)|\bcustomHeadScripts\b/', $src)) {
-            return false;
+        if (preg_match('/(?<![\w$.])(?:window\s*\.\s*)?jQuery\s*=(?!=)/', $src, $defined, PREG_OFFSET_CAPTURE)) {
+            $src = substr($src, 0, $defined[0][1]);
         }
         $src = $events ? $src : self::drop_event_callbacks($src);
         $src = self::drop_guarded($src);

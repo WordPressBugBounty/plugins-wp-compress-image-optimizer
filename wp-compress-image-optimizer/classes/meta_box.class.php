@@ -121,6 +121,7 @@ class wps_ic_meta_box
         }
 
         $changed = false;
+        $becameExcluded = false;
 
         foreach ($settings as $setting_name) {
             if (isset($_POST[$setting_name])) {
@@ -136,6 +137,9 @@ class wps_ic_meta_box
                         $wpc_excludes['page_excludes'][$post_id][$setting_name] = $setting_action === 'force_on' ? '1' : '0';
                     }
                     $changed = true;
+                    if ($setting_name === 'advanced_cache' && $setting_action === 'force_off') {
+                        $becameExcluded = true;
+                    }
                 }
             }
         }
@@ -146,24 +150,28 @@ class wps_ic_meta_box
             // the pre-save copy). Scoped to this block only: a post save that leaves these alone,
             // and anything the post save purges after it, stays an automatic, soft purge.
             if (function_exists('wpc_purge_as_human_save')) {
-                wpc_purge_as_human_save('meta-box', function () use ($post_id, $wpc_excludes, $setting_name) {
-                    $this->persist_page_settings($post_id, $wpc_excludes, $setting_name);
+                wpc_purge_as_human_save('meta-box', function () use ($post_id, $wpc_excludes, $setting_name, $becameExcluded) {
+                    $this->persist_page_settings($post_id, $wpc_excludes, $setting_name, $becameExcluded);
                 });
             } else {
-                $this->persist_page_settings($post_id, $wpc_excludes, $setting_name);
+                $this->persist_page_settings($post_id, $wpc_excludes, $setting_name, $becameExcluded);
             }
         }
     }
 
     /** Store the post's changed per-page settings and purge what they change. */
-    private function persist_page_settings($post_id, $wpc_excludes, $setting_name)
+    private function persist_page_settings($post_id, $wpc_excludes, $setting_name, $becameExcluded = false)
     {
         update_option('wpc-excludes', $wpc_excludes);
+        wps_ic_cache_integrations::syncExcludedPageKeys();
 
         // Invalidate caches if needed, the logic below will depend on your caching setup and might need adjustment
         $keys = new wps_ic_url_key();
         $url_key = ($post_id == 'home') ? $keys->setup(home_url()) : $keys->setup(get_permalink($post_id));
         $cache = new wps_ic_cache_integrations();
+        if ($becameExcluded) {
+            $cache::retireExcludedPage($url_key, $post_id == 'home' ? home_url() : (string) get_permalink($post_id), 'excluded-meta-box', false, $cache::postIsPublished($post_id));
+        }
         $cache::purgeAll($url_key);
 
         // Additional cache purging logic for specific settings

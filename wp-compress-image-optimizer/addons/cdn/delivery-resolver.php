@@ -1957,6 +1957,28 @@ class WPC_Delivery_Resolver
         return false;
     }
 
+    public static function zone_ready_front()
+    {
+        if (!function_exists('get_option') || !function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('zone_settle_front') !== 1) return false;
+        if ((function_exists('is_admin') && is_admin()) || (function_exists('wp_doing_cron') && wp_doing_cron())
+            || (function_exists('wp_doing_ajax') && wp_doing_ajax()) || defined('WP_CLI') || defined('REST_REQUEST')) return false;
+        $zone = self::zone_ready_norm(get_option('ic_cdn_zone_name', ''));
+        $state = self::zone_ready_state();
+        if ($zone === '' || $state === null || !empty($state['ready_at']) || (string) $state['zone'] !== $zone) return false;
+        $now = self::now();
+        $opens = (int) $state['seen_at'] + self::ZONE_READY_FAIL_OPEN;
+        if ($now < $opens || !self::zone_ready_wanted()) return false;
+        if (!function_exists('wpc_finish_request') || !wpc_finish_request(true)) return false;
+        $window = (int) floor(($now - $opens) / self::ZONE_READY_FAIL_OPEN);
+        $claim = 'wpc_zone_ready_front_' . (int) $state['seen_at'] . '_';
+        if (!add_option($claim . $window, $now, '', 'no')) return false;
+        if ($window > 0) delete_option($claim . ($window - 1));
+        @ignore_user_abort(true);
+        $settled = self::zone_ready_lane();
+        if ($settled) delete_option($claim . $window);
+        return $settled;
+    }
+
     private static function zone_ready_settle(array $state, $via, $now)
     {
         if (!function_exists('add_option') || !function_exists('update_option')) return false;
@@ -2209,6 +2231,7 @@ class WPC_Delivery_Resolver
 if (function_exists('add_action')) {
     add_action('wpc_delivery_verify', ['WPC_Delivery_Resolver', 'cron_verify']);
     add_action(WPC_Delivery_Resolver::ZONE_READY_EVENT, ['WPC_Delivery_Resolver', 'cron_zone_ready']);
+    add_action('shutdown', ['WPC_Delivery_Resolver', 'zone_ready_front'], PHP_INT_MAX - 1);
     add_action('add_option_ic_cdn_zone_name', ['WPC_Delivery_Resolver', 'zone_ready_note_added'], 10, 2);
     add_action('update_option_ic_cdn_zone_name', ['WPC_Delivery_Resolver', 'zone_ready_note_updated'], 10, 2);
     add_action('delete_option', ['WPC_Delivery_Resolver', 'zone_ready_note_deleted'], 10, 1);

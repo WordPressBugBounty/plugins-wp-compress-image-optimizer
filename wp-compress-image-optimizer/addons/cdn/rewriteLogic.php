@@ -1,4 +1,7 @@
 <?php
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../cache/wpc-shim.php';
+}
 
 include_once WPS_IC_DIR . 'addons/v2/v2-level.php';
 
@@ -758,6 +761,14 @@ class wps_rewriteLogic
         return self::wpc_local_sheet_inline($fullTag, 'wpc_consent_css_inline', true);
     }
 
+    private static function wpc_sheet_inline_refusal($fullTag, $attrs)
+    {
+        if (function_exists('wpc_css_opt_out') && wpc_css_opt_out($fullTag)) {
+            return 'excluded';
+        }
+        return isset($attrs['onload']) || isset($attrs['disabled']) || isset($attrs['integrity']) ? 'unsupported' : '';
+    }
+
     private static function wpc_local_sheet_inline($fullTag, $filter, $keepId)
     {
         try {
@@ -768,7 +779,7 @@ class wps_rewriteLogic
             }
             $a = self::wpc_link_attrs($fullTag);
             if (!is_array($a) || !isset($a['rel'], $a['href']) || strtolower(trim($a['rel'])) !== 'stylesheet'
-                || trim($a['href']) === '' || isset($a['onload']) || isset($a['disabled']) || isset($a['integrity'])) {
+                || trim($a['href']) === '' || self::wpc_sheet_inline_refusal($fullTag, $a) !== '') {
                 return '';
             }
             $href = trim($a['href']);
@@ -6430,6 +6441,56 @@ SCRIPT;
         ]);
     }
 
+    public static function wpc_used_css_names_page($bundlePath, $document, $templateKey, $pageKey)
+    {
+        static $bundleClasses = [];
+        if (!apply_filters('wpc_used_css_class_guard', true)) {
+            return true;
+        }
+        $bundlePath = (string) $bundlePath;
+        if ($bundlePath === '' || !@is_readable($bundlePath)) {
+            return true;
+        }
+        $stamp = $bundlePath . '|' . (int) @filemtime($bundlePath) . '|' . (int) @filesize($bundlePath);
+        if (!isset($bundleClasses[$stamp])) {
+            $css = (string) @file_get_contents($bundlePath, false, null, 0, 4194304);
+            $names = [];
+            if ($css !== '' && preg_match_all('/\.((?:\\\\.|[\w-])+)/', $css, $found)) {
+                foreach ($found[1] as $name) {
+                    $names[stripslashes($name)] = 1;
+                }
+            }
+            $bundleClasses = [$stamp => $names];
+        }
+        $names = $bundleClasses[$stamp];
+        if (empty($names)) {
+            return true;
+        }
+        $pageClasses = [];
+        if (preg_match_all('/\sclass\s*=\s*(["\'])(.*?)\1/is', (string) $document, $attrs)) {
+            foreach ($attrs[2] as $attr) {
+                foreach (preg_split('/\s+/', trim($attr)) as $token) {
+                    if ($token !== '' && strpos($token, 'wpc-') !== 0 && preg_match('/^[A-Za-z_-][\w:\/.%-]*$/', $token)) {
+                        $pageClasses[$token] = 1;
+                    }
+                }
+            }
+        }
+        $total = count($pageClasses);
+        if ($total < (int) apply_filters('wpc_used_css_class_guard_min', 20)) {
+            return true;
+        }
+        $shared = count(array_intersect_key($pageClasses, $names));
+        $share = $shared / $total;
+        if ($share >= (float) apply_filters('wpc_used_css_class_guard_floor', 0.05)) {
+            return true;
+        }
+        if (function_exists('wpc_belt_receipt')) {
+            wpc_belt_receipt('used-css-mismatch', ['key' => (string) $templateKey, 'share' => round($share, 3), 'n' => $total], false, (string) $pageKey);
+        }
+        return false;
+    }
+
     public function addCriticalCSS($html, wps_ic_font_face_set $fontFaces, wps_ic_image_preload_set $imagePreloads)
     {
         $html = $imagePreloads->imageReadDocument($html, false);
@@ -7223,6 +7284,26 @@ SCRIPT;
                         if ($usedCssPath === '' || !(@filesize($usedCssPath) > 64)) {
                             $usedCssPath = $templateKey !== '' ? wpc_used_css_path($templateKey) : '';
                         }
+                        $guardPaths = [$usedCssPath];
+                        $unionUsedCssPath = $templateKey !== '' ? wpc_used_css_path($templateKey) : '';
+                        if (self::wpc_combined_crit_on() && $unionUsedCssPath !== '' && @filesize($unionUsedCssPath) > 64
+                            && apply_filters('wpc_combined_union_usedcss', true)) {
+                            $guardPaths = [$unionUsedCssPath];
+                        } elseif (self::wpc_combined_crit_on() && $usedCssMobilePath !== '' && $usedCssDesktopPath !== ''
+                            && @filesize($usedCssMobilePath) > 64 && @filesize($usedCssDesktopPath) > 64
+                            && basename($usedCssMobilePath) !== basename($usedCssDesktopPath)) {
+                            $guardPaths = [$usedCssMobilePath, $usedCssDesktopPath];
+                        }
+                        foreach ($guardPaths as $guardPath) {
+                            $guardRestPath = (string) preg_replace('/\.css$/', '.rest.css', $guardPath);
+                            if (apply_filters('wpc_used_css_split', true) && @filesize($guardRestPath) > 32) {
+                                $guardPath = $guardRestPath;
+                            }
+                            if (!self::wpc_used_css_names_page($guardPath, $document, $templateKey, basename(rtrim($critDir, '/')))) {
+                                $usedCssPath = '';
+                                break;
+                            }
+                        }
                         if ($usedCssPath !== '' && @filesize($usedCssPath) > 64) {
 
                             // v7.21.336 — FACES THAT RIDE USED-CSS PRELOAD TOO (rosario: 3 hero
@@ -7304,6 +7385,16 @@ SCRIPT;
                                             wpc_cache_first_log('used-unsafelisted-skip', '', '', ['f' => basename($stampCheckedSheet)]);
                                         }
                                         return;
+                                    }
+                                }
+                                if (function_exists('wpc_store_touch_if_stale')) {
+                                    $livePath = (apply_filters('wpc_used_css_split', true) && @filesize($restSheetPath) > 32)
+                                        ? $restSheetPath : $path;
+                                    $livenessSidecar = $livePath . '.live';
+                                    if (!@is_file($livenessSidecar)) {
+                                        wpc_fs_put($livenessSidecar, '1');
+                                    } else {
+                                        wpc_store_touch_if_stale($livenessSidecar);
                                     }
                                 }
                                 // v7.10.674 (wire-contract §4) — atf.css is OFF the ATF lane. The inline
@@ -7897,9 +7988,11 @@ SCRIPT;
         }
 
         // Prioritize woff2 (smallest, most modern), then woff
+        foreach ($matches as $matchIndex => $matchRow) { $matches[$matchIndex][4] = $matchIndex; }
         usort($matches, function ($a, $b) {
             $order = ['woff2' => 0, 'woff' => 1, 'ttf' => 2, 'otf' => 3, 'eot' => 4];
-            return ($order[strtolower($a[3])] ?? 5) - ($order[strtolower($b[3])] ?? 5);
+            $rank = ($order[strtolower($a[3])] ?? 5) - ($order[strtolower($b[3])] ?? 5);
+            return $rank !== 0 ? $rank : $a[4] - $b[4];
         });
 
         $maxPreloads = 4;
@@ -9097,16 +9190,17 @@ SCRIPT;
             return '';
         }
         $textShow = wps_ic_atf_observation::textShowOn();
+        $marker = wps_ic_atf_observation::foreignPageRows() ? '/*wpc-ar713f*/' : '/*wpc-ar713*/';
         $cf = rtrim((string) $dir, '/') . ($textShow ? '/atf_reveal_tl.css' : '/atf_reveal.css');
         $cachedRevealCss = @is_readable($cf) ? (string) @file_get_contents($cf) : '';
         if ($cachedRevealCss !== '' && (int) @filemtime($cf) >= (int) @filemtime($jf)
-            && strpos($cachedRevealCss, '/*wpc-ar713*/') !== false) {
+            && strpos($cachedRevealCss, $marker) !== false) {
             if ($textShow && strpos($cachedRevealCss, ':not(#wpc-tl)') !== false && function_exists('wpc_armed_note')) {
                 wpc_armed_note('text_lcp_show');
             }
-            return $cachedRevealCss === '/*wpc-ar713*/' ? '' : $cachedRevealCss;
+            return $cachedRevealCss === $marker ? '' : $cachedRevealCss;
         }
-        $css = '/*wpc-ar713*/';
+        $css = $marker;
         foreach (['mobile' => '@media (max-width: 767.98px){', 'desktop' => '@media (min-width: 768px){'] as $wpc_dev => $wpc_wrap) {
             // The owner answers the validated reveal set, or the LCP element alone when the
             // service observed no reveal items for this device (see revealRules()).
@@ -9123,13 +9217,13 @@ SCRIPT;
             }
         }
         if (strlen($css) > 8192) {
-            $css = '/*wpc-ar713*/';
+            $css = $marker;
         }
         wpc_fs_put($cf, $css);
         if ($textShow && strpos($css, ':not(#wpc-tl)') !== false && function_exists('wpc_armed_note')) {
             wpc_armed_note('text_lcp_show');
         }
-        return $css === '/*wpc-ar713*/' ? '' : $css;
+        return $css === $marker ? '' : $css;
     }
 
     public static function wpc_strip_covered_fullface($crit)
@@ -9191,10 +9285,10 @@ SCRIPT;
             if (empty($covered)) { return $crit; }
             // 2) strip url()-src faces for covered families; keep everything else verbatim
             $coveredStripped = 0;
-            $dataSkip = !(function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_data_url_match') === 1);
+            $dataSkip = '/src\s*:\s*[^;}]*url\(' . wpc_data_url_skip('\s*["\']?(?!data:)') . '/i';
             $stripped = preg_replace_callback('/@font-face\s*\{[^}]*\}/is', function ($m) use ($covered, $faceKeyOf, &$coveredStripped, $dataSkip) {
                 if (stripos($m[0], 'base64') !== false) { return $m[0]; }
-                if (!preg_match($dataSkip ? '/src\s*:\s*[^;}]*url\((?!\s*[\'"]?\s*data:)/i' : '/src\s*:\s*[^;}]*url\(\s*["\']?(?!data:)/i', $m[0])) { return $m[0]; }
+                if (!preg_match($dataSkip, $m[0])) { return $m[0]; }
                 list($fam, $lo, $hi, $st) = $faceKeyOf($m[0]);
                 if ($fam === '') { return $m[0]; }
                 // Strip ONLY when every weight this face serves is genuinely covered by a subset.
@@ -11514,7 +11608,7 @@ SCRIPT;
             || !apply_filters('wpc_lcp_repair_cio', true)) {
             return 0;
         }
-        $files = (array) glob(rtrim(WPS_IC_CSS, '/') . '/*.css');
+        $files = (array) wpc_glob(rtrim(WPS_IC_CSS, '/') . '/*.css');
         if (count($files) > 200) {
             usort($files, function ($a, $b) { return @filemtime($b) <=> @filemtime($a); });
             $files = array_slice($files, 0, 200);
@@ -11528,7 +11622,7 @@ SCRIPT;
             }
             $r = preg_replace($rx, '$1', $c);
             if (is_string($r) && $r !== $c) {
-                $tmp = $f . '.tmp-' . getmypid();
+                $tmp = $f . '.tmp-' . wpc_tmp_token();
                 if (wpc_fs_put($tmp, $r) !== false && @rename($tmp, $f)) {
                     $n++;
                 } else {
@@ -11578,7 +11672,7 @@ SCRIPT;
         update_option('wpc_painted_sweep_at', time(), false);
         $found = '';
         $n     = 0;
-        foreach ((array) glob(rtrim(WPS_IC_CSS, '/') . '/*.css') as $f) {
+        foreach ((array) wpc_glob(rtrim(WPS_IC_CSS, '/') . '/*.css') as $f) {
             if ($n++ > 120) {
                 break;
             }
@@ -11648,7 +11742,7 @@ SCRIPT;
         if (!is_dir($dir)) {
             return '';
         }
-        $glob = glob($dir . '/' . $fm[1] . '-*x*.' . $fm[2]);
+        $glob = wpc_glob($dir . '/' . $fm[1] . '-*x*.' . $fm[2]);
         if (empty($glob)) {
             return '';
         }
@@ -12816,21 +12910,6 @@ WPCJS;
             if ($usedCssFile === '' || !(@filesize($usedCssFile) > 64)) {
                 return $html;
             }
-            // Liveness SIDECAR, not the artifact: rewriteLogic derives the bundle's
-            // ?uv= cache-buster from its mtime (line ~3518), so touching the artifact
-            // itself would rotate that URL daily — the exact disease .642 killed on
-            // combine. The sidecar shares the family stem, so the retention sweep's
-            // family rule reads it as liveness.
-            if (function_exists('wpc_store_touch_if_stale')) {
-                $livenessSidecar = $usedCssFile . '.live';
-                if (!@is_file($livenessSidecar)) {
-                    wpc_fs_put($livenessSidecar, '1');
-                } else {
-                    wpc_store_touch_if_stale($livenessSidecar);
-                }
-            }
-
-
             if (stripos($html, 'id="wpc-used-css"') === false && stripos($html, "id='wpc-used-css'") === false) {
                 return $html;
             }
@@ -13066,7 +13145,7 @@ WPCJS;
      * $fontFaces is the render's @font-face owner ($ctx->fontFaces): the faces this pass
      * takes out of the crit tag are registered with it.
      */
-    public function lazyCSS($html, $parkAllowed, wps_ic_font_face_set $fontFaces, $imageReader = null)
+    public function lazyCSS($html, $parkAllowed, wps_ic_font_face_set $fontFaces, $imageReader = null, $planRules = null)
     {
         wpc_css_lanes_inputs($html);
         // v7.10.539 — the slow renders produce NO lz_* label, so they exit at the guard below.
@@ -13113,7 +13192,9 @@ WPCJS;
         self::$linkInertRanges = self::wpc_link_inert_ranges($html);
         self::$consentInlineOk = self::wpc_consent_css_inline_ok($witness);
         $optOutParents = wpc_css_opt_out_parents($html);
+        self::$planCss = $planRules === null ? [] : self::wpc_plan_css_bind($planRules, $html, $witness);
         $rewrittenHtml = preg_replace_callback('~<link\b(' . WPC_CSS_TAG_ATTRIBUTES . ')>~i', [__CLASS__, 'cssLinkLazyAt'], $html, -1, $linkCount, PREG_OFFSET_CAPTURE);
+        self::$planCss = [];
         self::$linkInertRanges = [];
         self::$consentInlineOk = false;
         $html = is_string($rewrittenHtml) ? $rewrittenHtml : $html;
@@ -13156,8 +13237,7 @@ WPCJS;
                 // late-faces reveal, which every path already runs. Verbatim move, no edit.
                 if (apply_filters('wpc_crit_faces_relocate', true) && stripos($critCss, '@font-face') !== false) {
                     $critCss = (string) preg_replace_callback('/@font-face\s*\{[^}]*\}/is', function ($f) use (&$relocatedCritFaces) {
-                        if (stripos($f[0], 'url(') === false || stripos($f[0], 'url(data:') !== false
-                            || stripos($f[0], "url('data:") !== false || stripos($f[0], 'url("data:') !== false) {
+                        if (stripos($f[0], 'url(') === false || wpc_css_has_data_url($f[0])) {
                             return $f[0];
                         }
                         $relocatedCritFaces[] = $f[0];
@@ -14050,6 +14130,139 @@ WPCJS;
         return $ranges;
     }
 
+    private static $planCss = [];
+    private static $planForced = false;
+
+    private static function wpc_plan_css_bind($rules, $html, $witness)
+    {
+        if (!$rules->active(['css_defer', 'css_inline'])) {
+            return [];
+        }
+        $rules->setDocumentBase($html);
+        $links = wps_ic_plan_rules::tags($html, 'link');
+        $inline = $rules->targets('css_inline', $links, 'href');
+        return [
+            'rules' => $rules,
+            'csp' => class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_csp_blocks_inline_styles') && wps_cdn_rewrite::wpc_csp_blocks_inline_styles((string) $witness),
+            'css_defer' => $rules->targets('css_defer', $links, 'href'),
+            'css_inline' => $inline,
+            'links' => array_intersect_key($links, $inline),
+        ];
+    }
+
+    private static function wpc_plan_stylesheet_href($fullTag)
+    {
+        $a = self::wpc_link_attrs($fullTag);
+        return is_array($a) && isset($a['rel'], $a['href']) && strtolower(trim($a['rel'])) === 'stylesheet' ? trim($a['href']) : '';
+    }
+
+    /** [the inline style, ''] for an own-host sheet read from disk, or ['', the reason it stays a link]; $copy is the plan's own_host answer for the link (wps_ic_plan_rules::ownCopy). */
+    private static function wpc_plan_inline($fullTag, $cspBlocks, $copy = null)
+    {
+        $href = self::wpc_plan_stylesheet_href($fullTag);
+        if ($href === '') {
+            return ['', 'not_stylesheet'];
+        }
+        $refusal = self::wpc_sheet_inline_refusal($fullTag, self::wpc_link_attrs($fullTag));
+        if ($refusal !== '') {
+            return ['', $refusal];
+        }
+        if (is_array($copy) && $copy['file'] !== '') {
+            $file = $copy['file'];
+            $href = $copy['url'];
+        } else {
+            $file = self::wpc_etcache_inline_host_ok($href) && class_exists('wps_ic_asset_version') ? wps_ic_asset_version::local_path($href) : '';
+        }
+        if ($file === '' && is_array($copy)) {
+            return ['', 'not_landed'];
+        }
+        if ($file === '' || strtolower(substr($file, -4)) !== '.css') {
+            return ['', 'not_local'];
+        }
+        if ((int) @filesize($file) > 51200) {
+            return ['', 'size'];
+        }
+        $css = $cspBlocks ? false : @file_get_contents($file);
+        if (!is_string($css) || trim($css) === '' || stripos($css, '</style') !== false || stripos($css, '@import') !== false) {
+            return ['', 'unsupported'];
+        }
+        $css = (string) preg_replace('/^\xEF\xBB\xBF/', '', $css);
+        $css = (string) preg_replace('/^\s*@charset\s+[^;]+;/i', '', $css);
+        $css = self::wpc_family_sheet_rebase($css, $href);
+        if (!is_string($css) || stripos($css, '</style') !== false) {
+            return ['', 'unsupported'];
+        }
+        $a = self::wpc_link_attrs($fullTag);
+        $attrs = ' data-wpc-family-inline="' . htmlspecialchars(basename((string) parse_url($href, PHP_URL_PATH)), ENT_QUOTES) . '"';
+        if (isset($a['id']) && trim($a['id']) !== '') {
+            $attrs .= ' id="' . htmlspecialchars(trim($a['id']), ENT_QUOTES) . '"';
+        }
+        if (isset($a['media']) && trim($a['media']) !== '') {
+            $attrs .= ' media="' . htmlspecialchars(trim($a['media']), ENT_QUOTES) . '"';
+        }
+        return ['<style' . $attrs . '>' . $css . '</style>', ''];
+    }
+
+    private static function wpc_plan_defer_why($fullTag)
+    {
+        if (self::wpc_plan_stylesheet_href($fullTag) === '') {
+            return 'not_stylesheet';
+        }
+        if (wpc_css_opt_out($fullTag) || self::$excludes_class->strInArray($fullTag, self::$excludes_class->criticalCSSExcludes())) {
+            return 'excluded';
+        }
+        if (!self::$parkAllowed) {
+            return 'no_loader';
+        }
+        return self::wpc_structural_sheet($fullTag) ? 'kept' : '';
+    }
+
+    private function wpc_plan_css_link($tag, $at)
+    {
+        $rules = self::$planCss['rules'];
+        $inline = isset(self::$planCss['css_inline'][$at]) ? self::$planCss['css_inline'][$at] : null;
+        $defer = isset(self::$planCss['css_defer'][$at]) ? self::$planCss['css_defer'][$at] : null;
+        if ($inline !== null) {
+            $copy = $rules->ownCopy(self::$planCss['links'][$at], $at);
+            [$style, $why] = self::wpc_plan_inline($tag, self::$planCss['csp'], $copy);
+            $rules->record('css_inline', $inline, $why, $at);
+            if ($style !== '') {
+                if (is_array($copy) && $copy['file'] !== '') {
+                    $rules->ownInlined(self::$planCss['links'][$at], $at);
+                }
+                if ($defer !== null) {
+                    $rules->record('css_defer', $defer, 'conflict', $at);
+                }
+                return $style;
+            }
+        }
+        if ($defer === null) {
+            return $this->cssLinkLazy([$tag]);
+        }
+        $why = self::wpc_plan_defer_why($tag);
+        if ($why === '') {
+            self::$planForced = true;
+            $out = $this->cssLinkLazy([$tag]);
+            self::$planForced = false;
+            if (preg_match('/\brel\s*=\s*["\']?wpc-(?:mobile-|late-)?stylesheet\b/i', $out)) {
+                $rules->record('css_defer', $defer, '', $at);
+                return $out;
+            }
+            $why = 'kept';
+        }
+        $rules->record('css_defer', $defer, $why, $at);
+        return $this->cssLinkLazy([$tag]);
+    }
+
+    private static function wpc_structural_sheet($fullTag)
+    {
+        return strpos($fullTag, 'wpc-critical-css') !== false || strpos($fullTag, 'wpc-atf-reveal') !== false
+            || strpos($fullTag, 'wpc-font-fallbacks') !== false
+            || strpos($fullTag, 'wpc-used-css') !== false
+            || strpos($fullTag, 'data-wpc-ucss') !== false
+            || (function_exists('wpc_font_localizer_sheet') && wpc_font_localizer_sheet($fullTag));
+    }
+
     public function cssLinkLazyAt($m)
     {
         self::$linkInert = false;
@@ -14059,7 +14272,10 @@ WPCJS;
                 break;
             }
         }
-        $out = $this->cssLinkLazy([$m[0][0], isset($m[1][0]) ? $m[1][0] : '']);
+        $at = $m[0][1];
+        $out = isset(self::$planCss['css_inline'][$at]) || isset(self::$planCss['css_defer'][$at])
+            ? $this->wpc_plan_css_link($m[0][0], $at)
+            : $this->cssLinkLazy([$m[0][0], isset($m[1][0]) ? $m[1][0] : '']);
         wpc_css_lanes_replaced($m[0][0], $out);
         self::$linkInert = false;
         return $out;
@@ -14098,7 +14314,7 @@ WPCJS;
         // v7.21.82 — the .80 et-cache never-park lived at ONE seam; this second parker
         // kept parking et-core-unified/et-divi-dynamic (falknerei probe receipt). A
         // doctrine enforced at one write seam is not a doctrine.
-        if (self::wpc_etcache_kept_live($fullTag) || self::wpc_kept_family_sheet($fullTag)) {
+        if (!self::$planForced && (self::wpc_etcache_kept_live($fullTag) || self::wpc_kept_family_sheet($fullTag))) {
             $wpcFamilyInline = !self::$linkInert && self::wpc_kept_family_sheet($fullTag) ? self::wpc_kept_family_sheet_inline($fullTag) : '';
             if ($wpcFamilyInline === '' && !self::$linkInert) {
                 $wpcFamilyInline = self::wpc_etcache_live_sheet_inline($fullTag);
@@ -14106,7 +14322,7 @@ WPCJS;
             return $wpcFamilyInline !== '' ? $wpcFamilyInline : $fullTag;
         }
 
-        if (self::$consentInlineOk && !self::$linkInert && strpos($fullTag, 'wpc-') === false && self::wpc_consent_family($fullTag)) {
+        if (!self::$planForced && self::$consentInlineOk && !self::$linkInert && strpos($fullTag, 'wpc-') === false && self::wpc_consent_family($fullTag)) {
             $consentInline = self::wpc_consent_sheet_inline($fullTag);
             if ($consentInline !== '') {
                 return $consentInline;
@@ -14116,18 +14332,7 @@ WPCJS;
         // Not Mobile
         $lazyCss = 'wpc-stylesheet';
 
-        if (strpos($fullTag, 'wpc-critical-css') !== false || strpos($fullTag, 'wpc-atf-reveal') !== false
-            || strpos($fullTag, 'wpc-font-fallbacks') !== false
-
-
-            || self::wpc_consent_family($fullTag)
-
-
-            // used.css self-applies via its onload media-flip; deferring its rel kills the
-            // flip (unknown-rel links never load) and strands the page naked once crit drops.
-            || strpos($fullTag, 'wpc-used-css') !== false
-            || strpos($fullTag, 'data-wpc-ucss') !== false
-            || (function_exists('wpc_font_localizer_sheet') && wpc_font_localizer_sheet($fullTag))) {
+        if (self::wpc_structural_sheet($fullTag) || (!self::$planForced && self::wpc_consent_family($fullTag))) {
             return $fullTag;
         }
 

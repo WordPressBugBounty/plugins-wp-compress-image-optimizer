@@ -149,7 +149,7 @@ if (!function_exists('wpc_font_localizer_faces')) {
             $localizer_dirs = apply_filters('wpc_font_localizer_dirs', ['omgf', 'local-google-fonts', 'embed-google-fonts']);
             $sheets = [];
             foreach ((array) $localizer_dirs as $localizer_dir) {
-                $globbed = glob(rtrim((string) $upload_dir['basedir'], '/') . '/' . $localizer_dir . '/{*,*/*}.css', GLOB_BRACE);
+                $globbed = wpc_glob(rtrim((string) $upload_dir['basedir'], '/') . '/' . $localizer_dir . '/{*,*/*}.css', GLOB_BRACE);
                 if (is_array($globbed)) {
                     $sheets = array_merge($sheets, array_slice($globbed, 0, 20));
                 }

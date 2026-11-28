@@ -1132,7 +1132,7 @@ final class wps_ic_lazy_verdict
         foreach ($targets as $index => $legs) {
             $found = $rendered[$index] ?? [];
             if (count($found) !== 1) {
-                $rules->record('lazy', $legs, $found === [] ? 'not_in_page' : 'ambiguous');
+                $rules->record('lazy', $legs, $found === [] ? 'not_in_page' : 'ambiguous', $index);
                 continue;
             }
             $at = key($found);
@@ -1143,7 +1143,7 @@ final class wps_ic_lazy_verdict
                 : (self::pageWroteEager($original['tag']) || self::pageWroteEager($image['tag']) ? 'author_loading'
                 : (in_array(strtolower(self::listingAttribute($original['tag'], 'fetchpriority')), ['high', 'low'], true) ? 'author_priority'
                 : ($this->countPinned() && $index < $this->leadingCount ? 'leading_count' : ''))));
-            if ($settingWhy !== '') { $rules->record('lazy', $legs, $settingWhy); continue; }
+            if ($settingWhy !== '') { $rules->record('lazy', $legs, $settingWhy, $index); continue; }
             $addresses = self::imageAddresses($image['tag']);
             foreach (array_merge([$original['tag']], $original['sources']) as $tag) {
                 $addresses = array_merge($addresses, self::imageAddresses($tag));
@@ -1153,20 +1153,20 @@ final class wps_ic_lazy_verdict
             foreach ($addresses as $url) {
                 if (isset($firstScreen[self::listingFileKey($url)]) || $preloads->namesImage($url)) { $guard = true; break; }
             }
-            if ($guard) { $rules->record('lazy', $legs, 'first_screen'); continue; }
-            if (!$measured) { $rules->record('lazy', $legs, 'no_measure'); continue; }
+            if ($guard) { $rules->record('lazy', $legs, 'first_screen', $index); continue; }
+            if (!$measured) { $rules->record('lazy', $legs, 'no_measure', $index); continue; }
             $attrs = $image['attrs'];
             if (isset($attrs['src'], $attrs['data-src']) && $attrs['src'] === $attrs['data-src']
                 && wps_rewriteLogic::tagAttribute($original['tag'], 'data-src') === null) {
                 unset($attrs['data-src']);
             }
             if (self::loadingFillJsLazy($attrs, false) || !wps_ic_plan_rules::address($rules->elementSource($image, $at, 'src'), true)) {
-                $rules->record('lazy', $legs, 'js_owned');
+                $rules->record('lazy', $legs, 'js_owned', $index);
                 continue;
             }
             $tag = $this->applyLoading($image['tag'], self::verdict('lazy', 'plan-lazy'));
             $edits[$at] = [strlen($image['tag']), $tag];
-            $rules->record('lazy', $legs);
+            $rules->record('lazy', $legs, '', $index);
         }
         return wps_ic_plan_rules::edit($html, $edits);
     }

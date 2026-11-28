@@ -2001,7 +2001,10 @@ class wps_ic_ajax extends wps_ic
         // (wpc_purge_human_save()). This handler deleted the
         // whole cache/wp-cio tree on top of it, which took the receipt journal, the stale marker
         // and every processed stylesheet copy that stored pages still link.
-        update_option(WPS_IC_SETTINGS, $settings);
+        $write = function () use ($settings) {
+            update_option(WPS_IC_SETTINGS, $settings);
+        };
+        function_exists('wpc_settings_submitted_as') ? wpc_settings_submitted_as([implode('.', $keys)], $write) : $write();
 
 
         self::purgeBreeze();
@@ -2350,7 +2353,10 @@ class wps_ic_ajax extends wps_ic
         } elseif (is_array($optionName) && count($optionName) > 1 && function_exists('wpc_lite_is_pillar') && wpc_lite_is_pillar([$optionName[0], $optionName[1]])) {
             $options = wpc_lite_apply_pillar_riders($options, [$optionName[0], $optionName[1]], $optionValue);
             $newValue = $options[$optionName[0]][$optionName[1]];
-            update_option(WPS_IC_SETTINGS, $options);
+            $write = function () use ($options) {
+                update_option(WPS_IC_SETTINGS, $options);
+            };
+            function_exists('wpc_settings_submitted_as') ? wpc_settings_submitted_as([$optionName[0] . '.' . $optionName[1]], $write) : $write();
         } elseif (is_array($optionName) && count($optionName) > 1) {
             $newValue = $options[$optionName[0]][$optionName[1]] = $optionValue;
 
@@ -2566,7 +2572,10 @@ class wps_ic_ajax extends wps_ic
             }
             if ($changedKeys) {
                 $cfChanged = $cfChanges && wpc_settings_save_cf_changes($cfChanges);
-                update_option(WPS_IC_SETTINGS, $options);
+                $write = function () use ($options) {
+                    update_option(WPS_IC_SETTINGS, $options);
+                };
+                function_exists('wpc_settings_submitted_as') ? wpc_settings_submitted_as($changedKeys, $write) : $write();
                 wpc_delivery_config_version_flip();
                 wpc_settings_save_effects($before, $changedKeys, false, $cfChanged);
             }
@@ -3917,6 +3926,9 @@ class wps_ic_ajax extends wps_ic
         if (!$is_hard) {
             $purge_hold_prior = $this->wpc_crit_hold_begin();
             $marked_count = $cache::invalidateCritical('all', 'purge-critical', 'stale');
+            if (function_exists('wpc_crit_purge_used_css')) {
+                wpc_crit_purge_used_css('purge-critical');
+            }
             if ($marked_count < 1) {
                 $this->wpc_crit_hold_release($purge_hold_prior);
                 $purge_hold_prior = null;
@@ -6591,6 +6603,18 @@ class wps_ic_ajax extends wps_ic
         return $out;
     }
 
+    /** Why a loopback could not be sent: the rungs that did not connect, with what each answered. */
+    public static function loopback_unsent_reason(array $answers)
+    {
+        $parts = [];
+        foreach ($answers as $rung => $answer) {
+            if ($answer !== 'connected') {
+                $parts[] = $rung . ':' . $answer;
+            }
+        }
+        return empty($parts) ? 'no-rung' : substr(implode(',', $parts), 0, 160);
+    }
+
     /**
      * Record one probe sequence: the hosts that refused, and the host that connected (''
      * when none did). Logs `loopback-host {chosen, refused}` when the remembered host changes.
@@ -6863,7 +6887,7 @@ class wps_ic_ajax extends wps_ic
         http_response_code(200);
         echo 'queued';
         if (!(function_exists('wpc_finish_request') && wpc_finish_request())) {
-            while (ob_get_level() > 0 && @ob_end_flush()) {}
+            wpc_close_output_buffers(true);
             @flush();
         }
         @set_time_limit(60); // RISK #6 advisory — the 8s wall in the slice is the REAL bound
@@ -11009,6 +11033,11 @@ class wps_ic_ajax extends wps_ic
 
                 // Update the 'wpc-excludes' option with the modified data
                 update_option('wpc-excludes', $wpc_excludes);
+                wps_ic_cache_integrations::syncExcludedPageKeys();
+
+                if ($setting_name == 'advanced_cache' && $setting_action == 'force_off') {
+                    $cache::retireExcludedPage($url_key, $id == 'home' ? home_url() : (string) get_permalink($id), 'excluded-page-toggle', false, wps_ic_cache_integrations::postIsPublished($id));
+                }
             }
         }
 

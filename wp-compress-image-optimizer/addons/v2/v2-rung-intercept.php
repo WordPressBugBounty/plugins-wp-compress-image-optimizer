@@ -1,5 +1,8 @@
 <?php
 if (!defined('ABSPATH')) exit;
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../cache/wpc-shim.php';
+}
 
 
 if (!function_exists('wpc_v2_rung_width_asked')) {
@@ -97,7 +100,11 @@ if (!function_exists('wpc_v2_rung_intercept')) {
             header('Content-Length: ' . (string) filesize($exact_abs));
             header('Cache-Control: public, max-age=31536000, immutable');
             header('X-WPC-Rung: exact-stream');
-            readfile($exact_abs);
+            if (function_exists('wpc_send_file')) {
+                wpc_send_file($exact_abs);
+            } else {
+                readfile($exact_abs);
+            }
             exit;
         }
         $hard_crop = class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_nw_crop_kept')

@@ -2,6 +2,9 @@
 //This file has to be self-contained, include everything used
 include_once __DIR__ . '/../traits/url_key.php';
 include_once __DIR__ . '/../defines.php';
+if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../addons/cache/wpc-shim.php';
+}
 
 class wps_ic_cache_integrations
 {
@@ -355,7 +358,7 @@ class wps_ic_cache_integrations
     {
         $path = rtrim($path, '/');
         $except = array_map('strval', (array) $except);
-        $files = glob($path . '/*');
+        $files = wpc_glob($path . '/*');
         if (!empty($files)) {
             foreach ($files as $file) {
                 if (in_array(basename($file), $except, true)) {
@@ -611,7 +614,7 @@ class wps_ic_cache_integrations
         if (@is_link($path)) {
             return;
         }
-        $files = glob($path . '/*');
+        $files = wpc_glob($path . '/*');
         if (!empty($files)) {
             foreach ($files as $file) {
                 if (!is_file($file) || in_array(basename($file), $keep, true)) {
@@ -1044,6 +1047,76 @@ class wps_ic_cache_integrations
     private static $purgedUrls = [];
 
 
+    /** Whether the service turned the retire of a page's own copies when it becomes excluded off for this site (policy.off_exclude_retires_copy). The one reader. */
+    public static function excludeRetireOff()
+    {
+        return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_exclude_retires_copy') === 1;
+    }
+
+    /** Whether the post is live: a draft, pending or private post owns no static-mirror folder. */
+    public static function postIsPublished($post_id)
+    {
+        if ($post_id === 'home') {
+            return true;
+        }
+        $post = function_exists('get_post') ? get_post($post_id) : null;
+        return is_object($post) && isset($post->post_status) && $post->post_status === 'publish';
+    }
+
+    /** The page that has just become excluded loses its own copies in every local layer and its edge copy is queued; no other page is touched. $visitor: a render's own request, which removes only this plugin's copies and queues the edge purge, runs no other plugin's purge, and, with no $url, no static-mirror folder (the key is a query page's own). An unpublished page, or an address with a query, owns no mirror folder: only its store copies under its own key go. */
+    public static function retireExcludedPage($url_key, $url = '', $context = 'excluded-page', $visitor = false, $published = true)
+    {
+        if (self::excludeRetireOff() || !is_string($url_key) || $url_key === '') {
+            return false;
+        }
+        if (($visitor && $url === '') || !$published || strpos((string) $url, '?') !== false) {
+            self::removeFiles(WPS_IC_CACHE . $url_key);
+            self::purgeVariantFolders($url_key);
+            if (function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log($context, $url_key, '', ['local' => true]);
+            }
+            return true;
+        }
+        $opts = ['context' => $context, 'warm' => false, 'force' => true];
+        if ($visitor) {
+            $opts['varnish'] = false;
+            $opts['edge_only'] = true;
+        }
+        self::purgeUrlHtml($url_key, $url, $opts);
+        return true;
+    }
+
+    /** Keeps the list of page keys whose own Advanced Cache setting is off (wpc-excluded-page-keys), which the serve reads without WordPress's rewrite rules; rebuilt when the set of pages changes. */
+    public static function syncExcludedPageKeys()
+    {
+        if (self::excludeRetireOff() || !class_exists('wps_ic_url_key') || !function_exists('get_option') || !function_exists('get_permalink')) {
+            return false;
+        }
+        $excludes = get_option('wpc-excludes');
+        $ids = [];
+        foreach ((is_array($excludes) && isset($excludes['page_excludes']) && is_array($excludes['page_excludes']) ? $excludes['page_excludes'] : []) as $pageId => $page) {
+            if (is_array($page) && isset($page['advanced_cache']) && (string) $page['advanced_cache'] === '0') {
+                $ids[] = (string) $pageId;
+            }
+        }
+        sort($ids);
+        $sig = md5(implode(',', $ids));
+        $stored = get_option('wpc-excluded-page-keys');
+        if (is_array($stored) && isset($stored['sig']) && $stored['sig'] === $sig) {
+            return false;
+        }
+        $keys = [];
+        $keyMaker = new wps_ic_url_key();
+        foreach ($ids as $pageId) {
+            $permalink = $pageId === 'home' ? home_url('/') : (string) get_permalink((int) $pageId);
+            if ($permalink !== '') {
+                $keys[] = $keyMaker->keyFor($permalink);
+            }
+        }
+        update_option('wpc-excluded-page-keys', ['sig' => $sig, 'keys' => array_values(array_unique($keys))], true);
+        return true;
+    }
+
     public static function purgeUrlHtml($url_key, $url = '', $opts = [])
     {
         $opts   = array_merge(['context' => '', 'warm' => true, 'varnish' => true], is_array($opts) ? $opts : []);
@@ -1211,6 +1284,9 @@ class wps_ic_cache_integrations
             }
         } catch (\Throwable $e) {
             $layers['cf'] = false;
+        }
+        if (!empty($opts['edge_only'])) {
+            return $layers;
         }
 
         // 5. Third-party page caches that support per-URL purging (full-only ones are coalesced below).

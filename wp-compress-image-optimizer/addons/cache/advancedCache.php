@@ -109,9 +109,7 @@ if (!function_exists('wpc_stale_serve_plan')) {
         if (defined('WPS_IC_CACHE') && function_exists('wpc_fs_link_below') && wpc_fs_link_below(WPS_IC_CACHE, $dir)) {
             return;
         }
-        foreach (['index.html_br', 'index.html_brtail', 'index.html_gzip', 'index.html', 'index.html_md5', 'stale.html_br', 'stale.html_gzip', 'stale.html', 'stale-rendered.txt', 'wpc-rewarm43.txt', 'links.txt', 'head.json', 'cohort.txt'] as $copy_file) {
-            @unlink($dir . $prefix . $copy_file);
-        }
+        wpc_copy_unlink_all($dir, $prefix);
     }
 }
 
@@ -124,6 +122,7 @@ class wps_advancedCache
 
     private $host;
     private $cachePath;
+    private $pageIdentity = '';
     private $userFolder = '';
     private $url_key_class;
 
@@ -138,7 +137,7 @@ class wps_advancedCache
 
 	    $this->userFolder = wps_ic_url_key::userFolder();
 	    $this->cachePath = WPS_IC_CACHE . $this->userFolder . $this->urlKey . wps_ic_url_key::cookieSuffix() . '/';
-
+	    $this->pageIdentity = wps_ic_url_key::pageIdentity();
 
     }
 
@@ -284,27 +283,8 @@ class wps_advancedCache
             return wpc_miss_note('excluded');
         }
 
-        // Check mandatory cookies - bypass if any required cookie is missing
-        $mandatoryCookies = wps_ic_url_key::mandatoryCookies();
-        if ($mandatoryCookies) {
-            foreach ($mandatoryCookies as $mandatoryCookie) {
-                if (substr($mandatoryCookie, -1) === '_') {
-                    $found = false;
-                    foreach ($_COOKIE as $cookieName => $cookieValue) {
-                        if (strpos($cookieName, $mandatoryCookie) === 0) {
-                            $found = true;
-                            break;
-                        }
-                    }
-                    if (!$found) {
-                        return wpc_miss_note('cookie');
-                    }
-                } else {
-                    if (!isset($_COOKIE[$mandatoryCookie])) {
-                        return wpc_miss_note('cookie');
-                    }
-                }
-            }
+        if (method_exists('wps_ic_url_key', 'mandatoryCookieMissing') && (wps_ic_url_key::mandatoryCookieMissing() || wps_ic_url_key::excludedCookieName() !== '')) {
+            return wpc_miss_note('cookie');
         }
 
         return false;
@@ -314,6 +294,9 @@ class wps_advancedCache
     public function cacheExists($prefix = '', $trace = false)
     {
         $this->cacheCopy = null;
+        if (method_exists('wps_ic_url_key', 'serveRefusal') && wps_ic_url_key::serveRefusal() !== '') {
+            return false;
+        }
         if (!empty($prefix)) {
             $prefix = $prefix . '_';
         }
@@ -322,6 +305,9 @@ class wps_advancedCache
             if (function_exists('ignore_user_abort')) {
                 @ignore_user_abort(true);
             }
+            return false;
+        }
+        if (wpc_identity_foreign($this->cachePath, $this->pageIdentity)) {
             return false;
         }
         // The copy family is part of the file prefix from here on: every name below is the
@@ -407,6 +393,7 @@ class wps_advancedCache
             }
             return $ages;
         });
+        return false;
     }
 
     // v7.10.717 — instrument parity serve: the armed clean-key copy with the trace beacon
@@ -455,6 +442,12 @@ class wps_advancedCache
             echo $out;
             exit;
         } catch (\Throwable $e) {
+            if (!headers_sent() && function_exists('wpc_serve_fault_strip')) {
+                wpc_serve_fault_strip();
+            }
+            if (function_exists('wpc_serve_fault_note')) {
+                wpc_serve_fault_note($e);
+            }
             return false;
         }
     }

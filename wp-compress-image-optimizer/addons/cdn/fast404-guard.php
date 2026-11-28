@@ -212,9 +212,8 @@ if (!function_exists('wpc_fast404_root_file')) {
 if (!function_exists('wpc_fast404_strip_block')) {
     function wpc_fast404_strip_block($content, $marker)
     {
-        $q = preg_quote((string) $marker, '/');
-        $out = preg_replace('/^# BEGIN ' . $q . '[ \t]*\R.*?^# END ' . $q . '[ \t]*(?:\R\R?|\z)/ms', '', (string) $content);
-        return is_string($out) ? $out : (string) $content;
+        if (!class_exists('wps_ic_htaccess')) { wpc_fast404_scoped(); }
+        return class_exists('wps_ic_htaccess') ? wps_ic_htaccess::stripMarkerBlock($content, $marker) : (string) $content;
     }
 }
 
@@ -241,21 +240,15 @@ if (!function_exists('wpc_fast404_root_block_write')) {
     {
         $file = wpc_fast404_root_file();
         if ($file === '') { return $remove ? true : false; }
-        $content = @file_get_contents($file);
-        if (!is_string($content)) { return false; }
         $marker = wpc_fast404_root_marker();
-        $stripped = wpc_fast404_strip_block($content, $marker);
         $rules = $remove ? [] : wpc_fast404_root_rules($only);
-        if (!$rules) {
-            $new = $stripped;
-        } else {
+        return wps_ic_htaccess::rewriteLocked($file, function ($content) use ($marker, $rules) {
+            $stripped = wpc_fast404_strip_block($content, $marker);
+            if (!$rules) { return $stripped; }
             $block = '# BEGIN ' . $marker . "\n" . implode("\n", $rules) . "\n# END " . $marker . "\n\n";
             $at = preg_match('/^# BEGIN WordPress[ \t]*\R/m', $stripped, $m, PREG_OFFSET_CAPTURE) ? (int) $m[0][1] : 0;
-            $new = substr($stripped, 0, $at) . $block . substr($stripped, $at);
-        }
-        if ($new === $content) { return true; }
-        if (!@is_writable($file) || @file_put_contents($file, $new, LOCK_EX) === false) { return false; }
-        return @file_get_contents($file) === $new;
+            return substr($stripped, 0, $at) . $block . substr($stripped, $at);
+        });
     }
 }
 
@@ -263,11 +256,11 @@ if (!function_exists('wpc_fast404_folder_strip')) {
     function wpc_fast404_folder_strip($file)
     {
         if (!@is_file($file)) { return true; }
-        $content = @file_get_contents($file);
-        if (!is_string($content)) { return false; }
-        $stripped = wpc_fast404_strip_block($content, 'WPC Fast 404');
-        if ($stripped === $content) { return true; }
-        return @is_writable($file) && @file_put_contents($file, $stripped, LOCK_EX) !== false;
+        if (!class_exists('wps_ic_htaccess')) { wpc_fast404_scoped(); }
+        if (!class_exists('wps_ic_htaccess')) { return false; }
+        return wps_ic_htaccess::rewriteLocked($file, function ($content) {
+            return wpc_fast404_strip_block($content, 'WPC Fast 404');
+        });
     }
 }
 

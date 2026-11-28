@@ -250,7 +250,7 @@ function wpc_v2_journal_fire_loopback() {
         return;
     }
     // Fallback raw curl (works in SHORTINIT context)
-    if (function_exists('curl_init')) {
+    if (function_exists('curl_init') && function_exists('curl_setopt_array') && function_exists('curl_exec')) {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_POST           => true,
@@ -261,7 +261,9 @@ function wpc_v2_journal_fire_loopback() {
             CURLOPT_SSL_VERIFYPEER => false,
         ]);
         @curl_exec($ch);
-        @curl_close($ch);
+        if (function_exists('curl_close')) {
+            @curl_close($ch);
+        }
     }
 }
 

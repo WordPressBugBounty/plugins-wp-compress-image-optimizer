@@ -263,7 +263,7 @@ if (!function_exists('wpc_host_cache_budget_take')) {
      * the homepage purges this class exists for — the delivery/version flips and the verify retry —
      * so a landing burst can never be what throttles them.
      */
-    function wpc_host_cache_budget_take($reserved = false)
+    function wpc_host_cache_budget_take($reserved = false, $resend = false)
     {
         $cap = max(1, (int) apply_filters('wpc_host_cache_purge_hourly_max', 12));
         $reserve = min($cap - 1, max(0, (int) apply_filters('wpc_host_cache_flip_reserve', 2)));
@@ -271,6 +271,14 @@ if (!function_exists('wpc_host_cache_budget_take')) {
         $now = time();
         if (!is_array($b) || ($now - (int) ($b['t'] ?? 0)) >= 3600) {
             $b = ['t' => $now, 'n' => 0];
+        }
+        if ($resend) {
+            if ((int) ($b['d'] ?? 0) >= $cap) {
+                return false;
+            }
+            $b['d'] = (int) ($b['d'] ?? 0) + 1;
+            update_option('wpc_host_cache_budget', $b, false);
+            return true;
         }
         if ((int) $b['n'] >= ($reserved ? $cap : $cap - $reserve)) {
             return false;
@@ -286,6 +294,73 @@ if (!function_exists('wpc_host_cache_log')) {
     {
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log($event, '', (string) $url, $fields);
+        }
+    }
+}
+
+if (!function_exists('wpc_host_cache_held_note')) {
+    function wpc_host_cache_held_note($why)
+    {
+        $st = wpc_host_cache_state();
+        $h = isset($st['held']) && is_array($st['held']) ? $st['held'] : [];
+        $now = time();
+        if (($h['why'] ?? '') === $why && $now - (int) ($h['at'] ?? 0) < 300) {
+            return;
+        }
+        $st['held'] = ['at' => $now, 'why' => $why];
+        wpc_host_cache_state_save($st);
+    }
+}
+
+if (!function_exists('wpc_host_cache_due_add')) {
+    /** A purge the URL window held is kept and sent when the window ends (wpc_host_cache_due_run), never dropped. */
+    function wpc_host_cache_due_add($clean, $context, array $skip, $win)
+    {
+        $due = get_option('wpc_host_cache_due', []);
+        $due = is_array($due) ? $due : [];
+        if (!isset($due[$clean]) || $due[$clean] !== [$context, $skip]) {
+            $due[$clean] = [$context, $skip];
+            update_option('wpc_host_cache_due', array_slice($due, -50, null, true), false);
+        }
+        if (function_exists('wp_next_scheduled') && !wp_next_scheduled('wpc_host_cache_due')) {
+            $at = time() + max(1, (int) $win);
+            if (function_exists('wpc_pl_sched')) {
+                wpc_pl_sched($at, 'wpc_host_cache_due');
+            } elseif (function_exists('wp_schedule_single_event')) {
+                wp_schedule_single_event($at, 'wpc_host_cache_due');
+            }
+        }
+    }
+}
+
+if (!function_exists('wpc_host_cache_due_drop')) {
+    /** A purge that is being sent now carries every earlier hold for the URL whose layers it also reaches. */
+    function wpc_host_cache_due_drop($clean, array $skip)
+    {
+        $due = get_option('wpc_host_cache_due', []);
+        if (!is_array($due) || !isset($due[$clean])) {
+            return;
+        }
+        $heldSkip = isset($due[$clean][1]) && is_array($due[$clean][1]) ? $due[$clean][1] : [];
+        if (array_diff($skip, $heldSkip) !== []) {
+            return;
+        }
+        unset($due[$clean]);
+        if ($due === []) {
+            delete_option('wpc_host_cache_due');
+        } else {
+            update_option('wpc_host_cache_due', $due, false);
+        }
+    }
+}
+
+if (!function_exists('wpc_host_cache_due_run')) {
+    function wpc_host_cache_due_run()
+    {
+        $due = get_option('wpc_host_cache_due', []);
+        delete_option('wpc_host_cache_due');
+        foreach (is_array($due) ? $due : [] as $url => $held) {
+            wpc_host_cache_purge_url((string) $url, (string) ($held[0] ?? ''), isset($held[1]) && is_array($held[1]) ? $held[1] : null, ['due' => 1]);
         }
     }
 }
@@ -310,6 +385,7 @@ if (!function_exists('wpc_host_cache_purge_url')) {
                 return [];
             }
             if (wpc_settings_save_active()) {
+                wpc_host_cache_held_note('queued');
                 wpc_settings_save_queue('host-purge', [$clean, $context, $skip, $opts]);
                 return [];
             }
@@ -323,15 +399,19 @@ if (!function_exists('wpc_host_cache_purge_url')) {
             $held = ($win > 0) ? get_transient($tk) : false;
             if (!$confirmed && !$retry && $held && (!$flip || $held === 'flip')) {
                 wpc_host_cache_log('host-cache-throttled', $clean, ['why' => 'url', 'ctx' => (string) $context]);
+                wpc_host_cache_held_note('url');
+                wpc_host_cache_due_add($clean, (string) $context, $skip, $win);
                 return ['throttled' => 'url'];
             }
-            if (!wpc_host_cache_budget_take($flip || $retry)) {
+            if (!wpc_host_cache_budget_take($flip || $retry, !empty($opts['due']))) {
                 wpc_host_cache_log('host-cache-throttled', $clean, ['why' => 'hour', 'ctx' => (string) $context]);
+                wpc_host_cache_held_note('hour');
                 return ['throttled' => 'hour'];
             }
             if (!$retry && $win > 0) {
                 set_transient($tk, $flip ? 'flip' : 'land', $win);
             }
+            wpc_host_cache_due_drop($clean, $skip);
             $layers = [];
             $detected = 0;
             foreach (wpc_host_cache_adapters() as $name => $adapter) {
@@ -370,6 +450,7 @@ if (!function_exists('wpc_host_cache_purge_url')) {
             }
             $st = wpc_host_cache_state();
             $st['last'] = ['at' => time(), 'ctx' => substr((string) $context, 0, 40), 'url' => $clean, 'layers' => $layers];
+            unset($st['held']);
             wpc_host_cache_state_save($st);
             wpc_host_cache_log('host-cache-purge', $clean, ['ctx' => (string) $context, 'layers' => $layers, 'retry' => $retry ? 1 : 0]);
             // Nothing purgeable and no platform to name: the self-GET could only measure the origin.
@@ -621,11 +702,11 @@ if (!function_exists('wpc_host_cache_on_url_purge')) {
 }
 
 if (!function_exists('wpc_host_cache_echo')) {
-    /** The fields the /v2/config echo and the health body carry; [] when off. */
+    /** The fields the /v2/config echo and the health body carry; only the layers and purge 'off' when the cohort is off. */
     function wpc_host_cache_echo()
     {
         if (!wpc_host_cache_purge_on()) {
-            return [];
+            return ['host_cache' => ['hosts' => wpc_host_cache_detected(), 'platform' => wpc_host_cache_platform(), 'purge' => 'off']];
         }
         $st = wpc_host_cache_state();
         $v = isset($st['verify']) && is_array($st['verify']) ? $st['verify'] : [];
@@ -646,6 +727,20 @@ if (!function_exists('wpc_host_cache_echo')) {
             $hc['attempt'] = (int) $v['attempt'];
             $hc['retry'] = (string) $v['retry'];
             $hc['sig'] = (object) (array) $v['sig'];
+        }
+        $hc['purge'] = 'on';
+        $known = array_keys(wpc_host_cache_adapters());
+        $known[] = 'generic';
+        $layers = [];
+        foreach (isset($last['layers']) && is_array($last['layers']) ? $last['layers'] : [] as $name => $res) {
+            if (in_array((string) $name, $known, true) && is_scalar($res)) {
+                $layers[(string) $name] = substr((string) preg_replace('/[^\x20-\x7e]/', '', (string) $res), 0, 24);
+            }
+        }
+        $hc['last_purge_layers'] = (object) $layers;
+        $held = isset($st['held']) && is_array($st['held']) ? $st['held'] : [];
+        if (in_array($held['why'] ?? '', ['url', 'hour', 'queued'], true) && (int) ($held['at'] ?? 0) >= (int) ($last['at'] ?? 0)) {
+            $hc['last_held'] = ['at' => (int) $held['at'], 'why' => (string) $held['why']];
         }
         return [
             'host_cache'       => $hc,
@@ -808,4 +903,5 @@ if (!function_exists('wpc_front_cache_ack')) {
 if (function_exists('add_action')) {
     add_action('wps_ic_purge_url_html', 'wpc_host_cache_on_url_purge', 20, 3);
     add_action('wpc_host_cache_verify', 'wpc_host_cache_verify_run', 10, 1);
+    add_action('wpc_host_cache_due', 'wpc_host_cache_due_run', 10, 0);
 }

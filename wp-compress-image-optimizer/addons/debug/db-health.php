@@ -24,8 +24,8 @@ if (!function_exists('wpc_db_health_report')) {
 
         // ── Disk (the filesystem WP lives on; on a single-disk box this is the MySQL disk too) ──
         $root = defined('ABSPATH') ? ABSPATH : '/';
-        $tot  = @disk_total_space($root);
-        $free = @disk_free_space($root);
+        $tot  = function_exists('disk_total_space') ? @disk_total_space($root) : false;
+        $free = function_exists('disk_free_space') ? @disk_free_space($root) : false;
         $used_pct = ($tot && $tot > 0) ? round(($tot - $free) / $tot * 100, 1) : null;
         $out['disk'] = [
             'total_gb'  => $tot ? round($tot / 1073741824, 1) : null,

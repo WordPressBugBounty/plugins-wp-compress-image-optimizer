@@ -387,6 +387,9 @@ if (!function_exists('wpc_v2_landed_limits')) {
             if ((string) $imageID === '' || (string) $imageID === '0' || $rel === '') {
                 return false;
             }
+            if (class_exists('wps_ic_hero_land')) {
+                wps_ic_hero_land::delivered($imageID);
+            }
             if (function_exists('wpc_v2_landed_pages_purge')) {
                 wpc_v2_landed_pages_purge($dest);
             } else {
@@ -505,7 +508,9 @@ if (!function_exists('wpc_v2_landed_limits')) {
             if (wpc_v2_landed_page_response() || !wpc_v2_landed_released()) {
                 return;
             }
-            @ignore_user_abort(true);
+            if (function_exists('ignore_user_abort')) {
+                @ignore_user_abort(true);
+            }
             wpc_v2_landed_flush(true);
         } catch (\Throwable $e) {
         }
@@ -822,14 +827,16 @@ if (!function_exists('wpc_v2_landed_post_raw')) {
 
     function wpc_v2_landed_post_raw($url, array $headers, $body_raw)
     {
-        if (!function_exists('curl_init')) {
+        if (!function_exists('curl_init') || !function_exists('curl_setopt_array') || !function_exists('curl_exec') || !function_exists('curl_getinfo')) {
             return 0;
         }
         $ch = curl_init($url);
         curl_setopt_array($ch, wpc_v2_landed_curl_options($headers, $body_raw));
         @curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        @curl_close($ch);
+        if (function_exists('curl_close')) {
+            @curl_close($ch);
+        }
         return $code;
     }
 }

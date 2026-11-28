@@ -423,7 +423,9 @@ function wpc_v2_journal_drain_run() {
         wpc_raise_memory_limit('256M');
     }
     @ini_set('max_execution_time', '30');
-    @ignore_user_abort(true);
+    if (function_exists('ignore_user_abort')) {
+        @ignore_user_abort(true);
+    }
 
     // v7.10.472 — the recurring-hook audit found this the ONLY high-frequency recurrence
     // (5 min) with no load/memory shed: every other one already has it. It is otherwise well

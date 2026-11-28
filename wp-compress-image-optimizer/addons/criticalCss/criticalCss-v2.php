@@ -1,4 +1,7 @@
 <?php
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../cache/wpc-shim.php';
+}
 
 if (!class_exists('wps_ic_url_key')) {
     include_once WPS_IC_DIR . 'traits/url_key.php';
@@ -26,6 +29,7 @@ class wps_criticalCss
     public static $url;
     private static $maxRetries = 5;
     public $urlKey;
+    public $borrowedFrom = '';
     public $serverRequest;
     public $url_key_class;
     public $lastPointer = [];
@@ -126,6 +130,7 @@ class wps_criticalCss
                     $canonicalKey = ltrim((string) (new wps_ic_url_key())->setup((string) strtok($url, '?')), '/');
                     if ($canonicalKey !== '' && $canonicalKey !== $this->urlKey
                         && @file_exists(WPS_IC_CRITICAL . $canonicalKey . '/critical_desktop.css')) {
+                        $this->borrowedFrom = $this->urlKey;
                         $this->urlKey = $canonicalKey;
                     }
                 }
@@ -978,9 +983,7 @@ $return['mobile_path'] = $mobileFilePath;
 
     public function sendCriticalUrl($realUrl = '', $postID = 0, $timeout = 20)
     {
-        while (ob_get_level()) {
-            ob_end_clean();
-        }
+        wpc_close_output_buffers(false);
 
         ob_start();
         $type = 'meta';
@@ -2178,7 +2181,7 @@ $return['mobile_path'] = $mobileFilePath;
         }
         if (strlen($wpc_combined_css) > 1024 && stripos($wpc_combined_css, '@media') !== false
             && stripos($wpc_combined_css, '<script') === false && stripos($wpc_combined_css, '</style') === false) {
-            $wpc_combined_tmp = $critical_path . 'critical_combined.css.tmp.' . getmypid();
+            $wpc_combined_tmp = $critical_path . 'critical_combined.css.tmp.' . wpc_tmp_token();
             if (wpc_crit_meta_write($wpc_combined_tmp, $wpc_combined_css) !== false && !@rename($wpc_combined_tmp, $critical_path . 'critical_combined.css')) {
                 @unlink($wpc_combined_tmp);
             }

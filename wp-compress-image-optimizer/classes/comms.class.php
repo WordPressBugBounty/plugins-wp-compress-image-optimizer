@@ -6,13 +6,23 @@ class wps_ic_comms extends wps_ic
 
     const EXCLUDE_OPTIONS = ['wpc-excludes', 'wpc-inline', 'wpc-url-excludes'];
 
-    const NOT_ACTIONS = ['__construct', 'start_comms', 'ajax_door', 'ajax_blocked', 'run_action', 'gpsRunState', 'sendGpsRunState', 'cf_without_token'];
+    const ACTIONS = [
+        'change_setting', 'deactivate', 'test_connection', 'get_stats', 'save_excludes', 'get_excludes',
+        'fetch_plugin_settings', 'media_compressed', 'remote_status', 'isActive', 'saveExcludes', 'getExcludes',
+        'getGpsResult', 'resetTest', 'getCFOption', 'getCFCname', 'saveCFOption', 'deleteCFOption', 'getPurgeRules',
+        'savePurgeRules', 'purgeAfterSave', 'getCacheCookies', 'getCacheQueryParams', 'saveCacheQueryParams',
+        'importSettings', 'saveCacheCookies', 'getOptimizationStatus', 'saveSettings', 'save_mode', 'getSettings',
+        'doctor', 'autoModeStatus', 'autoModeSet', 'autoModeRevert', 'linkSafeMode', 'optimizeStart',
+        'optimizeStatus', 'scanFonts', 'removeFont', 'purgeFontCache', 'deactivatePlugin', 'reEnableCDN',
+        'disableCDN', 'cnameAdd', 'cnameRetry', 'cnameRemove', 'settingsCheck'
+    ];
 
     const AJAX_ACTION = 'wpc_comms';
     const AJAX_REPLAY_TTL = 600;
     const AJAX_BAD_LIMIT = 20;
     const AJAX_BAD_WINDOW = 600;
     const AJAX_BAN = 600;
+    const AJAX_BANNED_BODY_MAX = 65536;
     const AJAX_BAD_OPTION = 'wpc_comms_ajax_bad';
     const AJAX_BAD_ROWS = 200;
     const AJAX_UNCOUNTED = ['replay', 'request', 'query', 'content_type'];
@@ -70,7 +80,16 @@ class wps_ic_comms extends wps_ic
             $settings[$setting_key] = $setting_value;
         }
 
-        update_option(WPS_IC_SETTINGS, $settings);
+        if ((string) ($_GET['by'] ?? ($_POST['by'] ?? '')) === 'crit' && $setting_group === 'critical' && $setting_key === 'css' && function_exists('wpc_settings_written_as')) {
+            wpc_settings_written_as('crit', function () use ($settings) {
+                update_option(WPS_IC_SETTINGS, $settings);
+            });
+        } else {
+            $write = function () use ($settings) {
+                update_option(WPS_IC_SETTINGS, $settings);
+            };
+            function_exists('wpc_settings_submitted_as') ? wpc_settings_submitted_as([$setting_group !== '' ? $setting_group . '.' . $setting_key : $setting_key], $write) : $write();
+        }
 
         wp_send_json_success();
     }
@@ -388,9 +407,7 @@ class wps_ic_comms extends wps_ic
     {
         global $wpdb, $wps_ic;
 
-        while (ob_get_level()) {
-            ob_end_clean();
-        }
+        wpc_close_output_buffers(false);
         ob_start();
 
         $wps_ic = new wps_ic();
@@ -1037,6 +1054,18 @@ class wps_ic_comms extends wps_ic
             }
 
             $serveSubmitted = (isset($form['options']['serve']) && is_array($form['options']['serve'])) ? $form['options']['serve'] : [];
+            $submittedKeys = [];
+            if (isset($form['options']) && is_array($form['options'])) {
+                foreach ($form['options'] as $key => $value) {
+                    if (is_array($value)) {
+                        foreach (array_keys($value) as $k) {
+                            $submittedKeys[] = $key . '.' . $k;
+                        }
+                    } else {
+                        $submittedKeys[] = (string) $key;
+                    }
+                }
+            }
 
             if (!empty($settings)) {
                 foreach ($settings as $key => $value) {
@@ -1093,7 +1122,10 @@ class wps_ic_comms extends wps_ic
             $settings['live-cdn'] = $cdnEnabled;
 
             $cfChanged = !empty($form['cf_settings']) && wpc_settings_save_cf_changes($form['cf_settings']);
-            update_option(WPS_IC_SETTINGS, $settings);
+            $write = function () use ($settings) {
+                update_option(WPS_IC_SETTINGS, $settings);
+            };
+            function_exists('wpc_settings_submitted_as') ? wpc_settings_submitted_as($submittedKeys, $write) : $write();
 
             // The negotiation block follows the settings the portal just saved (the opt-out for the
             // private negotiated body rides this row), not the next admin page load on the site.
@@ -1112,6 +1144,32 @@ class wps_ic_comms extends wps_ic
             wpc_settings_save_end();
         }
         wpc_settings_save_reply();
+    }
+
+    private static function mode_applied($preset, $settings)
+    {
+        $inline = get_option('wpc-inline');
+        $excludes = get_option('wpc-excludes');
+        $stored = get_option(WPS_IC_SETTINGS);
+        if (!is_array($stored) || serialize($stored) !== serialize($settings)
+            || get_option(WPS_IC_PRESET) !== $preset
+            || !is_array($inline) || !isset($inline['inline_js']) || $inline['inline_js'] !== explode(',', 'jquery.min,adaptive,jquery-migrate,wp-includes')
+            || !is_array($excludes) || !isset($excludes['delay_js']) || $excludes['delay_js'] !== []) {
+            return false;
+        }
+        $dropin = wpc_advanced_cache_dropin_state();
+        if (!class_exists('wps_ic_htaccess')) {
+            include_once WPS_IC_DIR . 'classes/htaccess.class.php';
+        }
+        $htaccess = new wps_ic_htaccess();
+        if ($preset == 'safe') {
+            return in_array($dropin, ['absent', 'empty'], true) && !$htaccess->wpCacheWouldChange(false);
+        }
+        if (!empty($settings['cache']['advanced'])) {
+            return function_exists('wpc_page_cache_blocked') && wpc_page_cache_blocked()
+                || (in_array($dropin, ['ours', 'foreign'], true) && !$htaccess->wpCacheWouldChange(true));
+        }
+        return true;
     }
 
     public function save_mode()
@@ -1153,10 +1211,11 @@ class wps_ic_comms extends wps_ic
         }
 
 
-        $receipt = get_option('wpc_settings_mode_receipt', []);
-        if (($receipt['mode'] ?? '') === $preset && ($receipt['cdn'] ?? '') === $cdn
-            && ($receipt['signature'] ?? '') === wpc_delivery_config_signature()
-            && time() - ($receipt['at'] ?? 0) < 300) {
+        if (function_exists('wpc_drop_preset_advanced_cache_if_foreign')) {
+            $settings = wpc_drop_preset_advanced_cache_if_foreign($settings);
+        }
+
+        if (self::mode_applied($preset, $settings)) {
             wpc_settings_save_rearm(true);
             wpc_settings_save_reply();
         }
@@ -1172,10 +1231,6 @@ class wps_ic_comms extends wps_ic
             $wpc_excludes = get_option('wpc-excludes');
             $wpc_excludes['delay_js'] = [];
             update_option('wpc-excludes', $wpc_excludes);
-
-            if (function_exists('wpc_drop_preset_advanced_cache_if_foreign')) {
-                $settings = wpc_drop_preset_advanced_cache_if_foreign($settings);
-            }
 
             update_option(WPS_IC_SETTINGS, $settings);
             update_option(WPS_IC_PRESET, $preset);
@@ -1203,12 +1258,7 @@ class wps_ic_comms extends wps_ic
 
             wpc_settings_save_effects($before, [], true);
         } finally {
-            $saved = wpc_settings_save_end();
-        }
-        if ($saved) {
-            update_option('wpc_settings_mode_receipt', [
-                'mode' => $preset, 'cdn' => $cdn, 'signature' => wpc_delivery_config_signature(), 'at' => time(),
-            ], false);
+            wpc_settings_save_end();
         }
         wpc_settings_save_reply();
     }
@@ -1297,7 +1347,7 @@ class wps_ic_comms extends wps_ic
             require_once WPS_IC_DIR . 'addons/v2/v2-delivery-verify.php';
         }
         wp_send_json_success([
-            'settings'       => $options,
+            'settings'       => function_exists('wpc_crit_shown_settings') ? wpc_crit_shown_settings($options) : $options,
             'settings_chosen' => (object) (is_array($settings_chosen) ? $settings_chosen : []),
             'jq_defer_home'  => (object) (function_exists('wpc_jq_defer_home_read') ? wpc_jq_defer_home_read() : []),
             'delivery_state' => (object) $delivery_summary,
@@ -1367,6 +1417,12 @@ class wps_ic_comms extends wps_ic
             'lcp_foreign_rows' => class_exists('wps_ic_atf_observation') ? (bool) wps_ic_atf_observation::foreignRowsOn() : null,
             'store_refusal_receipts' => !((function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_store_refusal_receipts') === 1) || apply_filters('wpc_store_refusal_receipts', true) === false),
             'exclusion_broad_notice' => !((function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_exclusion_broad_notice') === 1) || apply_filters('wpc_exclusion_broad_notice', true) === false),
+            'variant_values' => class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'variantValuesOn') ? (bool) wps_ic_url_key::variantValuesOn() : null,
+            'updated_event' => !((function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_updated_event') === 1) || apply_filters('wpc_updated_event', true) === false),
+            'dropin_bake_key' => !((function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_dropin_bake_key') === 1) || apply_filters('wpc_dropin_bake_key', true) === false),
+            'tpl_key_build_stamp' => function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('tpl_key_build_stamp') === 1 && apply_filters('wpc_tpl_key_build_stamp', true) !== false,
+            'img_lqip_combined' => class_exists('wps_ic_atf_observation') ? (bool) wps_ic_atf_observation::imgLqipCombinedOn() : false,
+            'tpl_key_redispatch' => function_exists('wpc_tpl_key_redispatch_on') ? (bool) wpc_tpl_key_redispatch_on() : false,
         ]);
     }
 
@@ -1609,18 +1665,25 @@ class wps_ic_comms extends wps_ic
         self::$door = 'ajax';
         wpc_comms_ajax_authed('');
 
-        if (self::ajax_blocked() === 'off') {
+        $blocked = self::ajax_blocked();
+        if ($blocked === 'off') {
             wp_send_json_error('off');
             wpc_comms_ajax_exit();
         }
         $client = self::ajax_client();
+        $banned = $blocked === 'banned' || self::ajax_banned($client);
+        if ($blocked === 'banned') {
+            status_header(429);
+            wp_send_json_error('throttled', 429);
+            wpc_comms_ajax_exit();
+        }
 
         $refused = wpc_comms_ajax_refusal();
         if ($refused === '' && !wpc_comms_ajax_claim($_SERVER['HTTP_X_WPC_SIG'], self::AJAX_REPLAY_TTL)) {
             $refused = 'replay';
         }
         if ($refused !== '') {
-            if (self::ajax_banned($client)) {
+            if ($banned) {
                 status_header(429);
                 wp_send_json_error('throttled', 429);
                 wpc_comms_ajax_exit();
@@ -1629,7 +1692,7 @@ class wps_ic_comms extends wps_ic
                 self::ajax_bad($client);
             }
             if (function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('comms-ajax-refused', '', '', ['why' => $refused, 'client' => $client]);
+                wpc_cache_first_log('comms-ajax-refused', '', '', ['why' => $refused]);
             }
             wp_send_json_error('refused');
             wpc_comms_ajax_exit();
@@ -1647,7 +1710,10 @@ class wps_ic_comms extends wps_ic
 
     private static function ajax_client()
     {
-        return substr(hash('sha256', isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : ''), 0, 16);
+        if (!function_exists('wp_salt')) {
+            return '';
+        }
+        return substr(hash_hmac('sha256', isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '', wp_salt('auth')), 0, 16);
     }
 
     public static function ajax_blocked()
@@ -1655,17 +1721,30 @@ class wps_ic_comms extends wps_ic
         if (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_comms_ajax_door') === 1) {
             return 'off';
         }
+        $length = isset($_SERVER['CONTENT_LENGTH']) && is_scalar($_SERVER['CONTENT_LENGTH']) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
+        if ($length > self::AJAX_BANNED_BODY_MAX && !function_exists('wp_salt')) {
+            return 'unsalted';
+        }
+        if ($length > self::AJAX_BANNED_BODY_MAX && self::ajax_banned(self::ajax_client())) {
+            return 'banned';
+        }
         return '';
     }
 
     private static function ajax_banned($client)
     {
+        if ($client === '') {
+            return false;
+        }
         $rows = get_option(self::AJAX_BAD_OPTION, []);
         return is_array($rows) && isset($rows[$client]['b']) && (int) $rows[$client]['b'] > time();
     }
 
     private static function ajax_bad($client)
     {
+        if ($client === '') {
+            return;
+        }
         $now = time();
         $rows = get_option(self::AJAX_BAD_OPTION, []);
         $rows = is_array($rows) ? $rows : [];

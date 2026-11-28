@@ -80,37 +80,6 @@ class wps_ic_js_delay_v2
           'document.write',
           'sourcebuster',
           'SR7.', // Slider Revolution inline scripts, load ugly if delayed
-          // GDPR / Cookie consent plugins — must run immediately to show/hide banners
-          'gdpr-cookie-consent', // WP Cookie Consent (GDPR Cookie Consent)
-          'cookie-law-info',
-          'cookieyes', // CookieYes
-          'complianz', // Complianz GDPR
-          'cmplz', // Complianz shorthand
-          'cookie-notice', // Cookie Notice by dFactory
-          'cookie-consent', // Generic cookie consent
-          'moove_gdpr', // Moove GDPR Cookie Compliance
-          'osano', // Osano Cookie Consent
-          'termly', // Termly Consent
-          'iubenda',
-          'wpl_cookie_consent', // WP Legal Pages cookie consent
-          'wpl_viewed_cookie', // WP Cookie Consent inline check
-          'CookieConsent', // Cookiebot / CookieConsent
-          'cookiebot', // Cookiebot
-          'tarteaucitron',
-          'onetrust', // OneTrust
-          'quantcast', // Quantcast Choice
-          'usercentrics', // Usercentrics
-          'consently',
-          'didomi', // Didomi CMP
-          'trustarc', // TrustArc
-          'truste.com', // TrustArc legacy host (anchored: 'truste' substring-hits trustedform/trustedshops)
-          'sourcepoint', // Sourcepoint CMP
-          'axeptio', // Axeptio
-          'klaro', // Klaro
-          'securiti.ai', // Securiti CMP (anchored: 'securiti' substring-hits 'securities')
-          'real-cookie-banner', // Real Cookie Banner (devowl)
-          'devowl',
-          'realCookieBanner',  // JS global — this list is case-sensitive
 
 
           'form_embed',       // GoHighLevel / LeadConnector form_embed.js (sizes + reveals the form iframe)
@@ -122,7 +91,7 @@ class wps_ic_js_delay_v2
           'typeform',         // Typeform embed
           'jotform',          // JotForm embed
         ];
-        $this->excludes = array_merge($this->excludes, self::WPC_OWN_SCRIPT_IDS);
+        $this->excludes = array_merge($this->excludes, wpc_consent_tokens(), self::WPC_OWN_SCRIPT_IDS);
 
 
         $cookiePlugins = [
@@ -302,10 +271,16 @@ class wps_ic_js_delay_v2
         $edits = [];
         $moves = [];
         $ranges = [];
+        $receipt = method_exists($this, 'wpc_delay_receipt_note') && $this->wpc_delay_receipt !== null;
+        $decisions = [];
         foreach ($tags as $tag) {
             list($original, $offset) = $tag[0];
             $first = count($this->script_registry);
             $edit = $this->process_script_tag([$original, $tag[1][0]]);
+            if ($receipt) {
+                $decisions[$offset] = [$this->wpc_delay_receipt_reason, $edit !== ''
+                    && count($this->script_registry) === $first && $this->wpc_delay_receipt_reason !== 'plan-held', $edit !== ''];
+            }
             if ($edit === $original) {
                 continue;
             }
@@ -334,6 +309,14 @@ class wps_ic_js_delay_v2
             $this->script_registry = array_values($this->script_registry);
             if (function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('script-dependency-eager', ['n' => count($restored)]);
+            }
+        }
+        if ($receipt) {
+            foreach ($tags as $tag) {
+                list($reason, $passed, $present) = $decisions[$tag[0][1]];
+                if (!$present) { continue; }
+                if (!$passed && isset($restored[$tag[0][1]])) { $passed = true; $reason = 'dependency-eager'; }
+                $this->wpc_delay_receipt_note($tag[0][0], $tag[1][0], $passed ? ($reason !== '' ? $reason : 'defer-list') : 'held');
             }
         }
         return wps_ic_script_graph::replace_tags($html, $tags, $edits);

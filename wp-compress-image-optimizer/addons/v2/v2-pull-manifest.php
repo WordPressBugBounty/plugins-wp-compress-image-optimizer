@@ -1905,7 +1905,7 @@ if (!function_exists('wpc_v2_pull_drain_inline')) {
      * One drain pass in this process, no socket: the drain loop body behind the drain lock, capped at
      * $budget_s seconds of loop. False when the pull is off, cooling off, or another drain holds the lock.
      */
-    function wpc_v2_pull_drain_inline($src = 'cron', $budget_s = 12.0)
+    function wpc_v2_pull_drain_inline($src = 'cron', $budget_s = 12.0, $wake_items = [])
     {
         if (!function_exists('wpc_v2_pull_drain_loop_handler') || !wpc_v2_pull_enabled()) {
             return false;
@@ -1928,6 +1928,9 @@ if (!function_exists('wpc_v2_pull_drain_inline')) {
         $was_post = $_POST;
         $_POST    = ['t' => (string) time(), 'src' => 'inline'];
         $_POST['sig'] = hash_hmac('sha256', 'wpc_v2_pull_drain.' . $_POST['t'], $apikey);
+        if (!empty($wake_items)) {
+            $_POST['items'] = wp_json_encode(array_slice(array_values($wake_items), 0, 50));
+        }
         $GLOBALS['wpc_pull_loop_inline']   = true;
         $GLOBALS['wpc_pull_loop_budget_s'] = (float) $budget_s;
         wpc_v2_pull_state_note('inline', ['reason' => 'ran', 'src' => (string) $src]);
@@ -2008,6 +2011,7 @@ if (!function_exists('wpc_v2_pull_cron_run')) {
                 include_once WPS_IC_DIR . 'addons/v2/v2-bootstrap.php';
             }
         }
+        $wake_items = get_option('wpc_wake_pending_items', null);
         // Keep the service's declared limits cached (24 h; one GET a day, or every tick while the
         // probe fails): the dispatch's inline cap and the inbound body cap read that cache and
         // nothing else refreshes it.
@@ -2027,9 +2031,20 @@ if (!function_exists('wpc_v2_pull_cron_run')) {
         if (function_exists('wpc_dispatch_after_response_cron')) {
             wpc_dispatch_after_response_cron();
         }
+        if (is_array($wake_items) && function_exists('wpc_v2_wake_prepare')) {
+            wpc_v2_wake_prepare();
+        }
         if (!function_exists('wpc_v2_pull_enabled') || !wpc_v2_pull_enabled()) {
             if (function_exists('wpc_v2_pull_state_note')) {
                 wpc_v2_pull_state_note('cron', ['reason' => 'pull_disabled']);
+            }
+            if (is_array($wake_items)) {
+                if (function_exists('wpc_v2_wake_failed')) {
+                    wpc_v2_wake_failed('pull-disabled');
+                }
+                if (function_exists('wpc_v2_wake_note')) {
+                    wpc_v2_wake_note('ok', ['dispatched' => false, 'reason' => 'pull_disabled', 'items' => count($wake_items)]);
+                }
             }
             return;
         }
@@ -2039,12 +2054,29 @@ if (!function_exists('wpc_v2_pull_cron_run')) {
                 $st_lb = wpc_v2_pull_state();
                 if (time() - (isset($st_lb['loopback']['t']) ? (int) $st_lb['loopback']['t'] : 0) < HOUR_IN_SECONDS) {
                     wpc_v2_pull_state_note('cron', ['reason' => 'inline']);
-                    wpc_v2_pull_drain_inline('cron', 12.0);
+                    $ran = wpc_v2_pull_drain_inline('cron', 12.0, is_array($wake_items) ? $wake_items : []);
+                    if (is_array($wake_items) && function_exists('wpc_v2_wake_note')) {
+                        wpc_v2_wake_note('ok', ['dispatched' => $ran, 'reason' => $ran ? 'inline' : 'no_inline', 'items' => count($wake_items)]);
+                    }
                     return;
                 }
             }
             wpc_v2_pull_state_note('cron', ['reason' => 'fired']);
-            wpc_v2_pull_drain_fire();
+            $start_t = microtime(true);
+            $fired = wpc_v2_pull_drain_fire(is_array($wake_items) ? $wake_items : []);
+            if (is_array($wake_items)) {
+                $fire_reason = $fired ? 'dispatched' : 'no_fire';
+                $wake_ps = wpc_v2_pull_state();
+                if (isset($wake_ps['fire']['reason']) && (int) $wake_ps['fire']['t'] >= (int) $start_t) {
+                    $fire_reason = (string) $wake_ps['fire']['reason'];
+                }
+                if (!$fired) {
+                    wpc_v2_pull_drain_inline('cron', 12.0, $wake_items);
+                }
+                if (function_exists('wpc_v2_wake_note')) {
+                    wpc_v2_wake_note('ok', ['dispatched' => $fired, 'reason' => $fire_reason, 'items' => count($wake_items)]);
+                }
+            }
         }
     }
 }

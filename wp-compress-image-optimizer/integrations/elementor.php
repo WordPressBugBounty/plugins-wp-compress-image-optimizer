@@ -3,6 +3,10 @@ if (!defined('ABSPATH')) {
     exit; // Exit if accessed directly
 }
 
+if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../addons/cache/wpc-shim.php';
+}
+
 class wps_ic_elementor
 {
 
@@ -339,7 +343,11 @@ class wps_ic_elementor
         header( 'Content-Length: ' . filesize( $css_file_path ) );
 
         // Output the file
-        readfile( $css_file_path );
+        if ( function_exists( 'wpc_send_file' ) ) {
+            wpc_send_file( $css_file_path );
+        } else {
+            @readfile( $css_file_path );
+        }
 
         // Exit to prevent WordPress from loading
         exit;

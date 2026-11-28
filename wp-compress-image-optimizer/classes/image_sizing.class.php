@@ -16,6 +16,7 @@
  *
  *   sizesFor($src, $tagWidth, $tagHeight, $pageSizes)  the slot width, from the observation only
  *   dimsFor($src, $class, $offersOtherRungs, $style)   the file's natural size, from what names this file
+ *   holdBox($addresses, $devices)            the CSS box the measurement lists for the file of an unsized <img> the quiet-wire lane holds
  *   pinned()                                 count one aspect pin written from those dims
  *   sameUrlLadderDropped()                   count one srcset whose candidates are one URL
  *   receipt($uri)                            the one img-sizing receipt of the render
@@ -89,7 +90,7 @@ final class wps_ic_image_sizing
     private $sizesCounts = ['written' => 0, 'withheld' => ['multi-use' => 0, 'no-observation' => 0, 'one-leg' => 0, 'aspect' => 0, 'crop-candidate' => 0, 'tiny-measurement' => 0]];
     private $dimsCounts = ['suffix' => 0, 'meta' => 0, 'observed' => 0, 'measured' => 0, 'withheld' => 0];
     private $pinCount = 0;
-    private $pinKinds = ['svg' => 0, 'svg-qw' => 0, 'lazy' => 0];
+    private $pinKinds = ['svg' => 0, 'svg-qw' => 0, 'lazy' => 0, 'hold' => 0];
     private $aspectOverrides = 0;
     private $sameUrlLadders = 0;
     private $receiptWritten = false;
@@ -143,14 +144,6 @@ final class wps_ic_image_sizing
      * the `-WxH` sub-size suffix and WordPress's `-scaled`, lowercased. Every rung of one upload
      * shares it, which is exactly why a stem-keyed `sizes` has one answer per upload.
      */
-    public static function stem($url)
-    {
-        if (class_exists('wps_ic_atf_observation') && wps_ic_atf_observation::stemJoinOn()) {
-            return wps_ic_atf_observation::joinStem(html_entity_decode((string) $url, ENT_QUOTES));
-        }
-        return self::fileStem($url);
-    }
-
     public static function fileStem($url)
     {
         $base = basename((string) preg_replace('/[?#].*$/', '', html_entity_decode((string) $url, ENT_QUOTES)));
@@ -884,6 +877,23 @@ final class wps_ic_image_sizing
         }
     }
 
+    /** [css_w, css_h] the measurement lists for the file of one of $addresses on every device in $devices, or null. */
+    public function holdBox(array $addresses, array $devices)
+    {
+        if (self::off() || !class_exists('wps_ic_atf_observation')) {
+            return null;
+        }
+        foreach ($addresses as $address) {
+            $stem = wps_rewriteLogic::wpc_image_stem($address);
+            $box = $stem === '' ? null : wps_ic_atf_observation::cssBox($stem, $devices, $address);
+            if ($box !== null && $box[0] <= 5000 && $box[1] <= 5000) {
+                return $box;
+            }
+        }
+
+        return null;
+    }
+
     /** image_dims replaced a page's height that contradicted the file's aspect (WordPress core
      *  printing 800x800 for a 561x120 SVG). */
     public function aspectOverridden()
@@ -916,6 +926,7 @@ final class wps_ic_image_sizing
             'pins_svg' => $this->pinKinds['svg'],
             'pins_svg_qw' => $this->pinKinds['svg-qw'],
             'pins_lazy' => $this->pinKinds['lazy'],
+            'pins_hold' => $this->pinKinds['hold'],
             'aspect_override' => $this->aspectOverrides,
             'retired_ladder' => class_exists('wps_ic_atf_observation', false) ? (int) wps_ic_atf_observation::$retiredLaddersReplaced : 0,
         ]);

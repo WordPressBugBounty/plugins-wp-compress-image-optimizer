@@ -1,5 +1,9 @@
 <?php
 
+if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../addons/cache/wpc-shim.php';
+}
+
 /**
  * The one writer of an attachment's variant set (`ic_local_variants`), the savings the media
  * library shows for it (`ic_savings`, `_format`, `_bytes`, `_baseline`) and its `ic_status`
@@ -304,7 +308,7 @@ class wps_ic_image_variants
             }
             foreach (array_keys($bases) as $base) {
                 $pattern = preg_replace('/([*?\[\]{}\\\\])/', '[$1]', $dir . '/' . $base) . '*.' . $ext;
-                foreach ((array) glob($pattern, GLOB_NOESCAPE) as $file) {
+                foreach ((array) wpc_glob($pattern, GLOB_NOESCAPE) as $file) {
                     if (preg_match('/^(?:' . $alt . ')(?:-scaled)?(?:-\d+x\d+|-\d+w)?\.' . $ext . '$/i', basename((string) $file))) {
                         $found[(string) $file] = true;
                     }

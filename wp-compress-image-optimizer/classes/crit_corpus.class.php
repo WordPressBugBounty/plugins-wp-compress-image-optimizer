@@ -2,6 +2,9 @@
 
 include_once WPS_IC_DIR . 'addons/cdn/cdn-rewrite.php';
 include_once WPS_IC_DIR . 'traits/url_key.php';
+if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../addons/cache/wpc-shim.php';
+}
 
 /**
  * The CSS corpus the critical CSS generator reads for a page: every stylesheet the page links and
@@ -484,7 +487,7 @@ class wps_ic_crit_corpus
             // homepage: src=82b from a 1,001,890b sheet; reproduced from outside — one
             // hammer request caught 103,339b of a 103,661b transfer). tmp+rename means a
             // concurrent reader always sees a complete file, old or new.
-            $tmp_path = $file_path . '.tmp-' . getmypid();
+            $tmp_path = $file_path . '.tmp-' . wpc_tmp_token();
             if (wpc_fs_put($tmp_path, $this->current_file) !== false && @rename($tmp_path, $file_path)) {
                 wpc_fs_put($file_path . '.md5', $content_md5);
             } else {

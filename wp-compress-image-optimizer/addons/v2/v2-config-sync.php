@@ -262,13 +262,13 @@ if (!function_exists('wpc_v2_detect_host')) {
 
 
 if (!function_exists('wpc_v2_report_lifecycle_event')) {
-    function wpc_v2_report_lifecycle_event($event)
+    function wpc_v2_report_lifecycle_event($event, $extra = [])
     {
-        if ($event !== 'activated' && $event !== 'deactivated') return;
+        if ($event !== 'activated' && $event !== 'deactivated' && $event !== 'updated') return false;
         $apikey   = function_exists('wpc_v2_get_apikey') ? wpc_v2_get_apikey() : '';
         $orch_url = function_exists('wpc_v2_orchestrator_url') ? wpc_v2_orchestrator_url() : '';
-        if ($apikey === '' || $orch_url === '') return;
-        if (!wpc_site_address_confirmed('lifecycle')) return;
+        if ($apikey === '' || $orch_url === '') return false;
+        if (!wpc_site_address_confirmed('lifecycle')) return false;
 
         $body_payload = ['apikey' => $apikey, 'event' => $event];
         if (defined('WPC_PLUGIN_VERSION')) {
@@ -279,8 +279,17 @@ if (!function_exists('wpc_v2_report_lifecycle_event')) {
                 $body_payload = array_merge($body_payload, wpc_policy_echo_fields());
             }
         }
+        if ($event === 'updated') {
+            if (wpc_v2_updated_event_on()) {
+                foreach (['from_version', 'php_version', 'updated_via'] as $field) {
+                    $body_payload[$field] = is_array($extra) && isset($extra[$field]) ? (string) $extra[$field] : '';
+                }
+            } else {
+                unset($body_payload['event']);
+            }
+        }
         $body_raw = wp_json_encode($body_payload);
-        if ($body_raw === false) return;
+        if ($body_raw === false) return false;
         $ts  = time();
         $sig = hash_hmac('sha256', $ts . '.' . hash('sha256', $body_raw), $apikey);
 
@@ -298,8 +307,99 @@ if (!function_exists('wpc_v2_report_lifecycle_event')) {
             ],
             'body' => $body_raw,
         ]);
+        return true;
     }
 }
+
+if (!defined('WPC_V2_UPDATED_SEEN_OPTION')) {
+    define('WPC_V2_UPDATED_SEEN_OPTION', 'wpc_v2_updated_seen_ver');
+}
+
+if (!function_exists('wpc_v2_updated_event_on')) {
+    function wpc_v2_updated_event_on()
+    {
+        return (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_updated_event') !== 1) && apply_filters('wpc_updated_event', true) !== false;
+    }
+}
+
+if (!function_exists('wpc_v2_updated_run')) {
+    function wpc_v2_updated_run()
+    {
+        if (!defined('WPC_PLUGIN_VERSION')) return;
+        $cur  = (string) WPC_PLUGIN_VERSION;
+        $seen = get_option(WPC_V2_UPDATED_SEEN_OPTION, '');
+        $seen = is_string($seen) ? $seen : '';
+        if ($seen === $cur) return;
+        $from = substr($seen, 0, 32);
+        if ($from === '') {
+            $core = get_option('wpc_core_version', '');
+            $from = (is_string($core) && preg_match('/^\d+(\.\d+)+$/', $core)) ? $core : '';
+            if ($from === '' || $from === $cur) {
+                update_option(WPC_V2_UPDATED_SEEN_OPTION, $cur, true);
+                return;
+            }
+        }
+        $claim = 'wpc_v2_updclaim_' . md5($from . '>' . $cur);
+        $won = add_option($claim, time(), '', 'no');
+        update_option(WPC_V2_UPDATED_SEEN_OPTION, $cur, true);
+        if (!$won) return;
+        $prev = get_option('wpc_v2_updclaim_prev', '');
+        if (is_string($prev) && $prev !== '' && $prev !== $claim) {
+            delete_option($prev);
+        }
+        update_option('wpc_v2_updclaim_prev', $claim, false);
+
+        $via = 'unknown';
+        $recorded = get_option('wpc_v2_updated_via', false);
+        if ($recorded !== false) {
+            if (is_array($recorded) && isset($recorded['via'], $recorded['from']) && (string) $recorded['from'] === $from
+                && in_array($recorded['via'], ['admin', 'auto', 'cli', 'upload', 'remote'], true)) {
+                $via = (string) $recorded['via'];
+            }
+            delete_option('wpc_v2_updated_via');
+        }
+
+        $sent = wpc_v2_report_lifecycle_event('updated', ['from_version' => $from, 'php_version' => PHP_VERSION, 'updated_via' => $via]);
+
+        if (function_exists('wpc_v2_get_apikey') && wpc_v2_get_apikey() !== '') {
+            if (function_exists('get_transient') && get_transient('wpc_v2_deferred_sync_lock')
+                && function_exists('wp_next_scheduled') && function_exists('wp_schedule_single_event')
+                && !wp_next_scheduled('wpc_v2_deferred_config_sync')) {
+                wp_schedule_single_event(time() + 65, 'wpc_v2_deferred_config_sync');
+            }
+            if (function_exists('wpc_v2_schedule_config_sync')) {
+                wpc_v2_schedule_config_sync();
+            } elseif (function_exists('wp_next_scheduled') && !wp_next_scheduled('wpc_v2_deferred_config_sync')) {
+                wp_schedule_single_event(time() + 30, 'wpc_v2_deferred_config_sync');
+            }
+        }
+        if (function_exists('wpc_cache_first_log')) {
+            wpc_cache_first_log('lifecycle-updated', '', '', ['from' => $from, 'to' => $cur, 'via' => $via, 'sent' => $sent ? 1 : 0]);
+        }
+    }
+}
+
+if (!function_exists('wpc_v2_updated_check')) {
+    function wpc_v2_updated_check()
+    {
+        if (!defined('WPC_PLUGIN_VERSION')) return;
+        if (get_option(WPC_V2_UPDATED_SEEN_OPTION, '') === (string) WPC_PLUGIN_VERSION) return;
+        if (function_exists('wpc_render_guard_active') && wpc_render_guard_active()) {
+            if (function_exists('wpc_net_defer')) {
+                wpc_net_defer('updated-event', 'wpc_v2_updated_run');
+            }
+        } elseif ((defined('DOING_CRON') && DOING_CRON) || (function_exists('is_admin') && is_admin() && !(function_exists('wp_doing_ajax') && wp_doing_ajax()))) {
+            wpc_v2_updated_run();
+            return;
+        }
+        if (!wp_next_scheduled('wpc_v2_postupdate_purge')) {
+            wp_schedule_single_event(time() + 5, 'wpc_v2_postupdate_purge');
+        }
+    }
+}
+
+add_action('init', 'wpc_v2_updated_check', -2147483000);
+add_action('wpc_v2_postupdate_purge', 'wpc_v2_updated_run', 12);
 
 // Lifecycle hooks: report activate/deactivate once, at the moment it happens (precise net activations
 
@@ -361,6 +461,15 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         return is_array($result) && empty($result['ok']) && in_array($result['reason'] ?? '', ['busy', 'claim_lost'], true);
     }
 
+    function wpc_v2_config_sync_resend_owed()
+    {
+        update_option('wpc_v2_config_sync_pending', 1, false);
+        if (function_exists('wp_next_scheduled') && function_exists('wp_schedule_single_event')
+            && !wp_next_scheduled('wpc_v2_deferred_config_sync')) {
+            wp_schedule_single_event(time() + 65, 'wpc_v2_deferred_config_sync');
+        }
+    }
+
     function wpc_v2_config_sync_with_claim(?array $claim, callable $sync)
     {
         $acquire = $claim === null;
@@ -368,10 +477,12 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             $claim = wpc_policy_config_claim();
         }
         if ($claim === null) {
+            wpc_v2_config_sync_resend_owed();
             return ['ok' => false, 'http_code' => 0, 'reason' => 'busy'];
         }
         try {
             if (!wpc_policy_config_owns($claim)) {
+                wpc_v2_config_sync_resend_owed();
                 return ['ok' => false, 'http_code' => 0, 'reason' => 'claim_lost'];
             }
             return $sync($claim);
@@ -434,10 +545,7 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         if ($apikey === '' || $orch_url === '') {
             return ['ok' => false, 'http_code' => 0, 'reason' => 'plugin_misconfigured'];
         }
-        // Rule: nothing configures the zone until a fresh credits answer registers this address
-        // (receipt config-sync-refused). A copy's first admin load sent this sync an hour before
-        // the cached account check noticed the address (ticket 12238).
-        if (!wpc_site_address_confirmed($zoneless ? 'config-sync-zoneless' : 'config-sync')) {
+        if (!wpc_site_address_confirmed(($claim['stage'] ?? '') === 'self-poll' ? 'config-sync-self-poll' : ($zoneless ? 'config-sync-zoneless' : 'config-sync'))) {
             return ['ok' => false, 'http_code' => 0, 'reason' => 'site_address_refused'];
         }
 
@@ -500,6 +608,9 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             'apikey' => $apikey,
             'zones'  => $clean,
         ];
+        if (empty($clean)) {
+            $body_payload['cb_secret'] = function_exists('wpc_v2_callback_secret') ? wpc_v2_callback_secret() : '';
+        }
 
 
         if (defined('WPC_PLUGIN_VERSION')) {
@@ -919,6 +1030,7 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         }
 
 
+        delete_option('wpc_wake_key_owed');
         update_option('wpc_v2_config_synced_at', time(), false);
 
         // The receipt that this sync carried a host into agencySites.cname; the provisioning
@@ -1846,8 +1958,12 @@ if (!function_exists('wpc_v2_maybe_probe_cdn_liveness')) {
         update_option('wpc_v2_liveness_probe_at', time(), false);
 
         $ttl = max(60, (int) apply_filters('wpc_liveness_lockout_ttl', 300)) + mt_rand(0, 120);
-        set_transient('wpc_v2_cdn_liveness_check_' . $zk, time(), $ttl);
-
+        $lv_honest = !function_exists('wpc_off_flag') || !wpc_off_flag('off_loopback_honest');
+        if (!$lv_honest) {
+            set_transient('wpc_v2_cdn_liveness_check_' . $zk, time(), $ttl);
+        }
+        $lv_sent = false;
+        $lv_why = 'no-host';
 
         $lvp = wp_parse_url(admin_url('admin-ajax.php'));
         if (!empty($lvp['host'])) {
@@ -1860,9 +1976,18 @@ if (!function_exists('wpc_v2_maybe_probe_cdn_liveness')) {
                       . "Content-Length: " . strlen($lv_body) . "\r\nConnection: close\r\nUser-Agent: WPCLiveness/1.0\r\n\r\n" . $lv_body;
             // (OFPR) class_exists guard so the cron backstop below can call this in a DOING_CRON
             // context (wp-compress-cron.php loads instead of core) without fataling on an absent class.
-            $lv_fp = (class_exists('wps_ic_ajax') && method_exists('wps_ic_ajax', 'wpc_loopback_open_socket'))
-                ? wps_ic_ajax::wpc_loopback_open_socket($lv_host, $lv_port, $lv_https, 0.2) : false;
-            if ($lv_fp) { @stream_set_timeout($lv_fp, 0, 100000); @fwrite($lv_fp, $lv_req); @fclose($lv_fp); }
+            $lv_answers = [];
+            $lv_have = class_exists('wps_ic_ajax') && method_exists('wps_ic_ajax', 'wpc_loopback_open_socket');
+            $lv_fp = $lv_have ? wps_ic_ajax::wpc_loopback_open_socket($lv_host, $lv_port, $lv_https, 0.2, $lv_answers) : false;
+            if ($lv_fp) { @stream_set_timeout($lv_fp, 0, 100000); @fwrite($lv_fp, $lv_req); @fclose($lv_fp); $lv_sent = true; }
+            else { $lv_why = $lv_have ? wps_ic_ajax::loopback_unsent_reason($lv_answers) : 'no-socket-helper'; }
+        }
+        if ($lv_honest) {
+            if ($lv_sent) {
+                set_transient('wpc_v2_cdn_liveness_check_' . $zk, time(), $ttl);
+            } elseif (function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('liveness-unsent', '', '', ['zone' => $zone, 'reason' => $lv_why]);
+            }
         }
     }
     add_action('template_redirect', 'wpc_v2_maybe_probe_cdn_liveness', 99);

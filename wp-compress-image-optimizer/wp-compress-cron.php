@@ -47,9 +47,9 @@ if (!function_exists('wpc_cron_lane_load_core')) {
 foreach ([
     'wpc_v2_pull_cron', 'wpc_szt_drain79', 'wpc_landed_purge_drain88', 'wpc_landed_pages_drain26', 'wpc_policy23_resync', 'wpc_policy23_poll', 'wpc_policy23_materialize',
     'wpc_v2_variant_forget23', 'wpc_twin_floor_run', 'wpc_variant_identity_sweep', 'wpc_variant_identity_purge', 'wpc_variant_identity_quarantine', 'wpc_v2_journal_drain_cron',
-    'wpc_v2_deferred_config_sync', 'wpc_zone_ready_probe', 'wpc_origin_reach_act', 'wpc_origin_reach_verify',
+    'wpc_v2_deferred_config_sync', 'wpc_zone_ready_probe', 'wpc_used_css_zoneify_resume', 'wpc_origin_reach_act', 'wpc_origin_reach_verify',
     'wpc_upgrade_remote_lane', 'wpc_ladder_gen_cron', 'wpc_regen_sweep12', 'wpc_regen_thumbs', 'wpc_sweep_stale_backfill_locks',
-    'wpc_v2_clock_check', 'wpc_v2_signed_header_refresh',
+    'wpc_v2_clock_check', 'wpc_v2_signed_header_refresh', 'wpc_crit_wipe_remote_run',
     'wpc_v2_postupdate_purge', 'wpc_v2_cdn_liveness_cron', 'wpc_autopurge_sweep', 'wpc_natural_converge_hook', 'wpc_sd_restore_release', 'wpc_v2_master_protected_release',
 ] as $wpc_cron_lane_hook) {
     add_action($wpc_cron_lane_hook, 'wpc_cron_lane_load_core', 1);
@@ -177,6 +177,13 @@ add_action('wpc_delay_sidecar_trim_hook', function () {
 add_action('wpc_user_folder_sweep_hook', function () {
     if (function_exists('wpc_user_folder_sweep')) {
         wpc_user_folder_sweep();
+    }
+});
+
+// The daily sweep of expired critical/.kicklocks files (wpc_kicklocks_sweep, warm.php).
+add_action('wpc_kicklocks_sweep_hook', function () {
+    if (function_exists('wpc_kicklocks_sweep')) {
+        wpc_kicklocks_sweep();
     }
 });
 
@@ -342,6 +349,11 @@ class wps_ic_cron
         // Signed-in visitors' folders idle longer than a login lasts
         if (!wp_next_scheduled('wpc_user_folder_sweep_hook')) {
             wp_schedule_event(time() + 900, 'daily', 'wpc_user_folder_sweep_hook');
+        }
+
+        // Expired kick locks and markers under critical/.kicklocks
+        if (!wp_next_scheduled('wpc_kicklocks_sweep_hook')) {
+            wp_schedule_event(time() + 1500, 'daily', 'wpc_kicklocks_sweep_hook');
         }
 
         // Natural-assets convergence: the MIME proof's other arming paths are all opportunistic

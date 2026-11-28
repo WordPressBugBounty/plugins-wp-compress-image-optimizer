@@ -1,4 +1,7 @@
 <?php
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../cache/wpc-shim.php';
+}
 if (!defined('ABSPATH')) {
     exit; // Exit if accessed directly
 }
@@ -529,8 +532,10 @@ if (!function_exists('wpc_customer_purge_attachment_urls')) {
         $att_file_g = function_exists('get_attached_file') ? get_attached_file($imageID) : '';
         if ($att_file_g) {
             $stem_g = pathinfo((function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : '') ?: $att_file_g, PATHINFO_FILENAME);
-            foreach ((array) glob(dirname($att_file_g) . '/' . $stem_g . '-*.{avif,webp}', GLOB_BRACE) as $gf) {
-                if ($gf) $files[] = basename($gf);
+            foreach (['avif', 'webp'] as $ext_g) {
+                foreach ((array) wpc_glob(preg_replace('/([*?\[\]{}])/', '[$1]', dirname($att_file_g) . '/' . $stem_g) . '-*.' . $ext_g, GLOB_NOESCAPE) as $gf) {
+                    if ($gf) $files[] = basename($gf);
+                }
             }
         }
 

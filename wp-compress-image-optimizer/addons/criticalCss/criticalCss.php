@@ -292,9 +292,7 @@ class wps_criticalCss
 
     public function sendCriticalUrl($realUrl = '', $postID = 0, $timeout = 120)
     {
-        while (ob_get_level()) {
-            ob_end_clean();
-        }
+        wpc_close_output_buffers(false);
         ob_start();
         $type = 'meta';
 

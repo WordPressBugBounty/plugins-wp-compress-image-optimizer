@@ -55,7 +55,7 @@ $pluginExists = __DIR__ . '/plugins/wp-compress-image-optimizer/';
 $pluginCachePath = __DIR__ . '/cache/wp-cio/';
 
 
-if (version_compare(phpversion(), '7.2', '<')
+if (version_compare(PHP_VERSION, '7.2', '<')
   || !file_exists($pluginExists)
   || !file_exists($pluginCachePath)) {
   define('WP_COMPRESS_CACHE_PROBLEM', true);
@@ -217,6 +217,10 @@ $cache = new wps_advancedCache();
 // a Chrome request against 0.29 s for the same request without image/webp in Accept.
 if ($cache->is_mobile()) $prefix = 'mobile';
 
+if (!defined('WPC_DROPIN_DOOR_RETURNS')) {
+  define('WPC_DROPIN_DOOR_RETURNS', true);
+}
+try {
 if (!$cache->byPass() && $cache->cacheExists($prefix)) {
   $isCacheExpired = $cache->cacheExpired();
 
@@ -225,6 +229,11 @@ if (!$cache->byPass() && $cache->cacheExists($prefix)) {
 
   if (!$isCacheExpired && $isCacheValid) {
     $cache->getCache($prefix);
+  }
+}
+} catch (\Throwable $wpc_fault) {
+  if (function_exists('wpc_serve_fault_note')) {
+    wpc_serve_fault_note($wpc_fault);
   }
 }
 

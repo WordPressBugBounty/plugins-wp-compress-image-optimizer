@@ -272,6 +272,7 @@ final class wps_ic_font_face_set
                 'origin' => (string) $origin,
                 'eager' => (bool) $eager,
                 'tag' => $faceTag,
+                'sheet' => (string) $sheetUrl,
                 'seq' => isset($this->faces[$key]) ? $this->faces[$key]['seq'] : ($first ? $this->headSequence++ : $this->sequence++),
             ];
             $taken++;
@@ -402,6 +403,22 @@ final class wps_ic_font_face_set
             }
         }
         return false;
+    }
+
+    /** The paths of the stylesheets the set absorbed faces from, for the sheets whose faces fetch any of the font paths $fileKeys. */
+    public function sheetsOf(array $fileKeys)
+    {
+        $sheets = [];
+        foreach ($this->faces as $face) {
+            if (($face['sheet'] ?? '') === '' || !preg_match_all('/url\(\s*["\']?([^"\')\s]+)/i', $face['css'], $found)) { continue; }
+            foreach ($found[1] as $url) {
+                if (in_array(wps_cdn_rewrite::font_preload_key($url), $fileKeys, true)) {
+                    $sheets[wps_cdn_rewrite::font_preload_key($face['sheet'])] = true;
+                    break;
+                }
+            }
+        }
+        return array_keys($sheets);
     }
 
     /** True when the set carries a face for this exact family, weight AND style.
@@ -1409,7 +1426,7 @@ final class wps_ic_font_face_set
             $mark = function (array $list) {
                 foreach ($list as $index => $face) {
                     if (substr($face['family'], -9) !== ' fallback' && !preg_match('/font-display\s*:/i', $face['css'])
-                        && preg_match('/src\s*:[^;}]*url\(\s*(?!["\']?data:)/i', $face['css'])
+                        && preg_match('/src\s*:[^;}]*url\(' . wpc_data_url_skip('\s*(?!["\']?data:)') . '/i', $face['css'])
                         && !(function_exists('wpc_css_is_icon_font') && wpc_css_is_icon_font($face['family']))) {
                         $list[$index]['none_swap'] = true;
                     }
@@ -4608,7 +4625,7 @@ final class wps_ic_image_preload_set
             return $candidate;
         }
         if ($candidate['origin'] === 'lcp-hint') {
-            return $this->resolveLcpHint($candidate, $html);
+            return $this->resolveLcpHint($candidate, $html, $devices === [] ? [$renderDevice] : $devices);
         }
         if ($candidate['header_pick'] || !empty($candidate['arms'])) {
             return $candidate;
@@ -4660,6 +4677,13 @@ final class wps_ic_image_preload_set
         }
         if ($candidate['kind'] === self::KIND_BACKGROUND && !empty($candidate['paint_exact'])) {
             return $this->paintedExact($candidate, $html, $renderDevice, $devices);
+        }
+        if ($candidate['origin'] === 'hero-hint' && $candidate['kind'] === self::KIND_IMAGE && $candidate['key'] !== ''
+            && ($devices === [] ? [$renderDevice] : $devices) === ['mobile']) {
+            $phoneHero = $this->phoneBackgroundHero($candidate, $html);
+            if ($phoneHero !== null) {
+                return $phoneHero;
+            }
         }
         $followed = $candidate['origin'] === 'plan' ? null : $this->followed($candidate, $html, $devices === [] ? [$renderDevice] : $devices);
         if ($followed !== null) {
@@ -4740,7 +4764,8 @@ final class wps_ic_image_preload_set
         };
         $painted = isset($spec['painted']) && is_string($spec['painted']) ? $spec['painted'] : '';
         if ($painted !== '' && self::paintsUrl($html, $painted)) {
-            $typed = $this->typedLead($candidate, $html, $devices === [] ? [$renderDevice] : $devices);
+            $served = $devices === [] ? [$renderDevice] : $devices;
+            $typed = $this->typedLead($candidate, $html, $served);
             return $typed !== null ? $typed : $take($painted);
         }
         $followed = $this->followed($candidate, $html, $devices === [] ? [$renderDevice] : $devices);
@@ -4790,8 +4815,9 @@ final class wps_ic_image_preload_set
         return $attrs;
     }
 
-    private function resolveLcpHint(array $candidate, $html)
+    private function resolveLcpHint(array $candidate, $html, array $devices = [])
     {
+        $phoneRender = $devices === ['mobile'];
         $live = preg_replace('#<(script|noscript|template)\b[^>]*>.*?</\1>#is', '', $html);
         if (!is_string($live)) {
             return null;
@@ -4869,8 +4895,10 @@ final class wps_ic_image_preload_set
             }
         }
         if ($candidate['kind'] === self::KIND_BACKGROUND && preg_match_all('#<style\b[^>]*id=["\']wpc-lcp-bg-(?:authority|rung)[^"\']*["\'][^>]*>(.*?)</style>#is', $live, $pins)) {
+            $phonePaints = $candidate['device'] === 'mobile'
+                || ($phoneRender && !(function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_imageset_typed_preload') === 1) && self::pinOverSet($html, $key) === true);
             foreach ($pins[1] as $pin) {
-                $media = $candidate['device'] === 'mobile' ? self::MEDIA_MOBILE : self::MEDIA_DESKTOP;
+                $media = $phonePaints ? self::MEDIA_MOBILE : self::MEDIA_DESKTOP;
                 if (stripos($pin, '@media') !== false && strpos($pin, $media) === false) {
                     continue;
                 }
@@ -4916,10 +4944,32 @@ final class wps_ic_image_preload_set
         return $candidate;
     }
 
+    /** A hero hint on a phone render whose picture the document paints as a background through an image-set, renamed to the one file the phone fetches for it: the pin's file when the phone pin paints the set's own element, else the set's first typed candidate with its type=; null when neither decides (the hint stays as it was). */
+    private function phoneBackgroundHero(array $candidate, $html)
+    {
+        if (stripos((string) $html, 'image-set(') === false || (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_imageset_typed_preload') === 1)) {
+            return null;
+        }
+        $pin = self::phonePin($html, $candidate['key']);
+        $over = self::pinOverSet($html, $candidate['key'], $pin !== '');
+        if ($pin !== '' && $over === true) {
+            $candidate['href'] = function_exists('esc_url') ? (string) esc_url($pin) : htmlspecialchars($pin, ENT_QUOTES);
+            $candidate['imagesrcset'] = '';
+            $candidate['imagesizes'] = '';
+            $candidate['type'] = self::mimeOfFormat(self::formatOf($pin));
+            return $candidate;
+        }
+        if ($over !== false) {
+            return null;
+        }
+        $candidate['kind'] = self::KIND_BACKGROUND;
+        return $this->typedLead($candidate, $html, ['mobile']);
+    }
+
     /** The background candidate renamed to the first typed candidate of the image-set the document paints its picture from, with that candidate's type=, or null (off_imageset_typed_preload, a phone pin that paints the picture, no such set). */
     private function typedLead(array $candidate, $html, array $devices)
     {
-        if ($candidate['kind'] !== self::KIND_BACKGROUND || $candidate['key'] === ''
+        if ($candidate['kind'] !== self::KIND_BACKGROUND || $candidate['key'] === '' || stripos((string) $html, 'image-set(') === false
             || (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_imageset_typed_preload') === 1)) {
             return null;
         }
@@ -4986,6 +5036,313 @@ final class wps_ic_image_preload_set
         }
         $urls = array_values(array_unique($found[2]));
         return count($urls) === 1 ? html_entity_decode($urls[0], ENT_QUOTES) : '';
+    }
+
+    /** Whether the phone pin paints the element of the image-set that names the picture: true when both are placed on one start tag, false when everything involved is placed on start tags, none is shared and nothing else in the document references the picture, null for everything the scan cannot prove. */
+    private static function pinOverSet($html, $key, $havePin = true)
+    {
+        static $memo = ['html' => null, 'answers' => []];
+        $html = (string) $html;
+        if (stripos($html, 'image-set(') === false) {
+            return null;
+        }
+        $hash = md5($html);
+        if ($memo['html'] !== $hash) {
+            $memo = ['html' => $hash, 'answers' => []];
+        }
+        $slot = (string) $key . '|' . ($havePin ? '1' : '0');
+        if (!array_key_exists($slot, $memo['answers'])) {
+            $memo['answers'][$slot] = self::pinOverSetOf($html, (string) $key, (bool) $havePin);
+        }
+        return $memo['answers'][$slot];
+    }
+
+    /** [$html without its comments and its $names blocks, those blocks as [name, open tag, body]]; null when a block or a comment is never closed. */
+    private static function splitBlocks($html, array $names)
+    {
+        $kept = '';
+        $blocks = [];
+        $at = 0;
+        $length = strlen($html);
+        $pattern = '/<(?:!--|(' . implode('|', $names) . ')(?=[\s>\/]))/i';
+        while ($at < $length) {
+            if (!preg_match($pattern, $html, $found, PREG_OFFSET_CAPTURE, $at)) {
+                $kept .= substr($html, $at);
+                break;
+            }
+            $open = $found[0][1];
+            $kept .= substr($html, $at, $open - $at);
+            if (!isset($found[1]) || $found[1][1] < 0) {
+                $end = strpos($html, '-->', $open + 4);
+                if ($end === false) {
+                    return null;
+                }
+                $at = $end + 3;
+                continue;
+            }
+            $name = strtolower($found[1][0]);
+            $tagEnd = strpos($html, '>', $open);
+            $close = $tagEnd === false ? false : stripos($html, '</' . $name, $tagEnd);
+            $closeEnd = $close === false ? false : strpos($html, '>', $close);
+            if ($closeEnd === false) {
+                return null;
+            }
+            $blocks[] = [$name, substr($html, $open, $tagEnd - $open + 1), substr($html, $tagEnd + 1, $close - $tagEnd - 1)];
+            $at = $closeEnd + 1;
+        }
+        return [$kept, $blocks];
+    }
+
+    private static function pinOverSetOf($html, $key, $havePin)
+    {
+        if ($key === '' || stripos($html, 'image-set(') === false) {
+            return null;
+        }
+        $split = self::splitBlocks($html, ['style', 'script', 'noscript', 'template']);
+        if ($split === null) {
+            return null;
+        }
+        list($markup, $blocks) = $split;
+        $imageSetOf = '/(?<![\w-])(?:-webkit-)?image-set\(((?:[^()]|\([^()]*\))*)\)/i';
+        $keyIn = function ($css) use ($key) {
+            if (preg_match_all('/url\(\s*(["\']?)([^"\')\s]+)\1\s*\)/i', (string) $css, $urls)) {
+                foreach ($urls[2] as $url) {
+                    if (self::imageKey(html_entity_decode($url, ENT_QUOTES)) === $key) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        $namesKey = function ($css) use ($imageSetOf, $keyIn) {
+            if (preg_match_all($imageSetOf, (string) $css, $sets)) {
+                foreach ($sets[1] as $set) {
+                    if ($keyIn($set)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        $customSet = function ($css) {
+            return preg_match('/(?<![\w-])--[\w-]+\s*:[^;]*image-set\(/i', (string) $css) === 1;
+        };
+        $foreignUrl = function ($declarations) use ($imageSetOf, $namesKey, $keyIn) {
+            if (!$namesKey($declarations)) {
+                return $keyIn($declarations);
+            }
+            $afterSet = false;
+            foreach (preg_split('/;(?![^()]*\))/', (string) $declarations) as $declaration) {
+                if ($namesKey($declaration)) {
+                    $afterSet = true;
+                    if ($keyIn((string) preg_replace($imageSetOf, '', $declaration))) {
+                        return true;
+                    }
+                } elseif ($keyIn($declaration) && ($afterSet || stripos($declaration, '!important') !== false)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        $needle = strtolower(basename($key));
+        $encoded = strtolower(rawurlencode(basename($key)));
+        $referencesKey = function ($text) use ($key, $needle, $encoded) {
+            $text = str_replace('\\/', '/', (string) $text);
+            if (stripos($text, $needle) === false && stripos($text, $encoded) === false) {
+                return false;
+            }
+            if (preg_match_all('/[^\s"\'(),<>=]+\.(?:jpe?g|png|webp|avif|gif|bmp|svg)(?:[?#][^\s"\'(),<>=]*)?/i', $text, $tokens)) {
+                if (count($tokens[0]) > 500) {
+                    return true;
+                }
+                foreach ($tokens[0] as $token) {
+                    if (self::imageKey(html_entity_decode($token, ENT_QUOTES)) === $key) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        $mobilePins = '#^<style\b[^>]*\bid\s*=\s*(["\'])wpc-lcp-bg-(?:authority|rung)[\w-]*\1[^>]*>\s*@media\s*' . preg_quote(self::MEDIA_MOBILE, '#') . '\s*\{(.*)$#is';
+        $pinSelectors = [];
+        $carrierSelectors = [];
+        $inert = '';
+        foreach ($blocks as $block) {
+            if ($block[0] === 'script') {
+                $own = preg_match('/(?<![-\w])id\s*=\s*(["\'])(wpc-hero-painted|wpc-after-hero|wpc-loader-after-lcp|wpc-img-after-hero|wpc-hero-lqip-swap)\1/i', $block[1]);
+                if (!$own && !preg_match('/\btype\s*=\s*(["\'])application\/ld\+json\1/i', $block[1]) && $referencesKey($block[2])) {
+                    return null;
+                }
+                continue;
+            }
+            if ($block[0] !== 'style') {
+                $inert .= ' ' . $block[2];
+                continue;
+            }
+            if (preg_match('/\bid\s*=\s*(["\'])wpc-lcp-bg-(?:authority|rung)[\w-]*\1/i', $block[1])) {
+                if (preg_match($mobilePins, $block[1] . $block[2], $pinBlock)) {
+                    foreach (self::cssRules($pinBlock[2], false) as $rule) {
+                        if ($keyIn($rule['body'])) {
+                            foreach (explode(',', $rule['sel']) as $selector) {
+                                $pinSelectors[] = $selector;
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+            if (stripos($block[2], 'image-set(') === false || (stripos($block[2], $needle) === false && stripos($block[2], $encoded) === false)) {
+                continue;
+            }
+            $forAll = !preg_match('/\bmedia\s*=\s*(["\'])(.*?)\1/i', $block[1], $mediaAttr) || in_array(strtolower(trim($mediaAttr[2])), ['', 'all'], true);
+            foreach (self::cssRules($block[2], true) as $rule) {
+                if (!$namesKey($rule['body'])) {
+                    continue;
+                }
+                if (strpos($rule['body'], '{') !== false || $customSet($rule['body'])) {
+                    return null;
+                }
+                if (!$forAll || empty($rule['top'])) {
+                    return null;
+                }
+                foreach (explode(',', $rule['sel']) as $selector) {
+                    $carrierSelectors[] = $selector;
+                }
+            }
+        }
+        if ($havePin && $pinSelectors === []) {
+            return null;
+        }
+        $liveLength = strlen($markup);
+        $markup .= ' ' . $inert;
+        $opened = preg_match_all('/<[a-z]/i', $markup);
+        $strict = '/<([a-z][a-z0-9:-]*)((?>\s+[^\s"\'<>\/=]+(?>\s*=\s*(?>"[^"]*"|\'[^\']*\'|[^\s"\'=<>`]+))?)*+)\s*\/?>/i';
+        $parsed = preg_match_all($strict, $markup, $found, PREG_OFFSET_CAPTURE | PREG_SET_ORDER);
+        if ($parsed === false || $parsed !== $opened) {
+            return null;
+        }
+        $parseSelector = function ($selector) {
+            $selector = strtolower(trim((string) preg_replace('/\s+/', ' ', (string) $selector)));
+            $negated = [];
+            $selector = (string) preg_replace_callback('/:not\(\s*([.#])([\w-]+)\s*\)/', function ($found) use (&$negated) {
+                $negated[] = [$found[1], $found[2]];
+                return '';
+            }, $selector);
+            if ($selector === '' || preg_match('/[:\[\]*|\\\\&+~()@]/', $selector)) {
+                return null;
+            }
+            $compounds = preg_split('/\s*>\s*|\s+/', $selector);
+            if (!preg_match('/^([a-z][a-z0-9-]*)?((?:[.#][\w-]+)+)$/', (string) end($compounds), $parts)) {
+                return null;
+            }
+            preg_match_all('/([.#])([\w-]+)/', $parts[2], $tokens, PREG_SET_ORDER);
+            return [$parts[1], $tokens, count($compounds) > 1, $negated];
+        };
+        $wanted = [];
+        foreach (array_merge($pinSelectors, $carrierSelectors) as $selector) {
+            $parsed = $parseSelector($selector);
+            if ($parsed !== null) {
+                foreach ($parsed[1] as $token) {
+                    $wanted[$token[2]] = true;
+                }
+            }
+        }
+        $wanted = array_keys($wanted);
+        $seen = stripos($markup, $needle) !== false || stripos($markup, $encoded) !== false;
+        $tags = [];
+        $inline = [];
+        foreach ($found as $tag) {
+            $name = strtolower($tag[1][0]);
+            $raw = $tag[2][0];
+            $live = $tag[0][1] < $liveLength;
+            $wantsRef = $seen && $raw !== '' && $name !== 'meta' && $name !== 'link' && (stripos($raw, $needle) !== false || stripos($raw, $encoded) !== false);
+            $wantsPlace = false;
+            if ($live && $raw !== '') {
+                foreach ($wanted as $word) {
+                    if (stripos($raw, $word) !== false) {
+                        $wantsPlace = true;
+                        break;
+                    }
+                }
+            }
+            if (!$wantsRef && !$wantsPlace) {
+                continue;
+            }
+            $attrs = [];
+            if (preg_match_all('/([^\s"\'<>\/=]+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'=<>`]+)))?/', $raw, $pairs, PREG_SET_ORDER)) {
+                foreach ($pairs as $pair) {
+                    $attrs[strtolower($pair[1])] = isset($pair[4]) ? $pair[4] : (isset($pair[3]) && $pair[3] !== '' ? $pair[3] : (isset($pair[2]) ? $pair[2] : ''));
+                }
+            }
+            if ($wantsRef) {
+                foreach ($attrs as $attribute => $value) {
+                    if ($attribute === 'style') {
+                        $decoded = html_entity_decode($value, ENT_QUOTES);
+                        if ($live && $namesKey($decoded)) {
+                            $inline[] = $tag[0][1];
+                        }
+                        if ($foreignUrl($decoded) || ($live && $namesKey($decoded) && $customSet($decoded))) {
+                            return null;
+                        }
+                    } elseif ($referencesKey($value)) {
+                        return null;
+                    }
+                }
+            }
+            if ($live) {
+                $classes = isset($attrs['class']) ? array_values(array_filter(preg_split('/\s+/', strtolower(trim($attrs['class']))), 'strlen')) : [];
+                $tags[$tag[0][1]] = [$name, $classes, isset($attrs['id']) ? strtolower($attrs['id']) : ''];
+            }
+        }
+        $place = function ($selector) use ($tags, $parseSelector) {
+            $parsed = $parseSelector($selector);
+            if ($parsed === null) {
+                return null;
+            }
+            $at = [];
+            foreach ($tags as $offset => $tag) {
+                if ($parsed[0] !== '' && $tag[0] !== $parsed[0]) {
+                    continue;
+                }
+                foreach ($parsed[1] as $token) {
+                    if ($token[1] === '.' ? !in_array($token[2], $tag[1], true) : $tag[2] !== $token[2]) {
+                        continue 2;
+                    }
+                }
+                foreach ($parsed[3] as $token) {
+                    if ($token[0] === '.' ? in_array($token[1], $tag[1], true) : $tag[2] === $token[1]) {
+                        continue 2;
+                    }
+                }
+                $at[$offset] = true;
+            }
+            if ($at === [] || ($parsed[2] && count($at) !== 1)) {
+                return null;
+            }
+            return $at;
+        };
+        if ($inline === [] && $carrierSelectors === []) {
+            return null;
+        }
+        $carriers = [];
+        foreach ($inline as $offset) {
+            $carriers[] = [$offset => true];
+        }
+        foreach ($carrierSelectors as $selector) {
+            $carriers[] = $place($selector);
+        }
+        $pins = [];
+        foreach ($pinSelectors as $selector) {
+            $pins[] = $place($selector);
+        }
+        foreach ($carriers as $carrier) {
+            foreach ($pins as $pin) {
+                if ($carrier !== null && $pin !== null && array_intersect_key($pin, $carrier) !== []) {
+                    return true;
+                }
+            }
+        }
+        return in_array(null, $carriers, true) || in_array(null, $pins, true) ? null : false;
     }
 
     /**
@@ -6043,6 +6400,10 @@ final class wps_ic_render_context
     public $lqipBg = '';
     /** @var string  What the image first-paint placeholder did this render: '' (its switch is off), 'ok' or 'skip:<reason>'; printed in the freshness marker as lq:img-*. */
     public $lqipImg = '';
+    /** @var string  What the after-hero lane did this render: '' (cohort off, stage not run, or an early return with no note), 'skip-<reason>', or 'held-<count>[-<why>]'; printed in the freshness marker as ah:<code>. */
+    public $afterHero = '';
+    /** @var bool  True when the css-only loader stage put its loader on this render (the v3 pass did not run). */
+    public $cssOnlyLoader = false;
     /** @var string  The first 8 characters of the landed crit build id of the crit folder this render inlined ('' when none); printed in the freshness marker as cb:<id>. */
     public $critBuild = '';
     /** @var object|null  The combine instance, shared so stages do not rebuild it. */

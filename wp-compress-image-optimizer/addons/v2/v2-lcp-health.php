@@ -88,7 +88,7 @@ add_action('init', function () {
     $lcp_hint = null;
     $afold    = [];
     if ($lcp_on_disk) {
-        $j = json_decode((string) @file_get_contents($lcp_file), true);
+        $j = wps_ic_atf_observation::folderDocument($dir);
         if (is_array($j)) {
             $lcp_hint = (isset($j['lcp']) && is_array($j['lcp'])) ? $j['lcp'] : null;
             // Report the widths the render will actually use, resolved, not the raw entries.

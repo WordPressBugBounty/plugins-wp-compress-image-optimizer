@@ -277,30 +277,181 @@ class wps_ic_url_key
         return self::loginCookieExpiry($_COOKIE[self::loginCookieName()]) < time();
     }
 
-    public static function cookieSuffix()
+    /**
+     * The name of the request cookie that is on the Exclude list ('' when none is): a trailing
+     * underscore makes an entry a prefix ("wp-postpass_"), the match is case-insensitive.
+     */
+    public static function excludedCookieName()
     {
-        $cookies = self::cacheCookies();
-        if (!$cookies) {
+        $excludeCookies = self::excludeCookies();
+        if (!$excludeCookies) {
             return '';
         }
+        foreach (array_keys((array) $_COOKIE) as $cookieName) {
+            foreach ($excludeCookies as $excludedCookie) {
+                $matches = substr($excludedCookie, -1) === '_'
+                    ? stripos((string) $cookieName, $excludedCookie) === 0
+                    : strcasecmp((string) $cookieName, $excludedCookie) === 0;
+                if ($matches) {
+                    return (string) $cookieName;
+                }
+            }
+        }
 
-        $segments = [];
+        return '';
+    }
+
+    /** Whether a Mandatory cookie is missing from the request (an empty value counts as missing). */
+    public static function mandatoryCookieMissing()
+    {
+        foreach (self::mandatoryCookies() as $mandatoryCookie) {
+            $found = false;
+            if (substr($mandatoryCookie, -1) === '_') {
+                foreach ((array) $_COOKIE as $cookieName => $cookieValue) {
+                    if (strpos((string) $cookieName, $mandatoryCookie) === 0 && !empty($cookieValue)) {
+                        $found = true;
+                        break;
+                    }
+                }
+            } else {
+                $found = !empty($_COOKIE[$mandatoryCookie]);
+            }
+            if (!$found) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Why a stored copy must not be handed to this visitor, '' when it may be. The one predicate
+     * every serve door asks, and the one whose cookie rows the store verdict shares. $signedIn is
+     * WordPress's own answer (is_user_logged_in()) from a door that runs inside WordPress, null from
+     * the advanced-cache drop-in, which runs before WordPress and knows the cookie alone. Refused:
+     * a login cookie that signs no one in; a signed-in visitor with no folder of their own (the
+     * anonymous copy is not theirs); a cookie WordPress does not accept (a revoked session) asking
+     * for a signed-in folder; an Exclude cookie; a missing Mandatory cookie.
+     */
+    public static function serveRefusal($signedIn = null)
+    {
+        if (self::userFolderDead()) {
+            return 'userfolder';
+        }
+        $folder = self::userFolder();
+        if ($signedIn === null) {
+            $loginName = self::loginCookieName();
+            if ($folder === '' && $loginName !== '' && is_string($_COOKIE[$loginName]) && $_COOKIE[$loginName] !== '') {
+                return 'logged-in-unkeyed';
+            }
+        } elseif ($signedIn && $folder === '') {
+            return 'logged-in-unkeyed';
+        } elseif (!$signedIn && $folder !== '') {
+            return 'login-cookie-unverified';
+        }
+        if (self::excludedCookieName() !== '') {
+            return 'excluded-cookie';
+        }
+        if (self::mandatoryCookieMissing()) {
+            return 'mandatory-cookie';
+        }
+
+        return '';
+    }
+
+    private static function variantSegments()
+    {
+        $cookies = self::cacheCookies();
+        $rows = [];
+        if (!$cookies) {
+            return $rows;
+        }
         foreach ($cookies as $cookie_name) {
             if (substr($cookie_name, -1) === '_') {
                 foreach ($_COOKIE as $actual_cookie_name => $cookie_value) {
                     if (strpos($actual_cookie_name, $cookie_name) === 0 && !empty($cookie_value)) {
                         $suffix = substr($actual_cookie_name, strlen($cookie_name));
-                        $segments[] = self::cookieSegment($cookie_value) . '_' . substr(hash('md5', $suffix), 0, 7);
+                        $rows[] = [(string) $actual_cookie_name, $cookie_value, self::cookieSegment($cookie_value) . '_' . substr(hash('md5', $suffix), 0, 7)];
                     }
                 }
             } elseif (isset($_COOKIE[$cookie_name]) && !empty($_COOKIE[$cookie_name])) {
-                $segments[] = self::cookieSegment($_COOKIE[$cookie_name]);
+                $rows[] = [(string) $cookie_name, $_COOKIE[$cookie_name], self::cookieSegment($_COOKIE[$cookie_name])];
             }
         }
 
+        return $rows;
+    }
+
+    public static function cookieSuffix()
+    {
+        $segments = array_column(self::variantSegments(), 2);
         $separator = self::variantSeparator();
 
         return $segments ? $separator . implode($separator, $segments) : '';
+    }
+
+    public static function variantValuesOn()
+    {
+        return (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_variant_values') !== 1)
+            && (!function_exists('apply_filters') || apply_filters('wpc_variant_values', true) !== false);
+    }
+
+    public static function variantValueState($name, $value)
+    {
+        if (!self::variantValuesOn()) {
+            return 'unknown';
+        }
+        $declared = function_exists('apply_filters') ? apply_filters('wpc_variant_cookie_values', []) : [];
+        if (is_array($declared) && isset($declared[$name]) && is_array($declared[$name])) {
+            if (!is_scalar($value)) {
+                return 'refused';
+            }
+            foreach ($declared[$name] as $allowed) {
+                if (is_scalar($allowed) && (string) $allowed === (string) $value) {
+                    return 'vouched';
+                }
+            }
+
+            return 'refused';
+        }
+        if ($name === 'pll_language' || $name === 'wp-wpml_current_language' || $name === 'wcml_client_currency_language') {
+            $members = self::variantLanguageMembers($name);
+            if (!$members) {
+                return 'unknown';
+            }
+
+            return is_string($value) && in_array($value, $members, true) ? 'vouched' : 'refused';
+        }
+
+        return 'unknown';
+    }
+
+    public static function variantLanguageMembers($name)
+    {
+        $members = [];
+        if ($name === 'pll_language') {
+            if (function_exists('pll_languages_list')) {
+                foreach ((array) pll_languages_list(['fields' => 'slug']) as $slug) {
+                    if (is_scalar($slug)) {
+                        $members[] = (string) $slug;
+                    }
+                }
+            }
+        } elseif (function_exists('apply_filters')) {
+            $wpml = apply_filters('wpml_active_languages', null, ['skip_missing' => 0]);
+            foreach (is_array($wpml) ? array_keys($wpml) : [] as $code) {
+                $members[] = (string) $code;
+            }
+        }
+        if (function_exists('apply_filters')) {
+            foreach ((array) apply_filters('wpc_served_languages', []) as $code) {
+                if (is_scalar($code)) {
+                    $members[] = (string) $code;
+                }
+            }
+        }
+
+        return $members;
     }
 
     public static function variantFolderCap()
@@ -340,6 +491,30 @@ class wps_ic_url_key
         return $count >= $cap ? ['count' => $count, 'cap' => $cap] : false;
     }
 
+    public static function variantStoreRefusal($cacheRoot, $urlKey)
+    {
+        $rows = self::variantSegments();
+        if (!$rows) {
+            return false;
+        }
+        $bounded = true;
+        foreach ($rows as $row) {
+            $state = self::variantValueState($row[0], $row[1]);
+            if ($state === 'refused') {
+                return ['reason' => 'variant-value', 'cookie' => $row[0]];
+            }
+            if ($state !== 'vouched') {
+                $bounded = false;
+            }
+        }
+        if ($bounded) {
+            return false;
+        }
+        $over = self::variantFolderOverCap($cacheRoot, $urlKey, self::cookieSuffix());
+
+        return $over === false ? false : ['reason' => 'variant-cap'] + $over;
+    }
+
     public function setup($url = '')
     {
       if (empty($url)) {
@@ -367,6 +542,19 @@ class wps_ic_url_key
      */
     public function keyFor($url)
     {
+        $url = $this->keyUrl($url);
+        if ($url === null) {
+            return '';
+        }
+        $url = str_replace(['?'], '', $url);
+        $url = str_replace(['='], '-', $url);
+        $url = str_replace(['&'], '_', $url);
+
+        return $this->createUrlKey($url);
+    }
+
+    private function keyUrl($url)
+    {
         $url = str_replace(['https://', 'http://'], '', (string) $url);
         $queryAt = strpos($url, '?');
         $rawQuery = $queryAt === false ? '' : (string) substr($url, $queryAt + 1);
@@ -375,7 +563,7 @@ class wps_ic_url_key
             $rawQuery = substr($rawQuery, 0, $fragmentAt);
         }
         if ($rawQuery !== '' && !self::queryIsPlain($rawQuery)) {
-            return '';
+            return null;
         }
         $url = rtrim($url, '?');
         $url = rtrim($url, '/');
@@ -391,11 +579,43 @@ class wps_ic_url_key
         $url = rtrim($url, '?');
         $url = rtrim($url, '/');
 
-        $url = str_replace(['?'], '', $url);
-        $url = str_replace(['='], '-', $url);
-        $url = str_replace(['&'], '_', $url);
+        return $url;
+    }
 
-        return $this->createUrlKey($url);
+    /** The identity of the page copy a request (or $url with $pairs as its variant cookies) is: a 32-hex digest, '' when the URL has no key. */
+    public static function pageIdentity($url = '', $pairs = null)
+    {
+        $keyUrl = (new self())->keyUrl((string) $url === '' ? self::requestUrl() : $url);
+        if ($keyUrl === null) {
+            return '';
+        }
+        $cut = strcspn($keyUrl, '?#');
+        $path = rtrim(urldecode(substr($keyUrl, 0, $cut)), '/') . urldecode(substr($keyUrl, $cut));
+        if (preg_match('/[\x80-\xFF]/', $path) !== 1) {
+            $path = strtolower($path);
+        } elseif (preg_match('//u', $path) !== 1) {
+            $path = "\xFF";
+        } elseif (function_exists('mb_strtolower')) {
+            $path = mb_strtolower($path, 'UTF-8');
+        } else {
+            $path = strtr($path, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz');
+        }
+        $path = preg_replace('#/{2,}#', '/', $path);
+        $pairs = $pairs === null ? self::variantPairs() : array_values((array) $pairs);
+
+        return substr(sha1($path . "\n" . implode("\n", $pairs)), 0, 32);
+    }
+
+    public static function variantPairs()
+    {
+        $pairs = [];
+        foreach (self::variantSegments() as $row) {
+            $value = is_array($row[1]) ? json_encode($row[1]) : (string) $row[1];
+            $pairs[] = $row[0] . '=' . $value;
+        }
+        sort($pairs, SORT_STRING);
+
+        return $pairs;
     }
 
     /**
@@ -1617,6 +1837,31 @@ class wps_ic_url_key
 		return function_exists('apply_filters') ? (int) apply_filters('wpc_site_page_max_pages', $max, (string) $url) : $max;
 	}
 
+	/** The hosts the site's own language domains answer on (WPML and Polylang in domain mode), lower case, without www; none when neither plugin is in that mode. */
+	public static function languageDomainHosts()
+	{
+		if (!function_exists('apply_filters') || !function_exists('get_option')) {
+			return [];
+		}
+		$domains = [];
+		if ((int) apply_filters('wpml_setting', 0, 'language_negotiation_type') === 2) {
+			$domains = array_merge($domains, array_values((array) apply_filters('wpml_setting', [], 'language_domains')));
+		}
+		$polylang = get_option('polylang');
+		if (function_exists('pll_languages_list') && is_array($polylang) && (int) ($polylang['force_lang'] ?? 0) === 3) {
+			$domains = array_merge($domains, array_values((array) ($polylang['domains'] ?? [])));
+		}
+		$hosts = [];
+		foreach ($domains as $domain) {
+			$domain = trim((string) $domain);
+			$host = strtolower((string) parse_url(strpos($domain, '//') === false ? '//' . $domain : $domain, PHP_URL_HOST));
+			if ($host !== '') {
+				$hosts[] = strpos($host, 'www.') === 0 ? substr($host, 4) : $host;
+			}
+		}
+		return array_values(array_unique($hosts));
+	}
+
 	/**
 	 * Validate + normalize a URL for purge use: must parse, must be same-host as home_url
 	 * (www/non-www alias tolerated), reduced to scheme://host/path (query/fragment dropped —
@@ -1644,7 +1889,7 @@ class wps_ic_url_key
 		$stripWww = function ($h) {
 			return (strpos($h, 'www.') === 0) ? substr($h, 4) : $h;
 		};
-		if ($homeHost === '' || $stripWww($homeHost) !== $stripWww($urlHost)) {
+		if ($homeHost === '' || ($stripWww($homeHost) !== $stripWww($urlHost) && !in_array($stripWww($urlHost), self::languageDomainHosts(), true))) {
 			return '';
 		}
 		$homeScheme = (string) parse_url(home_url(), PHP_URL_SCHEME);

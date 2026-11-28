@@ -76,7 +76,7 @@ if (defined('WPC_FAST404_OFF') && WPC_FAST404_OFF) { return; }
                 }
             }
         }
-        foreach ((array) @glob($rungStem . '-*.' . strtolower($variantExtMatch[1])) as $candidate) {
+        foreach (function_exists('glob') ? (array) @glob($rungStem . '-*.' . strtolower($variantExtMatch[1])) : array() as $candidate) {
             if (preg_match('~/' . preg_quote(basename($rungStem), '~') . '-(\d+)(x\d+|w)\.' . strtolower($variantExtMatch[1]) . '$~i', (string) $candidate, $widthMatch) && (int) $widthMatch[1] > $bestRungWidth) {
                 if ($sourceAspect > 0 && $widthMatch[2] !== 'w' && (int) substr($widthMatch[2], 1) > 0) {
                     $rungAspect = (float) $widthMatch[1] / (float) substr($widthMatch[2], 1);
@@ -92,7 +92,8 @@ if (defined('WPC_FAST404_OFF') && WPC_FAST404_OFF) { return; }
             // does not manage (stale after re-optimization). ETag from mtime-size so a
             // regenerated rung revalidates.
             $rungSize = (int) @filesize($bestRung);
-            if ($rungSize > 0) {
+            $rungHandle = $rungSize > 0 && function_exists('fopen') && function_exists('fread') && function_exists('feof') ? @fopen($bestRung, 'rb') : false;
+            if ($rungHandle) {
                 if (!headers_sent()) {
                     $rungProto = (isset($_SERVER['SERVER_PROTOCOL']) && strpos((string) $_SERVER['SERVER_PROTOCOL'], 'HTTP/') === 0) ? (string) $_SERVER['SERVER_PROTOCOL'] : 'HTTP/1.1';
                     $etag = '"' . dechex((int) @filemtime($bestRung)) . '-' . dechex($rungSize) . '"';
@@ -108,7 +109,12 @@ if (defined('WPC_FAST404_OFF') && WPC_FAST404_OFF) { return; }
                     header('Cache-Control: public, max-age=' . ($aspectGuard ? 600 : 86400));
                     header('X-WPC-Fast-404: rung');
                 }
-                @readfile($bestRung);
+                while (!feof($rungHandle)) {
+                    $rungChunk = fread($rungHandle, 65536);
+                    if ($rungChunk === false || $rungChunk === '') { break; }
+                    echo $rungChunk;
+                }
+                fclose($rungHandle);
                 exit;
             }
         }

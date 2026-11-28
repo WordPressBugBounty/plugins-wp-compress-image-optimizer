@@ -5109,10 +5109,12 @@ window.wpcUrlActionBound = function(name) {
     function wpcWcGalleryReserve() {
         try {
             if (document.getElementById("wpc-wcgal-reserve")) return;
-            var gal = ".woocommerce-product-gallery:not(:has(.flex-viewport)) .woocommerce-product-gallery__image:nth-child(n+2)",
-                css = ".woocommerce-product-gallery .flex-control-thumbs li img{aspect-ratio:auto 1/1}" + gal + " img{aspect-ratio:1/1;object-fit:cover}" + gal + "{vertical-align:top}";
-            var g = document.querySelector(".woocommerce-product-gallery.woocommerce-product-gallery--with-images"),
-                n = g ? g.querySelectorAll(".woocommerce-product-gallery__image").length : 0;
+            var g = document.querySelector(".woocommerce-product-gallery.woocommerce-product-gallery--with-images"), gwid = g ? g.getBoundingClientRect().width : 0,
+                gal = ".woocommerce-product-gallery:not(:has(.flex-viewport)) .woocommerce-product-gallery__image:nth-child(n+2)",
+                pin = ".woocommerce-product-gallery.woocommerce-product-gallery--with-images .flex-viewport",
+                slide = ">.woocommerce-product-gallery__wrapper>.woocommerce-product-gallery__image:not([style*=\"width\"])",
+                css = ".woocommerce-product-gallery .flex-control-thumbs li img{aspect-ratio:auto 1/1}" + gal + " img{aspect-ratio:1/1;object-fit:cover}" + gal + "{vertical-align:top}" + pin + ":has(" + slide + "){container-type:inline-size" + (gwid > 0 ? ";contain-intrinsic-inline-size:" + gwid.toFixed(2) + "px" : "") + "}" + pin + slide + "{width:100cqw;float:left;float:inline-start}";
+            var n = g ? g.querySelectorAll(".woocommerce-product-gallery__image").length : 0;
             if (n > 1 && !g.querySelector(".flex-viewport,.flex-control-thumbs")) {
                 var probe = document.createElement("style"), ol = document.createElement("ol");
                 probe.textContent = css;
@@ -5253,7 +5255,12 @@ window.wpcUrlActionBound = function(name) {
     }
     function wpcLcpOn() {
         var cfg = window.wpcDelayV3Cfg;
-        return !!cfg && +cfg.preLcp === 1;
+        if (!cfg || +cfg.preLcp !== 1) return false;
+        try {
+            return !!window.PerformanceObserver && (PerformanceObserver.supportedEntryTypes || []).indexOf("largest-contentful-paint") !== -1;
+        } catch (z) {
+            return false;
+        }
     }
     function wpcLcpOk() {
         return wpcLcpGo === 1 || !wpcLcpOn() || document.visibilityState === "hidden";
@@ -5725,7 +5732,8 @@ window.wpcUrlActionBound = function(name) {
                 e: errs.slice(0, 3),
                 b: 0,
                 atf: atf,
-                n: (window.wpcScriptRegistry || []).length
+                n: (window.wpcScriptRegistry || []).length,
+                ld: window.__wpcLateDropped | 0
             })));
             if (navigator.sendBeacon) {
                 navigator.sendBeacon(cfg.report, fd);
@@ -5781,7 +5789,8 @@ window.wpcUrlActionBound = function(name) {
                     rn: cfg.rn,
                     e: errs,
                     d: t0 ? Date.now() - t0 : 0,
-                    n: (window.wpcScriptRegistry || []).length
+                    n: (window.wpcScriptRegistry || []).length,
+                    ld: window.__wpcLateDropped | 0
                 })));
                 if (navigator.sendBeacon) {
                     navigator.sendBeacon(cfg.report, fd);
@@ -6012,7 +6021,7 @@ window.wpcUrlActionBound = function(name) {
         replayQueue.forEach(function(p) {
             if (owner === p.t || !p.bn && (owner === window || owner === document || owner.contains && owner.contains(p.t))) p.bindSeen = 1;
         });
-        if (wpcTapNavOnce && fn && (pending || replayQueue.length) && window.wpcDelayedOrigin() && wpcLate.length < 1000) { wpcLate.push({ o: owner, r: fn, c: wpcCapture(opts), n: opts, s: ++wpcLateSeq, off: false }); }
+        if (wpcTapNavOnce && fn && (pending || replayQueue.length) && window.wpcDelayedOrigin()) { if (wpcLate.length < 1000) { wpcLate.push({ o: owner, r: fn, c: wpcCapture(opts), n: opts, s: ++wpcLateSeq, off: false }); } else { window.__wpcLateDropped = (window.__wpcLateDropped | 0) + 1; } }
     };
     if (wpcTapNavOnce) {
         window.wpcLateClickOff = function(owner, fn, opts) {
@@ -7005,6 +7014,7 @@ window.wpcUrlActionBound = function(name) {
                     return cvPosFloor < 0 ? 0 : el.getBoundingClientRect().top + cvPosTop;
                 });
                 found.forEach(function(el, at) {
+                    el.setAttribute("data-wpc-cvr", "1");
                     tops[at] >= cvPosFloor && el.setAttribute("data-wpc-cv", "1");
                 });
             } catch (z) {}
@@ -7036,9 +7046,9 @@ window.wpcUrlActionBound = function(name) {
     }
     try {
         var wpcCvCfg = window.wpcDelayV3Cfg;
-        if (!(wpcCvCfg && 1 === +wpcCvCfg.cvGuardOff) && "oncontentvisibilityautostatechange" in document && window.IntersectionObserver) {
+        if (!(wpcCvCfg && 1 === +wpcCvCfg.cvGuardOff) && window.IntersectionObserver && ("oncontentvisibilityautostatechange" in document || window.CSS && "function" == typeof CSS.supports && CSS.supports("content-visibility", "auto"))) {
             wpcCvTagContainers();
-            var wpcCvEls = [].slice.call(document.querySelectorAll("[data-wpc-cv]"));
+            var wpcCvEls = [].slice.call(document.querySelectorAll("[data-wpc-cv],[data-wpc-cvr]"));
             if (wpcCvEls.length) {
                 var wpcCvSt = document.createElement("style");
                 wpcCvSt.id = "wpc-cv-no-transition";
@@ -7049,7 +7059,7 @@ window.wpcUrlActionBound = function(name) {
                 });
                 (window.wpcNativeAddEventListener || EventTarget.prototype.addEventListener).call(document, "contentvisibilityautostatechange", function(e) {
                     var t = e && e.target;
-                    if (!t || !t.hasAttribute || !t.hasAttribute("data-wpc-cv")) return;
+                    if (!t || !t.hasAttribute || !t.hasAttribute("data-wpc-cv") && !t.hasAttribute("data-wpc-cvr")) return;
                     if (e.skipped) {
                         t.__wpcCvG = (t.__wpcCvG || 0) + 1;
                         t.setAttribute("data-wpc-cvg", "1");
@@ -9245,7 +9255,7 @@ if (!window.__wpcEngaged) {
     // for engaged sessions. A timed reveal would pay the below-fold layout inside the lab's
     // TBT window on throttled mobile — first gesture (which the lab never sends) is the gate.
     (function() {
-        var cvSel = "[data-wpc-cv], section.elementor-top-section, main.elementor-top-section, footer.elementor-top-section, .awb-cv-auto, .wpc-delay-avada";
+        var cvSel = "[data-wpc-cv], [data-wpc-cvr], section.elementor-top-section, main.elementor-top-section, footer.elementor-top-section, .awb-cv-auto, .wpc-delay-avada";
         // v7.20.02 — FIRST-VIEWPORT CV RELEASE, no gesture required. hdavid-law (Avada):
         // the theme declares .fusion-fullwidth.awb-cv-auto{content-visibility:auto} and its
         // own near-viewport un-hider is DELAYED with the rest of the scripts, so an in-fold

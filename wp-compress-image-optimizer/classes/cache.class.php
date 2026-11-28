@@ -396,6 +396,55 @@ class wps_ic_cache
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_post_takedown') === 1;
     }
 
+    private static $descendantsBeforeUpdate = [];
+
+    /**
+     * The public descendants of a hierarchical post and the addresses each is served at (id => addresses): their copies live
+     * under the parent's address, so a parent that is renamed, moved, trashed or deleted takes them with it. At most the
+     * foreign-purge cap of them are listed (wpc_foreign_purge_per_request_cap, 20); 'over' says there were more.
+     */
+    private static function descendantUrls($post)
+    {
+        $found = ['urls' => [], 'over' => false];
+        if (!is_object($post) || empty($post->ID) || !function_exists('is_post_type_hierarchical') || !is_post_type_hierarchical((string) $post->post_type) || !function_exists('get_posts')) {
+            return $found;
+        }
+        $cap = max(1, (int) apply_filters('wpc_foreign_purge_per_request_cap', 20));
+        $queue = [(int) $post->ID];
+        $seen = [(int) $post->ID => true];
+        while ($queue) {
+            $ids = get_posts(['post_parent' => array_shift($queue), 'post_type' => (string) $post->post_type, 'post_status' => 'publish', 'numberposts' => $cap + 1,
+                'fields' => 'ids', 'orderby' => 'ID', 'order' => 'ASC', 'no_found_rows' => true]);
+            foreach ((array) $ids as $id) {
+                $id = (int) $id;
+                if (isset($seen[$id])) {
+                    continue;
+                }
+                $seen[$id] = true;
+                if (count($found['urls']) >= $cap) {
+                    $found['over'] = true;
+                    return $found;
+                }
+                $child = get_post($id);
+                $found['urls'][$id] = self::postIsPublic($child) ? self::postPublicUrls($child) : [];
+                $queue[] = $id;
+            }
+        }
+        return $found;
+    }
+
+    /** The descendants past the cap: one hard site-scope purge stands for them (their addresses are not listed). */
+    private static function purgeDescendantsPastCap($postId)
+    {
+        $purge = function () {
+            return self::removeHtmlCacheFiles('all', '', '', 'hard');
+        };
+        function_exists('wpc_purge_first_party') ? wpc_purge_first_party($purge) : $purge();
+        if (function_exists('wpc_cache_first_log')) {
+            wpc_cache_first_log('post-unpublished-descendants-site', '', '', ['post' => (int) $postId]);
+        }
+    }
+
     /** Before WordPress writes an update: what the post is served as now, which no later hook can rebuild. */
     public static function noteBeforeUpdate($postId)
     {
@@ -405,6 +454,7 @@ class wps_ic_cache
         $post = get_post((int) $postId);
         if (self::postIsPublic($post)) {
             self::$publicBeforeUpdate[(int) $post->ID] = self::postPublicUrls($post);
+            self::$descendantsBeforeUpdate[(int) $post->ID] = self::descendantUrls($post);
         }
     }
 
@@ -416,11 +466,22 @@ class wps_ic_cache
             return;
         }
         $urls = self::$publicBeforeUpdate[$postId];
-        unset(self::$publicBeforeUpdate[$postId]);
+        $kids = self::$descendantsBeforeUpdate[$postId] ?? ['urls' => [], 'over' => false];
+        unset(self::$publicBeforeUpdate[$postId], self::$descendantsBeforeUpdate[$postId]);
+        $kidsGone = [];
+        foreach ($kids['urls'] as $childId => $was) {
+            $child = get_post((int) $childId);
+            $kidsGone = array_merge($kidsGone, array_diff($was, self::postIsPublic($child) ? self::postPublicUrls($child) : []));
+        }
         if (!self::postIsPublic($after)) {
-            self::purgeUnpublished($urls, 'unpublished', $postId);
+            self::purgeUnpublished(array_merge($urls, $kidsGone), 'unpublished', $postId);
         } elseif ($urls !== self::postPublicUrls($after)) {
-            self::purgeUnpublished(array_diff($urls, self::postPublicUrls($after)), 'moved', $postId);
+            self::purgeUnpublished(array_merge(array_diff($urls, self::postPublicUrls($after)), $kidsGone), 'moved', $postId);
+        } else {
+            return;
+        }
+        if ($kids['over'] && $kidsGone) {
+            self::purgeDescendantsPastCap($postId);
         }
     }
 
@@ -448,7 +509,11 @@ class wps_ic_cache
         }
         $post = is_object($post) ? $post : get_post((int) $postId);
         if (self::postIsPublic($post)) {
-            self::purgeUnpublished(self::postPublicUrls($post), 'deleted', (int) $post->ID);
+            $kids = self::descendantUrls($post);
+            self::purgeUnpublished(array_merge(self::postPublicUrls($post), ...array_values($kids['urls'])), 'deleted', (int) $post->ID);
+            if ($kids['over']) {
+                self::purgeDescendantsPastCap((int) $post->ID);
+            }
         }
     }
 
@@ -2081,6 +2146,7 @@ class wps_ic_cache
             self::removeHtmlCacheFiles($post_id);
             self::invalidateCriticalOnSave((string) get_permalink($post_id), 'post-save');
             $permalink = get_permalink($post_id);
+            self::queueRepushOnPublish($post_id, (string) $permalink);
             if (!empty($permalink)) {
                 self::purgeEdgeAfterSave([$permalink], false);
             }
@@ -2221,6 +2287,39 @@ class wps_ic_cache
         wpc_crit_invalidate($scope, $reason, 'stale');
     }
 
+    /** A saved public page: one warm of the page 15 s on and one crit re-push through its repush record 150 s on, reason publish; true when queued. Kill: filter wpc_crit_repush_on_publish. */
+    private static function queueRepushOnPublish($post_id, $permalink)
+    {
+        $post_id = (int) $post_id;
+        if ($post_id <= 0 || $permalink === '' || !function_exists('wpc_gen_repush_defer') || !class_exists('wps_ic_url_key')
+            || (defined('WP_IMPORTING') && WP_IMPORTING)
+            || !function_exists('get_post_status') || get_post_status($post_id) !== 'publish'
+            || (function_exists('apply_filters') && !apply_filters('wpc_crit_repush_on_publish', true, $post_id))
+            || !wpc_gen_repush_on()
+            || (class_exists('wps_ic_plan') && !wps_ic_plan::allows('crit'))) {
+            return false;
+        }
+        $type = function_exists('get_post_type') ? (string) get_post_type($post_id) : '';
+        if ($type === '' || (function_exists('is_post_type_viewable') && !is_post_type_viewable($type))) {
+            return false;
+        }
+        $clean = wps_ic_url_key::sanitizeSameHostUrl($permalink);
+        $urlKey = $clean === '' ? '' : ltrim((string) (new wps_ic_url_key())->setup($clean), '/');
+        if ($urlKey === '' || (function_exists('wpc_crit_generation_off') && wpc_crit_generation_off($urlKey, $clean))
+            || !wps_ic_url_key::persistKeyUrl($urlKey, $clean)) {
+            return false;
+        }
+        $at = time() + 150;
+        $held = function_exists('wpc_gen_service_hold_until') ? (int) wpc_gen_service_hold_until($urlKey, true) : 0;
+        if ($held >= $at && $held < PHP_INT_MAX) {
+            $at = $held + 1;
+        }
+        if (function_exists('wpc_warm_url_queue')) {
+            wpc_warm_url_queue($clean, 'publish', time() + 15);
+        }
+        return wpc_gen_repush_defer($urlKey, $at, 'publish', 'r') > 0;
+    }
+
     public static function wpc_run_queued_save_purges()
     {
         $post_ids = array_keys((array) ($GLOBALS['wpc_save_purge_post_ids'] ?? []));
@@ -2239,6 +2338,7 @@ class wps_ic_cache
         }
         $purged_urls = [];
         $template_saved = false;
+        $repushed = 0;
         foreach ($post_ids as $post_id) {
             if ($post_id === 0) {
                 self::removeHtmlCacheFiles('all');
@@ -2249,6 +2349,9 @@ class wps_ic_cache
             self::removeHtmlCacheFiles($post_id);
             $permalink = get_permalink($post_id);
             self::invalidateCriticalOnSave((string) $permalink, 'post-save');
+            if ($repushed < 10 && self::queueRepushOnPublish($post_id, (string) $permalink)) {
+                $repushed++;
+            }
             if (!empty($permalink)) {
                 $purged_urls[] = $permalink;
             }

@@ -75,7 +75,7 @@ final class wps_ic_img_lqip
             self::record($ctx, 'amp');
             return 'amp';
         }
-        if (!class_exists('wps_rewriteLogic') || empty(wps_rewriteLogic::$isMobile)) {
+        if (!class_exists('wps_rewriteLogic') || (empty(wps_rewriteLogic::$isMobile) && !wps_ic_atf_observation::imgLqipCombinedLane())) {
             self::record($ctx, 'desktop');
             return 'desktop';
         }
@@ -352,7 +352,11 @@ final class wps_ic_img_lqip
         }
         if (isset($ctx->imagePreloads) && is_object($ctx->imagePreloads)) {
             foreach (array_keys($keys) as $key) {
-                $ctx->imagePreloads->veto($key, 'img-lqip');
+                if (wps_ic_atf_observation::imgLqipCombinedLane()) {
+                    $ctx->imagePreloads->vetoOn($key, 'img-lqip', 'mobile');
+                } else {
+                    $ctx->imagePreloads->veto($key, 'img-lqip');
+                }
             }
         }
         $note(['state' => 'applied', 'bytes' => (int) $record['bytes'], 'lazy' => (int) (bool) preg_match('/\sloading\s*=\s*(["\']?)lazy\1(?=[\s\/>])/i', $found['tag']), 'vetoed' => count($keys)]);

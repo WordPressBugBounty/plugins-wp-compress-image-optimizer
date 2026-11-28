@@ -1,4 +1,7 @@
 <?php
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../cache/wpc-shim.php';
+}
 
 
 if (!defined('ABSPATH')) {
@@ -401,7 +404,7 @@ class WPS_LocalV2
 
 
                 $stale_cutoff = time() - 3600;
-                $stale_files  = (array) glob($tmp_dir . '/wpc-v2-src-*');
+                $stale_files  = (array) wpc_glob($tmp_dir . '/wpc-v2-src-*');
                 foreach ($stale_files as $stale) {
                     if (@filemtime($stale) < $stale_cutoff) {
                         @unlink($stale);

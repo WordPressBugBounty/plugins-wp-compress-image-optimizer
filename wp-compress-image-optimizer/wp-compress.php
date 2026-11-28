@@ -4,7 +4,7 @@
  * Plugin URI: https://www.wpcompress.com
  * Author: WP Compress
  * Author URI: https://www.wpcompress.com
- * Version: 7.31.01
+ * Version: 7.31.10
  * Description: Automatically compress and optimize images to shrink image file size, improve  times and boost SEO ranks - all without lifting a finger after setup.
  * Text Domain: wp-compress-image-optimizer
  * Domain Path: /languages
@@ -12,7 +12,7 @@
 
 
 if (!defined('WPC_PLUGIN_VERSION')) {
-    define('WPC_PLUGIN_VERSION', '7.31.01');
+    define('WPC_PLUGIN_VERSION', '7.31.10');
 }
 
 
@@ -101,26 +101,24 @@ if (!function_exists('wpc_tier_override_from_request')) {
 }
 
 
-$wpc_disabled_fns = array_filter(array_map('trim', explode(',', (string) (function_exists('ini_get') ? ini_get('disable_functions') : ''))));
-$wpc_can_shim = function ($fn) use ($wpc_disabled_fns) {
-    if (function_exists($fn)) return false;
-    if (PHP_VERSION_ID < 80000 && in_array($fn, $wpc_disabled_fns, true)) return false;  // <8 + disabled → redeclare = FATAL, skip
-    return true;
-};
-if ($wpc_can_shim('getmypid'))           { function getmypid() { return 0; } }
-if ($wpc_can_shim('set_time_limit'))     { function set_time_limit($seconds) { return false; } }
-if ($wpc_can_shim('ignore_user_abort'))  { function ignore_user_abort($enable = null) { return 0; } }
-if ($wpc_can_shim('opcache_reset'))      { function opcache_reset() { return false; } }
-if ($wpc_can_shim('opcache_invalidate')) { function opcache_invalidate($filename, $force = false) { return false; } }
-if ($wpc_can_shim('opcache_get_status')) { function opcache_get_status($include_scripts = true) { return false; } }
+if (is_file(__DIR__ . '/addons/cache/wpc-shim.php')) {
+    include_once __DIR__ . '/addons/cache/wpc-shim.php';
+}
+if (function_exists('wpc_host_standins')) {
+    wpc_host_standins();
+}
 
 
 if (isset($_SERVER['HTTP_X_WPC_CACHE_WARM']) && !function_exists('wpc_warm_request') && @is_readable(__DIR__ . '/addons/cache/wpc-fs.php')) {
     include_once __DIR__ . '/addons/cache/wpc-fs.php';
 }
 if (function_exists('wpc_warm_request') && wpc_warm_request()) {
-    @ignore_user_abort(true);
-    @set_time_limit(60);
+    if (function_exists('ignore_user_abort')) {
+        @ignore_user_abort(true);
+    }
+    if (function_exists('set_time_limit')) {
+        @set_time_limit(60);
+    }
 }
 
 
@@ -233,6 +231,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'addons/cache/link-preset.php',
             'addons/cache/warm.php',
             'addons/cache/wpc-fs.php',
+            'addons/cache/wpc-shim.php',
             'addons/cdn/atf-wire-clear.php',
             'addons/cdn/cdn-rewrite.php',
             'addons/cdn/corp-guard.php',

@@ -58,6 +58,7 @@ final class wps_ic_hero_land
     const SCAN_DELAY = 10;
     const PULL_AFTER = 45;
     const PROVE_AFTER = 100;
+    const DOOR_AHEAD = 60;
     const RETRY_DELAYS = [300, 1800, 7200, 43200];
     const RETRY_DAILY = 86400;
     const MAX_TRIES = 10;
@@ -73,8 +74,275 @@ final class wps_ic_hero_land
     const ATF_LEDGER = 'wpc_atf_land_ledger';
     const ATF_LEDGER_MAX = 2000;
     const LCP_BYTES_MAX = 1048576;
+    const SWAP_SRC_OPTION = 'wpc_plan_swap_src';
+    const SWAP_SRC_OWED = 'wpc_plan_swap_src_owed';
+    const SWAP_SRC_MAX_BYTES = 2097152;
+    const SWAP_SRC_TIMEOUT = 5;
+    const SWAP_SRC_PER_SCAN = 2;
 
     private static $shaMemo = [];
+    private static $wakeRunning = false;
+    private static $wakeWhy = '';
+    private static $deliveredIds = [];
+    private static $deliveredHooked = false;
+    private static $earlyBy = 0;
+    private static $ranKeys = [];
+    private static $wakeJobs = [];
+    private static $wakeSkips = [];
+
+    private static function wakeOwed($ahead = 0, array $delivered = [])
+    {
+        $owed = [];
+        $now = time();
+        foreach ((array) _get_cron_array() as $at => $hooks) {
+            foreach ([self::WALK_EVENT => 'armWalk', self::SCAN_EVENT => 'scan', self::TICK_EVENT => 'tick'] as $hook => $method) {
+                foreach ((array) ($hooks[$hook] ?? []) as $event) {
+                    $args = (array) $event['args'];
+                    if (isset(self::$ranKeys[$hook . '|' . serialize($args)])) { continue; }
+                    if ($hook === self::TICK_EVENT && (int) $at > $now && !self::earlyOk((int) $at - $now, $args, $ahead, $delivered)) { continue; }
+                    $owed[] = [(int) $at, $hook, $args, $method];
+                }
+            }
+        }
+        return $owed;
+    }
+
+    private static function earlyOk($in, array $args, $ahead, array $delivered)
+    {
+        $id = (int) ($args[0] ?? 0);
+        $phase = (string) ($args[2] ?? '');
+        if ($id <= 0 || ($phase !== 'prove' && $phase !== 'retry')) { return false; }
+        if ($phase === 'retry') {
+            return $in <= $ahead && self::backoffRemaining($id) <= 0;
+        }
+        return ($in <= $ahead || in_array($id, $delivered, true)) && self::proveReady($args);
+    }
+
+    private static function proveReady(array $args)
+    {
+        $id = (int) ($args[0] ?? 0);
+        $book = self::book($id, (string) ($args[1] ?? ''));
+        if ($book === [] || !self::landOn()) { return false; }
+        $job = self::jobOf($book);
+        if ($job === [] || $job['targets'] === []) { return false; }
+        foreach ($job['targets'] as $target) {
+            clearstatcache(true, (string) $target['twin_abs']);
+            if (!@is_file((string) $target['twin_abs']) || (int) @filesize((string) $target['twin_abs']) <= 0) { return false; }
+        }
+        return true;
+    }
+
+    public static function delivered($id)
+    {
+        $id = (int) $id;
+        if ($id <= 0 || self::killed('off_hero_land_wake') || !function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('hero_land_first') !== 1 || !self::landOn()) {
+            return false;
+        }
+        if (self::map($id, self::META_TRY) === []) {
+            return false;
+        }
+        if (!in_array($id, self::$deliveredIds, true)) { self::$deliveredIds[] = $id; }
+        if (!self::$deliveredHooked) {
+            self::$deliveredHooked = true;
+            add_action('shutdown', [self::class, 'deliveredRun'], PHP_INT_MAX);
+        }
+        return true;
+    }
+
+    public static function deliveredRun()
+    {
+        if (empty($GLOBALS['wpc_response_released']) || self::$deliveredIds === []) { return; }
+        $ids = self::$deliveredIds;
+        self::$deliveredIds = [];
+        self::runDue(['released' => true, 'ahead' => self::DOOR_AHEAD, 'delivered' => $ids]);
+    }
+
+    public static function wakeLast()
+    {
+        if (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('hero_land_first') !== 1 || self::killed('off_hero_land_wake')) {
+            return null;
+        }
+        return get_option('wpc_hero_land_wake_last', ['on' => 1, 'ran' => 0, 'left' => 0, 'at' => 0, 'why' => 'never', 'ts' => 0, 'rows' => []]);
+    }
+
+    /** The newest render notes of each page key, per device initial: the twin files the render named, or the reason it named none. */
+    private static function renderNamed(array $keys)
+    {
+        $out = [];
+        if ($keys === [] || !function_exists('wpc_cflog_tail')) {
+            return $out;
+        }
+        $want = array_flip($keys);
+        foreach (explode("\n", (string) wpc_cflog_tail(1048576)) as $line) {
+            if ($line === '' || strpos($line, '"hero-same-origin') === false) {
+                continue;
+            }
+            $entry = json_decode($line, true);
+            if (!is_array($entry) || !in_array($entry['event'] ?? '', ['hero-same-origin', 'hero-same-origin-phone'], true)) {
+                continue;
+            }
+            $page = rtrim(ltrim((string) ($entry['key'] ?? ''), '/'), '/');
+            $layers = is_array($entry['layers'] ?? null) ? $entry['layers'] : [];
+            if (!isset($want[$page]) || empty($layers['dev'])) {
+                continue;
+            }
+            foreach (str_split((string) $layers['dev']) as $device) {
+                $out[$page][$device] = ($layers['state'] ?? '') === 'applied'
+                    ? ['twins' => array_filter(explode(',', (string) ($layers['twins'] ?? '')), 'strlen'), 'why' => '', 't' => (int) ($entry['t'] ?? 0)]
+                    : ['twins' => [], 'why' => (string) ($layers['why'] ?? $layers['state'] ?? ''), 't' => (int) ($entry['t'] ?? 0)];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * The wake answer's rows for the pages this run touched: each hero twin's state (none, requested, on-disk, landed, gave-up), why, tries,
+     * seconds since its state last changed, and whether the page's last render for that device named it. A page with no hero row answers its scan's skip.
+     */
+    private static function wakeRows()
+    {
+        try {
+            $now = time();
+            $keys = [];
+            foreach (array_keys(self::$wakeSkips) as $skipped) {
+                if (!array_key_exists($skipped, self::$wakeJobs)) { self::$wakeJobs[$skipped] = []; }
+            }
+            foreach (self::$wakeJobs as $key => $jobs) {
+                $keys[] = (string) $key;
+            }
+            $named = self::renderNamed($keys);
+            $sameOrigin = self::sameOriginOn();
+            $cdnOnly = !self::typedOn() && function_exists('wpc_cdn_active') && empty(wpc_cdn_active(null, true)['on']);
+            $rows = [];
+            foreach (self::$wakeJobs as $key => $jobs) {
+                $key = (string) $key;
+                if ($jobs === null) {
+                    $document = self::document($key);
+                    $jobs = $document === null ? [] : self::heroes($document);
+                }
+                $page = [];
+                foreach ($jobs as $job) {
+                    $book = self::book($job['res']['id'], $job['res']['file']);
+                    $initial = substr((string) $job['device'], 0, 1);
+                    $seen = $named[rtrim($key, '/')][$initial] ?? null;
+                    foreach ($job['targets'] as $target) {
+                        $rec = self::receipt($target['id'], $target['file']);
+                        $state = $rec === [] ? '' : $rec['state'];
+                        $proved = $state === 'landed' && self::stillLanded($target, $rec);
+                        if ($state === 'landed') {
+                            $s = 'landed';
+                        } elseif (!empty($book['gave_up'])) {
+                            $s = 'gave-up';
+                        } elseif (in_array($state, ['unproven', 'mismatch', 'fake', 'larger', 'unlanded'], true)) {
+                            $s = 'on-disk';
+                        } elseif ($state === 'pending') {
+                            $s = 'requested';
+                        } else {
+                            $s = 'none';
+                        }
+                        $fresh = $seen !== null && $seen['t'] >= (int) ($rec['since'] ?? 0);
+                        $used = $sameOrigin && !$cdnOnly && $proved && $fresh && in_array((string) $target['file'], $seen['twins'], true);
+                        $why = (string) ($book['why'] ?? '');
+                        if ($s === 'landed') {
+                            $why = $used ? '' : (!$proved ? 'file-changed' : (!$sameOrigin ? 'cohort-off' : ($cdnOnly ? 'cdn-only' : ((int) $rec['fc'] > 0 && (int) $rec['fc'] >= (int) $rec['since'] ? 'cache-foreign' : (!$fresh ? 'unseen' : ($seen['why'] !== '' ? $seen['why'] : (($rec['pv'] ?? '') === 'disk' && self::shapesNarrow() ? 'disk-no-type' : 'not-named')))))));
+                        }
+                        $changed = $s === 'gave-up' ? max((int) ($rec['since'] ?? 0), (int) $book['gave_up']) : (int) ($rec['since'] ?? 0);
+                        $age = $changed > 0 ? max(0, $now - $changed) : 0;
+                        $page[] = [
+                            'age'  => $age,
+                            'real' => 1,
+                            'row'  => [
+                                'k'     => substr((string) preg_replace('/[^\x20-\x7e]/', '?', $key), 0, 80),
+                                'd'     => $initial,
+                                'f'     => substr((string) preg_replace('/[^\x20-\x7e]/', '?', ((string) $target['dir'] !== '' ? trim((string) $target['dir'], '/') . '/' : '') . (string) $target['file']), 0, 120),
+                                's'     => $s,
+                                'w'     => substr((string) preg_replace('/[^\x20-\x7e]/', '?', $why), 0, 24),
+                                'n'     => (int) ($book['n'] ?? 0),
+                                'age_s' => $age,
+                                'u'     => $used ? 1 : 0,
+                            ] + ($s === 'gave-up' ? ['h' => max(0, self::GIVE_UP_HOLD - ($now - (int) $book['gave_up']))] : [])
+                              + ($s === 'landed' && !empty($rec['pv']) ? ['pv' => substr((string) $rec['pv'], 0, 10)] : []),
+                        ];
+                    }
+                }
+                if ($page === [] && ($skip = (string) (self::$wakeSkips[$key] ?? '')) !== '') {
+                    $page[] = ['age' => 0, 'real' => 0, 'row' => ['k' => substr((string) preg_replace('/[^\x20-\x7e]/', '?', $key), 0, 80), 'skip' => substr((string) preg_replace('/[^\x20-\x7e]/', '?', $skip), 0, 24)]];
+                }
+                $rows = array_merge($rows, $page);
+            }
+            foreach ($rows as $at => $row) {
+                $rows[$at]['at'] = $at;
+            }
+            usort($rows, static function ($a, $b) { return $b['real'] <=> $a['real'] ?: $a['age'] <=> $b['age'] ?: $a['at'] <=> $b['at']; });
+            return array_slice(array_column($rows, 'row'), 0, 6);
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    public static function runDue($ctx)
+    {
+        global $wpdb;
+        $result = ['on' => self::landOn() || self::foreignOn() ? 1 : 0, 'ran' => 0, 'left' => 0, 'at' => time(), 'why' => ''];
+        $why = self::killed('off_hero_land_wake') ? 'killed' : (!$result['on'] ? 'off' : '');
+        if ($why === '' && defined('DOING_CRON') && DOING_CRON) { $why = 'cron'; }
+        if ($why === '' && empty($ctx['released'])) { $why = 'no-release'; }
+        if ($why === '' && function_exists('wpc_under_pressure') && wpc_under_pressure()) { $why = 'pressure'; }
+        $lock = wpc_lock_name('wpc_hero_land_wake');
+        $claimed = false;
+        if ($why === '') {
+            $claimed = !self::$wakeRunning && (string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', $lock)) === '1';
+            if (!$claimed) { $why = 'busy'; }
+        }
+        try {
+            if ($claimed) {
+                self::$wakeRunning = true;
+                self::$wakeWhy = '';
+                self::$ranKeys = [];
+                self::$wakeJobs = [];
+                self::$wakeSkips = [];
+                $deadline = microtime(true) + 2.0;
+                if (function_exists('wpc_cron_lane_load_core')) { wpc_cron_lane_load_core(); }
+                $ahead = max(0, min(self::DOOR_AHEAD, (int) ($ctx['ahead'] ?? 0)));
+                $delivered = array_map('intval', (array) ($ctx['delivered'] ?? []));
+                while ($result['ran'] < 8 && microtime(true) < $deadline) {
+                    $owed = self::wakeOwed($ahead, $delivered);
+                    if (!$owed) { break; }
+                    list($at, $hook, $args, $method) = $owed[0];
+                    if (wp_unschedule_event($at, $hook, $args) !== true) { $why = 'unschedule'; break; }
+                    $result['ran']++;
+                    self::$ranKeys[$hook . '|' . serialize($args)] = true;
+                    self::$earlyBy = max(0, $at - time());
+                    try {
+                        call_user_func_array([self::class, $method], $args);
+                    } finally {
+                        self::$earlyBy = 0;
+                    }
+                }
+                $why = $why !== '' ? $why : self::$wakeWhy;
+            }
+        } catch (\Throwable $e) {
+            $why = 'error';
+        } finally {
+            self::$ranKeys = [];
+            if ($claimed) {
+                self::$wakeRunning = false;
+                $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+            }
+        }
+        $result['left'] = $result['on'] ? count(self::wakeOwed()) : 0;
+        $result['why'] = $why;
+        if (empty($ctx['delivered'])) {
+            $rows = $claimed ? self::wakeRows() : (!$result['on'] ? [['k' => '*', 'skip' => self::avifBarred() ? 'avif-barred' : 'off']] : []);
+            $prior = get_option('wpc_hero_land_wake_last', []);
+            $prior = is_array($prior) ? $prior : [];
+            $keep = $rows === [] && $result['on'];
+            $result['ts'] = !$keep ? $result['at'] : (int) ($prior['ts'] ?? 0);
+            $result['rows'] = !$keep ? $rows : (is_array($prior['rows'] ?? null) ? $prior['rows'] : []);
+            update_option('wpc_hero_land_wake_last', $result, false);
+        }
+        return $result;
+    }
 
     public static function landOn()
     {
@@ -141,6 +409,54 @@ final class wps_ic_hero_land
             return false;
         }
         return (bool) wp_schedule_single_event(time() + self::SCAN_DELAY, self::WALK_EVENT);
+    }
+
+    /**
+     * A policy turned hero_land_first from not-1 to 1: every book (tries, defers, give-up hold), its page's scan debounce and its attachment's
+     * ic_v2_attempts are cleared so the arm starts from nothing, and the walk is armed again. Receipts (what landed) stay.
+     * $was and $now are the cohorts before and after the write. off_hero_land_reset leaves all of it alone.
+     */
+    public static function armReset($was, $now)
+    {
+        $was = is_array($was) ? $was : [];
+        $now = is_array($now) ? $now : [];
+        if ((int) ($now['hero_land_first'] ?? 0) !== 1 || (int) ($was['hero_land_first'] ?? 0) === 1 || (int) ($now['off_hero_land_reset'] ?? 0) === 1) {
+            return false;
+        }
+        global $wpdb;
+        if (!isset($wpdb) || !is_object($wpdb) || !function_exists('get_post_meta') || !function_exists('delete_post_meta')) {
+            return false;
+        }
+        $books = 0;
+        $attempts = 0;
+        foreach (array_unique(array_map('intval', (array) $wpdb->get_col("SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = '" . self::META_TRY . "'"))) as $id) {
+            if ($id <= 0) {
+                continue;
+            }
+            $held = 0;
+            foreach (self::map($id, self::META_TRY) as $book) {
+                $books++;
+                $held++;
+                if (is_array($book) && !empty($book['key']) && function_exists('delete_transient')) {
+                    delete_transient('wpc_hero_land_scan_' . md5((string) $book['key']));
+                }
+            }
+            delete_post_meta($id, self::META_TRY);
+            if ($held > 0 && get_post_meta($id, 'ic_v2_attempts', true) !== '') {
+                $attempts++;
+                if (function_exists('wpc_v2_reset_attempts')) {
+                    wpc_v2_reset_attempts($id);
+                } else {
+                    delete_post_meta($id, 'ic_v2_attempts');
+                }
+            }
+        }
+        if (function_exists('delete_option')) {
+            delete_option(self::WALK_OPTION);
+        }
+        self::armWalkSync();
+        self::log('hero-land-reset', '', ['books' => $books, 'attempts' => $attempts]);
+        return true;
     }
 
     /**
@@ -239,16 +555,26 @@ final class wps_ic_hero_land
         $skips = [];
         $foreign = $foreignOn ? [] : null;
         $heroes = self::heroes($document, ['mobile', 'desktop'], $skips, $foreign);
+        if (self::$wakeRunning) {
+            self::$wakeJobs[$key] = $heroes;
+        }
         if ($skips !== []) {
             self::log('hero-land-skip', $key, $skips[0]);
         }
         if (!$land) {
-            return is_array($foreign) ? self::foreignScan($key, $foreign) : 0;
+            return is_array($foreign) ? self::foreignScan($key, $foreign, self::foreignLegRead($document)) : 0;
+        }
+        if (self::sameOriginOn()) {
+            try {
+                self::swapSrcScan($key, $document);
+            } catch (\Throwable $e) {
+                self::log('plan-swap-src', $key, ['landed' => 0, 'why' => 'error']);
+            }
         }
         $atfPage = self::atfOn();
         foreach ($heroes as $job) {
             if (self::allLanded($job['targets'])) {
-                self::surface($key, $job['targets']);
+                self::surface($key, $job['targets'], (string) $job['device']);
                 continue;
             }
             if ($atfPage && self::atfHeld($job, $key)) {
@@ -273,7 +599,7 @@ final class wps_ic_hero_land
             self::atfVolumeNote($key, $document, $heroes);
         }
         if (is_array($foreign)) {
-            self::foreignScan($key, $foreign);
+            self::foreignScan($key, $foreign, self::foreignLegRead($document));
         }
         return $stepped;
     }
@@ -297,6 +623,9 @@ final class wps_ic_hero_land
         if ($job === [] || $job['res']['file'] !== $file) {
             return false;
         }
+        if (self::$wakeRunning && (string) $book['key'] !== '' && !array_key_exists((string) $book['key'], self::$wakeJobs)) {
+            self::$wakeJobs[(string) $book['key']] = null;
+        }
         if (self::allLanded($job['targets'])) {
             return true;
         }
@@ -315,11 +644,11 @@ final class wps_ic_hero_land
             }
             if ($landed) {
                 self::clearBook($id, $file);
-                self::surface((string) $book['key'], $job['targets']);
+                self::surface((string) $book['key'], $job['targets'], (string) $job['device']);
             }
             return true;
         }
-        if (!empty($book['gave_up']) || (int) $book['next'] > time() + 5) {
+        if (!empty($book['gave_up']) || (int) $book['next'] > time() + 5 + self::$earlyBy) {
             return false;
         }
         if (self::atfHeld($job, (string) $book['key'])) {
@@ -349,7 +678,7 @@ final class wps_ic_hero_land
         if ($served <= 0 && !self::killed('off_bg_served_bound')) {
             $served = self::servedFromRecord((string) $book['key'], $res);
         }
-        return ['res' => $res, 'ideal' => $ideal, 'targets' => self::targetsOf($res, $ideal, $needs), 'served' => $served, 'addr' => (string) $book['addr'], 'need' => (int) $book['need'], 'needs' => $needs] + (!empty($book['atf']) ? ['atf' => true] : []);
+        return ['res' => $res, 'ideal' => $ideal, 'targets' => self::targetsOf($res, $ideal, $needs), 'served' => $served, 'addr' => (string) $book['addr'], 'need' => (int) $book['need'], 'needs' => $needs, 'device' => (string) ($book['device'] ?? '')] + (!empty($book['atf']) ? ['atf' => true] : []);
     }
 
     /** The rendition of the smaller WordPress size the document's accepted phone background record names, [] when none is on this install, the record is an edge rung, or off_phone_hero_twin is on. */
@@ -364,6 +693,862 @@ final class wps_ic_hero_land
         }
         $res = self::resolve($record['to']);
         return $res === [] ? [] : $res + ['addr' => $record['to']];
+    }
+
+    /** The renditions the plan's hero_phone entries name as the phone image, resolved on this install; [] under off_phone_hero_twin. */
+    private static function planPhoneRes(array $document)
+    {
+        if (self::killed('off_phone_hero_twin') || !class_exists('wps_ic_atf_observation')) {
+            return [];
+        }
+        $out = [];
+        foreach (wps_ic_atf_observation::planHeroPhone($document) as $entry) {
+            $res = self::resolve($entry['to']);
+            if ($res !== []) {
+                $out[] = $res + ['addr' => $entry['to']];
+            }
+        }
+        return $out;
+    }
+
+    /** The renditions the plan's img_swap entries of $device name as the copy to serve, resolved on this install. */
+    private static function planSwapRes(array $document, $device)
+    {
+        if (!class_exists('wps_ic_atf_observation')) {
+            return [];
+        }
+        $out = [];
+        foreach (wps_ic_atf_observation::planImgSwap($document, $device) as $entry) {
+            $res = self::resolve($entry['to']);
+            if ($res !== []) {
+                $out[] = $res + ['addr' => $entry['to']];
+            }
+        }
+        return $out;
+    }
+
+    private static $planPhone = [];
+    private static $planSwap = [];
+
+    /** One row per landed plan hero_phone entry of a mobile render, keyed 'plan:<index>'; every entry's outcome is left in $planPhone. */
+    private static function planRows(array $devices)
+    {
+        self::$planPhone = [];
+        if ($devices !== ['mobile'] || self::killed('off_phone_hero_twin') || !class_exists('wps_ic_plan_rules')) {
+            return [];
+        }
+        $leg = wps_ic_atf_observation::plan('mobile')['hero_phone'];
+        if ($leg['state'] !== 'obj') {
+            return [];
+        }
+        $rows = [];
+        foreach (array_values($leg['value']) as $index => $entry) {
+            $out = self::planPhoneOutcome($entry);
+            if (isset($out['why'])) {
+                self::$planPhone[$index] = ['why' => $out['why']];
+                if ($out['why'] === 'pending' && function_exists('wpc_crit_push_url_key')) {
+                    self::onLcpLanded(wpc_crit_push_url_key());
+                }
+                continue;
+            }
+            self::$planPhone[$index] = ['twin' => $out['twin'], 'b' => $out['b']];
+            $rows['plan:' . $index] = ['res' => $out['res'], 'twin' => $out['twin'], 'sha' => (string) $out['rec']['sha'], 'scope' => ['selector' => '', 'url' => '', 'why' => 'plan'], 'pv' => (string) $out['rec']['pv'],
+                'plan' => self::planFamily($entry['url']) === '' ? [] : [(string) $entry['url'], (string) $entry['to']]];
+        }
+        return $rows;
+    }
+
+    /** What one plan hero_phone entry has on disk: its reason (not_local, landing_failed, pending), or its landed twin with the rendition and receipt. */
+    private static function planPhoneOutcome(array $entry)
+    {
+        $res = self::resolve($entry['to']);
+        if ($res === []) {
+            return ['why' => 'not_local'];
+        }
+        $twin = self::twinOfRes($res);
+        $rec = self::receipt($res['id'], $res['file']);
+        if ($twin === '') {
+            $book = self::book($res['id'], $res['file']);
+            $failed = !empty($book['gave_up']) || ($rec !== [] && !in_array($rec['state'], ['', 'pending', 'landed'], true));
+            return ['why' => $failed ? 'landing_failed' : 'pending'];
+        }
+        return ['twin' => $twin, 'b' => (int) @filesize((string) $res['twin_abs']), 'res' => $res, 'rec' => $rec];
+    }
+
+    /** The upload a plan address names without its size suffix and extension, in the site's own address form; '' when it is not one. */
+    private static function planFamily($address)
+    {
+        $found = wps_ic_plan_rules::address((string) $address, true);
+        return is_array($found) ? (string) preg_replace('/(?:-\d+x\d+)?\.[a-z0-9]+$/i', '', $found['path']) : '';
+    }
+
+    /** The twin of a plain spelling of the exact renditions a plan row names (its url and its to), else null; every other use of the upload is left to the ordinary rows. */
+    private static function planTwin($address, array $rows, $includingTwin)
+    {
+        foreach ($rows as $row) {
+            if (!empty($row['swap']) && self::swapMatches($address, $row, $includingTwin)) {
+                return !$includingTwin && trim((string) $address) === (string) $row['twin'] ? '' : (string) $row['twin'];
+            }
+        }
+        $plain = null;
+        foreach ($rows as $row) {
+            if (empty($row['plan']) || !empty($row['swap'])) {
+                continue;
+            }
+            $plain = $plain === null ? self::plainParts($address) !== null : $plain;
+            if (!$plain) {
+                return null;
+            }
+            foreach ($row['plan'] as $named) {
+                if (wps_ic_image_preload_set::sameRendition($address, $named)) {
+                    return !$includingTwin && trim((string) $address) === (string) $row['twin'] ? '' : (string) $row['twin'];
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The parsed address when it is a plain image spelling on the site's host or the zone (no /u: wrapper, no transform segment, an image extension); null otherwise. */
+    private static function plainParts($address, $vector = false)
+    {
+        $address = trim((string) $address);
+        if ($address === '' || stripos($address, 'data:') === 0 || strpos($address, '/u:http') !== false) {
+            return null;
+        }
+        $parts = function_exists('wp_parse_url') ? wp_parse_url($address) : parse_url($address);
+        if (!is_array($parts) || empty($parts['path'])) {
+            return null;
+        }
+        if (self::typedOn()) {
+            if ((!empty($parts['host']) && !wps_ic_atf_observation::ownHost($parts['host'])) || (empty($parts['host']) && substr($address, 0, 1) !== '/')) {
+                return null;
+            }
+        } elseif (empty($parts['host']) || !wps_ic_atf_observation::ownHost($parts['host'])) {
+            return null;
+        }
+        if (preg_match('#/(?:q|r|wp|w|h|m|ar):[^/]+/#', (string) $parts['path']) || !preg_match($vector ? '/\.(?:jpe?g|png|webp|avif|svg)$/i' : '/\.(?:jpe?g|png|webp|avif)$/i', (string) $parts['path'])) {
+            return null;
+        }
+        return $parts;
+    }
+
+    /** Record what each mobile hero_phone entry did on this render: gates first, then the landing, then whether the page names the landed copy. */
+    public static function planPhoneReport($html, wps_ic_plan_rules $rules)
+    {
+        $devices = $rules->devices();
+        if ($devices !== ['mobile']) {
+            $rules->unavailable(['hero_phone'], in_array('mobile', $devices, true) ? 'device_scope' : 'not_mobile');
+            return;
+        }
+        $leg = wps_ic_atf_observation::plan('mobile')['hero_phone'];
+        $gate = self::killed('off_phone_hero_twin') ? 'killed' : (!self::sameOriginOn() || !self::landOn() ? 'setting_off' : '');
+        foreach (array_values((array) $leg['value']) as $index => $entry) {
+            $found = $gate !== '' || isset(self::$planPhone[$index]) ? (self::$planPhone[$index] ?? []) : self::planPhoneOutcome($entry);
+            $why = $gate !== '' ? $gate : (isset($found['why']) ? $found['why'] : null);
+            if ($why === null) {
+                $twin = isset($found['twin']) ? basename((string) parse_url($found['twin'], PHP_URL_PATH)) : '';
+                $hero = basename((string) parse_url((string) $entry['url'], PHP_URL_PATH));
+                $why = $twin !== '' && strpos($html, $twin) !== false ? '' : ($hero !== '' && strpos($html, $hero) !== false ? 'unsupported' : 'not_in_page');
+            }
+            $rules->record('hero_phone', ['mobile' => 1], $why);
+            $rules->item('hero_phone', 'mobile', $index, $why, $why === '' && isset($found['b']) ? ['b' => $found['b']] : []);
+        }
+        self::$planPhone = [];
+    }
+
+    /** One row per landed img_swap entry of a single-device render, keyed 'swap:<index>'; every entry's outcome is left in $planSwap. */
+    private static function swapRows(array $devices)
+    {
+        self::$planSwap = [];
+        if (count($devices) !== 1 || !class_exists('wps_ic_plan_rules')) {
+            return [];
+        }
+        $device = (string) reset($devices);
+        $leg = wps_ic_atf_observation::plan($device)['img_swap'];
+        if ($leg['state'] !== 'obj') {
+            return [];
+        }
+        $rows = [];
+        foreach (array_values($leg['value']) as $index => $entry) {
+            $out = self::swapOutcome($entry, $device);
+            if (isset($out['why'])) {
+                self::$planSwap[$index] = ['why' => $out['why']];
+                if ($out['why'] === 'not_landed' && function_exists('wpc_crit_push_url_key')) {
+                    self::onLcpLanded(wpc_crit_push_url_key());
+                }
+                continue;
+            }
+            self::$planSwap[$index] = ['twin' => $out['twin'], 'b' => $out['b']];
+            $rows['swap:' . $index] = ['res' => $out['res'], 'twin' => $out['twin'], 'sha' => $out['sha'], 'scope' => ['selector' => '', 'url' => '', 'why' => 'plan'], 'pv' => $out['pv'],
+                'plan' => [(string) $entry['url'], (string) $entry['to']], 'swap' => true];
+        }
+        return $rows;
+    }
+
+    /** What one img_swap entry has on disk: its reason (user_exclude, lcp, not_local, landing_failed, not_landed, bad_src, bad_format), or its landed twin with bytes, rendition and receipt. */
+    private static function swapOutcome(array $entry, $device)
+    {
+        $url = (string) $entry['url'];
+        $to = (string) $entry['to'];
+        if (self::swapExcluded($url, $to)) {
+            return ['why' => 'user_exclude'];
+        }
+        if (self::swapIsLcp($url, $device)) {
+            return ['why' => 'lcp'];
+        }
+        $res = self::resolve($to);
+        if ($res !== []) {
+            if (function_exists('get_post_meta') && get_post_meta((int) $res['id'], 'wps_ic_data', true) === 'excluded') {
+                return ['why' => 'user_exclude'];
+            }
+            $twin = self::twinOfRes($res);
+            $rec = self::receipt($res['id'], $res['file']);
+            if ($twin === '') {
+                $book = self::book($res['id'], $res['file']);
+                $failed = !empty($book['gave_up']) || ($rec !== [] && !in_array($rec['state'], ['', 'pending', 'landed'], true));
+                return ['why' => $failed ? 'landing_failed' : 'not_landed'];
+            }
+            return ['twin' => $twin, 'b' => (int) @filesize((string) $res['twin_abs']), 'res' => $res, 'sha' => (string) $rec['sha'], 'pv' => (string) $rec['pv']];
+        }
+        $own = self::swapFile($to);
+        $kind = self::swapToKind($own);
+        if ($kind === '') {
+            return ['why' => 'not_local'];
+        }
+        if ($own['file'] !== '' && (int) @filesize($own['file']) > 0 && self::swapKind((string) @file_get_contents($own['file'], false, null, 0, 32)) === $kind) {
+            return ['twin' => $own['url'], 'b' => (int) @filesize($own['file']), 'res' => [], 'sha' => '', 'pv' => ''];
+        }
+        return ['why' => self::swapSrc($entry, $own, function_exists('wpc_crit_push_url_key') ? (string) wpc_crit_push_url_key() : '', wps_ic_atf_observation::planGen())['why']];
+    }
+
+    private static function swapExcluded($url, $to)
+    {
+        return wps_rewriteLogic::isExcludedFrom('cdn', $url) || wps_rewriteLogic::isExcludedFrom('cdn', $to) || wps_rewriteLogic::isExcluded('', $url);
+    }
+
+    /** The format an own copy's name claims: 'avif', 'webp' (not while off_plan_swap_src is on), or '' for any other name. */
+    private static function swapToKind(array $own)
+    {
+        $kind = $own['url'] !== '' && preg_match('/\.(avif|webp)$/i', $own['url'], $ext) ? strtolower($ext[1]) : '';
+        return $kind === 'webp' && self::killed('off_plan_swap_src') ? '' : $kind;
+    }
+
+    /** The format the first bytes of an image are: 'avif' (ftyp with an avif or avis brand), 'webp' (RIFF....WEBP), or ''. */
+    private static function swapKind($head)
+    {
+        $head = (string) $head;
+        if (self::isAvifHead($head)) {
+            return 'avif';
+        }
+        return strlen($head) >= 12 && substr($head, 0, 4) === 'RIFF' && substr($head, 8, 4) === 'WEBP' ? 'webp' : '';
+    }
+
+    /** The hosts of this site's zone, lower case: the zone name and the custom host. */
+    private static function zoneHosts()
+    {
+        $hosts = [];
+        foreach (['ic_cdn_zone_name', 'ic_custom_cname'] as $option) {
+            $host = function_exists('get_option') ? strtolower(trim(explode('/', (string) get_option($option))[0])) : '';
+            if ($host !== '') {
+                $hosts[] = $host;
+            }
+        }
+        return $hosts;
+    }
+
+    private static function swapSrcHeld()
+    {
+        $held = function_exists('get_option') ? get_option(self::SWAP_SRC_OPTION, []) : [];
+        return is_array($held) ? $held : [];
+    }
+
+    /**
+     * What an img_swap entry whose own copy is not on disk waits on, for page $key under plan $gen: why (not_landed, bad_src, bad_format),
+     * fetch (its src is due a fetch now), id (the name its fetch record is kept under) and tries (the fetches that failed under this plan).
+     */
+    private static function swapSrc(array $entry, array $own, $key, $gen)
+    {
+        $state = ['why' => 'not_landed', 'fetch' => false, 'id' => '', 'tries' => 0];
+        if (!isset($entry['src']) || $entry['src'] === '' || $own['path'] === '' || @file_exists($own['path']) || self::killed('off_plan_swap_src')) {
+            return $state;
+        }
+        $src = $entry['src'];
+        $parts = is_string($src) && !preg_match('/[\x00-\x20\x7f\\\\]/', $src) ? parse_url($src) : false;
+        $name = basename($own['path']);
+        $stem = is_array($parts) ? (string) preg_replace('/\.[^.]*$/', '', rawurldecode(basename((string) ($parts['path'] ?? '')))) : '';
+        $transform = is_array($parts) && preg_match('~(?:^|/)[a-z]{1,3}:~i', rawurldecode((string) ($parts['path'] ?? ''))) === 1;
+        if (!is_array($parts) || $transform || strtolower((string) ($parts['scheme'] ?? '')) !== 'https' || isset($parts['user']) || isset($parts['pass']) || isset($parts['port'])
+            || !in_array(strtolower((string) ($parts['host'] ?? '')), self::zoneHosts(), true) || $stem === '' || $stem !== (string) preg_replace('/\.[^.]*$/', '', $name)) {
+            return ['why' => 'bad_src'] + $state;
+        }
+        if (preg_match('/^\.|\.(?!(?:jpe?g|png|gif|webp|avif)\.)[a-z]{2,6}\d*\./i', $name)) {
+            return ['why' => 'bad_format'] + $state;
+        }
+        $id = md5((string) $key . "\n" . $own['url']);
+        $held = self::swapSrcHeld();
+        $row = isset($held[$id]) && is_array($held[$id]) && (string) ($held[$id]['g'] ?? '') === (string) $gen ? $held[$id] : [];
+        if (($row['w'] ?? '') === 'bad_format') {
+            return ['why' => 'bad_format'] + $state;
+        }
+        $state['id'] = $id;
+        $state['tries'] = (int) ($row['n'] ?? 0);
+        $state['fetch'] = (string) $gen !== '' && $state['tries'] < count(self::RETRY_DELAYS) && (int) ($row['x'] ?? 0) <= time();
+        return $state;
+    }
+
+    /**
+     * The scan's fetch of the src copies the page's landed plan names for own files that are not on disk: at most SWAP_SRC_PER_SCAN a scan, each to its own path.
+     * A copy in another format than its name is refused for this plan; a reply that did not land the copy and any other failure is tried again on RETRY_DELAYS.
+     * Landed copies owe the page one purge, paid by the scan that leaves nothing due. Answers how many landed.
+     */
+    private static function swapSrcScan($key, array $document)
+    {
+        $plan = $document['plan'] ?? null;
+        $gen = is_array($plan) && isset($plan['gen']) && is_string($plan['gen']) ? $plan['gen'] : '';
+        $jobs = [];
+        if ($gen !== '' && !self::killed('off_plan_swap_src') && class_exists('wps_ic_atf_observation') && function_exists('wp_remote_get') && function_exists('wpc_crit_cur_uuid')
+            && $gen === wpc_crit_cur_uuid(rtrim((string) WPS_IC_CRITICAL, '/') . '/' . $key, true)) {
+            foreach (['mobile', 'desktop'] as $device) {
+                foreach (wps_ic_atf_observation::planImgSwap($document, $device) as $entry) {
+                    if (empty($entry['src']) || self::resolve($entry['to']) !== [] || (class_exists('wps_rewriteLogic') && self::swapExcluded((string) $entry['url'], (string) $entry['to']))) {
+                        continue;
+                    }
+                    $own = self::swapFile($entry['to']);
+                    $kind = self::swapToKind($own);
+                    $state = $kind === '' ? ['fetch' => false] : self::swapSrc($entry, $own, $key, $gen);
+                    if ($state['fetch']) {
+                        $jobs[$state['id']] = ['src' => (string) $entry['src'], 'path' => $own['path'], 'kind' => $kind, 'tries' => $state['tries']];
+                    }
+                }
+            }
+        }
+        $left = count($jobs) > self::SWAP_SRC_PER_SCAN;
+        $landed = 0;
+        $notes = [];
+        $again = 0;
+        foreach (array_slice($jobs, 0, self::SWAP_SRC_PER_SCAN, true) as $id => $job) {
+            $why = self::swapSrcLand($job['src'], $job['path'], $job['kind']);
+            if ($why === 'busy') {
+                continue;
+            }
+            $held = self::swapSrcHeld();
+            unset($held[$id]);
+            if ($why === '') {
+                $landed++;
+            } elseif ($why === 'present') {
+                $notes[] = $why;
+            } elseif ($why === 'bad_format') {
+                $held[$id] = ['g' => $gen, 'w' => 'bad_format', 'n' => 0, 'x' => 0];
+                $notes[] = $why;
+            } else {
+                $wait = self::RETRY_DELAYS[min($job['tries'], count(self::RETRY_DELAYS) - 1)];
+                $held[$id] = ['g' => $gen, 'w' => '', 'n' => $job['tries'] + 1, 'x' => time() + $wait];
+                $again = $job['tries'] + 1 < count(self::RETRY_DELAYS) && ($again === 0 || $wait < $again) ? $wait : $again;
+                $notes[] = $why;
+            }
+            update_option(self::SWAP_SRC_OPTION, count($held) > 200 ? array_slice($held, -200, null, true) : $held, false);
+        }
+        if ($jobs !== []) {
+            self::log('plan-swap-src', $key, ['landed' => $landed, 'why' => implode(',', array_unique($notes))]);
+        }
+        $owed = self::swapSrcOwed();
+        if ($landed > 0 && !isset($owed[$key])) {
+            $owed[$key] = time();
+            update_option(self::SWAP_SRC_OWED, count($owed) > 200 ? array_slice($owed, -200, null, true) : $owed, false);
+        }
+        if (!$left && isset($owed[$key])) {
+            unset($owed[$key]);
+            update_option(self::SWAP_SRC_OWED, $owed, false);
+            if (function_exists('wpc_land_purge_coalesced')) {
+                wpc_land_purge_coalesced($key, function_exists('wpc_land_page_url') ? (string) wpc_land_page_url($key) : '', 'crit-plan');
+            }
+        }
+        if (($left || $again > 0) && function_exists('wp_schedule_single_event') && !(function_exists('wp_next_scheduled') && wp_next_scheduled(self::SCAN_EVENT, [$key]))) {
+            wp_schedule_single_event(time() + ($left ? self::SCAN_DELAY : $again), self::SCAN_EVENT, [$key]);
+        }
+        return $landed;
+    }
+
+    /** The pages that have a copy landed from a src and are not purged for it yet, by page key. */
+    private static function swapSrcOwed()
+    {
+        $owed = function_exists('get_option') ? get_option(self::SWAP_SRC_OWED, []) : [];
+        return is_array($owed) ? $owed : [];
+    }
+
+    /** Whether $body is a whole $kind image by its container: a WebP whose RIFF length is its length, an AVIF that is ftyp then whole boxes to its end. */
+    private static function swapWhole($body, $kind)
+    {
+        $size = strlen($body);
+        if ($kind === 'webp') {
+            return $size >= 16 && $size - 8 === (int) unpack('V', substr($body, 4, 4))[1];
+        }
+        $at = 0;
+        $boxes = 0;
+        while ($at + 8 <= $size) {
+            $length = (int) unpack('N', substr($body, $at, 4))[1];
+            $head = 8;
+            if ($length === 1 && $at + 16 <= $size) {
+                $length = (int) unpack('J', substr($body, $at + 8, 8))[1];
+                $head = 16;
+            } elseif ($length === 0) {
+                $length = $size - $at;
+            }
+            if ($length < $head || $at + $length > $size || ($boxes === 0 && substr($body, 4, 4) !== 'ftyp')) {
+                return false;
+            }
+            $at += $length;
+            $boxes++;
+        }
+        return $at === $size && $boxes >= 2;
+    }
+
+    /**
+     * One GET of $src into $path: '' when the copy is now on disk, else why not (busy, pressure, no-dir, transport, status-N, not_landed, no-store, oversize, empty, bad_format, write, present).
+     * Nothing already at $path is replaced: a file that appears while the fetch runs keeps its bytes and the fetch is dropped as 'present'.
+     */
+    private static function swapSrcLand($src, $path, $kind)
+    {
+        if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
+            return 'pressure';
+        }
+        $lock = 'wpc_plan_swap_src_' . md5((string) $path);
+        if (!function_exists('wpc_worker_lock') || !wpc_worker_lock($lock, 0)) {
+            return 'busy';
+        }
+        $part = '';
+        try {
+            if (@file_exists($path)) {
+                return 'busy';
+            }
+            if (!@is_dir(dirname($path))) {
+                return 'no-dir';
+            }
+            $response = wp_remote_get($src, [
+                'timeout'             => self::SWAP_SRC_TIMEOUT,
+                'redirection'         => 0,
+                'limit_response_size' => self::SWAP_SRC_MAX_BYTES + 1,
+                'user-agent'          => 'WPCHeroLand/1.0',
+                'headers'             => ['Accept' => 'image/avif,image/webp'],
+            ]);
+            if (is_wp_error($response)) {
+                return 'transport';
+            }
+            $code = (int) wp_remote_retrieve_response_code($response);
+            if ($code !== 200) {
+                return 'status-' . $code;
+            }
+            $header = static function ($name) use ($response) {
+                $value = wp_remote_retrieve_header($response, $name);
+                return is_array($value) ? implode(',', array_map('strval', $value)) : (string) $value;
+            };
+            if (trim($header('x-landed')) === '0') {
+                return 'not_landed';
+            }
+            if (stripos($header('cache-control'), 'no-store') !== false) {
+                return 'no-store';
+            }
+            $length = $header('content-length');
+            $body = (string) wp_remote_retrieve_body($response);
+            if (($length !== '' && (int) $length > self::SWAP_SRC_MAX_BYTES) || strlen($body) > self::SWAP_SRC_MAX_BYTES) {
+                return 'oversize';
+            }
+            if ($body === '') {
+                return 'empty';
+            }
+            if (self::swapKind(substr($body, 0, 32)) !== $kind || !self::swapWhole($body, $kind)) {
+                return 'bad_format';
+            }
+            $part = $path . '.part';
+            if (@file_put_contents($part, $body) !== strlen($body)) {
+                @unlink($part);
+                return 'write';
+            }
+            if (@file_exists($path)) {
+                @unlink($part);
+                return 'present';
+            }
+            $linked = function_exists('link') && @link($part, $path);
+            if (!$linked && @file_exists($path)) {
+                @unlink($part);
+                return 'present';
+            }
+            if ($linked) {
+                @unlink($part);
+                return '';
+            }
+            if (!@rename($part, $path)) {
+                @unlink($part);
+                return 'write';
+            }
+            return '';
+        } catch (\Throwable $e) {
+            if ($part !== '') {
+                @unlink($part);
+            }
+            return 'write';
+        } finally {
+            wpc_worker_unlock($lock);
+        }
+    }
+
+    /** The upload file an address of this site names ('file', '' when absent; 'path', where it is or would be) and its address in the site's own form ('url'); all '' when it is not inside the uploads folder. */
+    private static function swapFile($address)
+    {
+        $none = ['file' => '', 'url' => '', 'path' => ''];
+        $upload = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : [];
+        $path = rawurldecode((string) parse_url(html_entity_decode(trim((string) $address), ENT_QUOTES), PHP_URL_PATH));
+        if ($path === '' || !is_array($upload) || empty($upload['baseurl']) || empty($upload['basedir']) || !empty($upload['error'])) {
+            return $none;
+        }
+        $basePath = rtrim((string) parse_url((string) $upload['baseurl'], PHP_URL_PATH), '/');
+        $rel = '';
+        if ($basePath !== '' && strpos($path, $basePath . '/') === 0) {
+            $rel = substr($path, strlen($basePath) + 1);
+        } elseif (($at = strpos($path, '/wp-content/uploads/')) !== false) {
+            $rel = substr($path, $at + strlen('/wp-content/uploads/'));
+        }
+        if ($rel === '' || strpos($rel, '..') !== false || strpos($rel, "\0") !== false) {
+            return $none;
+        }
+        $file = rtrim((string) $upload['basedir'], '/') . '/' . $rel;
+        return ['file' => @is_file($file) ? $file : '', 'url' => rtrim((string) $upload['baseurl'], '/') . '/' . implode('/', array_map('rawurlencode', explode('/', $rel))), 'path' => $file];
+    }
+
+    /** True when $url names the image the page's measured LCP paints on $device. */
+    private static function swapIsLcp($url, $device)
+    {
+        foreach (wps_ic_atf_observation::heroAddresses(wps_ic_atf_observation::measuredLcp($device)) as $address) {
+            if (wps_ic_image_preload_set::sameRendition($url, $address)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** True when $address is exactly the url a swap row names, or with $includingTwin the row's twin. */
+    private static function swapMatches($address, array $row, $includingTwin)
+    {
+        if (self::plainParts($address, true) === null) {
+            return false;
+        }
+        $found = wps_ic_plan_rules::address(trim((string) $address), true);
+        if (!is_array($found)) {
+            return false;
+        }
+        $path = rawurldecode((string) $found['path']);
+        $named = wps_ic_plan_rules::address((string) $row['plan'][0], true);
+        if (is_array($named) && $path === rawurldecode((string) $named['path'])) {
+            return true;
+        }
+        $twin = $includingTwin ? wps_ic_plan_rules::address((string) $row['twin'], true) : null;
+        return is_array($twin) && $path === rawurldecode((string) $twin['path']);
+    }
+
+    private static function swapOwns($twin, array $rows)
+    {
+        foreach ($rows as $row) {
+            if (!empty($row['swap']) && (string) $row['twin'] === (string) $twin) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Where the page spells $url: 'img' (outside any style), 'css' (only in a style block or attribute), or 'none'. */
+    private static function swapPlace($html, $url)
+    {
+        $name = rawurldecode(basename((string) parse_url((string) $url, PHP_URL_PATH)));
+        if ($name === '' || (stripos($html, $name) === false && stripos($html, rawurlencode($name)) === false)) {
+            return 'none';
+        }
+        $bare = preg_replace('#<style\b[^>]*>.*?</style\s*>#is', '', $html);
+        $bare = is_string($bare) ? preg_replace('/\sstyle\s*=\s*(?:"[^"]*"|\'[^\']*\')/i', '', $bare) : null;
+        return is_string($bare) && stripos($bare, $name) === false && stripos($bare, rawurlencode($name)) === false ? 'css' : 'img';
+    }
+
+    private static $swapMask = [];
+    private static $swapRefused = [];
+    private static $swapBroken = false;
+
+    /** Leaves every row of $rows refused as unsupported in $planSwap. */
+    private static function swapRefuse(array $rows)
+    {
+        foreach ($rows as $key => $row) {
+            self::$planSwap[(int) substr((string) $key, 5)] = ['why' => 'unsupported'];
+        }
+    }
+
+    /** A preg_* result handed back as it is; a false or null one marks the image pass broken for every swap row. */
+    private static function scanned($result)
+    {
+        if ($result === false || $result === null) {
+            self::$swapBroken = true;
+        }
+        return $result;
+    }
+
+    /** The start tag $text opens with, as a browser tokenizes it: its lower-case name, its attributes (the first occurrence of a name is kept, a valueless one is empty) and the offset of its closing '>'; null when it never closes. */
+    private static function startTag($text)
+    {
+        $text = (string) $text;
+        $length = strlen($text);
+        $space = " \t\n\r\f";
+        if ($length < 2 || $text[0] !== '<') {
+            return null;
+        }
+        $at = 1 + strcspn($text, $space . '/>', 1);
+        $tag = ['name' => strtolower(substr($text, 1, $at - 1)), 'attributes' => [], 'end' => -1];
+        while ($at < $length) {
+            $at += strspn($text, $space . '/', $at);
+            if ($at >= $length) {
+                break;
+            }
+            if ($text[$at] === '>') {
+                $tag['end'] = $at;
+                return $tag;
+            }
+            $size = 1 + strcspn($text, $space . '/>=', $at + 1);
+            $name = strtolower(substr($text, $at, $size));
+            $at += $size;
+            $at += strspn($text, $space, $at);
+            $value = '';
+            if ($at < $length && $text[$at] === '=') {
+                $at++;
+                $at += strspn($text, $space, $at);
+                if ($at < $length && ($text[$at] === '"' || $text[$at] === "'")) {
+                    $close = strpos($text, $text[$at], $at + 1);
+                    if ($close === false) {
+                        return null;
+                    }
+                    $value = substr($text, $at + 1, $close - $at - 1);
+                    $at = $close + 1;
+                } else {
+                    $size = strcspn($text, $space . '>', $at);
+                    $value = substr($text, $at, $size);
+                    $at += $size;
+                }
+            }
+            if (!array_key_exists($name, $tag['attributes'])) {
+                $tag['attributes'][$name] = $value;
+            }
+        }
+        return null;
+    }
+
+    /** True when $text is exactly one <img> start tag, holds no other '<', and its width and height are both positive whole numbers. */
+    private static function sizedImage($text)
+    {
+        $text = (string) $text;
+        $tag = strlen($text) > 4 && strpos($text, '<', 1) === false ? self::startTag($text) : null;
+        if ($tag === null || $tag['name'] !== 'img' || $tag['end'] !== strlen($text) - 1) {
+            return false;
+        }
+        foreach (['width', 'height'] as $name) {
+            $value = trim(isset($tag['attributes'][$name]) ? $tag['attributes'][$name] : '', " \t\n\r\f");
+            if ($value === '' || strspn($value, '0123456789') !== strlen($value) || ltrim($value, '0') === '') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** True when $text is exactly one <picture> element made of its open tag, text, <source> tags, at least one <img>, every <img> sized, and its close tag. */
+    private static function sizedPicture($text)
+    {
+        $parts = explode('<', (string) $text);
+        $last = count($parts) - 1;
+        if ($last < 2 || $parts[0] !== '' || strcasecmp($parts[$last], '/picture>') !== 0) {
+            return false;
+        }
+        $open = self::startTag('<' . $parts[1]);
+        if ($open === null || $open['name'] !== 'picture') {
+            return false;
+        }
+        $images = 0;
+        for ($at = 2; $at < $last; $at++) {
+            $tag = self::startTag('<' . $parts[$at]);
+            if ($tag === null || ($tag['name'] !== 'img' && $tag['name'] !== 'source')) {
+                return false;
+            }
+            if ($tag['name'] === 'img') {
+                if (!self::sizedImage(substr('<' . $parts[$at], 0, $tag['end'] + 1))) {
+                    return false;
+                }
+                $images++;
+            }
+        }
+        return $images > 0;
+    }
+
+    /** Every address the <img> tags (src, srcset, data-src, data-srcset) and <source> tags (srcset) of $text name. */
+    private static function swapNamed($text)
+    {
+        $found = [];
+        foreach (['img' => ['src', 'srcset', 'data-src', 'data-srcset'], 'source' => ['srcset']] as $element => $names) {
+            if (!self::scanned(preg_match_all('/' . wps_rewriteLogic::openTag($element) . '/i', (string) $text, $tags))) {
+                continue;
+            }
+            foreach ($tags[0] as $tag) {
+                foreach (wps_rewriteLogic::tagAttributes($tag) as $attribute) {
+                    if ($attribute['raw'] === null || $attribute['raw'] === '' || !in_array(strtolower($attribute['name']), $names, true)) {
+                        continue;
+                    }
+                    foreach (wpc_srcset_parse(html_entity_decode((string) $attribute['raw'], ENT_QUOTES)) as $entry) {
+                        $found[] = $entry[0];
+                    }
+                }
+            }
+        }
+        return $found;
+    }
+
+    /** The swap rows whose url no unsized <img> of the page as written names (src, srcset, data-src, data-srcset, or a <source srcset> of its <picture>); a row an unsized img names is refused as unsupported, and every row is when a scan of the page fails. */
+    private static function swapSized($html, array $rows)
+    {
+        if ($rows === []) {
+            return $rows;
+        }
+        $html = (string) $html;
+        self::$swapBroken = false;
+        $unsized = static function ($tag) {
+            foreach (['width', 'height'] as $name) {
+                $value = trim((string) self::attribute($tag, $name));
+                if ($value === '' || strspn($value, '0123456789') !== strlen($value) || ltrim($value, '0') === '') {
+                    return true;
+                }
+            }
+            return !self::sizedImage($tag);
+        };
+        $addresses = [];
+        $collect = static function ($tag, array $names) use (&$addresses) {
+            foreach ($names as $name) {
+                $value = self::attribute($tag, $name);
+                foreach (($value === null || $value === '') ? [] : wpc_srcset_parse($value) as $entry) {
+                    $addresses[] = $entry[0];
+                }
+            }
+        };
+        if (self::scanned(preg_match_all('/' . wps_rewriteLogic::openTag('picture') . '.*?<\/picture\s*>/is', $html, $pictures))) {
+            foreach ($pictures[0] as $picture) {
+                $imgs = self::scanned(preg_match_all('/' . wps_rewriteLogic::IMG_TAG . '/i', $picture, $img)) ? array_filter($img[0], $unsized) : [''];
+                if ($imgs === []) {
+                    continue;
+                }
+                if (self::scanned(preg_match_all('/' . wps_rewriteLogic::openTag('source') . '/i', $picture, $sources))) {
+                    foreach ($sources[0] as $source) {
+                        $collect($source, ['srcset']);
+                    }
+                }
+            }
+        }
+        if (self::scanned(preg_match_all('/' . wps_rewriteLogic::IMG_TAG . '/i', $html, $tags))) {
+            foreach ($tags[0] as $tag) {
+                if ($unsized($tag)) {
+                    $collect($tag, ['src', 'srcset', 'data-src', 'data-srcset']);
+                }
+            }
+        }
+        if (self::$swapBroken) {
+            self::$swapBroken = false;
+            self::swapRefuse($rows);
+            return [];
+        }
+        foreach ($rows as $key => $row) {
+            foreach ($addresses as $address) {
+                if (self::swapMatches($address, $row, false)) {
+                    self::swapRefuse([$key => $row]);
+                    unset($rows[$key]);
+                    break;
+                }
+            }
+        }
+        return $rows;
+    }
+
+    /**
+     * $edit($rows, $stats) over one <img> tag or one <picture> block, $text being that tag or block as the editor holds it.
+     * The swap rows take part only when the tag or block, as it will be written, is sized; otherwise $edit runs without them and every swap row that names an address there, or would have changed the result, is left in $swapRefused.
+     */
+    private static function guarded($text, $picture, array $rows, array &$stats, $edit)
+    {
+        $swap = [];
+        foreach ($rows as $key => $row) {
+            if (!empty($row['swap'])) {
+                $swap[$key] = $row;
+            }
+        }
+        if ($swap === []) {
+            return $edit($rows, $stats);
+        }
+        $text = (string) $text;
+        foreach (strpos($text, "\x01") === false ? [] : self::$swapMask as $masked) {
+            $text = $masked === [] ? $text : strtr($text, $masked);
+        }
+        if ($picture ? self::sizedPicture($text) : self::sizedImage($text)) {
+            return $edit($rows, $stats);
+        }
+        $plain = array_diff_key($rows, $swap);
+        $out = $edit($plain, $stats);
+        $named = self::swapNamed($text);
+        $probe = $stats;
+        $moved = $edit($rows, $probe) !== $out;
+        foreach ($swap as $key => $row) {
+            $refuse = false;
+            foreach ($named as $address) {
+                $refuse = $refuse || self::swapMatches($address, $row, false);
+            }
+            if (!$refuse && $moved) {
+                $probe = $stats;
+                $refuse = $edit($plain + [$key => $row], $probe) !== $out;
+            }
+            if ($refuse) {
+                self::$swapRefused[$key] = true;
+                unset($swap[$key]);
+            }
+        }
+        $probe = $stats;
+        if ($moved && $swap !== [] && $edit($plain + $swap, $probe) !== $out) {
+            self::$swapRefused += array_fill_keys(array_keys($swap), true);
+        }
+        return $out;
+    }
+
+    /** Record what each img_swap entry of a single-device render did: gates, the entry's own refusals, whether the page names the url, the landing, then whether the page names the landed copy. */
+    public static function planSwapReport($html, wps_ic_plan_rules $rules)
+    {
+        $devices = $rules->devices();
+        if (count($devices) !== 1) {
+            $rules->unavailable(['img_swap'], 'device_scope');
+            self::$planSwap = [];
+            return;
+        }
+        $device = (string) reset($devices);
+        $leg = wps_ic_atf_observation::plan($device)['img_swap'];
+        $gate = self::killed('off_plan_img_swap') ? 'killed' : (!self::sameOriginOn() || !self::landOn() ? 'setting_off' : '');
+        foreach (array_values((array) $leg['value']) as $index => $entry) {
+            $found = $gate !== '' ? [] : (self::$planSwap[$index] ?? self::swapOutcome($entry, $device));
+            $why = $gate;
+            if ($why === '' && isset($found['why']) && in_array($found['why'], ['user_exclude', 'lcp'], true)) {
+                $why = $found['why'];
+            }
+            if ($why === '') {
+                $twin = isset($found['twin']) ? basename((string) parse_url($found['twin'], PHP_URL_PATH)) : '';
+                $place = self::swapPlace($html, (string) $entry['url']);
+                if ($place === 'none') {
+                    $why = 'not_on_page';
+                } elseif ($place === 'css') {
+                    $why = 'css_background';
+                } elseif ($twin !== '' && strpos($html, $twin) !== false) {
+                    $why = '';
+                } else {
+                    $why = isset($found['why']) ? $found['why'] : 'unsupported';
+                }
+            }
+            $rules->record('img_swap', [$device => 1], $why);
+            $rules->item('img_swap', $device, $index, $why, $why === '' && isset($found['b']) ? ['b' => $found['b']] : []);
+        }
+        self::$planSwap = [];
     }
 
     private static function killed($name)
@@ -461,18 +1646,26 @@ final class wps_ic_hero_land
             $why = $why !== '' ? $why : (string) $verdict['why'];
         }
         $book = [
-            'n' => $n, 'defers' => (int) ($old['defers'] ?? 0), 'last' => (int) ($old['last'] ?? 0), 'next' => 0, 'why' => $why, 'gave_up' => 0,
-            'addr' => substr((string) $job['addr'], 0, 400), 'served' => (int) $job['served'], 'key' => (string) $key,
+            'n' => $n, 'defers' => (int) ($old['defers'] ?? 0), 'u' => (int) ($old['u'] ?? 0), 'last' => (int) ($old['last'] ?? 0), 'next' => 0, 'why' => $why, 'gave_up' => 0,
+            'addr' => substr((string) $job['addr'], 0, 400), 'served' => (int) $job['served'], 'key' => (string) $key, 'device' => (string) ($job['device'] ?? ''),
             'ideal' => $job['ideal'] === null ? 0 : (int) $job['ideal']['width'], 'need' => (int) $job['need'], 'needs' => array_values(array_map('intval', $job['needs'])),
         ] + (!empty($job['atf']) ? ['atf' => 1] : []);
         if ($open === []) {
             if ($larger === 0) {
                 self::clearBook($id, $file);
-                self::surface($key, $job['targets']);
+                self::surface($key, $job['targets'], (string) $job['device']);
                 return 'landed';
             }
-            self::surface($key, $job['targets']);
+            self::surface($key, $job['targets'], (string) $job['device']);
             return self::giveUp($res, $book, 'larger');
+        }
+        $blindAll = true;
+        foreach ($open as $row) {
+            $blindAll = $blindAll && !empty($row['verdict']['blind']);
+        }
+        if ($blindAll) {
+            $book['u']++;
+            return self::wait($res, $book, self::delayAfter($book['u']), $why);
         }
         if ($n >= self::MAX_TRIES) {
             return self::giveUp($res, $book, 'tries');
@@ -784,6 +1977,17 @@ final class wps_ic_hero_land
         return max(30, $wait - (time() - $last));
     }
 
+    private static function backoffRemaining($id)
+    {
+        $a = get_post_meta((int) $id, 'ic_v2_attempts', true);
+        $n = (is_array($a) && isset($a['n'])) ? (int) $a['n'] : 0;
+        if ($n <= 0) { return 0; }
+        $last = (is_array($a) && isset($a['last'])) ? (int) $a['last'] : 0;
+        $spacing = (array) apply_filters('wpc_v2_attempt_spacing', [600, 1800, 7200]);
+        $wait = isset($spacing[$n - 1]) ? (int) $spacing[$n - 1] : 7200;
+        return $wait - (time() - $last);
+    }
+
     // ─── the proof ───────────────────────────────────────────────────────────────────────────
 
     /**
@@ -810,6 +2014,10 @@ final class wps_ic_hero_land
             return ['state' => 'fake', 'sha' => $sha, 'why' => 'not-avif-bytes'];
         }
         $unproven = '';
+        $held = self::receipt((int) $res['id'], (string) $res['file']);
+        if ($held !== [] && $held['state'] === 'unlanded' && $held['sha'] !== '' && $sha !== '' && hash_equals($held['sha'], $sha)) {
+            return ['state' => 'unproven', 'sha' => $sha, 'why' => 'unlanded', 'blind' => 1];
+        }
         $recorded = self::manifestSha((int) $res['id'], $res);
         if ($recorded === '') {
             $unproven = 'no-manifest-sha';
@@ -817,16 +2025,30 @@ final class wps_ic_hero_land
             return ['state' => 'mismatch', 'sha' => $sha, 'why' => 'sha'];
         }
         $answer = self::head((string) $res['twin_url']);
-        if ((int) $answer['status'] === 0) {
-            $unproven = $unproven !== '' ? $unproven : 'head-' . (string) $answer['why'];
-        } elseif ((int) $answer['status'] !== 200) {
-            return ['state' => 'fake', 'sha' => $sha, 'why' => 'head-' . (int) $answer['status']];
+        $status = (int) $answer['status'];
+        $blind = self::blindAnswer($status);
+        $blindWhy = '';
+        if ($blind) {
+            if ($status !== 0 && $status !== 429 && self::siblingAnswers($res)) {
+                return ['state' => 'fake', 'sha' => $sha, 'why' => 'head-' . $status . self::rungWhy($answer)];
+            }
+            $blindWhy = 'head-' . ($status === 0 ? (string) $answer['why'] : $status) . self::rungWhy($answer);
+            $unproven = $unproven !== '' ? $unproven : $blindWhy;
+        } elseif ($status !== 200) {
+            return ['state' => 'fake', 'sha' => $sha, 'why' => 'head-' . $status . self::rungWhy($answer)];
         } elseif ((string) $answer['type'] !== 'image/avif') {
             return ['state' => 'fake', 'sha' => $sha, 'why' => 'head-type'];
         }
         $served = !empty($res['served_bytes']) ? (int) $res['served_bytes'] : (int) $served;
         if ($served > 0 && $bytes > $served) {
             return ['state' => 'larger', 'sha' => $sha, 'why' => 'bytes'];
+        }
+        if ($blind && $unproven === $blindWhy) {
+            $disk = $served > 0 ? self::diskProof($blindWhy) : ['why' => $blindWhy];
+            if (isset($disk['pv'])) {
+                return ['state' => 'landed', 'sha' => $sha, 'why' => '', 'pv' => $disk['pv']];
+            }
+            return ['state' => 'unproven', 'sha' => $sha, 'why' => $disk['why'], 'blind' => 1];
         }
         if ($served <= 0 && $unproven === '') {
             $unproven = 'no-served-bytes';
@@ -835,6 +2057,63 @@ final class wps_ic_hero_land
             return ['state' => 'unproven', 'sha' => $sha, 'why' => $unproven];
         }
         return ['state' => 'landed', 'sha' => $sha, 'why' => ''];
+    }
+
+    /** True for a loopback answer that proves nothing about the file: no answer, or a refusal that is the server's own (401, 403, 429, 5xx). */
+    private static function blindAnswer($status)
+    {
+        $status = (int) $status;
+        return $status === 0 || $status === 401 || $status === 403 || $status === 429 || $status >= 500;
+    }
+
+    /** True when the HEAD of the twin's source sibling answers 200: the server refuses the AVIF path itself. */
+    private static function siblingAnswers(array $res)
+    {
+        $sibling = preg_replace('/\.avif(?=[?#]|$)/i', '.' . (string) $res['ext'], (string) $res['twin_url'], 1);
+        return (string) $res['ext'] !== '' && is_string($sibling) && $sibling !== (string) $res['twin_url'] && (int) self::head($sibling)['status'] === 200;
+    }
+
+    public static function diskOn()
+    {
+        return self::landOn() && !self::killed('off_hero_land_disk_prove');
+    }
+
+    /** What the plugin already holds about the site's AVIF type: v (the origin MIME verdict), type (a known image/avif answer or our AddType rule), nosniff. */
+    private static function siteType()
+    {
+        $state = function_exists('wpc_origin_avif_mime_state') ? wpc_origin_avif_mime_state() : ['v' => 'unknown', 'nosniff' => ''];
+        $text = '';
+        $path = defined('ABSPATH') ? ABSPATH . '.htaccess' : '';
+        if ($path !== '' && @is_file($path) && (int) @filesize($path) <= 262144) {
+            $text = (string) @file_get_contents($path);
+        }
+        return [
+            'v'       => (string) $state['v'],
+            'type'    => $state['v'] === 'ok' || ($text !== '' && preg_match('/^\s*AddType\s+image\/avif\s+\.avif\b/mi', $text) === 1),
+            'nosniff' => stripos((string) $state['nosniff'], 'nosniff') !== false || ($text !== '' && preg_match('/X-Content-Type-Options\s+"?nosniff/i', $text) === 1),
+        ];
+    }
+
+    /** The disk proof for a twin whose loopback could not answer: {pv} when it may land, {why} when it may not. */
+    private static function diskProof($blindWhy)
+    {
+        if (!self::diskOn()) {
+            return ['why' => (string) $blindWhy];
+        }
+        $site = self::siteType();
+        if ($site['v'] === 'bad') {
+            return ['why' => 'mime-bad'];
+        }
+        if ($site['nosniff'] && !$site['type']) {
+            return ['why' => 'disk-nosniff'];
+        }
+        return ['pv' => $site['type'] ? 'disk+type' : 'disk'];
+    }
+
+    /** True while a disk-proven receipt may still be read: the cohort is on, the kill is off, and the origin does not answer AVIF with a wrong type. */
+    private static function diskHolds()
+    {
+        return self::diskOn() && self::siteType()['v'] !== 'bad';
     }
 
     /** True for the ISO base media header of an AVIF: `ftyp` at byte 4 and the brand avif or avis (major or compatible) in the next 24 bytes. */
@@ -868,9 +2147,11 @@ final class wps_ic_hero_land
         }
         $https = isset($parts['scheme']) && strtolower((string) $parts['scheme']) === 'https';
         $port = !empty($parts['port']) ? (int) $parts['port'] : ($https ? 443 : 80);
-        $socket = wps_ic_ajax::wpc_loopback_open_socket($host, $port, $https, 0.5);
+        $rungs = [];
+        $socket = wps_ic_ajax::wpc_loopback_open_socket($host, $port, $https, 0.5, $rungs);
+        $rung = $rungs === [] ? '' : self::rungTag((string) array_slice(array_keys($rungs), -1)[0], $host);
         if (!$socket) {
-            return ['status' => 0, 'type' => '', 'why' => 'no-socket'];
+            return ['status' => 0, 'type' => '', 'why' => 'no-socket', 'rung' => $rung];
         }
         @stream_set_timeout($socket, 3);
         $request = 'HEAD ' . $path . " HTTP/1.1\r\nHost: " . $host . (!empty($parts['port']) ? ':' . (int) $parts['port'] : '')
@@ -888,7 +2169,19 @@ final class wps_ic_hero_land
         @fclose($socket);
         $status = preg_match('#^HTTP/\S+\s+(\d{3})#', $raw, $statusMatch) ? (int) $statusMatch[1] : 0;
         $type = preg_match('/^content-type:[ \t]*([^;\r\n]+)/im', $raw, $typeMatch) ? strtolower(trim($typeMatch[1])) : '';
-        return ['status' => $status, 'type' => $type, 'why' => $status === 0 ? 'no-answer' : ''];
+        return ['status' => $status, 'type' => $type, 'why' => $status === 0 ? 'no-answer' : '', 'rung' => $rung];
+    }
+
+    /** The loopback rung a HEAD went to, in the few characters a why can spare: 127, lh, host or alt. */
+    private static function rungTag($chost, $host)
+    {
+        return $chost === '127.0.0.1' ? '127' : ($chost === 'localhost' ? 'lh' : ($chost === (string) $host ? 'host' : 'alt'));
+    }
+
+    /** "@rung" for the why of a HEAD that failed, '' when the answer names none. */
+    private static function rungWhy(array $answer)
+    {
+        return !empty($answer['rung']) ? '@' . $answer['rung'] : '';
     }
 
     /** The sha256 the manifest announced for the file: ic_local_variants[key].bytes_sha256 of the entry whose url is the twin's address. '' when none is recorded. */
@@ -916,7 +2209,10 @@ final class wps_ic_hero_land
     private static function stillLanded(array $res, array $rec)
     {
         $sha = self::fileSha((string) $res['twin_abs']);
-        return $sha !== '' && $rec['sha'] !== '' && hash_equals((string) $rec['sha'], $sha);
+        if ($sha === '' || $rec['sha'] === '' || !hash_equals((string) $rec['sha'], $sha)) {
+            return false;
+        }
+        return strpos((string) ($rec['pv'] ?? ''), 'disk') !== 0 || self::diskHolds();
     }
 
     private static function fileSha($path)
@@ -1082,6 +2378,8 @@ final class wps_ic_hero_land
             'gave_up' => isset($row['gave_up']) ? (int) $row['gave_up'] : 0,
             'old'     => isset($row['old']) ? (string) $row['old'] : '',
             'osha'    => isset($row['osha']) ? (string) $row['osha'] : '',
+            'u'       => isset($row['u']) ? (int) $row['u'] : 0,
+            'pv'      => isset($row['pv']) ? (string) $row['pv'] : '',
         ];
     }
 
@@ -1266,8 +2564,13 @@ final class wps_ic_hero_land
             return ['state' => 'mismatch', 'sha' => $sha, 'why' => 'sha'];
         }
         $answer = self::head(self::foreignCopyUrl($rec));
-        if ((int) $answer['status'] === 0) {
-            return ['state' => 'unproven', 'sha' => $sha, 'why' => 'head-' . (string) $answer['why']];
+        if (self::blindAnswer((int) $answer['status'])) {
+            $blindWhy = 'head-' . ((int) $answer['status'] === 0 ? (string) $answer['why'] : (int) $answer['status']);
+            if ($rec['served'] > 0 && $bytes > $rec['served']) {
+                return ['state' => 'larger', 'sha' => $sha, 'why' => 'bytes'];
+            }
+            $disk = $rec['served'] > 0 ? self::diskProof($blindWhy) : ['why' => $blindWhy];
+            return isset($disk['pv']) ? ['state' => 'landed', 'sha' => $sha, 'why' => '', 'pv' => $disk['pv']] : ['state' => 'unproven', 'sha' => $sha, 'why' => $disk['why'], 'blind' => 1];
         }
         if ((int) $answer['status'] !== 200) {
             return ['state' => 'fake', 'sha' => $sha, 'why' => 'head-' . (int) $answer['status']];
@@ -1305,7 +2608,7 @@ final class wps_ic_hero_land
                 continue;
             }
             set_transient($held, 1, 7 * DAY_IN_SECONDS);
-            wpc_land_purge_coalesced($key, '', 'hero-land');
+            self::purgeWarm($key, 'mobile');
             self::log('hero-land-surface', $key, ['n' => 1, 'foreign' => 1]);
             $purged++;
         }
@@ -1321,17 +2624,22 @@ final class wps_ic_hero_land
         $rec = self::foreignRec($map[$sha]);
         $now = time();
         $was = $rec;
-        $fail = static function ($state, $why) use (&$map, $sha, &$rec, $was, $now) {
+        $fail = static function ($state, $why, $blind = false) use (&$map, $sha, &$rec, $was, $now) {
             $kept = $was['state'] === 'landed' && $was['sha'] !== '';
             if (!$kept) {
                 $rec['state'] = $state;
             }
             $rec['why'] = (string) $why;
-            $rec['n'] = $was['n'] + 1;
-            $rec['next'] = $now + self::delayAfter($rec['n']);
-            if ($rec['n'] >= self::FOREIGN_MAX_TRIES) {
-                $rec['gave_up'] = $now;
-                $rec['next'] = $now + self::GIVE_UP_HOLD;
+            if ($blind) {
+                $rec['u'] = $was['u'] + 1;
+                $rec['next'] = $now + self::delayAfter($rec['u']);
+            } else {
+                $rec['n'] = $was['n'] + 1;
+                $rec['next'] = $now + self::delayAfter($rec['n']);
+                if ($rec['n'] >= self::FOREIGN_MAX_TRIES) {
+                    $rec['gave_up'] = $now;
+                    $rec['next'] = $now + self::GIVE_UP_HOLD;
+                }
             }
             $map[$sha] = $rec;
             self::foreignSave($map);
@@ -1389,13 +2697,15 @@ final class wps_ic_hero_land
             } else {
                 @unlink($abs);
             }
-            return $fail($verdict['state'], $verdict['why']);
+            return $fail($verdict['state'], $verdict['why'], !empty($verdict['blind']));
         }
         @unlink($prev);
         $changed = $was['sha'] !== $verdict['sha'];
         $rec['old'] = '';
         $rec['osha'] = '';
         $rec['state'] = 'landed';
+        $rec['pv'] = (string) ($verdict['pv'] ?? '');
+        $rec['u'] = 0;
         $rec['sha'] = (string) $verdict['sha'];
         $rec['size'] = strlen($body);
         $rec['why'] = '';
@@ -1435,7 +2745,16 @@ final class wps_ic_hero_land
         return true;
     }
 
-    private static function foreignScan($key, array $foreign)
+    private static function foreignLegRead(array $document)
+    {
+        if (class_exists('wps_ic_atf_observation') && (wps_ic_atf_observation::heroRecordWhy($document) !== '' || wps_ic_atf_observation::documentHolds($document, 'mobile'))) {
+            return false;
+        }
+        $leg = (isset($document['leg_status']['mobile']) && is_array($document['leg_status']['mobile'])) ? $document['leg_status']['mobile'] : [];
+        return !(array_key_exists('measured', $leg) && empty($leg['measured']));
+    }
+
+    private static function foreignScan($key, array $foreign, $legRead = true)
     {
         if (!self::foreignOn()) {
             return 0;
@@ -1443,6 +2762,20 @@ final class wps_ic_hero_land
         $map = self::foreignMap();
         $queued = 0;
         $dirty = false;
+        foreach ($map as $held => $row) {
+            $row = self::foreignRec($row);
+            if (!$legRead || isset($foreign[$held]) || !in_array((string) $key, $row['keys'], true)) {
+                continue;
+            }
+            $row['keys'] = array_values(array_diff($row['keys'], [(string) $key]));
+            $dirty = true;
+            if ($row['keys'] === []) {
+                unset($map[$held]);
+                self::log('hero-land-foreign-drop', $key, ['n' => 1]);
+            } else {
+                $map[$held] = array_merge((array) $map[$held], ['keys' => $row['keys']]);
+            }
+        }
         foreach ($foreign as $sha => $cand) {
             if (empty($cand['devices']['mobile']) || (int) $cand['need'] <= 0) {
                 continue;
@@ -1512,6 +2845,8 @@ final class wps_ic_hero_land
             if ($rec['state'] !== 'landed' || $rec['sha'] === '') {
                 $rec['file'] = $rec['old'];
                 $rec['sha'] = $rec['osha'];
+            } elseif (strpos($rec['pv'], 'disk') === 0 && !self::diskHolds()) {
+                continue;
             }
             $abs = self::foreignAbs($rec);
             $sum = $abs === '' ? '' : self::fileSha($abs);
@@ -1530,6 +2865,7 @@ final class wps_ic_hero_land
                 'sha'     => $rec['sha'],
                 'scope'   => is_array($document) ? wps_ic_atf_observation::backgroundScopeOf($document, 'mobile') : ['selector' => '', 'url' => '', 'why' => 'no-document'],
                 'foreign' => $rec['url'],
+                'pv'      => $rec['state'] === 'landed' && $rec['sha'] !== '' ? $rec['pv'] : '',
             ];
         }
         return $rows;
@@ -1838,13 +3174,26 @@ final class wps_ic_hero_land
                 }
             }
             $size = $device === 'mobile' && !$extraPass ? self::phoneSizeRes($document) : [];
-            if ($size !== []) {
+            $sizes = $size === [] ? [] : [$size];
+            foreach ($device === 'mobile' && !$extraPass ? self::planPhoneRes($document) : [] as $planned) {
+                $sizes[] = $planned;
+            }
+            foreach ($sizes as $size) {
                 $present = false;
                 foreach ($out as $known) {
                     $present = $present || ($known['device'] === 'mobile' && $known['res']['id'] === $size['id'] && $known['res']['file'] === $size['file']);
                 }
                 if (!$present) {
                     $out[] = ['device' => 'mobile', 'res' => $size, 'served' => self::killed('off_bg_served_bound') ? 0 : self::diskBound($size), 'addr' => (string) $size['addr'], 'need' => 0, 'needs' => []];
+                }
+            }
+            foreach (!$extraPass ? self::planSwapRes($document, $device) : [] as $swapped) {
+                $present = false;
+                foreach ($out as $known) {
+                    $present = $present || ($known['device'] === $device && $known['res']['id'] === $swapped['id'] && $known['res']['file'] === $swapped['file']);
+                }
+                if (!$present) {
+                    $out[] = ['device' => $device, 'res' => $swapped, 'served' => self::killed('off_bg_served_bound') ? 0 : self::diskBound($swapped), 'addr' => (string) $swapped['addr'], 'need' => 0, 'needs' => [], 'swap' => true];
                 }
             }
         }
@@ -2233,22 +3582,90 @@ final class wps_ic_hero_land
         return [
             'state' => isset($r['state']) ? (string) $r['state'] : '',
             'at'    => isset($r['at']) ? (int) $r['at'] : 0,
+            'since' => isset($r['since']) ? (int) $r['since'] : (isset($r['at']) ? (int) $r['at'] : 0),
             'sha'   => isset($r['sha']) ? (string) $r['sha'] : '',
             'size'  => isset($r['size']) ? (string) $r['size'] : '',
             'file'  => (string) $file,
+            'fc'    => isset($r['fc']) ? (int) $r['fc'] : 0,
+            'pv'    => isset($r['pv']) ? (string) $r['pv'] : '',
         ];
+    }
+
+    /**
+     * What the warm fetch of a page answered after its hero-land purge: $head is the response's header block, $named the twin files
+     * (by name) its body named. A landed twin whose page is answered by a page cache this plugin does not own, with a body that does not
+     * name the twin, carries fc (the time) on its receipt; any other answer clears it. The body is scanned as it arrives and never kept.
+     */
+    public static function foreignCacheNote(array $probe, $head, array $named)
+    {
+        if (self::killed('off_hero_land_wake') || !function_exists('update_post_meta')) {
+            return 0;
+        }
+        $hit = self::foreignHit((string) $head);
+        $marked = 0;
+        foreach ((array) ($probe['targets'] ?? []) as $target) {
+            $id = (int) ($target['id'] ?? 0);
+            $file = (string) ($target['file'] ?? '');
+            $map = self::map($id, self::META);
+            if ($id <= 0 || !isset($map[$file]) || !is_array($map[$file]) || ($map[$file]['state'] ?? '') !== 'landed') {
+                continue;
+            }
+            $want = $hit && empty($named[basename($file)]);
+            if (!$want && empty($map[$file]['fc'])) {
+                continue;
+            }
+            if ($want) {
+                $map[$file]['fc'] = time();
+                $marked++;
+            } else {
+                unset($map[$file]['fc']);
+            }
+            update_post_meta($id, self::META, $map);
+            self::log('hero-land-foreign-cache', (string) ($probe['key'] ?? ''), ['id' => $id, 'file' => $file, 'fc' => $want ? 1 : 0]);
+        }
+        return $marked;
+    }
+
+    /** Whether a response's headers say a page cache this plugin does not own answered it: a LiteSpeed, Varnish or host-cache hit, or an Age with none of our own mint. */
+    private static function foreignHit($head)
+    {
+        $h = [];
+        foreach (preg_split('/\r?\n/', (string) $head) as $line) {
+            $at = strpos($line, ':');
+            if ($at > 0) {
+                $name = strtolower(trim(substr($line, 0, $at)));
+                $h[$name] = (isset($h[$name]) ? $h[$name] . ', ' : '') . trim(substr($line, $at + 1));
+            }
+        }
+        if (preg_match('/^hit/i', (string) ($h['x-litespeed-cache'] ?? ''))) {
+            return true;
+        }
+        if (preg_match('/^\d+\s+\d+$/', (string) ($h['x-varnish'] ?? ''))) {
+            return true;
+        }
+        foreach (['x-cache', 'x-proxy-cache', 'x-sg-cache', 'x-kinsta-cache'] as $name) {
+            if (preg_match('/\bhit\b/i', (string) ($h[$name] ?? ''))) {
+                return true;
+            }
+        }
+        return (int) ($h['age'] ?? 0) > 0 && stripos((string) ($h['server-timing'] ?? ''), 'wpc-mint') === false;
     }
 
     private static function record(array $res, array $verdict)
     {
         $map = self::map((int) $res['id'], self::META);
+        $was = isset($map[(string) $res['file']]) && is_array($map[(string) $res['file']]) ? $map[(string) $res['file']] : [];
+        if (($was['state'] ?? '') === 'unlanded' && ((string) $verdict['why'] === 'unlanded' || (string) $verdict['sha'] === '' || (string) $verdict['sha'] === (string) ($was['sha'] ?? ''))) {
+            return;
+        }
         $map[(string) $res['file']] = [
             'state' => (string) $verdict['state'],
             'at'    => time(),
+            'since' => (($was['state'] ?? '') === (string) $verdict['state'] && !empty($was['since'])) ? (int) $was['since'] : time(),
             'sha'   => (string) $verdict['sha'],
             'size'  => (string) $res['size'],
             'file'  => (string) $res['file'],
-        ];
+        ] + (!empty($verdict['pv']) ? ['pv' => (string) $verdict['pv']] : []);
         update_post_meta((int) $res['id'], self::META, $map);
         self::log('hero-land-proof', (string) $res['id'], ['id' => (int) $res['id'], 'file' => (string) $res['file'], 'state' => (string) $verdict['state'], 'why' => (string) $verdict['why']]);
     }
@@ -2263,6 +3680,7 @@ final class wps_ic_hero_land
         return [
             'n'       => isset($b['n']) ? (int) $b['n'] : 0,
             'defers'  => isset($b['defers']) ? (int) $b['defers'] : 0,
+            'u'       => isset($b['u']) ? (int) $b['u'] : 0,
             'last'    => isset($b['last']) ? (int) $b['last'] : 0,
             'next'    => isset($b['next']) ? (int) $b['next'] : 0,
             'why'     => isset($b['why']) ? (string) $b['why'] : '',
@@ -2270,6 +3688,7 @@ final class wps_ic_hero_land
             'addr'    => isset($b['addr']) ? (string) $b['addr'] : '',
             'served'  => isset($b['served']) ? (int) $b['served'] : 0,
             'key'     => isset($b['key']) ? (string) $b['key'] : '',
+            'device'  => isset($b['device']) ? (string) $b['device'] : '',
             'ideal'   => isset($b['ideal']) ? (int) $b['ideal'] : 0,
             'need'    => isset($b['need']) ? (int) $b['need'] : 0,
             'needs'   => (isset($b['needs']) && is_array($b['needs'])) ? array_slice(array_values(array_filter(array_map('intval', $b['needs']), static function ($n) { return $n > 0; })), 0, 4) : [],
@@ -2302,8 +3721,28 @@ final class wps_ic_hero_land
         return is_array($value) ? $value : [];
     }
 
+    /** A kept note that only ends an earlier applied one: written once per page, event and device an hour, and marked so the digest keeps reading the newest applied note. */
+    public static function keptNote($event, $why, $dev)
+    {
+        if (!function_exists('wpc_render_belt_note')) {
+            return;
+        }
+        if (function_exists('wpc_belt_rx_admit')) {
+            $token = $event . '-' . $dev;
+            $gate = wpc_belt_rx_admit([$token], '', isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '');
+            if (!in_array($token, $gate['admit'], true)) {
+                return;
+            }
+        }
+        wpc_render_belt_note($event, ['state' => 'kept', 'why' => (string) $why, 'dev' => (string) $dev, 'end' => 1]);
+    }
+
     private static function log($event, $key, array $layers)
     {
+        if (self::$wakeRunning && $event === 'hero-land-skip') {
+            self::$wakeWhy = (string) ($layers['why'] ?? '');
+            if (!isset(self::$wakeSkips[(string) $key])) { self::$wakeSkips[(string) $key] = self::$wakeWhy; }
+        }
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log($event, (string) $key, '', $layers);
         }
@@ -2430,17 +3869,19 @@ final class wps_ic_hero_land
      * A landed twin is on disk for a page: with rule 8 on, the page's stored copy is purged once for this file (this sha), so the next copy names it.
      * The purge is the coalesced soft purge of a land (wpc_land_purge_coalesced); nothing happens while hero_same_origin is off.
      */
-    private static function surface($key, array $targets)
+    private static function surface($key, array $targets, $device = '')
     {
         $key = (string) $key;
         if ($key === '' || !self::sameOriginOn() || !function_exists('wpc_land_purge_coalesced') || !function_exists('get_transient')) {
             return false;
         }
         $names = [];
+        $probed = [];
         foreach ($targets as $target) {
             $rec = self::receipt($target['id'], $target['file']);
             if ($rec !== [] && $rec['state'] === 'landed') {
                 $names[] = $target['file'] . ':' . $rec['sha'];
+                $probed[] = ['id' => (int) $target['id'], 'file' => (string) $target['file']];
             }
         }
         if ($names === []) {
@@ -2451,9 +3892,97 @@ final class wps_ic_hero_land
             return false;
         }
         set_transient($held, 1, 7 * DAY_IN_SECONDS);
-        wpc_land_purge_coalesced($key, '', 'hero-land');
+        $GLOBALS['wpc_hero_land_probe'] = self::killed('off_hero_land_wake') ? null : ['key' => $key, 'device' => (string) $device, 'targets' => $probed];
+        self::purgeWarm($key, (string) $device);
+        unset($GLOBALS['wpc_hero_land_probe']);
         self::log('hero-land-surface', $key, ['n' => count($names)]);
         return true;
+    }
+
+    const WARM_UNSENT = 'wpc_hero_land_warm_unsent';
+
+    /** The hero-land purge of a page; a warm that was neither queued nor left to the land cycle's finalize is remembered as unsent for that page and device. */
+    private static function purgeWarm($key, $device)
+    {
+        $before = (array) ($GLOBALS['wpc_warm_queued'] ?? []);
+        wpc_land_purge_coalesced($key, '', 'hero-land');
+        $cycle = function_exists('get_option') ? get_option('wpc_landcyc_' . substr(md5((string) $key), 0, 16)) : false;
+        if (array_diff_key((array) ($GLOBALS['wpc_warm_queued'] ?? []), $before) !== [] || (is_array($cycle) && !empty($cycle['dirty'])) || !function_exists('update_option')) {
+            return;
+        }
+        $list = get_option(self::WARM_UNSENT, []);
+        $list = is_array($list) ? $list : [];
+        $initial = substr($device, 0, 1) === 'm' ? 'm' : 'd';
+        $list = array_values(array_filter($list, static function ($row) use ($key, $initial) {
+            return !is_array($row) || ($row['p'] ?? '') !== (string) $key || ($row['d'] ?? '') !== $initial;
+        }));
+        array_unshift($list, ['p' => substr((string) $key, 0, 120), 'd' => $initial, 't' => time()]);
+        update_option(self::WARM_UNSENT, array_slice($list, 0, 6), false);
+    }
+
+    /** The warm fires that could not be sent, newest first, as the wake answer carries them; an entry goes once a render of its page and device is stored after it. */
+    public static function warmUnsent()
+    {
+        $list = function_exists('get_option') ? get_option(self::WARM_UNSENT, []) : [];
+        $list = is_array($list) ? array_values(array_filter($list, 'is_array')) : [];
+        if ($list === []) {
+            return [];
+        }
+        $named = self::renderNamed(array_values(array_unique(array_map(static function ($row) { return rtrim((string) $row['p'], '/'); }, $list))));
+        $kept = [];
+        foreach ($list as $row) {
+            $seen = $named[rtrim((string) $row['p'], '/')][(string) $row['d']] ?? null;
+            if ($seen === null || (int) $seen['t'] < (int) $row['t']) {
+                $kept[] = $row;
+            }
+        }
+        if (count($kept) !== count($list)) {
+            update_option(self::WARM_UNSENT, $kept, false);
+        }
+        return array_map(static function ($row) { return ['path' => (string) $row['p'], 'device' => (string) $row['d']]; }, array_slice($kept, 0, 6));
+    }
+
+    /**
+     * The signed wake door's un-land: each named twin file (its uploads-relative path or its name) loses its receipt, the event is journaled
+     * as hero-land-unland, and each page that named it is purged through the hero-land path. Answers the number of receipts dropped.
+     */
+    public static function unland(array $files)
+    {
+        $want = [];
+        foreach (array_slice($files, 0, 20) as $file) {
+            if (is_string($file) && $file !== '' && strpos($file, '..') === false) {
+                $want[basename($file)] = true;
+            }
+        }
+        $last = function_exists('get_option') ? get_option('wpc_hero_land_wake_last', []) : [];
+        $pages = [];
+        foreach ((array) (is_array($last) ? ($last['rows'] ?? []) : []) as $row) {
+            if (is_array($row) && isset($row['f'], $row['k']) && isset($want[basename((string) $row['f'])])) {
+                $pages[(string) $row['k']] = true;
+            }
+        }
+        $dropped = 0;
+        foreach (array_keys($pages) as $key) {
+            $document = self::document($key);
+            foreach ($document === null ? [] : self::heroes($document) as $job) {
+                foreach ($job['targets'] as $target) {
+                    $map = self::map((int) $target['id'], self::META);
+                    if (isset($want[$target['file']], $map[$target['file']])) {
+                        $sha = isset($map[$target['file']]['sha']) ? (string) $map[$target['file']]['sha'] : '';
+                        $map[$target['file']] = ['state' => 'unlanded', 'at' => time(), 'since' => time(), 'sha' => $sha, 'size' => (string) ($map[$target['file']]['size'] ?? ''), 'file' => (string) $target['file']];
+                        update_post_meta((int) $target['id'], self::META, $map);
+                        $dropped++;
+                        self::log('hero-land-unland', $key, ['id' => (int) $target['id'], 'file' => (string) $target['file']]);
+                    }
+                }
+            }
+        }
+        if ($dropped > 0 && function_exists('wpc_land_purge_coalesced')) {
+            foreach (array_keys($pages) as $key) {
+                self::purgeWarm($key, '');
+            }
+        }
+        return $dropped;
     }
 
     /**
@@ -2473,6 +4002,9 @@ final class wps_ic_hero_land
     /** The twin's address when the rendition's receipt says landed and the file is the one proven, else ''. */
     public static function twinOfRes(array $res)
     {
+        if (!self::landOn()) {
+            return '';
+        }
         $rec = self::receipt($res['id'], $res['file']);
         if ($rec === [] || $rec['state'] !== 'landed' || !self::stillLanded($res, $rec)) {
             return '';
@@ -2503,9 +4035,10 @@ final class wps_ic_hero_land
             return $html;
         }
         $noteEvent = $phoneStage ? 'hero-same-origin-phone' : 'hero-same-origin';
-        $note = static function ($state, array $fields = []) use ($noteEvent) {
+        $dev = implode('', array_map(static function ($device) { return substr((string) $device, 0, 1); }, $devices));
+        $note = static function ($state, array $fields = []) use ($noteEvent, $dev) {
             if (function_exists('wpc_render_belt_note')) {
-                wpc_render_belt_note($noteEvent, ['state' => $state] + $fields);
+                wpc_render_belt_note($noteEvent, ['state' => $state, 'dev' => $dev] + $fields);
             }
         };
         try {
@@ -2529,6 +4062,9 @@ final class wps_ic_hero_land
             $foreign = (!$phoneStage && $devices === ['mobile'] && self::foreignOn()) ? [] : null;
             $heroJobs = self::heroes($document, $devices, $skips, $foreign);
             foreach ($heroJobs as $job) {
+                if (!empty($job['swap'])) {
+                    continue;
+                }
                 $phone = $job['device'] === 'mobile' ? wps_ic_atf_observation::bgMobileSource('mobile') : [];
                 if (self::typedOn() ? (isset($phone['state']) && $phone['state'] === 'ok') : $phone !== []) {
                     $size = $phoneStage ? self::phoneSizeRes($document) : [];
@@ -2561,7 +4097,7 @@ final class wps_ic_hero_land
                     if ($twin !== '') {
                         $rec = self::receipt($proof['id'], $proof['file']);
                         $scope = count($devices) === 1 ? wps_ic_atf_observation::backgroundScopeOf($document, $job['device']) : ['selector' => '', 'url' => '', 'why' => 'sheet-device-scope'];
-                        $rows[self::typedOn() ? $target['dir'] . '/' . $target['file'] : $target['file']] = ['res' => $target, 'twin' => $twin, 'sha' => (string) $rec['sha'], 'scope' => $scope];
+                        $rows[self::typedOn() ? $target['dir'] . '/' . $target['file'] : $target['file']] = ['res' => $target, 'twin' => $twin, 'sha' => (string) $rec['sha'], 'scope' => $scope, 'pv' => (string) $rec['pv']];
                         if ($selected !== null) {
                             $rows[self::typedOn() ? $target['dir'] . '/' . $target['file'] : $target['file']]['width'] = (int) $selected['width'];
                         }
@@ -2571,10 +4107,22 @@ final class wps_ic_hero_land
             if (is_array($foreign) && $foreign !== []) {
                 $rows += self::foreignRows($foreign, $document);
             }
-            if ($rows === []) {
-                if (!$heldNote && self::typedOn()) {
-                    $note('kept', ['why' => 'no-twin']);
+            $swapRows = [];
+            if (!$phoneStage) {
+                $rows += self::planRows($devices);
+                $swapRows = self::swapSized($html, self::swapRows($devices));
+            }
+            $noTwin = static function () use ($heldNote, $note, $noteEvent, $dev) {
+                if (!$heldNote) {
+                    if (self::typedOn()) {
+                        $note('kept', ['why' => 'no-twin']);
+                    } else {
+                        self::keptNote($noteEvent, 'no-twin', $dev);
+                    }
                 }
+            };
+            if ($rows === [] && $swapRows === []) {
+                $noTwin();
                 return $html;
             }
             $payloads = [];
@@ -2587,6 +4135,7 @@ final class wps_ic_hero_land
                     return $key;
                 }, $work);
                 if (!is_string($work)) {
+                    self::swapRefuse($swapRows);
                     return $html;
                 }
                 $work = preg_replace_callback('/' . wps_rewriteLogic::openTag('[a-z][a-z0-9:-]*') . '/i', static function ($tag) use (&$attributes) {
@@ -2601,6 +4150,7 @@ final class wps_ic_hero_land
                     return strtr($masked, $keys);
                 }, $work);
                 if (!is_string($work)) {
+                    self::swapRefuse($swapRows);
                     return $html;
                 }
             }
@@ -2620,15 +4170,36 @@ final class wps_ic_hero_land
                 }
             }
             $heldFields = $held === [] ? [] : ['why' => implode(',', array_unique($held))] + ($heldAt === [] ? [] : ['sheet' => (string) reset($heldAt)]);
-            if ($rows === []) {
+            if ($rows === [] && $swapRows === []) {
                 $note('kept', $heldFields);
                 return $html;
             }
-            $stats = ['preloads' => 0, 'imgs' => 0, 'sources' => 0, 'css' => 0, 'attrs' => 0, 'left' => 0, 'sheets' => 0];
-            $out = self::typedOn() ? self::renameTypedPictures($work, $rows, $stats, $pictures) : self::renamePictures($work, $rows, $stats, $pictures);
-            $out = self::typedOn() ? self::renameTypedPreloads($out, $rows, $stats) : self::renamePreloads($out, $rows, $stats);
-            $slideAt = self::sliderOn() ? self::sliderSlideImage($out) : -1;
-            $out = self::typedOn() ? self::renameTypedImages($out, $rows, $stats, $slideAt) : self::renameImages($out, $rows, $stats, $slideAt);
+            self::$swapMask = [$attributes, $payloads];
+            for ($pass = 0; ; $pass++) {
+                self::$swapRefused = [];
+                self::$swapBroken = false;
+                $stats = ['preloads' => 0, 'imgs' => 0, 'sources' => 0, 'css' => 0, 'attrs' => 0, 'left' => 0, 'sheets' => 0];
+                $imageRows = $rows + $swapRows;
+                $out = self::typedOn() ? self::renameTypedPictures($work, $imageRows, $stats, $pictures) : self::renamePictures($work, $imageRows, $stats, $pictures);
+                $out = self::typedOn() ? self::renameTypedPreloads($out, $rows, $stats) : self::renamePreloads($out, $rows, $stats);
+                $slideAt = self::sliderOn() ? self::sliderSlideImage($out) : -1;
+                $out = self::typedOn() ? self::renameTypedImages($out, $imageRows, $stats, $slideAt) : self::renameImages($out, $imageRows, $stats, $slideAt);
+                $refused = self::$swapBroken || $pass > 1 ? $swapRows : array_intersect_key($swapRows, self::$swapRefused);
+                if ($refused === []) {
+                    break;
+                }
+                self::swapRefuse($refused);
+                $swapRows = array_diff_key($swapRows, $refused);
+            }
+            self::$swapMask = [];
+            if ($rows === [] && $swapRows === []) {
+                if ($held === []) {
+                    $noTwin();
+                } else {
+                    $note('kept', $heldFields);
+                }
+                return $html;
+            }
             $out = self::typedOn() ? self::renameTypedCss($out, $rows, $stats) : self::renameCss($out, $rows, $stats);
             foreach ($pictures as $at => $block) {
                 $out = str_replace("\x01P" . $at . "\x02", $block, $out);
@@ -2658,8 +4229,17 @@ final class wps_ic_hero_land
                 return $html;
             }
             $changed = $stats['preloads'] + $stats['imgs'] + $stats['sources'] + $stats['css'] + $stats['attrs'] + $stats['sheets'] + $moduleCount;
+            $named = [];
+            if ($changed > 0) {
+                $written = strtr(strtr($out, $attributes), $payloads) . ($renamedModules !== [] ? (string) json_encode($renamedModules) : '');
+                foreach ($rows as $rowFile => $namedRow) {
+                    $twinFile = rawurldecode(basename((string) parse_url((string) $namedRow['twin'], PHP_URL_PATH)));
+                    if ($twinFile !== '' && (strpos($written, '/' . rawurlencode($twinFile)) !== false || ($stats['sheets'] > 0 && !empty($plan['copied'][$rowFile])))) { $named[$twinFile] = true; }
+                }
+            }
             $note($changed > 0 ? 'applied' : 'unapplied', $stats + (self::sliderOn() ? ['slides' => $moduleCount] : []) + ['heroes' => count($rows), 'held' => count($held), 'copies' => (int) $plan['copies']]
-                + ($heldFields !== [] ? $heldFields : ($changed > 0 ? [] : ['why' => 'nothing-named'])));
+                + ($heldFields !== [] ? $heldFields : ($changed > 0 ? [] : ['why' => 'nothing-named']))
+                + ($changed > 0 ? ['twins' => substr(implode(',', array_keys($named)), 0, 400)] : []));
             if ($changed === 0) {
                 return $html;
             }
@@ -2678,6 +4258,8 @@ final class wps_ic_hero_land
             }
             return $out;
         } catch (\Throwable $e) {
+            self::$swapMask = [];
+            self::swapRefuse(isset($swapRows) ? $swapRows : []);
             return $html;
         }
     }
@@ -2716,7 +4298,7 @@ final class wps_ic_hero_land
      */
     private static function sheetPlan($html, array $rows, $set = null)
     {
-        $plan = ['holds' => [], 'swaps' => [], 'copies' => 0, 'sheets' => [], 'overrides' => []];
+        $plan = ['holds' => [], 'swaps' => [], 'copies' => 0, 'sheets' => [], 'overrides' => [], 'copied' => []];
         $names = [];
         foreach ($rows as $file => $row) {
             $names[$file] = (string) $row['res']['name'];
@@ -2740,6 +4322,7 @@ final class wps_ic_hero_land
             if ($copy !== null) {
                 $plan['swaps'][$href] = $copy['url'];
                 $plan['copies']++;
+                foreach ($named as $copiedFile) { $plan['copied'][$copiedFile] = true; }
                 continue;
             }
             foreach ($named as $file) {
@@ -3189,18 +4772,18 @@ final class wps_ic_hero_land
         if ($foreignTwin !== null) {
             return $foreignTwin;
         }
+        $plannedTwin = self::planTwin($address, $rows, $includingTwin);
+        if ($plannedTwin !== null) {
+            return $plannedTwin;
+        }
+        $parts = self::plainParts($address);
+        if ($parts === null) {
+            return '';
+        }
+        $address = trim((string) $address);
         if (!self::typedOn()) {
-            $address = trim((string) $address);
-            if ($address === '' || stripos($address, 'data:') === 0 || strpos($address, '/u:http') !== false) {
-                return '';
-            }
-            $parts = function_exists('wp_parse_url') ? wp_parse_url($address) : parse_url($address);
-            if (!is_array($parts) || empty($parts['host']) || empty($parts['path']) || !wps_ic_atf_observation::ownHost($parts['host'])
-                || preg_match('#/(?:q|r|wp|w|h|m|ar):[^/]+/#', (string) $parts['path']) || !preg_match('/\.(?:jpe?g|png|webp|avif)$/i', (string) $parts['path'])) {
-                return '';
-            }
             foreach ($rows as $row) {
-                if (!empty($row['foreign']) || !wps_ic_image_preload_set::sameRendition($address, $row['twin'])) {
+                if (!empty($row['foreign']) || !empty($row['swap']) || !wps_ic_image_preload_set::sameRendition($address, $row['twin'])) {
                     continue;
                 }
                 $twin = wp_parse_url($row['twin']);
@@ -3211,18 +4794,8 @@ final class wps_ic_hero_land
             }
             return '';
         }
-        $address = trim((string) $address);
-        if ($address === '' || stripos($address, 'data:') === 0 || strpos($address, '/u:http') !== false) {
-            return '';
-        }
-        $parts = function_exists('wp_parse_url') ? wp_parse_url($address) : parse_url($address);
-        if (!is_array($parts) || empty($parts['path']) || (!empty($parts['host']) && !wps_ic_atf_observation::ownHost($parts['host']))
-            || (empty($parts['host']) && substr($address, 0, 1) !== '/')
-            || preg_match('#/(?:q|r|wp|w|h|m|ar):[^/]+/#', (string) $parts['path']) || !preg_match('/\.(?:jpe?g|png|webp|avif)$/i', (string) $parts['path'])) {
-            return '';
-        }
         foreach ($rows as $row) {
-            if (!empty($row['foreign'])) {
+            if (!empty($row['foreign']) || !empty($row['swap'])) {
                 continue;
             }
             if (!wps_ic_image_preload_set::sameRendition($address, $row['twin'])
@@ -3240,10 +4813,10 @@ final class wps_ic_hero_land
     /** Rename proven list members in place, preserving every original candidate and descriptor. */
     private static function renameList($list, array $rows, &$count)
     {
-        $responsive = self::typedOn() && preg_match('/\s+\d+(?:\.\d+)?[wx](?:\s*,|\s*$)/', (string) $list);
+        $responsive = self::typedOn() && self::scanned(preg_match('/\s+\d+(?:\.\d+)?[wx](?:\s*,|\s*$)/', (string) $list));
         return wpc_srcset_map(html_entity_decode((string) $list, ENT_QUOTES), static function ($candidate) use ($rows, &$count, $responsive) {
             $twin = self::matchTwin($candidate, $rows);
-            if ($twin === '' || ($responsive && !wps_ic_image_preload_set::sameRendition($candidate, $twin))) {
+            if ($twin === '' || ($responsive && !self::swapOwns($twin, $rows) && !wps_ic_image_preload_set::sameRendition($candidate, $twin))) {
                 return $candidate;
             }
             $count++;
@@ -3273,7 +4846,7 @@ final class wps_ic_hero_land
         $entries = [];
         foreach (wpc_srcset_parse(html_entity_decode((string) $list, ENT_QUOTES)) as $entry) {
             $twin = self::matchTwin($entry[0], $rows, true);
-            if ($twin === '' || ($entry[1] !== '' && !wps_ic_image_preload_set::sameRendition($entry[0], $twin))) {
+            if ($twin === '' || ($entry[1] !== '' && !self::swapOwns($twin, $rows) && !wps_ic_image_preload_set::sameRendition($entry[0], $twin))) {
                 return '';
             }
             $entries[] = $twin . ($entry[1] !== '' ? ' ' . $entry[1] : '');
@@ -3284,31 +4857,42 @@ final class wps_ic_hero_land
     /** A non-AVIF fallback for an already-swapped address: its source sibling, or the attachment source when that rendition exists only as AVIF. */
     private static function fallbackFor($address, array $rows)
     {
-        if (!preg_match('/\.avif$/i', (string) parse_url($address, PHP_URL_PATH))) {
+        if (!self::scanned(preg_match('/\.avif$/i', (string) parse_url($address, PHP_URL_PATH)))) {
             return $address;
         }
         $twin = self::matchTwin($address, $rows, true);
         foreach ($rows as $row) {
             if ($twin === (string) $row['twin'] && isset($row['res']['ext'])) {
-                if (isset($row['res']['twin_abs']) && !@is_file((string) preg_replace('/\.avif$/', '.' . $row['res']['ext'], $row['res']['twin_abs']))) {
+                if (isset($row['res']['twin_abs']) && !@is_file((string) self::scanned(preg_replace('/\.avif$/', '.' . $row['res']['ext'], $row['res']['twin_abs'])))) {
                     $meta = wp_get_attachment_metadata((int) $row['res']['id']);
                     $upload = wp_get_upload_dir();
                     $file = is_array($meta) && isset($meta['file']) ? (string) $meta['file'] : '';
-                    if ($file !== '' && strpos($file, '..') === false && preg_match('/\.(?:jpe?g|png|webp)$/i', $file)
+                    if ($file !== '' && strpos($file, '..') === false && self::scanned(preg_match('/\.(?:jpe?g|png|webp)$/i', $file))
                         && !empty($upload['basedir']) && !empty($upload['baseurl']) && @is_file(rtrim($upload['basedir'], '/') . '/' . $file)) {
                         return rtrim($upload['baseurl'], '/') . '/' . implode('/', array_map('rawurlencode', explode('/', $file)));
                     }
                 }
-                return (string) preg_replace('/\.avif$/', '.' . $row['res']['ext'], isset($row['width'], $row['res']['twin_url']) ? $row['res']['twin_url'] : $twin);
+                return (string) self::scanned(preg_replace('/\.avif$/', '.' . $row['res']['ext'], isset($row['width'], $row['res']['twin_url']) ? $row['res']['twin_url'] : $twin));
             }
         }
         return $address;
     }
 
+    /** The type of the copies a candidate list names: image/webp when every one is a .webp, image/avif when none is, '' when the list mixes the two. */
+    private static function listType($list)
+    {
+        $webp = 0;
+        $entries = wpc_srcset_parse((string) $list);
+        foreach ($entries as $entry) {
+            $webp += preg_match('/\.webp$/i', (string) parse_url($entry[0], PHP_URL_PATH)) ? 1 : 0;
+        }
+        return $webp === 0 ? 'image/avif' : ($webp === count($entries) ? 'image/webp' : '');
+    }
+
     /** The typed source of an eager image, using only proven candidates and preserving their descriptors and sizes. */
     private static function imageSource($tag, array $rows)
     {
-        if (preg_match('/\sloading\s*=\s*(["\'])lazy\1/i', $tag) || stripos($tag, 'data-wpc-qw-src') !== false) {
+        if (self::scanned(preg_match('/\sloading\s*=\s*(["\'])lazy\1/i', $tag)) || stripos($tag, 'data-wpc-qw-src') !== false) {
             return '';
         }
         $src = self::attribute($tag, 'src');
@@ -3320,9 +4904,13 @@ final class wps_ic_hero_land
         if ($entries === '') {
             return '';
         }
+        $type = self::listType($entries);
+        if ($type === '') {
+            return '';
+        }
         $sizes = self::attribute($tag, 'sizes');
         $sourceSizes = $sizes !== null ? ' sizes="' . self::encode($sizes) . '"' : '';
-        return '<source type="image/avif" srcset="' . self::encode($entries) . '"'
+        return '<source type="' . $type . '" srcset="' . self::encode($entries) . '"'
             . wps_rewriteLogic::picture_source_sizes($sourceSizes, $entries, $src, (string) self::attribute($tag, 'class'), (string) $list) . '>';
     }
 
@@ -3330,12 +4918,12 @@ final class wps_ic_hero_land
     private static function fallbackImage($tag, array $rows)
     {
         return wps_rewriteLogic::editMasked($tag, static function ($own) use ($rows) {
-            $out = preg_replace_callback('/(\s(?:src|srcset)\s*=\s*)(["\'])(.*?)\2/is', static function ($attr) use ($rows) {
+            $out = self::scanned(preg_replace_callback('/(\s(?:src|srcset)\s*=\s*)(["\'])(.*?)\2/is', static function ($attr) use ($rows) {
                 $list = wpc_srcset_map(html_entity_decode($attr[3], ENT_QUOTES), static function ($url) use ($rows) {
                     return self::fallbackFor($url, $rows);
                 });
                 return $list === html_entity_decode($attr[3], ENT_QUOTES) ? $attr[0] : $attr[1] . $attr[2] . self::encode($list) . $attr[2];
-            }, $own);
+            }, $own));
             return is_string($out) ? $out : $own;
         });
     }
@@ -3344,10 +4932,11 @@ final class wps_ic_hero_land
     private static function pictureSource($tag, array $rows, $img)
     {
         $list = self::provenList((string) self::attribute($tag, 'srcset'), $rows);
-        if ($list === '') {
+        $type = $list === '' ? '' : self::listType($list);
+        if ($type === '') {
             return '';
         }
-        $source = '<source type="image/avif" srcset="' . self::encode($list) . '"';
+        $source = '<source type="' . $type . '" srcset="' . self::encode($list) . '"';
         foreach (['media', 'sizes', 'width', 'height'] as $name) {
             $value = self::attribute($tag, $name);
             if ($value !== null) {
@@ -3358,99 +4947,144 @@ final class wps_ic_hero_land
     }
 
     /** <picture> blocks are lifted out of the document (placeholders in $pictures) after their AVIF arms are renamed, so the <img> inside stays the arm-less fallback it is. */
+    /** The rows a picture or a background may name: with hero_land_disk_shapes at 0, a twin landed on disk proof alone without a known AVIF type is left to the <img>. */
+    private static function shapesNarrow()
+    {
+        $cohorts = function_exists('wpc_policy_get') ? wpc_policy_get('cohorts', []) : [];
+        return is_array($cohorts) && array_key_exists('hero_land_disk_shapes', $cohorts) && (int) $cohorts['hero_land_disk_shapes'] === 0;
+    }
+
+    private static function shapeRows(array $rows)
+    {
+        if (!self::shapesNarrow()) {
+            return $rows;
+        }
+        foreach ($rows as $at => $row) {
+            if (($row['pv'] ?? '') === 'disk') {
+                unset($rows[$at]);
+            }
+        }
+        return $rows;
+    }
+
     private static function renamePictures($html, array $rows, array &$stats, &$pictures)
     {
+        $rows = self::shapeRows($rows);
         $pictures = [];
-        $out = preg_replace_callback('#<picture\b[^>]*>.*?</picture>#is', static function ($block) use ($rows, &$stats, &$pictures) {
-            $text = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', static function ($source) use ($rows, &$stats) {
-                return wps_rewriteLogic::editMasked($source[0], static function ($tag) use ($rows, &$stats) {
-                    if (!preg_match('/\stype\s*=\s*(["\'])image\/avif\1/i', $tag)) {
-                        return $tag;
-                    }
-                    $new = preg_replace_callback('/(\ssrcset\s*=\s*)(["\'])(.*?)\2/is', static function ($attr) use ($rows, &$stats) {
-                        $count = 0;
-                        $list = self::renameList($attr[3], $rows, $count);
-                        if ($count === 0) {
-                            return $attr[0];
-                        }
-                        $stats['sources'] += $count;
-                        return $attr[1] . '"' . self::encode($list) . '"';
-                    }, $tag);
-                    return is_string($new) ? $new : $tag;
-                });
-            }, $block[0]);
+        $out = self::scanned(preg_replace_callback('#<picture\b[^>]*>.*?</picture\s*>#is', static function ($block) use ($rows, &$stats, &$pictures) {
             $at = count($pictures);
-            $pictures[$at] = is_string($text) ? $text : $block[0];
+            $pictures[$at] = self::guarded($block[0], true, $rows, $stats, static function (array $rows, array &$stats) use ($block) {
+                $text = self::scanned(preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', static function ($source) use ($rows, &$stats) {
+                    return wps_rewriteLogic::editMasked($source[0], static function ($tag) use ($rows, &$stats) {
+                        if (!self::scanned(preg_match('/\stype\s*=\s*(["\'])image\/avif\1/i', $tag))) {
+                            return $tag;
+                        }
+                        $new = self::scanned(preg_replace_callback('/(\ssrcset\s*=\s*)(["\'])(.*?)\2/is', static function ($attr) use ($rows, &$stats) {
+                            $count = 0;
+                            $list = self::renameList($attr[3], $rows, $count);
+                            if ($count === 0) {
+                                return $attr[0];
+                            }
+                            $stats['sources'] += $count;
+                            return $attr[1] . '"' . self::encode($list) . '"';
+                        }, $tag));
+                        return is_string($new) ? $new : $tag;
+                    });
+                }, $block[0]));
+                return is_string($text) ? $text : $block[0];
+            });
             return "\x01P" . $at . "\x02";
-        }, $html);
+        }, $html));
         return is_string($out) ? $out : $html;
     }
 
     private static function renameTypedPictures($html, array $rows, array &$stats, &$pictures)
     {
+        $rows = self::shapeRows($rows);
         $pictures = [];
-        $out = preg_replace_callback('#<picture\b[^>]*>.*?</picture>#is', static function ($block) use ($rows, &$stats, &$pictures) {
-            $avifMedia = [];
-            $imgTag = preg_match('/' . wps_rewriteLogic::IMG_TAG . '/i', $block[0], $fallback) ? $fallback[0] : '';
-            $text = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', static function ($source) use ($rows, &$stats, &$avifMedia) {
-                return wps_rewriteLogic::editMasked($source[0], static function ($tag) use ($rows, &$stats, &$avifMedia) {
-                    if (strtolower((string) self::attribute($tag, 'type')) !== 'image/avif') {
-                        return $tag;
-                    }
-                    $media = trim((string) self::attribute($tag, 'media'));
-                    $avifMedia[strtolower($media) === 'all' ? '' : $media] = true;
-                    $new = preg_replace_callback('/(\ssrcset\s*=\s*)(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/is', static function ($attr) use ($rows, &$stats) {
-                        $value = isset($attr[4]) ? $attr[4] : (isset($attr[3]) ? $attr[3] : $attr[2]);
-                        $count = 0;
-                        $list = self::provenList($value, $rows) ?: self::renameList($value, $rows, $count);
-                        if ($count === 0 && $list === html_entity_decode($value, ENT_QUOTES)) {
-                            return $attr[0];
+        $out = self::scanned(preg_replace_callback('#<picture\b[^>]*>.*?</picture\s*>#is', static function ($block) use ($rows, &$stats, &$pictures) {
+            $at = count($pictures);
+            $pictures[$at] = self::guarded($block[0], true, $rows, $stats, static function (array $rows, array &$stats) use ($block) {
+                $avifMedia = [];
+                $imgTag = self::scanned(preg_match('/' . wps_rewriteLogic::IMG_TAG . '/i', $block[0], $fallback)) ? $fallback[0] : '';
+                $text = self::scanned(preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', static function ($source) use ($rows, &$stats, &$avifMedia) {
+                    return wps_rewriteLogic::editMasked($source[0], static function ($tag) use ($rows, &$stats, &$avifMedia) {
+                        if (strtolower((string) self::attribute($tag, 'type')) !== 'image/avif') {
+                            return $tag;
+                        }
+                        $media = trim((string) self::attribute($tag, 'media'));
+                        $avifMedia[strtolower($media) === 'all' ? '' : $media] = true;
+                        $new = self::scanned(preg_replace_callback('/(\ssrcset\s*=\s*)(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/is', static function ($attr) use ($rows, &$stats) {
+                            $value = isset($attr[4]) ? $attr[4] : (isset($attr[3]) ? $attr[3] : $attr[2]);
+                            $count = 0;
+                            $list = self::provenList($value, $rows) ?: self::renameList($value, $rows, $count);
+                            if ($count === 0 && $list === html_entity_decode($value, ENT_QUOTES)) {
+                                return $attr[0];
+                            }
+                            $stats['sources']++;
+                            return $attr[1] . '"' . self::encode($list) . '"';
+                        }, $tag));
+                        return is_string($new) ? $new : $tag;
+                    });
+                }, $block[0]));
+                if (is_string($text)) {
+                    $text = self::scanned(preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', static function ($source) use ($rows, &$stats, &$avifMedia, $imgTag) {
+                        $media = trim((string) self::attribute($source[0], 'media'));
+                        $key = strtolower($media) === 'all' ? '' : $media;
+                        if (isset($avifMedia[$key]) || strtolower((string) self::attribute($source[0], 'type')) === 'image/avif') {
+                            return $source[0];
+                        }
+                        $arm = self::pictureSource($source[0], $rows, $imgTag);
+                        if ($arm === '') {
+                            return $source[0];
+                        }
+                        $avifMedia[$key] = true;
+                        $named = static function ($tag) {
+                            return array_map(static function ($entry) {
+                                return [$entry[0], $entry[1]];
+                            }, wpc_srcset_parse((string) self::attribute($tag, 'srcset')));
+                        };
+                        if (strtolower((string) self::attribute($source[0], 'type')) === 'image/webp' && $named($arm) === $named($source[0])) {
+                            return $source[0];
                         }
                         $stats['sources']++;
-                        return $attr[1] . '"' . self::encode($list) . '"';
-                    }, $tag);
-                    return is_string($new) ? $new : $tag;
-                });
-            }, $block[0]);
-            if (is_string($text)) {
-                $text = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', static function ($source) use ($rows, &$stats, &$avifMedia, $imgTag) {
-                    $media = trim((string) self::attribute($source[0], 'media'));
-                    $key = strtolower($media) === 'all' ? '' : $media;
-                    if (isset($avifMedia[$key]) || strtolower((string) self::attribute($source[0], 'type')) === 'image/avif') {
-                        return $source[0];
+                        return $arm . $source[0];
+                    }, $text));
+                    if (is_string($text) && !isset($avifMedia['']) && self::scanned(preg_match('/' . wps_rewriteLogic::IMG_TAG . '/i', $text, $img))) {
+                        $arm = self::imageSource($img[0], $rows);
+                        if ($arm !== '') {
+                            $text = str_replace($img[0], $arm . $img[0], $text);
+                            $stats['sources']++;
+                        }
                     }
-                    $arm = self::pictureSource($source[0], $rows, $imgTag);
-                    if ($arm === '') {
-                        return $source[0];
-                    }
-                    $avifMedia[$key] = true;
-                    $stats['sources']++;
-                    return $arm . $source[0];
-                }, $text);
-                if (is_string($text) && !isset($avifMedia['']) && preg_match('/' . wps_rewriteLogic::IMG_TAG . '/i', $text, $img)) {
-                    $arm = self::imageSource($img[0], $rows);
-                    if ($arm !== '') {
-                        $text = str_replace($img[0], $arm . $img[0], $text);
-                        $stats['sources']++;
-                    }
+                    $text = is_string($text) ? self::scanned(preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', static function ($img) use ($rows, &$stats) {
+                        $fallback = self::fallbackImage($img[0], $rows);
+                        if ($fallback !== $img[0]) {
+                            $stats['imgs']++;
+                        }
+                        return $fallback;
+                    }, $text)) : null;
                 }
-                $text = is_string($text) ? preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', static function ($img) use ($rows, &$stats) {
-                    $fallback = self::fallbackImage($img[0], $rows);
-                    if ($fallback !== $img[0]) {
-                        $stats['imgs']++;
-                    }
-                    return $fallback;
-                }, $text) : null;
-            }
-            $at = count($pictures);
-            $pictures[$at] = is_string($text) ? $text : $block[0];
+                return is_string($text) ? $text : $block[0];
+            });
             return "\x01P" . $at . "\x02";
-        }, $html);
+        }, $html));
         return is_string($out) ? $out : $html;
     }
 
     private static function renamePreloads($html, array $rows, array &$stats)
     {
+        if (self::shapesNarrow()) {
+            foreach ($rows as $at => $row) {
+                if (($row['pv'] ?? '') === 'disk') {
+                    $probe = ['imgs' => 0];
+                    self::renameImages($html, [$at => $row], $probe);
+                    if ($probe['imgs'] === 0) {
+                        unset($rows[$at]);
+                    }
+                }
+            }
+        }
         $out = preg_replace_callback('/<link\b[^>]*>/i', static function ($link) use ($rows, &$stats) {
             $tag = $link[0];
             if (!preg_match('/\brel\s*=\s*(["\']?)preload\1/i', $tag) || !preg_match('/\bas\s*=\s*(["\']?)image\1/i', $tag)) {
@@ -3534,36 +5168,38 @@ final class wps_ic_hero_land
     {
         $fallback = "this.onerror=null;this.removeAttribute('srcset');this.src=this.getAttribute('data-wpc-fb');";
         $seen = 0;
-        $out = preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', static function ($img) use ($rows, &$stats, $fallback, $slideAt, &$seen) {
+        $out = self::scanned(preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', static function ($img) use ($rows, &$stats, $fallback, $slideAt, &$seen) {
             $slide = $slideAt >= 0 && $seen++ === $slideAt;
-            return wps_rewriteLogic::editMasked($img[0], static function ($tag) use ($rows, &$stats, $fallback, $slide) {
-                if ((!$slide && preg_match('/\sloading\s*=\s*(["\'])lazy\1/i', $tag)) || stripos($tag, 'data-wpc-qw-src') !== false) {
-                    return $tag;
-                }
-                $count = 0;
-                $new = preg_replace_callback($slide ? '/(\s(?:data-)?(?:src|srcset)\s*=\s*)(["\'])(.*?)\2/is' : '/(\s(?:src|srcset)\s*=\s*)(["\'])(.*?)\2/is', static function ($attr) use ($rows, &$count) {
-                    $changed = 0;
-                    $list = self::renameList($attr[3], $rows, $changed);
-                    if ($changed === 0) {
-                        return $attr[0];
+            return self::guarded($img[0], false, $rows, $stats, static function (array $rows, array &$stats) use ($img, $fallback, $slide) {
+                return wps_rewriteLogic::editMasked($img[0], static function ($tag) use ($rows, &$stats, $fallback, $slide) {
+                    if ((!$slide && self::scanned(preg_match('/\sloading\s*=\s*(["\'])lazy\1/i', $tag))) || stripos($tag, 'data-wpc-qw-src') !== false) {
+                        return $tag;
                     }
-                    $count += $changed;
-                    return $attr[1] . '"' . self::encode($list) . '"';
-                }, $tag);
-                if (!is_string($new) || $count === 0) {
-                    return $tag;
-                }
-                $stats['imgs'] += $count;
-                $was = preg_match('/\ssrc\s*=\s*(["\'])(.*?)\1/is', $tag, $src) ? html_entity_decode($src[2], ENT_QUOTES) : '';
-                if ($slide && ($was === '' || stripos($was, 'data:') === 0) && preg_match('/\sdata-src\s*=\s*(["\'])(.*?)\1/is', $tag, $lazy)) {
-                    $was = html_entity_decode($lazy[2], ENT_QUOTES);
-                }
-                if ($was !== '' && stripos($was, 'data:') !== 0 && stripos($new, ' onerror=') === false && stripos($new, ' data-wpc-fb=') === false) {
-                    $new = preg_replace('/^<img\b/i', '<img data-wpc-fb="' . self::encode($was) . '" onerror="' . $fallback . '"', $new, 1);
-                }
-                return is_string($new) ? $new : $tag;
+                    $count = 0;
+                    $new = self::scanned(preg_replace_callback($slide ? '/(\s(?:data-)?(?:src|srcset)\s*=\s*)(["\'])(.*?)\2/is' : '/(\s(?:src|srcset)\s*=\s*)(["\'])(.*?)\2/is', static function ($attr) use ($rows, &$count) {
+                        $changed = 0;
+                        $list = self::renameList($attr[3], $rows, $changed);
+                        if ($changed === 0) {
+                            return $attr[0];
+                        }
+                        $count += $changed;
+                        return $attr[1] . '"' . self::encode($list) . '"';
+                    }, $tag));
+                    if (!is_string($new) || $count === 0) {
+                        return $tag;
+                    }
+                    $stats['imgs'] += $count;
+                    $was = self::scanned(preg_match('/\ssrc\s*=\s*(["\'])(.*?)\1/is', $tag, $src)) ? html_entity_decode($src[2], ENT_QUOTES) : '';
+                    if ($slide && ($was === '' || stripos($was, 'data:') === 0) && self::scanned(preg_match('/\sdata-src\s*=\s*(["\'])(.*?)\1/is', $tag, $lazy))) {
+                        $was = html_entity_decode($lazy[2], ENT_QUOTES);
+                    }
+                    if ($was !== '' && stripos($was, 'data:') !== 0 && stripos($new, ' onerror=') === false && stripos($new, ' data-wpc-fb=') === false) {
+                        $new = self::scanned(preg_replace('/^<img\b/i', '<img data-wpc-fb="' . self::encode($was) . '" onerror="' . $fallback . '"', $new, 1));
+                    }
+                    return is_string($new) ? $new : $tag;
+                });
             });
-        }, $html);
+        }, $html));
         return is_string($out) ? $out : $html;
     }
 
@@ -3571,18 +5207,20 @@ final class wps_ic_hero_land
     {
         wps_ic_picture_wrap::scan($html);
         $seen = 0;
-        $out = preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', static function ($img) use ($rows, &$stats, $slideAt, &$seen) {
+        $out = self::scanned(preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/i', static function ($img) use ($rows, &$stats, $slideAt, &$seen) {
             $wrapBlocked = wps_ic_picture_wrap::blocks($img[0]);
             $slide = $slideAt >= 0 && $seen++ === $slideAt;
-            return wps_rewriteLogic::editMasked($img[0], static function ($tag) use ($rows, &$stats, $wrapBlocked, $slide) {
-                $source = $wrapBlocked ? '' : self::imageSource($tag, $rows);
-                if ($source === '') {
-                    return self::renameImages($tag, $rows, $stats, $slide ? 0 : -1);
-                }
-                $stats['imgs']++;
-                return '<picture class="wpc-picture">' . $source . self::fallbackImage($tag, $rows) . '</picture>';
+            return self::guarded($img[0], false, $rows, $stats, static function (array $rows, array &$stats) use ($img, $wrapBlocked, $slide) {
+                return wps_rewriteLogic::editMasked($img[0], static function ($tag) use ($rows, &$stats, $wrapBlocked, $slide) {
+                    $source = $wrapBlocked ? '' : self::imageSource($tag, $rows);
+                    if ($source === '') {
+                        return self::renameImages($tag, $rows, $stats, $slide ? 0 : -1);
+                    }
+                    $stats['imgs']++;
+                    return '<picture class="wpc-picture">' . $source . self::fallbackImage($tag, $rows) . '</picture>';
+                });
             });
-        }, $html);
+        }, $html));
         wps_ic_picture_wrap::release();
         return is_string($out) ? $out : $html;
     }
@@ -3694,6 +5332,7 @@ final class wps_ic_hero_land
 
     private static function renameCss($html, array $rows, array &$stats)
     {
+        $rows = self::shapeRows($rows);
         $names = [];
         foreach ($rows as $row) {
             $names[] = (string) $row['res']['name'];
@@ -3737,6 +5376,7 @@ final class wps_ic_hero_land
 
     private static function renameTypedCss($html, array $rows, array &$stats)
     {
+        $rows = self::shapeRows($rows);
         $names = [];
         foreach ($rows as $row) {
             $names[] = (string) $row['res']['name'];
@@ -3790,6 +5430,7 @@ final class wps_ic_hero_land
      */
     private static function renameDeclarations($css, array $rows, &$count, &$left = 0)
     {
+        $rows = self::shapeRows($rows);
         if (self::typedOn()) {
             return self::renameTypedDeclarations($css, $rows, $count, $left);
         }
@@ -3867,6 +5508,7 @@ final class wps_ic_hero_land
 
     private static function renameTypedDeclarations($css, array $rows, &$count, &$left = 0)
     {
+        $rows = self::shapeRows($rows);
         $saved = [];
         $protected = preg_replace_callback('/url\(\s*(?:"[^"]*"|\'[^\']*\'|[^)]*)\)|"[^"]*"|\'[^\']*\'/i', static function ($m) use (&$saved) {
             $saved[] = $m[0];

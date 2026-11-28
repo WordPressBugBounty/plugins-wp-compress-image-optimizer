@@ -5,7 +5,7 @@ Tags:  wpcompress, performance, image optimization, cache, speed
 Requires PHP: 8.0
 Requires at least: 6.5
 Tested up to: 7.1
-Stable tag: 7.31.01
+Stable tag: 7.31.10
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -221,6 +221,20 @@ Yes, in addition to our incredible live chat support you can visit our help desk
 6. Example Results from Aggressive Mode + Smart Optimization
 
 == Changelog ==
+
+= 7.31.10 =
+* Fixed A Critical Error When Updating By Zip Upload From 7.31.02 Or Older.
+* Cached Pages No Longer Show An Error On Hosts That Disable Some PHP Functions.
+* A Problem While Serving A Cached Page Falls Back To A Normal Page, Never A Blank Page Or Error.
+* Fixed High CPU Use On Hosts Where Output Buffers Cannot Be Closed.
+* Far Fewer Database Writes Per Cached Page View.
+* Old Lock Files In The Critical CSS Folder Are Now Cleaned Up Daily.
+* Pages Or Cookie Variants That Share A Cache Folder No Longer Show Each Other's Content.
+* Excluded Pages Lose Their Cached Copies; Purges Now Reach Draft, Private And Password-Protected Parent Pages.
+* Saving An ACF Options Page Clears The Page Cache.
+* Purge Critical CSS Also Clears Used-CSS Files; Saving A Page Refreshes Its Critical CSS.
+* Language Cookies Only Create Cache Variants When Your Language Plugin Uses Them.
+* Static Cache Now Works With WordPress Installed In A Subdirectory.
 
 = 7.31.01 =
 * Mobile: Menus And Elementor Popups Open On First Tap; No Double-Fired Taps.

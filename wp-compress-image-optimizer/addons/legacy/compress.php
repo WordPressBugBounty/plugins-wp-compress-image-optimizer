@@ -1,4 +1,7 @@
 <?php
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../cache/wpc-shim.php';
+}
 /**
  * Local Compress
  * @since 5.00.59
@@ -775,8 +778,7 @@ if (!function_exists('wpc_register_prewarm_ajax')) {
         }
         echo 'queued';
         if (function_exists('wpc_finish_request') && !wpc_finish_request()) {
-            while (ob_get_level() > 0 && @ob_end_flush()) {
-            }
+            wpc_close_output_buffers(true);
             flush();
         }
         if ($coalesced) {
@@ -2061,7 +2063,7 @@ class wps_local_compress
         http_response_code(200);
         echo 'queued';
         if (!(function_exists('wpc_finish_request') && wpc_finish_request())) {
-            while (ob_get_level() > 0 && @ob_end_flush()) {}
+            wpc_close_output_buffers(true);
             @flush();
         }
         $this->runQueue('upload');
@@ -3464,7 +3466,7 @@ class wps_local_compress
         }
         if ($scaled || $unscaled) {
             $baseName = pathinfo($unscaled ?: $scaled, PATHINFO_FILENAME);
-            if (glob(dirname($scaled ?: $unscaled) . '/' . $baseName . '*_bkp.*')) {
+            if (wpc_glob(preg_replace('/([*?\[\]{}])/', '[$1]', dirname($scaled ?: $unscaled) . '/' . $baseName) . '*_bkp.*', GLOB_NOESCAPE)) {
                 return true;
             }
             $scaledBkp = $scaled ? preg_replace('/\.(jpe?g|png|gif)$/i', '_bkp.$1', $scaled) : '';
@@ -3687,7 +3689,7 @@ class wps_local_compress
         $restored = false;
 
 
-        foreach (glob($dir . '/' . $baseName . '*_bkp.*') as $bkpFile) {
+        foreach (wpc_glob(preg_replace('/([*?\[\]{}])/', '[$1]', $dir . '/' . $baseName) . '*_bkp.*', GLOB_NOESCAPE) as $bkpFile) {
             $original = str_replace('_bkp.', '.', $bkpFile);
             $label = basename($original);
             if ($this->verify_restore_atomic($bkpFile, $original, $imageID, $label)) {

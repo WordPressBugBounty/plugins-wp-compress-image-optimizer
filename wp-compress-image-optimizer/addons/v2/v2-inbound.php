@@ -338,6 +338,9 @@ if (!function_exists('wpc_v2_verify_hmac')) {
         // Direct entry runs under SHORTINIT without v2-capabilities.php: read the same option.
         $secret = function_exists('wpc_v2_callback_secret') ? wpc_v2_callback_secret(false) : (string) get_option('wpc_cb_secret650', '');
         if ($secret !== '' && hash_equals(hash_hmac('sha256', $payload, $secret), $given)) {
+            if (!empty($GLOBALS['wpc_front_door_selftest_req'])) {
+                return ['ok' => true, 'via' => 'cb_secret'];
+            }
             if ($is_write_scope && function_exists('wpc_v2_note_callback_secret_use')) {
                 wpc_v2_note_callback_secret_use();
             }
@@ -368,6 +371,9 @@ if (!function_exists('wpc_v2_verify_hmac')) {
             return ['ok' => false, 'reason' => 'sig_mismatch'];
         }
 
+        if (!empty($GLOBALS['wpc_front_door_selftest_req'])) {
+            return ['ok' => true, 'via' => 'apikey_legacy'];
+        }
         wpc_v2_note_rest_form();
         if (function_exists('wpc_cmd_census')) {
             wpc_cmd_census($door !== '' ? $door : wpc_cmd_door(), 'key-hmac');

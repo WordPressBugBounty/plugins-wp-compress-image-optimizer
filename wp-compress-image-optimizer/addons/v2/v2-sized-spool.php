@@ -1179,9 +1179,7 @@ if (!function_exists('wpc_sized_report_ajax')) {
     /** The report door on admin-ajax for logged-in and logged-out visitors: a POST of at most 4096 bytes, answered from the spool with no request out. */
     function wpc_sized_report_ajax()
     {
-        while (ob_get_level()) {
-            @ob_end_clean();
-        }
+        wpc_close_output_buffers(false);
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             wpc_sized_report_end(405, 'refused:method');
         }

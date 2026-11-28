@@ -8,6 +8,9 @@ if (!defined('ABSPATH')) {
 // Every handler in this file authenticates through the shared inbound verifier; the file carries
 // that dependency itself so a suite (or any include) that loads it alone gets a working handler.
 require_once __DIR__ . '/v2-inbound.php';
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include_once __DIR__ . '/../cache/wpc-shim.php';
+}
 
 if (!function_exists('wpc_v2_register_callback_route')) {
 
@@ -432,7 +435,11 @@ function wpc_v2_handle_fetch_variant(WP_REST_Request $request)
         header('Cache-Control: public, max-age=31536000, immutable');
         header('X-WPC-Fetch-Variant: 1');
     }
-    @readfile($real);
+    if (function_exists('wpc_send_file')) {
+        wpc_send_file($real);
+    } else {
+        @readfile($real);
+    }
     exit;
 }
 

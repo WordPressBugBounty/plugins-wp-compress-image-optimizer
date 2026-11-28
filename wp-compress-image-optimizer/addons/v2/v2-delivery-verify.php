@@ -264,7 +264,7 @@ if (!function_exists('wpc_dv_triggers')) {
         $cdn = $images && $live && $host !== '' && !$suppressed && $on;
         $ceiling = class_exists('WPC_Delivery_Resolver') ? WPC_Delivery_Resolver::effective_ceiling($s) : 'off';
         $local = $images && !$cdn && $ceiling !== 'off' && (!$live || $suppressed);
-        $crit = !$lite && (!$plan || wps_ic_plan::allows('crit')) && isset($s['critical']['css']) && (string) $s['critical']['css'] === '1';
+        $crit = !$lite && (!$plan || wps_ic_plan::allows('crit')) && (function_exists('wpc_crit_setting_on') ? wpc_crit_setting_on($s) : (isset($s['critical']['css']) && (string) $s['critical']['css'] === '1'));
         $off = [];
         if ($cdn) {
             foreach (['jpg', 'png', 'gif'] as $ext) {
