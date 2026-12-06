@@ -1,4 +1,12 @@
-<?php if (!defined('WPS_IC_TEXTDOMAIN')) return; ?>
+<?php
+
+
+
+
+
+
+
+ if (!defined('WPS_IC_TEXTDOMAIN')) return; ?>
 <div id="select-mode" style="display: none;">
     <div id="select-mode-popup-inner" class="ajax-settings-popup bottom-border">
 
@@ -184,7 +192,7 @@
                                            <?php echo $cdnOn ? 'checked="checked"' : ''; ?>>
                                     <label class="with-label" for="mode-options"><span></span></label>
                                 </div>
-                                <?php #} ?>
+                                <?php ?>
                             </div>
                         </div>
                     </div>

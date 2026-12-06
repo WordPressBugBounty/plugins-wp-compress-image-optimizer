@@ -1,10 +1,18 @@
 <?php
+
+
+
+
+
+
+
+
 global $wps_ic, $wpdb;
 $gui = new wpc_gui_v4();
 $fontSettings = get_option(WPS_IC_SETTINGS);
 $fontsMode = !empty($fontSettings['replace-fonts']) ? $fontSettings['replace-fonts'] : 'off';
 
-// Handle purge font cache before any output (skip in agency mode — handled via AJAX relay instead)
+
 if (!empty($_GET['purgeFontCache']) && !$wps_ic->isAgencyPortal()) {
     if (current_user_can('manage_wpc_settings') && wp_verify_nonce(isset($_GET['wps_ic_nonce']) && is_scalar($_GET['wps_ic_nonce']) ? (string) $_GET['wps_ic_nonce'] : '', 'wps_ic_nonce_action')) {
         $fonts = new wps_ic_fonts();
@@ -16,15 +24,15 @@ if (!empty($_GET['purgeFontCache']) && !$wps_ic->isAgencyPortal()) {
 }
 ?>
 
-<!-- Section 1: Font Display -->
+
 <div class="wpc-tab-content-box wpc-card-rows wpc-perf-section" id="font-display-settings">
     <?php
     echo $gui::checkboxTabTitle(esc_html__('Font Display', WPS_IC_TEXTDOMAIN), esc_html__('Controls how fonts render while loading. Swap shows text immediately using a fallback font — recommended for PageSpeed.', WPS_IC_TEXTDOMAIN), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><path fill="currentColor" d="M24 32l-24 0 0 128 48 0 0-80 88 0 0 352-72 0 0 48 192 0 0-48-72 0 0-352 88 0 0 80 48 0 0-128-296 0zM280 224l-24 0 0 128 48 0 0-80 88 0 0 160-72 0 0 48 192 0 0-48-72 0 0-160 88 0 0 80 48 0 0-128-296 0z"/></svg>', '', ''); ?>
 
     <div class="wpc-perf-grid">
         <?php echo $gui::dropdown('font-display', esc_html__('Text Font Display', WPS_IC_TEXTDOMAIN), esc_html__('Automatic verifies fallback font metrics, then serves zero-shift Optional — Swap until verified. Fixes the PageSpeed font-display warning with no layout shift. Icon fonts use their own setting below to prevent garbled characters.', WPS_IC_TEXTDOMAIN), array(
-            // CSS-value vocabulary — NOT translatable: community language packs machine-
-            // translated these as prose ("Auto" is German for car → rendered "car")
+            
+            
             'smart'    => 'Automatic (Recommended)',
             'swap'     => 'Swap',
             'off'      => 'Off',
@@ -42,7 +50,7 @@ if (!empty($_GET['purgeFontCache']) && !$wps_ic->isAgencyPortal()) {
     </div>
 </div>
 
-<!-- Section 2: Icon Fonts -->
+
 <div class="wpc-tab-content-box wpc-card-rows wpc-perf-section" id="icon-font-settings">
     <?php
     echo $gui::checkboxTabTitle(esc_html__('Icon Fonts', WPS_IC_TEXTDOMAIN), esc_html__('Optimize loading of icon font libraries like Font Awesome, Material Icons, and other icon sets.', WPS_IC_TEXTDOMAIN), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M91.7 96C106.3 86.8 116 70.5 116 52 116 23.3 92.7 0 64 0S12 23.3 12 52c0 16.7 7.8 31.5 20 41l0 419 48 0 0-64 416 0 0-32-7.1-16-56.9-128 56.9-128 7.1-16 0-32-404.3 0zM80 400l0-256 356.4 0-48.2 108.5-8.7 19.5 8.7 19.5 48.2 108.5-356.4 0z"/></svg>', '', ''); ?>
@@ -50,7 +58,7 @@ if (!empty($_GET['purgeFontCache']) && !$wps_ic->isAgencyPortal()) {
     <div class="wpc-perf-grid wpc-perf-grid-single">
         <?php
         echo $gui::dropdown('icon-font-display', esc_html__('Icon Font Display', WPS_IC_TEXTDOMAIN), esc_html__('How browsers handle icon font loading. Block (recommended) keeps icons invisible until loaded — prevents garbled characters that appear with swap. Override this if you prefer a different strategy.', WPS_IC_TEXTDOMAIN), array(
-            // CSS-value vocabulary — NOT translatable (see note above)
+            
             'block'    => 'Block',
             'swap'     => 'Swap',
             'auto'     => 'Auto (Browser Default)',
@@ -69,7 +77,7 @@ if (!empty($_GET['purgeFontCache']) && !$wps_ic->isAgencyPortal()) {
     </div>
 </div>
 
-<!-- Section 3: Google Fonts -->
+
 <div class="wpc-tab-content-box wpc-card-rows wpc-perf-section" id="font-configuration">
     <?php
     echo $gui::checkboxTabTitle(esc_html__('Google Fonts', WPS_IC_TEXTDOMAIN), esc_html__('Control how Google Fonts are loaded. Self-host for faster load times, better privacy and GDPR compliance.', WPS_IC_TEXTDOMAIN), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path fill="currentColor" d="M500 261.8C500 403.3 403.1 504 260 504 122.8 504 12 393.2 12 256S122.8 8 260 8c66.8 0 123 24.5 166.3 64.9l-67.5 64.9c-88.3-85.2-252.5-21.2-252.5 118.2 0 86.5 69.1 156.6 153.7 156.6 98.2 0 135-70.4 140.8-106.9l-140.8 0 0-85.3 236.1 0c2.3 12.7 3.9 24.9 3.9 41.4z"/></svg>', '', ''); ?>
@@ -82,10 +90,10 @@ if (!empty($_GET['purgeFontCache']) && !$wps_ic->isAgencyPortal()) {
             'bunny' => esc_html__('Bunny Fonts (GDPR + CDN)', WPS_IC_TEXTDOMAIN),
         ));
 
-        // v7.21.134 — the href navigation escaped the white-label portal proxy and landed on
-        // the portal host's own wp-admin (permission error). The wpsPurgeFontCache ajax relay
-        // has existed all along (portal branch forwards by apikey; local branch purges+rescans)
-        // — the button now uses it in both contexts.
+        
+        
+        
+        
         echo $gui::buttonAction(esc_html__('Purge & Rescan Font Cache', WPS_IC_TEXTDOMAIN), esc_html__('Purge the font cache and re-scan your homepage to detect newly added or removed fonts.', WPS_IC_TEXTDOMAIN), esc_html__('Purge', WPS_IC_TEXTDOMAIN), '', '#', 'wpc-purge-font-cache');
         ?>
         <script type="text/javascript">
@@ -108,7 +116,7 @@ if (!empty($_GET['purgeFontCache']) && !$wps_ic->isAgencyPortal()) {
     </div>
 </div>
 
-<!-- Section 4: Google Fonts Scanner -->
+
 <div class="wpc-tab-content-box wpc-card-rows wpc-perf-section" id="font-scan">
     <?php
     echo $gui::checkboxTabTitle(esc_html__('Google Fonts Scanner', WPS_IC_TEXTDOMAIN), esc_html__('Scan a page to detect and download Google Fonts for self-hosting. Most sites only need the homepage scanned.', WPS_IC_TEXTDOMAIN), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><path fill="currentColor" d="M400.4 208a160 160 0 1 0 -320 0 160 160 0 1 0 320 0zM369.6 371.1c-35.5 28.1-80.3 44.9-129.1 44.9-114.9 0-208-93.1-208-208s93.1-208 208-208 208 93.1 208 208c0 48.8-16.8 93.7-44.9 129.1l133.9 133.9 17 17-33.9 33.9-17-17-133.9-133.9z"/></svg>', '', ''); ?>
@@ -131,7 +139,7 @@ if (!empty($_GET['purgeFontCache']) && !$wps_ic->isAgencyPortal()) {
     </div>
 </div>
 
-<!-- Section 5: Detected Google Fonts -->
+
 <?php
 $fonts = new wps_ic_fonts();
 $listFonts = $fonts->listFoundFonts();
@@ -154,7 +162,7 @@ if (!empty($listFonts)) {
 
 
             $decoded  = urldecode($foundFont);
-            $families = []; // [name => weights[]]
+            $families = []; 
             if (preg_match_all('/family=([^&]+)/', $decoded, $mm)) {
                 foreach ($mm[1] as $fam) {
                     $familyPart = str_replace('+', ' ', $fam);
@@ -189,7 +197,7 @@ if (!empty($listFonts)) {
                     </div>
                     <?php endif; ?>
                 </div>
-                <?php if ($fontIdx === count($families)) : // Remove acts on the stylesheet (all families above) — show once ?>
+                <?php if ($fontIdx === count($families)) : ?>
                 <a href="#" class="wpc-remove-fonts wpc-font-remove-btn" data-font-id="<?php echo esc_attr($foundFont); ?>">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     <?php echo esc_html__('Remove', WPS_IC_TEXTDOMAIN); ?>

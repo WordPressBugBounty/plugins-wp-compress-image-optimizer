@@ -1,15 +1,23 @@
 <?php
-
 /**
- * The plan the site is on, what it allows, and how a keyless Lite site joins an account.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/plan.class.php
  *
- * One owner for three facts the rest of the plugin used to derive on its own: the stored version
- * (lite | free | pro), the feature allow-list the service sent with it, and the claim in flight.
- * Lanes ask allows('crit') or is_lite(); the settings page asks features(); the connect popup, the
- * locked toggles and the state strip all go through claim(), status() and the two admin request
- * handlers. The service decides what a plan includes; this class only stores and applies what it
- * is told (apply_payload), and asks the keys endpoint when the user types an email.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
 class wps_ic_plan
 {
     const FEATURES_OPTION = 'wpc_plan_features';
@@ -17,7 +25,7 @@ class wps_ic_plan
     const REQUEST_OPTION = 'wpc_claim_request';
     const FEATURE_KEYS = ['images', 'cdn', 'crit', 'css', 'js', 'fonts', 'smart_delivery', 'on_upload'];
 
-    /** The stored version: lite, free, pro, or '' when the site never connected. */
+    
     public static function version()
     {
         if (!defined('WPS_IC_OPTIONS')) {
@@ -32,18 +40,18 @@ class wps_ic_plan
         return self::version() === 'lite';
     }
 
-    /** True when the account has bought a plan; an upgrade prompt is shown only while this is false. */
+    
     public static function bought()
     {
         $row = get_option(self::PLAN_OPTION, []);
         return is_array($row) && !empty($row['bought']);
     }
 
-    /**
-     * Stores bought and applies a changed plan from a successful account-status answer.
-     * A plan read over an unverified connection is applied only from a second, certificate-checked read.
-     * Returns the stored flag, or null when the answer has no usable plan.bought.
-     */
+    
+
+
+
+
     public static function note_status($body, $verified = false)
     {
         $plan = self::status_plan($body);
@@ -61,7 +69,7 @@ class wps_ic_plan
         return $bought;
     }
 
-    /** The plan of a successful account-status answer, or null when it has no usable plan.bought or allow-list. */
+    
     private static function status_plan($body)
     {
         $d = self::to_array($body);
@@ -87,7 +95,7 @@ class wps_ic_plan
         return $d['plan'];
     }
 
-    /** The account-status plan read again with the certificate checked, or null when that read fails or has no usable plan. */
+    
     private static function verified_status_plan()
     {
         $options = get_option(WPS_IC_OPTIONS);
@@ -95,14 +103,14 @@ class wps_ic_plan
             return null;
         }
         $url = add_query_arg(['action' => 'get_account_status_v6', 'apikey' => (string) $options['api_key'], 'range' => 'month', 'hash' => md5((string) mt_rand(999, 9999))], WPS_IC_KEYSURL);
-        $call = wp_remote_get($url, ['timeout' => 10, 'sslverify' => true, 'user-agent' => defined('WPS_IC_API_USERAGENT') ? WPS_IC_API_USERAGENT : 'WP Compress']);
+        $call = wpc_tls_request('wp_remote_get', $url, ['timeout' => 10, 'sslverify' => true, 'user-agent' => defined('WPS_IC_API_USERAGENT') ? WPS_IC_API_USERAGENT : 'WP Compress']);
         if (is_wp_error($call) || (int) wp_remote_retrieve_response_code($call) !== 200) {
             return null;
         }
         return self::status_plan(json_decode((string) wp_remote_retrieve_body($call), true));
     }
 
-    /** Applies the plan an account-status answer reports when its version or allow-list differs from the stored one; the same plan writes and purges nothing. */
+    
     private static function apply_changed_plan(array $plan, $verified = false)
     {
         $version = isset($plan['version']) ? strtolower((string) $plan['version']) : '';
@@ -152,11 +160,11 @@ class wps_ic_plan
         return $v === true || $v === 1 || $v === '1' || $v === 'true';
     }
 
-    /**
-     * The feature allow-list. What the service sent, or the plan's own default: a Lite site allows
-     * nothing that costs the service, an unknown or pro site allows everything (never lock a paying
-     * customer out on a missing row).
-     */
+    
+
+
+
+
     public static function features()
     {
         $f = get_option(self::FEATURES_OPTION, null);
@@ -251,7 +259,7 @@ class wps_ic_plan
         update_option('wpc_settings_chosen', $rec, false);
     }
 
-    /** The setting keys a feature owns: switched off when the plan stops allowing it, taken from the preset when it starts. */
+    
     public static function feature_settings($feature)
     {
         $map = [
@@ -267,13 +275,13 @@ class wps_ic_plan
         return isset($map[$feature]) ? $map[$feature] : [];
     }
 
-    /**
-     * Stores a plan payload from the keys endpoint and makes the settings row agree with it: every
-     * feature the plan newly allows takes its keys from the plan's preset, every feature it does not
-     * allow is switched off, and everything else stays as the user left it. $prev is the allow-list the
-     * site had before the caller touched the stored version; without it the stored list is read.
-     * Returns the stored version or false when the payload has no usable version.
-     */
+    
+
+
+
+
+
+
     public static function apply_payload($data, $source = 'claim', $prev = null)
     {
         $data = self::to_array($data);
@@ -400,12 +408,12 @@ class wps_ic_plan
         return $version;
     }
 
-    /**
-     * The claim: an email typed into the one field. Makes sure the site has a Lite key, asks the
-     * keys endpoint to attach the email, and either applies the plan (new address) or records the
-     * pending link and tells the strip to say "check your inbox" (known address).
-     * Returns ['state' => linked|pending|error, 'code' => ..., 'msg' => ...].
-     */
+    
+
+
+
+
+
     public static function claim($email)
     {
         $email = sanitize_email((string) $email);
@@ -450,7 +458,7 @@ class wps_ic_plan
         return ['state' => 'error', 'code' => 'api-issue', 'msg' => __('We could not reach the optimization service. Try again in a moment.', 'wp-compress-image-optimizer')];
     }
 
-    /** Asks the keys endpoint whether the pending link landed. */
+    
     public static function status()
     {
         $req = get_option(self::REQUEST_OPTION, null);
@@ -492,14 +500,14 @@ class wps_ic_plan
         return ['state' => 'pending', 'code' => 'pending', 'msg' => sprintf(__('Check %s for the link we sent.', 'wp-compress-image-optimizer'), (string) $req['email'])];
     }
 
-    /** The pending request as the settings page needs it, or null. */
+    
     public static function pending()
     {
         $req = get_option(self::REQUEST_OPTION, null);
         return (is_array($req) && !empty($req['id'])) ? ['email' => (string) $req['email'], 'started' => (int) $req['started']] : null;
     }
 
-    /** admin_init: a due poll runs after the response is sent, never inside it. */
+    
     public static function poll_if_due()
     {
         $req = get_option(self::REQUEST_OPTION, null);
@@ -517,49 +525,116 @@ class wps_ic_plan
         }, 99);
     }
 
-    /**
-     * admin_init: the two links that land in wp-admin. ?wpc_claim=… is only a hint to poll now;
-     * ?wpc_connect=<token> is exchanged through the keyed connect. Both need the settings capability
-     * and both redirect to the clean settings URL.
-     */
     public static function admin_requests()
     {
         if (!current_user_can('manage_wpc_settings')) {
             return;
         }
+        $method = $_SERVER['REQUEST_METHOD'] ?? '';
+        if ($method === 'POST' && isset($_POST['wpc_connect_confirm'])) {
+            $id = $_POST['wpc_connect_confirm'];
+            $slot = self::connect_slot($id);
+            if ($slot === '' || !is_string($_POST['_wpnonce'] ?? null) || !check_admin_referer('wpc-connect-' . $id)) {
+                self::redirect_clean();
+            }
+            $token = get_transient($slot);
+            if (is_string($token) && $token !== '' && delete_transient($slot) && !self::same_connect_key($token)) {
+                self::exchange_connect_token($token);
+            }
+            self::redirect_clean();
+        }
         if (isset($_GET['wpc_claim'])) {
             self::status();
             self::redirect_clean();
         }
-        if (isset($_GET['wpc_connect'])) {
-            $token = sanitize_text_field(wp_unslash((string) $_GET['wpc_connect']));
-            if ($token !== '' && class_exists('wps_ic_connect')) {
-                $connect = new wps_ic_connect();
-                $res = $connect->connectWithKey($token);
-                if (is_array($res) && !empty($res['success'])) {
-                    self::receipt('connect-token-exchanged', ['reused_key' => (int) (self::lite_apikey(false) !== '')]);
-                    self::strip('linked', '');
-                } else {
-                    $code = is_array($res) && !empty($res['code']) ? (string) $res['code'] : 'token-used';
-                    $said = is_array($res) && isset($res['data']) ? self::to_array($res['data']) : [];
-                    if ($code === 'not-successful' && !empty($said['code'])) {
-                        $code = (string) $said['code'];
-                    }
-                    if ($code === 'site-address-refused' && is_array($res) && !empty($res['msg'])) {
-                        self::strip('refused', '', (string) $res['msg']);
-                    } else {
-                        self::strip('token-' . sanitize_key($code), '');
-                    }
-                    self::receipt('connect-token-refused', ['code' => $code]);
+        if ($method === 'GET' && isset($_GET['wpc_connect'])) {
+            $token = is_string($_GET['wpc_connect']) ? sanitize_text_field(wp_unslash($_GET['wpc_connect'])) : '';
+            if ($token !== '' && !self::same_connect_key($token)) {
+                $id = str_replace('-', '', wp_generate_uuid4());
+                $slot = self::connect_slot($id);
+                if ($slot !== '' && set_transient($slot, $token, 600)) {
+                    wp_safe_redirect(add_query_arg('wpc_connect_pending', $id, self::settings_url()));
+                    exit;
                 }
+                self::strip('token-unavailable', '');
             }
             self::redirect_clean();
         }
     }
 
-    // ---- internals ----
+    public static function pending_connect_confirmation()
+    {
+        $id = $_GET['wpc_connect_pending'] ?? '';
+        $slot = self::connect_slot($id);
+        if ($slot === '' || !current_user_can('manage_wpc_settings')
+            || ($_GET['page'] ?? '') !== wpc_settings_page_target()['slug']) {
+            return '';
+        }
+        $token = get_transient($slot);
+        return is_string($token) && $token !== '' ? $id : '';
+    }
 
-    /** Stores the payload, finishes provisioning through the keyed connect when the plan is not Lite. */
+    public static function render_connect_confirmation()
+    {
+        $id = self::pending_connect_confirmation();
+        if ($id === '') {
+            return;
+        }
+        ?>
+        <div class="notice notice-warning">
+            <p><?php esc_html_e('Connect this site to the account?', 'wp-compress-image-optimizer'); ?></p>
+            <form method="post" action="<?php echo esc_url(self::settings_url()); ?>">
+                <input type="hidden" name="wpc_connect_confirm" value="<?php echo esc_attr($id); ?>">
+                <?php wp_nonce_field('wpc-connect-' . $id, '_wpnonce', false); ?>
+                <p><button type="submit" class="button button-primary"><?php esc_html_e('Connect site', 'wp-compress-image-optimizer'); ?></button></p>
+            </form>
+        </div>
+        <?php
+    }
+
+    private static function connect_slot($id)
+    {
+        if (!is_string($id) || !preg_match('/\A[a-f0-9]{32}\z/', $id)) {
+            return '';
+        }
+        $session = wp_get_session_token();
+        return $session === '' ? '' : 'wpc_connect_' . hash('sha256', $session . ':' . $id);
+    }
+
+    private static function same_connect_key($token)
+    {
+        $options = get_option(WPS_IC_OPTIONS);
+        $stored = $options['api_key'] ?? '';
+        return is_string($stored) && hash_equals($stored, $token);
+    }
+
+    private static function exchange_connect_token($token)
+    {
+        if (!class_exists('wps_ic_connect')) {
+            return;
+        }
+        $res = (new wps_ic_connect())->connectWithKey($token);
+        if (!empty($res['success'])) {
+            self::receipt('connect-token-exchanged', ['reused_key' => (int) (self::lite_apikey(false) !== '')]);
+            self::strip('linked', '');
+            return;
+        }
+        $code = !empty($res['code']) ? (string) $res['code'] : 'token-used';
+        $said = self::to_array($res['data'] ?? null);
+        if ($code === 'not-successful' && !empty($said['code'])) {
+            $code = (string) $said['code'];
+        }
+        if ($code === 'site-address-refused' && !empty($res['msg'])) {
+            self::strip('refused', '', str_replace($token, '[redacted]', (string) $res['msg']));
+        } else {
+            self::strip('token-' . sanitize_key($code), '');
+        }
+        self::receipt('connect-token-refused', ['code' => $code]);
+    }
+
+    
+
+    
     private static function land($d, $source)
     {
         $version = self::apply_payload($d, $source);
@@ -581,7 +656,7 @@ class wps_ic_plan
                 : sprintf(__('Your site is on the %s plan.', 'wp-compress-image-optimizer'), ucfirst($version))];
     }
 
-    /** The site's Lite key; with $create, a keyless site connects Lite first. */
+    
     private static function lite_apikey($create)
     {
         $o = defined('WPS_IC_OPTIONS') ? get_option(WPS_IC_OPTIONS) : [];

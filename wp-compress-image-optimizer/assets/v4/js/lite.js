@@ -1,12 +1,12 @@
-// The speed-test poll, one for both callers (the settings page's first result and the Retest
-// button), on the site's own admin and in the agency portal. Both used to poll with setInterval
-// (10 s and 5 s) until a result landed, and the plugin answered "not-done" in every other state,
-// so a test that never finished was polled for as long as the page stayed open: ecotechie.io
-// (ticket 12241, 14 Oct) logged the portal's poll every 10 s, each answered 499 (the client gave
-// up, PHP kept working), until the box sat at 100 % CPU. Now: one request at a time (the next is
-// scheduled when the last one answered), 10 s, 30 s, 60 s, then every 120 s (or the answer's
-// retry_after when longer), nothing while the tab is hidden, and a stop after 10 minutes or at a
-// `failed`/`idle` answer. An answer with no `state` (an older plugin or relay) counts as running.
+
+
+
+
+
+
+
+
+
 window.wpcGpsPoll = function($) {
     var steps = [ 1e4, 3e4, 6e4, 12e4 ];
     var limitMs = 10 * 60 * 1e3;
@@ -31,7 +31,7 @@ window.wpcGpsPoll = function($) {
         if (run.onVisible) document.removeEventListener("visibilitychange", run.onVisible);
         run = null;
     }
-    // The card must not spin forever when the poll ends without a result.
+    
     function showNotFinished() {
         var sentence = "The speed test did not finish. Run it again.";
         $(".wpc-v2-scores-loading:not(.wpc-v2-scores-failed)").find("img, svg").hide();
@@ -48,8 +48,8 @@ window.wpcGpsPoll = function($) {
     }
     function schedule(r, delay) {
         if (r !== run) return;
-        // A wait that would run past the 10 minutes ends at the 10 minutes, so the card does not
-        // keep spinning after the poll has stopped.
+        
+        
         delay = Math.min(delay, Math.max(0, limitMs - (Date.now() - r.startedAt)));
         r.timer = setTimeout(function() {
             tick(r);
@@ -130,9 +130,9 @@ jQuery(document).ready((function($) {
         });
         return false;
     }));
-    // A locked toggle is a feature the plan does not include. Clicking it asks for the one thing
-    // that unlocks it: an email, prefilled with the admin's own. wpcClaim comes from the settings
-    // template: { email, nonce, pending, ajaxurl }.
+    
+    
+    
     var claim = window.wpcClaim || {};
     var claimTimer = null;
     function claimEl(id) { return document.getElementById(id); }
@@ -256,11 +256,14 @@ jQuery(document).ready((function($) {
         $btn.removeClass("wpc-saved").addClass("wpc-saving").prop("disabled", true).attr("aria-disabled", "true").css("pointer-events", "none");
         $btn.html('<span class="wpc-save-pill-spinner"></span> ' + (wpc_ajaxVar.saving || "Saving..."));
         var hadError = false;
-        // v7.21.149 — ONE request for the whole save. Firing wps_ic_ajax_checkbox per toggle
-        // raced: every one of those requests reads the whole settings row, changes its own key
-        // and writes the whole row back, so N parallel workers all start from the same pre-save
-        // row and the last write wins — toggle five things, one is saved. The advanced screen
-        // already moved to wps_ic_ajax_v2_checkbox_batch (one read/modify/write for all changes)
+        
+        
+        var savedPurgePending = false;
+        
+        
+        
+        
+        
         var changes = changeKeys.map((function(settingName) {
             return {
                 name: settingName.replace(/^options\[/, "").replace(/\]/g, "").replace(/\[/g, ","),
@@ -273,8 +276,9 @@ jQuery(document).ready((function($) {
             changes: JSON.stringify(changes),
             wps_ic_nonce: wpc_ajaxVar.nonce,
             apikey: wpc_ajaxVar.apikey || ""
-        }, onAllSaved, function () {
-            hadError = true;
+        }, onAllSaved, function (result) {
+            savedPurgePending = !!(result && result.saved);
+            hadError = !savedPurgePending;
             onAllSaved();
         });
         function onAllSaved() {
@@ -309,7 +313,7 @@ jQuery(document).ready((function($) {
                 return;
             }
             $btn.addClass("wpc-saved");
-            $btn.html('<span class="wpc-save-pill-check-ico"></span> ' + (wpc_ajaxVar.saved || "Saved"));
+            $btn.html('<span class="wpc-save-pill-check-ico"></span> ' + (savedPurgePending ? (wpc_ajaxVar.savedPurgePending || "Saved. Cache still clearing") : (wpc_ajaxVar.saved || "Saved")));
             setTimeout((function() {
                 if (requestGeneration !== saveGeneration || saveInFlight) return;
                 if (Object.keys(pendingChanges).length > 0) {

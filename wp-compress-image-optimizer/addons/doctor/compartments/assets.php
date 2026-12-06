@@ -1,19 +1,27 @@
 <?php
-/*
- * The assets compartment: the page's script dependencies and the natural size of its upload images.
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/doctor/compartments/assets.php
  *
- * Two inputs only the site knows: the dependency graph of the scripts WordPress printed on the
- * page (every handle with the dependencies it registered, aliases included) and the natural
- * width and height of the page's own upload images. collect() reads what is known without a
- * request: whether the script registry is loaded in this request and how many handles it holds,
- * and the uploads folder the images are read from. The opt-in probe fetches the page per device
- * with the plugin off and the graph switched on (classes/script_graph.class.php), reads the
- * comment back, and reads each upload image the page names from its file on disk (getimagesize:
- * a read, never a write). The page itself never enters the report. The artifacts, as rows:
- *
- *   probe.artifacts.script_graph  device => ['v' => 1, 'handles' => [['handle' => h, 'deps' => [...]], ...]]
- *   probe.artifacts.image_sizes   [['path' => 'wp-content/uploads/...', 'w' => n, 'h' => n], ...]
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 if (!class_exists('wps_ic_doctor_assets')) {
     class wps_ic_doctor_assets extends wps_ic_doctor_compartment
     {
@@ -22,15 +30,15 @@ if (!class_exists('wps_ic_doctor_assets')) {
         const SYMPTOMS = 'a script runs before one it needs, or an image has no size';
         const EVENTS = [];
 
-        /** The schema of the graph comment this reads. */
+        
         const GRAPH_VERSION = 1;
-        /** The most handles one device's graph carries. */
+        
         const MAX_HANDLES = 2000;
-        /** The most upload image files a probe reads the size of. */
+        
         const MAX_IMAGES = 200;
-        /** The most seconds a probe spends reading image files. */
+        
         const IMAGE_SECONDS = 4;
-        /** The file types whose size is read. */
+        
         const IMAGE_TYPES = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'];
 
         public function collect(wps_ic_doctor_context $ctx)
@@ -54,11 +62,11 @@ if (!class_exists('wps_ic_doctor_assets')) {
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => []];
         }
 
-        /**
-         * One cookie-less GET of <url>?disableWPC=true&wpc_script_graph=1 per device: the script
-         * graph read from the comment the site prints, and the size of each upload image the page
-         * names, read from the file. The page body never leaves this method.
-         */
+        
+
+
+
+
         public function probe(wps_ic_doctor_context $ctx)
         {
             $started = time();
@@ -105,11 +113,11 @@ if (!class_exists('wps_ic_doctor_assets')) {
             return $out;
         }
 
-        /**
-         * The graph in a page's <!-- wpc-script-graph: {json} --> comment (the last one) as
-         * ['v' => 1, 'handles' => [['handle' => h, 'deps' => [...]], ...]], or null when the page
-         * carries none or it does not read as this schema.
-         */
+        
+
+
+
+
         public static function parse_graph($html)
         {
             $open = '<!-- wpc-script-graph: ';
@@ -142,11 +150,11 @@ if (!class_exists('wps_ic_doctor_assets')) {
             return ['v' => self::GRAPH_VERSION, 'handles' => $rows];
         }
 
-        /**
-         * The distinct paths of the upload images a page names in src, srcset and data-src of its
-         * img and source tags, in the order found: the host of $homeUrl or of $uploadsUrl, under $uploadsUrl's
-         * path, as written (percent-encoding kept, no query).
-         */
+        
+
+
+
+
         public static function upload_paths($html, $homeUrl, $uploadsUrl)
         {
             $host = array_values(array_unique(array_filter([strtolower((string) parse_url($homeUrl, PHP_URL_HOST)), strtolower((string) parse_url($uploadsUrl, PHP_URL_HOST))])));
@@ -174,7 +182,7 @@ if (!class_exists('wps_ic_doctor_assets')) {
             return array_keys($found);
         }
 
-        /** The path of one URL when it is this host's and under the uploads path; null otherwise. */
+        
         private static function upload_path($url, $host, $base)
         {
             $url = rtrim($url, ',');
@@ -191,7 +199,7 @@ if (!class_exists('wps_ic_doctor_assets')) {
             return strpos($parts['path'], $base . '/') === 0 ? $parts['path'] : null;
         }
 
-        /** The uploads folder and URL as WordPress answers them, without creating a folder; null when it cannot. */
+        
         private static function uploads()
         {
             if (!function_exists('wp_upload_dir')) {
@@ -204,12 +212,12 @@ if (!class_exists('wps_ic_doctor_assets')) {
             return ['dir' => rtrim(str_replace('\\', '/', (string) $dir['basedir']), '/'), 'url' => (string) $dir['baseurl']];
         }
 
-        /**
-         * The size of each upload file in $paths (percent-encoded URL paths under the uploads
-         * path), read with getimagesize: ['rows' => [['path' => relative to the site root, 'w', 'h']],
-         * 'summary' => counts]. A path that leaves the uploads folder or is not an image type is
-         * skipped; at most MAX_IMAGES files are read, and none after $seconds have passed.
-         */
+        
+
+
+
+
+
         private static function read_sizes(array $paths, array $uploads, $homePath, $seconds)
         {
             $basePath = rtrim((string) parse_url($uploads['url'], PHP_URL_PATH), '/');

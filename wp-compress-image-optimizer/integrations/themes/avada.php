@@ -1,6 +1,14 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: integrations/themes/avada.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (!defined('ABSPATH')) {
-    exit; // Exit if accessed directly
+    exit; 
 }
 
 class wpc_avada {

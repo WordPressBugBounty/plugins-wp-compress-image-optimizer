@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-service.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 if (!defined('ABSPATH')) {
     exit;
@@ -12,7 +20,7 @@ if (!function_exists('wpc_v2_orchestrator_url')) {
             return rtrim((string) WPC_V2_ORCHESTRATOR_URL, '/');
         }
 
-        // 2) Filter override.
+        
         $override = function_exists('apply_filters') ? apply_filters('wpc_v2_orchestrator_url', '') : '';
         if ($override !== '') return rtrim((string) $override, '/');
 
@@ -24,7 +32,7 @@ if (!function_exists('wpc_v2_orchestrator_url')) {
         $geo = function_exists('get_option') ? get_option('wps_ic_geo_locate_v2') : false;
         if (is_array($geo) && !empty($geo['server'])) {
             $server = trim((string) $geo['server'], '/');
-            // Strip scheme for the whitelist check; preserve original for return.
+            
             $host_only = preg_replace('#^https?://#i', '', $server);
             if (in_array($host_only, $valid_hosts, true)) {
                 if (preg_match('#^https?://#i', $server)) return $server;
@@ -40,18 +48,18 @@ if (!function_exists('wpc_v2_orchestrator_url')) {
 }
 
 if (!function_exists('wpc_v2_service_sign')) {
-    /**
-     * The signature headers of a request to the image service's signed plugin routes (the manifest
-     * GET, ack and purge, and the variants list and delete). $message is what the route verifies:
-     * the canonical query for a GET, the raw body for a POST.
-     *
-     * Rule: X-WPC-Sig = HMAC-SHA256(apikey, "<X-WPC-Timestamp>.<message>"), the timestamp being the
-     * exact header string sent, as verifyHmacRawBytes() in the orchestrator's lib/manifestPull.js
-     * checks its v2 form. Observed: the v1 form HMAC(apikey, message) bound nothing to the timestamp,
-     * so a captured request replayed with a fresh X-WPC-Timestamp still verified; the service
-     * accepts v2 since v3.24.143 and drops v1 once its sig_form counter shows v1 near zero (hub ask
-     * 047, item 1).
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_service_sign($apikey, $message, $ts = null)
     {
         $ts = (string) ($ts === null ? time() : (int) $ts);
@@ -63,11 +71,11 @@ if (!function_exists('wpc_v2_service_sign')) {
 }
 
 if (!function_exists('wpc_v2_service_image_id')) {
-    /**
-     * An image id as the image service keys it: the integer for a WordPress attachment, the string
-     * exactly as the service named it for anything else (a lazy-CDN image is `lazycdn-...`). The
-     * landed receipt and the manifest ack both send ids through here.
-     */
+    
+
+
+
+
     function wpc_v2_service_image_id($id)
     {
         if (is_int($id)) {
@@ -80,11 +88,28 @@ if (!function_exists('wpc_v2_service_image_id')) {
     }
 }
 
+if (!function_exists('wpc_v2_failed_receipt_row')) {
+    function wpc_v2_failed_receipt_row($imageID, $sizeLabel, $format, $reason, $sha256 = '', array $more = [])
+    {
+        $row = [
+            'imageID'   => ($imageID === null || $imageID === '') ? '' : wpc_v2_service_image_id($imageID),
+            'sizeLabel' => is_scalar($sizeLabel) ? (string) $sizeLabel : '',
+            'format'    => is_scalar($format) ? (string) $format : '',
+            'reason'    => is_scalar($reason) ? (string) $reason : '',
+        ];
+        $sha256 = is_scalar($sha256) ? (string) $sha256 : '';
+        if (preg_match('/^[0-9a-fA-F]{64}$/', $sha256) === 1) {
+            $row['sha256'] = $sha256;
+        }
+        return $row + $more;
+    }
+}
+
 if (!function_exists('wpc_v2_journal_guard')) {
-    /**
-     * The deny file (Apache 2.2 and 2.4) and the empty index every directory of the journal carries.
-     * One content for all of them; a file that is there is never overwritten.
-     */
+    
+
+
+
     function wpc_v2_journal_guard($dir)
     {
         $dir = rtrim((string) $dir, '/\\');
@@ -108,11 +133,11 @@ if (!function_exists('wpc_v2_journal_guard')) {
 }
 
 if (!function_exists('wpc_v2_journal_mkdir')) {
-    /**
-     * The one way a directory of the journal is made: WordPress's wp_mkdir_p() where it is loaded (a new
-     * directory takes its parent's permission bits), mkdir 0755 where it is not loaded or answers false and
-     * the directory is still absent.
-     */
+    
+
+
+
+
     function wpc_v2_journal_mkdir($dir)
     {
         if (function_exists('wp_mkdir_p') && wp_mkdir_p($dir)) {
@@ -123,11 +148,11 @@ if (!function_exists('wpc_v2_journal_mkdir')) {
 }
 
 if (!function_exists('wpc_v2_journal_fire_due')) {
-    /**
-     * The one bound on the drain kick of both lanes (v2-journal.php, api/v2/_shared.php): true, with the kick
-     * stamped, when the last stamp is WPC_V2_JOURNAL_FIRE_THROTTLE_MS (250 ms, never under 50) or more away from
-     * now, behind it or ahead of it; false otherwise, with wpc_v2_journal_pending_fire set.
-     */
+    
+
+
+
+
     function wpc_v2_journal_fire_due()
     {
         $throttle_ms = defined('WPC_V2_JOURNAL_FIRE_THROTTLE_MS')
@@ -158,12 +183,8 @@ if (!function_exists('wpc_v2_journal_max_files')) {
 if (!function_exists('wpc_v2_journal_count_files')) {
     function wpc_v2_journal_count_files($limit = 1000)
     {
-        $up = wp_get_upload_dir();
-        if (empty($up['basedir'])) {
-            return 0;
-        }
-        $dir = rtrim($up['basedir'], '/\\') . '/wpci-journal';
-        if (!is_dir($dir)) {
+        $dir = wpc_v2_journal_queue_dir(false);
+        if ($dir === '') {
             return 0;
         }
         $n = 0;
@@ -184,6 +205,139 @@ if (!function_exists('wpc_v2_journal_count_files')) {
     }
 }
 
+if (!function_exists('wpc_v2_journal_queue_dir')) {
+    function wpc_v2_journal_queue_scan($root, $prefix)
+    {
+        $handle = @opendir($root);
+        if (!$handle) {
+            return false;
+        }
+        $dirs = [];
+        $legacy = [];
+        try {
+            while (($name = readdir($handle)) !== false) {
+                $path = $root . '/' . $name;
+                if (is_link($path)) {
+                    continue;
+                }
+                if (strpos($name, $prefix) === 0 && preg_match('/\A[0-9a-f]{32}\z/', substr($name, strlen($prefix)))) {
+                    if (is_dir($path)) {
+                        $dirs[] = $path;
+                    }
+                } elseif (substr($name, -6) === '.jsonl' && is_file($path)) {
+                    $legacy[] = $path;
+                }
+            }
+        } finally {
+            closedir($handle);
+        }
+        sort($dirs, SORT_STRING);
+        $dir = $dirs === [] ? '' : array_shift($dirs);
+        return [$dir, $dirs, $legacy];
+    }
+
+    function wpc_v2_journal_queue_files($dir)
+    {
+        $files = [];
+        $handle = @opendir($dir);
+        if (!$handle) {
+            return $files;
+        }
+        while (($name = readdir($handle)) !== false) {
+            $path = $dir . '/' . $name;
+            if (substr($name, -6) === '.jsonl' && !is_link($path) && is_file($path)) {
+                $files[] = $path;
+            }
+        }
+        closedir($handle);
+        return $files;
+    }
+
+    function wpc_v2_journal_queue_move($file, $dir)
+    {
+        $name = basename($file);
+        $target = $dir . '/' . $name;
+        if (file_exists($target) || is_link($target)) {
+            if (is_file($target) && !is_link($target) && @file_get_contents($target) === @file_get_contents($file)) {
+                return @unlink($file);
+            }
+            $target = $dir . '/' . substr($name, 0, -6) . '-m' . bin2hex(random_bytes(4)) . '.jsonl';
+        }
+        if (!@rename($file, $target)) {
+            error_log('[WPC Journal] FAIL reason=queue_move file=' . $name);
+            return false;
+        }
+        @chmod($target, 0600);
+        return true;
+    }
+
+    function wpc_v2_journal_queue_dir($create = true)
+    {
+        $root = wpc_v2_journal_root($create);
+        if ($root === '') {
+            return '';
+        }
+        $site = function_exists('get_current_blog_id') ? (int) get_current_blog_id() : 1;
+        $prefix = 'queue-' . $site . '-';
+        $state = wpc_v2_journal_queue_scan($root, $prefix);
+        if ($state === false) {
+            return '';
+        }
+        [$dir, $extra, $legacy] = $state;
+        if ($legacy === [] && $extra === [] && ($dir !== '' || !$create)) {
+            if ($create && $dir !== '') {
+                wpc_v2_journal_guard($dir);
+            }
+            return $dir;
+        }
+
+        $lock = $root . '/.queue.lock';
+        $handle = is_link($lock) || is_dir($lock) ? false : @fopen($lock, 'c');
+        if (!$handle) {
+            return $dir;
+        }
+        try {
+            if (!@flock($handle, LOCK_EX)) {
+                return $dir;
+            }
+            $state = wpc_v2_journal_queue_scan($root, $prefix);
+            if ($state === false) {
+                return $dir;
+            }
+            [$dir, $extra, $legacy] = $state;
+            if ($dir === '') {
+                if (!$create && $legacy === []) {
+                    return '';
+                }
+                $dir = $root . '/' . $prefix . bin2hex(random_bytes(16));
+                if (!@mkdir($dir, 0700)) {
+                    return '';
+                }
+            }
+            wpc_v2_journal_guard($dir);
+            foreach ($extra as $other) {
+                $legacy = array_merge($legacy, wpc_v2_journal_queue_files($other));
+            }
+            foreach ($legacy as $file) {
+                wpc_v2_journal_queue_move($file, $dir);
+            }
+            foreach ($extra as $other) {
+                $left = array_diff((array) @scandir($other), ['.', '..', '.htaccess', 'index.html']);
+                if ($left === []) {
+                    @unlink($other . '/.htaccess');
+                    @unlink($other . '/index.html');
+                    @rmdir($other);
+                }
+            }
+            return $dir;
+        } catch (\Throwable $e) {
+            return is_dir($dir) ? $dir : '';
+        } finally {
+            fclose($handle);
+        }
+    }
+}
+
 if (!function_exists('wpc_v2_journal_has_room')) {
     function wpc_v2_journal_has_room()
     {
@@ -193,12 +347,12 @@ if (!function_exists('wpc_v2_journal_has_room')) {
 }
 
 if (!function_exists('wpc_v2_journal_root')) {
-    /**
-     * uploads/wpci-journal, the one place the directory is made. With $create it is made when it
-     * is missing and its guard files are written when they are missing (a directory that was made
-     * bare by an earlier release is closed here too); without it nothing is written. '' when the
-     * uploads directory is unknown or the directory cannot be had.
-     */
+    
+
+
+
+
+
     function wpc_v2_journal_root($create = true)
     {
         $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : [];

@@ -1,14 +1,22 @@
 <?php
-/*
- * The crit compartment: "unstyled first paint", "crit missing, late or never lands", "Remove
- * Critical did nothing", "regenerates all the time".
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/doctor/compartments/crit.php
  *
- * Every fact is read through the owner that keeps it: the dispatch record, the served generation,
- * the park and pending set (gen_fails.json, read without making the page's folder), the service
- * holds, the dead-kick mark, the saved page, the bypass window (read, never lifted), the three
- * places an epoch lives, the kick admissions. The verdict is the first rule that holds, each
- * reading one of those facts; a threshold the plugin owns is asked of its owner, never restated.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
 if (!class_exists('wps_ic_doctor_crit')) {
     class wps_ic_doctor_crit extends wps_ic_doctor_compartment
     {
@@ -36,7 +44,7 @@ if (!class_exists('wps_ic_doctor_crit')) {
             $facts[] = self::fact('generation off for this page', $generationOff === null ? self::unavailable('wpc_crit_generation_off') : $generationOff, 'fn:wpc_crit_generation_off');
             $facts[] = self::fact('crit folder', is_dir($dir) ? self::relative($dir) : 'none', 'file:' . self::relative($dir));
 
-            // The files a render inlines, per device, and whether each carries rules beyond its faces.
+            
             $files = [];
             foreach ($ctx->devices as $device) {
                 $path = $dir . 'critical_' . $device . '.css';
@@ -73,7 +81,7 @@ if (!class_exists('wps_ic_doctor_crit')) {
                 : ['state' => $bypass['state'], 'scope' => $bypass['scope'], 'armed' => self::at($bypass['armed_at']), 'age_s' => $bypass['armed_at'] > 0 ? $now - $bypass['armed_at'] : 0],
                 'fn:wpc_crit_bypass_read');
 
-            // The park and the pending set, read without making the folder (a page with no folder has no record).
+            
             $landless = function_exists('wpc_gen_landless_read') ? wpc_gen_landless_read($key, false) : null;
             $parkUntil = 0;
             $pending = [];
@@ -99,13 +107,13 @@ if (!class_exists('wps_ic_doctor_crit')) {
             $deadUntil = function_exists('wpc_kick_dead_until') ? (int) wpc_kick_dead_until($key) : 0;
             $facts[] = self::fact('kick dead mark until', self::at($deadUntil), 'fn:wpc_kick_dead_until');
 
-            // The saved page every dispatch carries, and the no-page lock.
+            
             $saved = [];
             if (function_exists('wpc_saved_page_file')) {
                 foreach ($ctx->devices as $device) {
                     $state = self::file_state(wpc_saved_page_file($key, $device === 'mobile'), $now);
                     if ($state !== null) {
-                        // A page retired by a content change or older than the owner's age may not be sent.
+                        
                         $state['current'] = function_exists('wpc_saved_page_current') ? wpc_saved_page_current($state['mtime']) : self::unavailable('wpc_saved_page_current');
                     }
                     $saved[$device] = $state === null ? 'none' : $state;
@@ -124,9 +132,17 @@ if (!class_exists('wps_ic_doctor_crit')) {
                     }
                 }
             }
+            $absentWhy = function_exists('wpc_saved_page_absent_why') ? wpc_saved_page_absent_why($key) : '';
+            $refusalFields = function_exists('wpc_saved_page_refusal_fields') ? wpc_saved_page_refusal_fields($key) : [];
+            if ($refusalFields !== []) { $facts[] = self::fact('crit input refusal', $refusalFields, 'fn:wpc_saved_page_refusal_fields'); }
+            $inputReceipt = self::last_entry($ctx, 'page-saved');
+            $inputSource = (string) ($inputReceipt['layers']['source'] ?? $refusalFields['source'] ?? '');
+            if (function_exists('wpc_crit_ignore_dncp') && (!wpc_crit_ignore_dncp() || wpc_render_unshared_why() !== '')) { $inputSource = ''; }
+            if ($inputSource !== '') { $facts[] = self::fact('DONOTCACHEPAGE source', $inputSource, 'receipt:page-saved'); }
+            $facts[] = self::fact('saved page absent why', function_exists('wpc_saved_page_absent_why') ? $absentWhy : self::unavailable('wpc_saved_page_absent_why'), 'fn:wpc_saved_page_absent_why');
             $facts[] = self::fact('saved page dropped', $dropNotes === [] ? 'none' : $dropNotes, 'fn:wpc_saved_page_dropped_note');
 
-            // The removal epochs, side by side; the doctor does not reconcile them.
+            
             $siteAcked = get_option('wpc_crit_site_epoch_acked', null);
             $facts[] = self::fact('epochs', [
                 'site_epoch'       => (int) get_option('wpc_crit_site_epoch', 0),
@@ -146,7 +162,7 @@ if (!class_exists('wps_ic_doctor_crit')) {
             $cooldownFile = function_exists('wpc_land_cooldown_file') ? wpc_land_cooldown_file($key, false) : '';
             $facts[] = self::fact('last land cooldown stamp', self::at((int) self::read_text($cooldownFile, 32)), 'file:critical/.kicklocks/land_<md5>.txt');
 
-            // The verdict: the first rule that holds.
+            
             $landedAt = max($landTs, isset($files['desktop']['mtime']) ? (int) $files['desktop']['mtime'] : 0);
             $haveCrit = !empty($files['desktop']) || !empty($files['mobile']);
             $newestPending = $pending ? max(array_map('intval', $pending)) : 0;
@@ -161,8 +177,12 @@ if (!class_exists('wps_ic_doctor_crit')) {
                 $verdict = self::verdict('fail', 'parked', sprintf('parked after %d generations that never landed, until %s', function_exists('wpc_gen_landless_count') ? wpc_gen_landless_count($landless, $now) : 0, self::at($parkUntil)));
             } elseif ($newestPending > 0 && $newestPending >= $landedAt) {
                 $verdict = self::verdict('warn', 'in-flight', sprintf('a generation dispatched %ds ago has not landed yet (%d pending)', $now - $newestPending, count($pending)));
+            } elseif ($refusalFields !== []) {
+                $verdict = self::verdict('warn', 'no-page', 'no saved crit input: ' . $refusalFields['saved'] . ' (origin: ' . $refusalFields['origin'] . ')');
             } elseif ($noPage && (!isset($saved['desktop']['current']) || $saved['desktop']['current'] !== true)) {
-                $verdict = self::verdict('warn', 'no-page', 'the last dispatch was refused for want of a saved page; the next real visit saves it');
+                $verdict = $absentWhy === 'refused:donotcachepage'
+                    ? self::verdict('warn', 'no-page', 'the last dispatch was refused for want of a saved page: this page is marked DONOTCACHEPAGE by the site or another plugin, so no visit saves it')
+                    : self::verdict('warn', 'no-page', 'the last dispatch was refused for want of a saved page; the next real visit saves it');
             } elseif ($deadUntil > $now) {
                 $verdict = self::verdict('warn', 'kick-dead', 'kicks for this key are refused as unresolvable until ' . self::at($deadUntil));
             } elseif (!$haveCrit) {
@@ -177,6 +197,7 @@ if (!class_exists('wps_ic_doctor_crit')) {
                 $verdict = self::verdict('ok', 'serving', sprintf('serving generation %s, landed %s', $served === '' ? '?' : $served, self::at($landedAt)));
             }
 
+            if ($inputSource !== '') { $verdict['line'] .= '; DONOTCACHEPAGE first seen: ' . $inputSource; }
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => self::list_dir($dir, $now)];
         }
     }

@@ -1,5 +1,15 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/comms.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
 
+if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
+    include __DIR__ . '/../addons/cache/wpc-shim.php';
+}
 
 class wps_ic_comms extends wps_ic
 {
@@ -14,17 +24,12 @@ class wps_ic_comms extends wps_ic
         'importSettings', 'saveCacheCookies', 'getOptimizationStatus', 'saveSettings', 'save_mode', 'getSettings',
         'doctor', 'autoModeStatus', 'autoModeSet', 'autoModeRevert', 'linkSafeMode', 'optimizeStart',
         'optimizeStatus', 'scanFonts', 'removeFont', 'purgeFontCache', 'deactivatePlugin', 'reEnableCDN',
-        'disableCDN', 'cnameAdd', 'cnameRetry', 'cnameRemove', 'settingsCheck'
+        'disableCDN', 'cnameAdd', 'cnameRetry', 'cnameRemove', 'settingsCheck', 'selfUpdate'
     ];
 
     const AJAX_ACTION = 'wpc_comms';
     const AJAX_REPLAY_TTL = 600;
-    const AJAX_BAD_LIMIT = 20;
-    const AJAX_BAD_WINDOW = 600;
-    const AJAX_BAN = 600;
     const AJAX_BANNED_BODY_MAX = 65536;
-    const AJAX_BAD_OPTION = 'wpc_comms_ajax_bad';
-    const AJAX_BAD_ROWS = 200;
     const AJAX_UNCOUNTED = ['replay', 'request', 'query', 'content_type'];
 
     public static $door = 'front';
@@ -35,8 +40,13 @@ class wps_ic_comms extends wps_ic
         add_action('wp_ajax_nopriv_' . self::AJAX_ACTION, [$this, 'ajax_door']);
 
         if (!is_admin()) {
-            if ((!empty($_POST['apikey']) && !empty($_POST['comms_action'])) || (!empty($_GET['apikey']) && !empty($_GET['comms_action']))) {
-                if (wpc_comms_action_named(self::request_pair()[1]) === 'getGpsResult') {
+            if (($_POST['comms_action'] ?? null) === 'selfUpdate') {
+                add_action('send_headers', [$this, 'selfUpdate']);
+                return;
+            }
+            [$apikey, $action] = self::request_pair();
+            if ($apikey !== '' && $action !== '') {
+                if (wpc_comms_action_named($action) === 'getGpsResult') {
                     $this->start_comms();
                 }
                 add_action('send_headers', [$this, 'start_comms']);
@@ -58,7 +68,7 @@ class wps_ic_comms extends wps_ic
         }
 
         if ($setting_key == 'cdn') {
-            // First check if CDN Zone already exists
+            
             $options = get_option(WPS_IC_OPTIONS);
 
             $request_params = [];
@@ -67,11 +77,11 @@ class wps_ic_comms extends wps_ic
             $request_params['action'] = 'cdn_check';
             $request_params['url'] = site_url();
 
-            $params = ['method' => 'POST', 'timeout' => 30, 'redirection' => 3, 'sslverify' => wpc_service_sslverify(WPS_IC_APIURL), 'httpversion' => '1.0', 'blocking' => true, // TODO: Mozda true?
+            $params = ['method' => 'POST', 'timeout' => 30, 'redirection' => 3, 'sslverify' => wpc_service_sslverify(WPS_IC_APIURL), 'httpversion' => '1.0', 'blocking' => true, 
                 'headers' => [], 'body' => $request_params, 'cookies' => []];
 
-            // Send call to API
-            $call = wp_remote_post(WPS_IC_APIURL, $params);
+            
+            $call = wpc_tls_request('wp_remote_post', WPS_IC_APIURL, $params);
         }
 
         if (isset($setting_group) && $setting_group != '') {
@@ -125,7 +135,7 @@ class wps_ic_comms extends wps_ic
             require_once(ABSPATH . "wp-admin" . '/includes/media.php');
         }
 
-        // Get attachment
+        
         $attachments = $wpdb->get_results(
             $wpdb->prepare(
                 "
@@ -155,15 +165,15 @@ class wps_ic_comms extends wps_ic
 
                 $compressed = get_post_meta($attachments[0]->ID, 'wps_ic_compressed', true);
                 if ($compressed == 'true') {
-                    // Restore first
+                    
                     $file_name = basename($attachment_Path);
                     $file_path = str_replace($file_name, '', $attachment_Path);
 
-                    // Find image source on site
+                    
                     $image = wp_get_attachment_image_src($attachments[0]->ID, 'full');
                     $file_name = basename($image[0]);
 
-                    $call = wp_remote_get(WPS_IC_APIURL . '?get_restore=true&site=' . site_url('/') . '&attachment_id=' . $attachments[0]->ID . '&file_name=' . $file_name, ['timeout' => 25, 'sslverify' => false]);
+                    $call = wpc_tls_request('wp_remote_get', WPS_IC_APIURL . '?get_restore=true&site=' . site_url('/') . '&attachment_id=' . $attachments[0]->ID . '&file_name=' . $file_name, ['timeout' => 25]);
 
                     $original_image = wp_remote_retrieve_body($call);
                     $original_image = json_decode($original_image, true);
@@ -180,13 +190,13 @@ class wps_ic_comms extends wps_ic
                             if (!is_wp_error($temp) && filesize($temp) > 0) {
                                 clearstatcache();
 
-                                // Remove file
+                                
                                 if (class_exists('wps_ic_image_library')) {
                                     wps_ic_image_library::file_deleted($attachments[0]->ID, $file_path . $file_name, 'comms-restore');
                                 }
                                 unlink($file_path . $file_name);
 
-                                // New file
+                                
                                 $fp = @fopen($file_path . $file_name, 'w+');
                                 if ($fp) {
                                     fclose($fp);
@@ -200,7 +210,7 @@ class wps_ic_comms extends wps_ic
                                 $attach_data = wp_generate_attachment_metadata($attachments[0]->ID, $attachment_Path);
                                 wp_update_attachment_metadata($attachments[0]->ID, $attach_data);
 
-                                // Delete compress data
+                                
                                 delete_post_meta($attachments[0]->ID, 'wps_ic_started');
                                 delete_post_meta($attachments[0]->ID, 'wps_ic_reset');
                                 delete_post_meta($attachments[0]->ID, 'wps_ic_times');
@@ -216,7 +226,7 @@ class wps_ic_comms extends wps_ic
 
                     }
 
-                    // Set compressing
+                    
                     delete_post_meta($attachments[0]->ID, 'wps_ic_reset');
                     delete_post_meta($attachments[0]->ID, 'wps_ic_started');
                     delete_post_meta($attachments[0]->ID, 'wps_ic_restoring');
@@ -355,7 +365,7 @@ class wps_ic_comms extends wps_ic
 
                 $option = get_option($settingName);
                 if ($settingName === 'wpc-excludes') {
-                    // One Delay JS exclude list: a `delay_js_v2` box saves into `delay_js_v3`.
+                    
                     $option = wpc_delay_excludes_fold($option);
                 }
                 if (!empty($settingData)) {
@@ -464,7 +474,7 @@ class wps_ic_comms extends wps_ic
         $form = json_decode(stripslashes($_GET['form']), true);
 
         if (!self::authed_for(__FUNCTION__, $form)) {
-            wp_send_json_error('bad-apikey', $form);
+            wp_send_json_error('bad-apikey');
             wpc_comms_ajax_exit();
         }
 
@@ -476,9 +486,9 @@ class wps_ic_comms extends wps_ic
 
         $option = get_option($form['groupName']);
         if ($form['groupName'] === 'wpc-excludes') {
-            // THE AGENCY PORTAL'S DELAY BOX SENDS `delay_js_v2`. It is stored in the one list,
-            // `delay_js_v3`, and a stored v2 copy is folded away first: two copies are why a
-            // removal made here came back from the site's own box (acrystalglass.com, ticket 12056).
+            
+            
+            
             $option = wpc_delay_excludes_fold($option);
             $form['settingName'] = wpc_delay_excludes_key((string) $form['settingName']);
         }
@@ -529,7 +539,7 @@ class wps_ic_comms extends wps_ic
 
         $option = get_option($group_name);
         if ($group_name === 'wpc-excludes') {
-            // The portal box shows the one Delay JS list, the same entries the site's box shows.
+            
             $option = wpc_delay_excludes_fold($option);
             $setting_name = wpc_delay_excludes_key($setting_name);
         }
@@ -565,23 +575,23 @@ class wps_ic_comms extends wps_ic
     }
 
 
-    /**
-     * The speed-test run state, the one answer both pollers get (the agency relay through
-     * getGpsResult, the site's own admin through wps_ic_ajax::wps_fetchInitialTest):
-     *   done    ['success' => true, 'data' => <WPS_IC_LITE_GPS>]
-     *   running ['success' => false, 'data' => 'not-done', 'state' => 'running', 'retry_after' => 30]
-     *   failed  ['success' => false, 'data' => 'failed', 'state' => 'failed', 'reason' => dispatch-failed|run-lost|window-closed]
-     *   idle    ['success' => false, 'data' => 'idle', 'state' => 'idle']
-     * Both pollers used to get `not-done` in every state but done, so a run that never finished
-     * was polled forever: ecotechie.io (ticket 12241, 14 Oct) had the portal's poll every 10 s,
-     * each one booting WordPress and each one answered 499, until the box sat at 100 % CPU.
-     * A pollable answer has to be able to say "stop".
-     *
-     * A run reads running for at most 10 minutes after its dispatch (wpc_psi_dispatched_at).
-     * While running, the answer first collects the result itself (at most once every 30 s, only
-     * for a dispatch at least 60 s old): the result was only ever pulled by WP-cron or an admin
-     * visit, so on a site whose cron never runs it never landed and the poll never ended.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function gpsRunState()
     {
         $state = self::gpsRunStateNow();
@@ -596,12 +606,12 @@ class wps_ic_comms extends wps_ic
     }
 
 
-    /** Send gpsRunState() as the HTTP answer: never cached, Retry-After on a running answer. */
+    
     public static function sendGpsRunState()
     {
         $state = self::gpsRunState();
-        // Loaded by wp-includes/functions.php long before send_headers and admin-ajax, so both
-        // pollers' ends have it; its Cache-Control carries no-store and max-age=0.
+        
+        
         nocache_headers();
         if (($state['state'] ?? '') === 'running') {
             wpc_send_header('Retry-After: ' . (int) $state['retry_after']);
@@ -613,7 +623,7 @@ class wps_ic_comms extends wps_ic
     }
 
 
-    /** The state as stored right now, without collecting anything. */
+    
     private static function gpsRunStateNow()
     {
         $gps = get_option(WPS_IC_LITE_GPS);
@@ -624,9 +634,9 @@ class wps_ic_comms extends wps_ic
         if ($uuid !== '') {
             $dispatchedAt = (int) get_transient('wpc_psi_dispatched_at');
             if ($dispatchedAt <= 0) {
-                // A uuid with no dispatch time (sent by an older build, or the stamp lost by the
-                // object cache) would read running until the uuid expires and never be pulled:
-                // its clock starts at the first poll that sees it.
+                
+                
+                
                 $dispatchedAt = time();
                 set_transient('wpc_psi_dispatched_at', $dispatchedAt, 30 * MINUTE_IN_SECONDS);
             }
@@ -653,11 +663,11 @@ class wps_ic_comms extends wps_ic
     }
 
 
-    /**
-     * Whether this answer may collect the result itself: the dispatch is at least 60 s old (the
-     * first run took ~70 s) and no answer collected in the last 30 s. The stamp is a time value
-     * compared here, not a transient left to expire, so a stalled object cache cannot unthrottle it.
-     */
+    
+
+
+
+
     private static function gpsPullDue()
     {
         $dispatchedAt = (int) get_transient('wpc_psi_dispatched_at');
@@ -669,7 +679,7 @@ class wps_ic_comms extends wps_ic
     }
 
 
-    /** One get-results read through saveBenchmark(), the one reader, keyed as wpc_first_run_psi_now() keys it. */
+    
     private static function gpsPullResult()
     {
         set_transient('wpc_gps_pull_at', time(), 10 * MINUTE_IN_SECONDS);
@@ -686,12 +696,12 @@ class wps_ic_comms extends wps_ic
         try {
             (new wps_criticalCss())->saveBenchmark($key, (string) get_transient('wpc_psi_uuid'));
         } catch (\Throwable $e) {
-            // A transport error leaves the state as it was: the next due answer tries again.
+            
         }
     }
 
 
-    /** `gps-run-failed {reason}` once per run, not once per poll (a poll is a request). */
+    
     private static function gpsFailedReceipt($reason)
     {
         $run = (string) get_transient(WPS_IC_JOB_TRANSIENT);
@@ -708,19 +718,19 @@ class wps_ic_comms extends wps_ic
 
     public function resetTest()
     {
-        // If a test is already in progress, don't start another one
+        
         if ((self::gpsRunStateNow()['state'] ?? '') === 'running' || get_transient('wpc_test_running')) {
             wp_send_json_success('already-running');
         }
 
-        // Purge homepage HTML cache (same as reset button on user site)
+        
         $url = home_url();
         $url_key_class = new wps_ic_url_key();
         $url_key = $url_key_class->setup($url);
         $cache = new wps_ic_cache_integrations();
         $cache::purgeCacheFiles($url_key);
 
-        // Clear home test entry from WPS_IC_TESTS
+        
         $tests = get_option(WPS_IC_TESTS);
         unset($tests['home']);
         update_option(WPS_IC_TESTS, $tests);
@@ -733,17 +743,17 @@ class wps_ic_comms extends wps_ic
         $history[time()] = get_option(WPS_IC_LITE_GPS);
         update_option(WPS_IC_LITE_GPS_HISTORY, $history);
 
-        // Clear current results and flags
+        
         delete_transient('wpc_test_running');
         delete_option(WPS_IC_LITE_GPS);
         delete_option(WPC_WARMUP_LOG_SETTING);
 
-        // Mark test as running
+        
         set_transient('wpc_initial_test', 'running', 5 * 60);
 
-        // Kick off the PageSpeed run under a uuid the poll reads (wpc_psi_dispatch explains why).
-        // The previous run's uuid and dispatch time go first, so a failed dispatch cannot leave
-        // the poll reading the old run as running.
+        
+        
+        
         delete_transient('wpc_psi_uuid');
         delete_transient('wpc_psi_dispatched_at');
         $psiUuid = wpc_psi_dispatch(true);
@@ -761,7 +771,7 @@ class wps_ic_comms extends wps_ic
         wp_send_json_success(self::cf_without_token(get_option(WPS_IC_CF)));
     }
 
-    /** The Cloudflare connection as the portal may see it: everything but the API token. */
+    
     public static function cf_without_token($cf)
     {
         if (!is_array($cf)) {
@@ -795,10 +805,10 @@ class wps_ic_comms extends wps_ic
                 wp_send_json_error('zone-change-needs-token');
             }
         }
-        // Rule: the relay never erases the Cloudflare token. The portal does not hold it
-        // (getSettings stopped sending it in 7.24.22), so its Refresh and Connect relay a cf array
-        // with an empty token; writing that erased the site's token and every later Cloudflare
-        // call failed. An empty token keeps the stored one.
+        
+        
+        
+        
         if (!empty($form['cf'])) {
             $relayed_cf = $form['cf'];
             if (is_array($relayed_cf) && trim((string) ($relayed_cf['token'] ?? '')) === '') {
@@ -844,7 +854,8 @@ class wps_ic_comms extends wps_ic
         if (class_exists('WPC_CloudflareAPI')) {
             $teardown = WPC_CloudflareAPI::teardownOwned($token, $zone, $cnameHost);
         } else {
-            $teardown = ['steps' => ['waf_rules' => ['status' => 'skipped'], 'renderer_access' => ['status' => 'skipped'], 'ip_whitelist' => ['status' => 'skipped']], 'dns_kept' => $cnameHost];
+            $skipped = array_fill_keys(['cache_rules', 'waf_rules', 'renderer_access', 'ip_whitelist'], ['status' => 'skipped']);
+            $teardown = ['steps' => $skipped, 'dns_kept' => $cnameHost];
         }
         wp_send_json_success(['remote' => $teardown['steps'], 'dns_kept' => $teardown['dns_kept'], 'host_exempt_kept' => !empty($teardown['host_exempt_kept'])]);
     }
@@ -892,21 +903,21 @@ class wps_ic_comms extends wps_ic
         wp_send_json_success($cookies_setting ?: []);
     }
 
-    /**
-     * comms_action=getCacheQueryParams — hands the agency portal this site's query-parameter
-     * lists (`params` vary the cache, `exclude_params` are stripped from the key) so the
-     * "Cache by Query Parameter" popup can be filled in from the portal.
-     */
+    
+
+
+
+
     public function getCacheQueryParams()
     {
         $query_params_setting = get_option('wps_ic_cache_query_params', []);
         wp_send_json_success(is_array($query_params_setting) ? $query_params_setting : []);
     }
 
-    /**
-     * comms_action=saveCacheQueryParams — stores the lists the portal pushed. Each key is written
-     * only when the portal sent it, so a relay that carries one list cannot blank the other.
-     */
+    
+
+
+
     public function saveCacheQueryParams()
     {
         $form                 = json_decode(stripslashes($_GET['form'] ?? '{}'), true);
@@ -920,7 +931,7 @@ class wps_ic_comms extends wps_ic
         }
         update_option('wps_ic_cache_query_params', $query_params_setting);
 
-        // The drop-in reads the baked constants, so the lists only take effect once it is re-baked.
+        
         $settings = get_option(WPS_IC_SETTINGS);
         if (!empty($settings['cache']['advanced']) && $settings['cache']['advanced'] == '1') {
             if (!class_exists('wps_ic_htaccess')) {
@@ -955,7 +966,7 @@ class wps_ic_comms extends wps_ic
         }
 
         if (isset($form['excludes'])) {
-            // An export from an older site carries two Delay JS lists; store the one.
+            
             update_option('wpc-excludes', wpc_delay_excludes_fold(wpc_excludes_shape($form['excludes'])));
         }
 
@@ -977,14 +988,14 @@ class wps_ic_comms extends wps_ic
             update_option('wps_ic_cache_query_params', $query_params);
         }
 
-        // Same rebuild as the site's own import: the drop-in carries these lists baked in.
+        
         if (isset($form['cache_cookies']) || $query_params !== null) {
             wpc_rebake_advanced_cache_if_on();
         }
 
         $cache = new wps_ic_cache_integrations();
 
-        // The same call the site's own import makes.
+        
         $cache::invalidateCritical('all', 'settings-import', 'stale');
 
         $cache::purgeAll(false, true, false, false, true);
@@ -1127,8 +1138,8 @@ class wps_ic_comms extends wps_ic
             };
             function_exists('wpc_settings_submitted_as') ? wpc_settings_submitted_as($submittedKeys, $write) : $write();
 
-            // The negotiation block follows the settings the portal just saved (the opt-out for the
-            // private negotiated body rides this row), not the next admin page load on the site.
+            
+            
             if (!class_exists('wps_ic_htaccess')) {
                 include_once WPS_IC_DIR . 'classes/htaccess.class.php';
             }
@@ -1143,7 +1154,10 @@ class wps_ic_comms extends wps_ic
         } finally {
             wpc_settings_save_end();
         }
-        wpc_settings_save_reply();
+        
+        
+        
+        wpc_settings_save_reply(['saved' => true]);
     }
 
     private static function mode_applied($preset, $settings)
@@ -1235,7 +1249,7 @@ class wps_ic_comms extends wps_ic
             update_option(WPS_IC_SETTINGS, $settings);
             update_option(WPS_IC_PRESET, $preset);
 
-            // Remove generateCriticalCSS Options
+            
             delete_option('wps_ic_gen_hp_url');
 
             if (!class_exists('wps_ic_htaccess')) {
@@ -1245,13 +1259,13 @@ class wps_ic_comms extends wps_ic
             $htaccess = new wps_ic_htaccess();
 
             if ($preset == 'safe') {
-                // Setup Advanced Caching
+                
                 $htaccess->removeHtaccessRules();
                 $htaccess->removeAdvancedCache();
                 $htaccess->setWPCache(false);
             } elseif (!empty($settings['cache']['advanced'])) {
-                // Setup Advanced Caching
-                // Add WP_CACHE to wp-config.php
+                
+                
                 $htaccess->setWPCache(true);
                 $htaccess->setAdvancedCache();
             }
@@ -1260,7 +1274,10 @@ class wps_ic_comms extends wps_ic
         } finally {
             wpc_settings_save_end();
         }
-        wpc_settings_save_reply();
+        
+        
+        
+        wpc_settings_save_reply(['saved' => $preset]);
     }
 
 
@@ -1297,9 +1314,9 @@ class wps_ic_comms extends wps_ic
             }
         }
 
-        // The portal's Delay JS popup reads `excludes['delay_js_v2']` from this answer. It gets the
-        // one list under both names (the v2 name is a view, never stored), so the portal box and
-        // the site's box show the same entries without a portal change.
+        
+        
+        
         $excludes = wpc_delay_excludes_fold(get_option('wpc-excludes'));
         if (is_array($excludes)) {
             $excludes['delay_js_v3'] = isset($excludes['delay_js_v3']) && is_array($excludes['delay_js_v3']) ? $excludes['delay_js_v3'] : [];
@@ -1318,33 +1335,33 @@ class wps_ic_comms extends wps_ic
         $cf = self::cf_without_token(get_option(WPS_IC_CF));
         $cf_cname = get_option(WPS_IC_CF_CNAME) ?: '';
 
-        // The agency portal renders OUR settings template against ITS OWN options, so every
-        // get_option() the CDN card and the Custom DNS popup make has to be shipped here or it
-        // resolves against the portal install. These two never were: the portal drew the card in
-        // its "not configured" state for every site (no Connected Domain, no Remove), and the
-        // popup told the customer to point a CNAME at an empty string. Not injected = not a
-        // "blank" state, it is the portal's own value or nothing — both are wrong for the client.
+        
+        
+        
+        
+        
+        
         $custom_cname   = (string) get_option('ic_custom_cname');
         $cdn_zone_name  = (string) get_option('ic_cdn_zone_name');
 
-        // The plugins, theme and server block is wpc_site_facts(), the one reader the doctor's
-        // site compartment and a ticket bundle also report; the portal reads these three keys.
-        if (!function_exists('wpc_site_facts')) {
-            require_once WPS_IC_DIR . 'addons/doctor/doctor.php';
+        
+        
+        if (!function_exists('wpc_site_facts') && !(function_exists('wpc_plugin_dependency_load') && wpc_plugin_dependency_load('addons/doctor/doctor.php', 'callable', 'wpc_site_facts'))) {
+            wp_send_json_error(['msg' => 'The plugin files are being updated; try again in a moment.']);
         }
         $site_facts = wpc_site_facts();
         $settings_chosen = get_option('wpc_settings_chosen', []);
-        if (!class_exists('WPC_Delivery_Resolver')) {
-            require_once WPS_IC_DIR . 'addons/cdn/delivery-resolver.php';
+        if (!class_exists('WPC_Delivery_Resolver') && !(function_exists('wpc_plugin_dependency_load') && wpc_plugin_dependency_load('addons/cdn/delivery-resolver.php', 'class', 'WPC_Delivery_Resolver'))) {
+            wp_send_json_error(['msg' => 'The plugin files are being updated; try again in a moment.']);
         }
         $delivery_summary = WPC_Delivery_Resolver::stored_summary();
-        if (!function_exists('wpc_local_trigger_state')) {
-            require_once WPS_IC_DIR . 'addons/v2/v2-local-trigger.php';
+        if (!function_exists('wpc_local_trigger_state') && !(function_exists('wpc_plugin_dependency_load') && wpc_plugin_dependency_load('addons/v2/v2-local-trigger.php', 'callable', 'wpc_local_trigger_state'))) {
+            wp_send_json_error(['msg' => 'The plugin files are being updated; try again in a moment.']);
         }
         $delivery_summary = (is_array($delivery_summary) ? $delivery_summary : []) + ['local_trigger' => wpc_local_trigger_state()];
 
-        if (!function_exists('wpc_dv_summary')) {
-            require_once WPS_IC_DIR . 'addons/v2/v2-delivery-verify.php';
+        if (!function_exists('wpc_dv_summary') && !(function_exists('wpc_plugin_dependency_load') && wpc_plugin_dependency_load('addons/v2/v2-delivery-verify.php', 'callable', 'wpc_dv_summary'))) {
+            wp_send_json_error(['msg' => 'The plugin files are being updated; try again in a moment.']);
         }
         wp_send_json_success([
             'settings'       => function_exists('wpc_crit_shown_settings') ? wpc_crit_shown_settings($options) : $options,
@@ -1427,15 +1444,15 @@ class wps_ic_comms extends wps_ic
     }
 
 
-    /**
-     * comms_action=doctor: the doctor's report (or ticket bundle) for the agency portal, read-only.
-     * The form is what the portal's callSiteAction() sends: compartments, url, probe, bundle,
-     * hours, device (addons/doctor/doctor.php, wpc_doctor_request()).
-     */
+    
+
+
+
+
     public function doctor()
     {
-        if (!function_exists('wpc_doctor_comms')) {
-            require_once WPS_IC_DIR . 'addons/doctor/doctor.php';
+        if (!function_exists('wpc_doctor_comms') && !(function_exists('wpc_plugin_dependency_load') && wpc_plugin_dependency_load('addons/doctor/doctor.php', 'callable', 'wpc_doctor_comms'))) {
+            wp_send_json_error(['msg' => 'The plugin files are being updated; try again in a moment.']);
         }
         $raw = isset($_POST['form']) ? $_POST['form'] : ($_GET['form'] ?? '{}');
         $form = is_array($raw) ? $raw : json_decode(stripslashes((string) $raw), true);
@@ -1570,25 +1587,23 @@ class wps_ic_comms extends wps_ic
         wp_send_json_success($options);
     }
 
+    public static function selfUpdate()
+    {
+        if (!wps_ic_self_update::authorized()) {
+            wps_ic_self_update::reply('not-allowed');
+            return;
+        }
+        wps_ic_self_update::run();
+    }
+
     private static function request_pair()
     {
-        $apikey = '';
-        $action = '';
-
-        if (!empty($_POST['apikey'])) {
-            $apikey = sanitize_text_field($_POST['apikey']);
+        $apikey = sanitize_text_field(wpc_front_key());
+        $action = $_POST['comms_action'] ?? '';
+        if (!is_string($action) || $action === '' || (empty($_POST['apikey']) && empty($_SERVER['HTTP_X_WPC_KEY']))) {
+            $action = wpc_get_string('comms_action');
         }
-
-        if (!empty($_POST['comms_action'])) {
-            $action = sanitize_text_field($_POST['comms_action']);
-        }
-
-        if (empty($apikey) || empty($action)) {
-            $apikey = sanitize_text_field($_GET['apikey'] ?? '');
-            $action = sanitize_text_field($_GET['comms_action'] ?? '');
-        }
-
-        return [$apikey, $action];
+        return [$apikey, sanitize_text_field($action)];
     }
 
     private static function is_comms_action($action)
@@ -1602,7 +1617,12 @@ class wps_ic_comms extends wps_ic
         if (self::$door === 'ajax') {
             return wpc_comms_ajax_authed() === $action;
         }
-        return wpc_site_key_matches(is_array($form) ? ($form['apikey'] ?? null) : null);
+        foreach ([$_SERVER['HTTP_X_WPC_KEY'] ?? null, $_POST['apikey'] ?? null, is_array($form) ? ($form['apikey'] ?? null) : null] as $key) {
+            if (is_string($key) && $key !== '') {
+                return wpc_front_key_matches(sanitize_text_field($key));
+            }
+        }
+        return false;
     }
 
     private static function answer_headers()
@@ -1625,15 +1645,7 @@ class wps_ic_comms extends wps_ic
         list($apikey, $action) = self::request_pair();
 
         if (!empty($apikey) && !empty($action)) {
-            $options = get_option(WPS_IC_OPTIONS);
-            if (empty($options)) {
-                wp_send_json_error('Hacking?');
-                wpc_comms_ajax_exit();
-            }
-
-            // Constant-time: a loose != leaks the key's shape through timing and type juggling,
-            // and this door answers with the site's settings and state.
-            if (!wpc_site_key_matches($apikey)) {
+            if (!wpc_front_key_matches($apikey)) {
                 wp_send_json_error('Hacking?');
                 wpc_comms_ajax_exit();
             }
@@ -1648,7 +1660,10 @@ class wps_ic_comms extends wps_ic
         $name = self::is_comms_action($action);
         if ($name === false) {
             if (function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('comms-refused', '', '', ['action' => substr((string) $action, 0, 64)]);
+                $key = wpc_site_key_stored();
+                $encoded = rawurlencode($key);
+                $masked = str_ireplace([$key, $encoded, sanitize_text_field($encoded)], '[masked]', (string) $action);
+                wpc_cache_first_log('comms-refused', '', '', ['action' => substr($masked, 0, 64)]);
             }
             wp_send_json_error('Function does not exist');
             wpc_comms_ajax_exit();
@@ -1670,13 +1685,8 @@ class wps_ic_comms extends wps_ic
             wp_send_json_error('off');
             wpc_comms_ajax_exit();
         }
-        $client = self::ajax_client();
-        $banned = $blocked === 'banned' || self::ajax_banned($client);
-        if ($blocked === 'banned') {
-            status_header(429);
-            wp_send_json_error('throttled', 429);
-            wpc_comms_ajax_exit();
-        }
+        $client = wpc_comms_client();
+        $banned = wpc_comms_client_banned($client);
 
         $refused = wpc_comms_ajax_refusal();
         if ($refused === '' && !wpc_comms_ajax_claim($_SERVER['HTTP_X_WPC_SIG'], self::AJAX_REPLAY_TTL)) {
@@ -1689,7 +1699,7 @@ class wps_ic_comms extends wps_ic
                 wpc_comms_ajax_exit();
             }
             if (!in_array($refused, self::AJAX_UNCOUNTED, true)) {
-                self::ajax_bad($client);
+                wpc_comms_client_bad($client);
             }
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('comms-ajax-refused', '', '', ['why' => $refused]);
@@ -1708,14 +1718,6 @@ class wps_ic_comms extends wps_ic
         $this->run_action($action);
     }
 
-    private static function ajax_client()
-    {
-        if (!function_exists('wp_salt')) {
-            return '';
-        }
-        return substr(hash_hmac('sha256', isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR']) ? $_SERVER['REMOTE_ADDR'] : '', wp_salt('auth')), 0, 16);
-    }
-
     public static function ajax_blocked()
     {
         if (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_comms_ajax_door') === 1) {
@@ -1725,49 +1727,8 @@ class wps_ic_comms extends wps_ic
         if ($length > self::AJAX_BANNED_BODY_MAX && !function_exists('wp_salt')) {
             return 'unsalted';
         }
-        if ($length > self::AJAX_BANNED_BODY_MAX && self::ajax_banned(self::ajax_client())) {
-            return 'banned';
-        }
         return '';
     }
-
-    private static function ajax_banned($client)
-    {
-        if ($client === '') {
-            return false;
-        }
-        $rows = get_option(self::AJAX_BAD_OPTION, []);
-        return is_array($rows) && isset($rows[$client]['b']) && (int) $rows[$client]['b'] > time();
-    }
-
-    private static function ajax_bad($client)
-    {
-        if ($client === '') {
-            return;
-        }
-        $now = time();
-        $rows = get_option(self::AJAX_BAD_OPTION, []);
-        $rows = is_array($rows) ? $rows : [];
-        foreach ($rows as $id => $row) {
-            if (!is_array($row) || max((int) ($row['b'] ?? 0), (int) ($row['s'] ?? 0) + self::AJAX_BAD_WINDOW) <= $now) {
-                unset($rows[$id]);
-            }
-        }
-        $row = isset($rows[$client]) ? $rows[$client] : ['n' => 0, 's' => $now, 'b' => 0];
-        $row['n'] = (int) $row['n'] + 1;
-        if ($row['n'] >= self::AJAX_BAD_LIMIT) {
-            $row['b'] = $now + self::AJAX_BAN;
-        }
-        $rows[$client] = $row;
-        if (count($rows) > self::AJAX_BAD_ROWS) {
-            uasort($rows, function ($a, $b) {
-                return (int) $a['s'] <=> (int) $b['s'];
-            });
-            $rows = array_slice($rows, -self::AJAX_BAD_ROWS, null, true);
-        }
-        update_option(self::AJAX_BAD_OPTION, $rows, false);
-    }
-
 
     public function reEnableCDN()
     {
@@ -1841,7 +1802,7 @@ class wps_ic_comms extends wps_ic
 
         $url = 'https://apiv3.wpcompress.com/api/site/credits';
         $started_at = microtime(true);
-        $call = wp_remote_get($url, ['timeout' => 30, 'sslverify' => wpc_service_sslverify($url), 'user-agent' => WPS_IC_API_USERAGENT, 'headers' => ['apikey' => $options['api_key'], 'plugin-version' => defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '']]);
+        $call = wpc_tls_request('wp_remote_get', $url, ['timeout' => 30, 'sslverify' => wpc_service_sslverify($url), 'user-agent' => WPS_IC_API_USERAGENT, 'headers' => ['apikey' => $options['api_key'], 'plugin-version' => defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '']]);
         $elapsed_ms = (int) round((microtime(true) - $started_at) * 1000);
 
         $fail = null;
@@ -1852,14 +1813,19 @@ class wps_ic_comms extends wps_ic
             $body = wp_remote_retrieve_body($call);
             $response_code = (int) wp_remote_retrieve_response_code($call);
             if ($response_code !== 200) {
-                $fail = ['reason' => 'api_http_' . $response_code, 'error' => substr((string) $body, 0, 200), 'http' => $response_code, 'ms' => $elapsed_ms];
+                $fail = ['reason' => 'api_http_' . $response_code, 'error' => (string) $body, 'http' => $response_code, 'ms' => $elapsed_ms];
             } else {
                 $data = json_decode($body);
                 if (json_last_error() !== JSON_ERROR_NONE || !is_object($data)) {
-                    $fail = ['reason' => 'api_bad_json', 'error' => substr((string) $body, 0, 200), 'http' => 200, 'ms' => $elapsed_ms];
+                    $fail = ['reason' => 'api_bad_json', 'error' => (string) $body, 'http' => 200, 'ms' => $elapsed_ms];
                     $data = null;
                 }
             }
+        }
+
+        if ($fail !== null) {
+            $key = (string) $options['api_key'];
+            $fail['error'] = substr(str_replace([$key, rawurlencode($key)], '[masked]', $fail['error']), 0, 200);
         }
 
         $source = 'settings-check';

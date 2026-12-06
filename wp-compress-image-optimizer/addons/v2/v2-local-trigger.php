@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-local-trigger.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 if (!defined('ABSPATH')) {
     exit;

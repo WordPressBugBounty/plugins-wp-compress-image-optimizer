@@ -1,9 +1,21 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/htaccess.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+
+if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
+    include __DIR__ . '/../addons/cache/wpc-shim.php';
+}
 
 class wps_ic_htaccess extends wps_ic
 {
 
-    /** The insert_with_markers name of the next-gen negotiation block. */
+    
     const WEBP_MARKER = 'WPC Serve WebP';
     const AVIF_MIME_MARKER = 'WPC AVIF MIME';
     const STATIC_RETIRE_NEXT = 'wpc_static_serve_retire_next';
@@ -48,13 +60,13 @@ class wps_ic_htaccess extends wps_ic
             return;
         }
 
-        // Is the file writeable?
+        
         if ($this->exists($this->htaccessPath) && !$this->isWriteable($this->htaccessPath)) {
             $error = true;
             $this->notice('not-writeable-htaccess');
         }
 
-        // Is the file readable?
+        
         if ($this->exists($this->htaccessPath) && !$this->isReadble($this->htaccessPath)) {
             $error = true;
             $this->notice('not-readable-htaccess');
@@ -62,21 +74,21 @@ class wps_ic_htaccess extends wps_ic
 
         if ($error) return;
 
-        // Get Contents
+        
         $this->htaccessContent = $this->getContents($this->htaccessPath);
 
-        // Did we retrieve the correct htaccess content?
+        
         if (!empty($this->htaccessContent)) {
 
-            // Check if gzip rules already exist
+            
             if (strpos($this->htaccessContent, 'mod_deflate') === false) {
 
                 $rules = $this->modifyModDeflate();
 
-                // Prepare new content (append)
+                
                 $newHtaccessContent = rtrim($this->htaccessContent) . "\n\n" . $rules;
 
-                // Only write if content actually changed
+                
                 if (!empty($newHtaccessContent) && $newHtaccessContent !== $this->htaccessContent) {
                     wpc_fs_put($this->htaccessPath, $newHtaccessContent);
                 }
@@ -168,13 +180,13 @@ class wps_ic_htaccess extends wps_ic
             return;
         }
 
-        // Is the file writeable?
+        
         if ($this->exists($this->htaccessPath) && !$this->isWriteable($this->htaccessPath)) {
             $error = true;
             $this->notice('not-writeable-htaccess');
         }
 
-        // Is the file readable?
+        
         if ($this->exists($this->htaccessPath) && !$this->isReadble($this->htaccessPath)) {
             $error = true;
             $this->notice('not-readable-htaccess');
@@ -182,20 +194,20 @@ class wps_ic_htaccess extends wps_ic
 
         if ($error) return;
 
-        // Get Contents
+        
         $this->htaccessContent = $this->getContents($this->htaccessPath);
 
-        // Did we retrieve the correct htaccess content?
+        
         if (!empty($this->htaccessContent)) {
-            // Does it already have modifications?
+            
 
             if (!$this->hasRewriteMods() || !empty($_GET['rebuildHtaccess'])) {
                 $this->modifyHtaccess();
             }
 
-            // Remove Mods Fix
+            
             if ($this->hasRewriteMods() && !empty($_GET['removeHtaccess'])) {
-                // Remove HtAccess Rules
+                
                 $this->removeHtaccessRules();
             }
         }
@@ -245,18 +257,18 @@ class wps_ic_htaccess extends wps_ic
         return (bool) apply_filters('wpc_browser_cache_headers', $on);
     }
 
-    /** Whether the service turned the 7.25.56 block off for this site (policy.off_bc_htaccess): the block is written in the form 7.25.50 wrote. */
+    
     public function wpcBrowserCacheOldForm()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_bc_htaccess') === 1;
     }
 
-    /**
-     * Rewrites a block already in .htaccess to the form the site's policy asks for. Writes nothing
-     * where the setting is off or the file holds no block; answers whether the file now holds the
-     * wanted form. A rewrite the probe refuses restores the file and keeps the person's setting,
-     * and the form is not tried again for six hours.
-     */
+    
+
+
+
+
+
     public function wpcSyncBrowserCacheForm()
     {
         try {
@@ -320,12 +332,12 @@ class wps_ic_htaccess extends wps_ic
         );
     }
 
-    /**
-     * Writes the Browser Cache block and probes the site. $by names who asks: '' is a person's toggle,
-     * whose refused rewrite switches the setting off and says so; 'policy' (the form sync) and 'upgrade'
-     * are not a person, so a refused rewrite puts the file back as it was, holds the form for six hours,
-     * receipts it and leaves the setting as the person chose it.
-     */
+    
+
+
+
+
+
     public function wpcApplyBrowserCache($force = false, $by = '')
     {
         try {
@@ -344,8 +356,8 @@ class wps_ic_htaccess extends wps_ic
             if ($content === '') {
                 return false;
             }
-            // Append our block LAST (idempotent: strip any prior copy first). WordPress' managed
-            // rewrite block runs first for routing; cache headers are order-independent.
+            
+            
             $desired = rtrim($this->wpcStripBcBlock($content)) . PHP_EOL . PHP_EOL . $this->wpcBrowserCacheRules();
             if (trim($desired) === trim($content)) {
                 return true;
@@ -375,7 +387,7 @@ class wps_ic_htaccess extends wps_ic
                 ]);
                 $wpc_last = is_wp_error($r) ? 0 : (int) wp_remote_retrieve_response_code($r);
                 if ($wpc_last >= 500) { $wpc_bad = true; break; }
-                if ($wpc_last >= 200 && $wpc_last < 500) { $wpc_any_ok = true; } // 200/302/401/403 = Apache parsed .htaccess OK
+                if ($wpc_last >= 200 && $wpc_last < 500) { $wpc_any_ok = true; } 
             }
             if ($wpc_bad || !$wpc_any_ok) {
                 if (!$this->wpcRestoreBrowserCache($path, $content) && function_exists('wpc_cache_first_log')) {
@@ -405,10 +417,10 @@ class wps_ic_htaccess extends wps_ic
         }
     }
 
-    /**
-     * Puts the file back as it was before a rewrite: the content written again and, if the bytes read
-     * back are not the original, the backup copied over it. Answers whether the bytes read back are the original.
-     */
+    
+
+
+
     private function wpcRestoreBrowserCache($path, $content)
     {
         wpc_fs_put($path, $content);
@@ -631,23 +643,62 @@ HTACCESS;
         return $rules;
     }
 
+    
+
+
+
+
+
+
+
+
+
+
+    public static function storedHomeUrl()
+    {
+        $home = function_exists('get_option') ? (string) get_option('home') : '';
+        if ($home === '' && function_exists('home_url')) {
+            $home = (string) home_url();
+        }
+        return untrailingslashit($home);
+    }
+
+    
+    public static function storedSiteUrl()
+    {
+        $site = function_exists('get_option') ? (string) get_option('siteurl') : '';
+        if ($site === '' && function_exists('site_url')) {
+            $site = (string) site_url();
+        }
+        return untrailingslashit($site);
+    }
+
+    
+    public static function storedHomeHost()
+    {
+        $host = (string) preg_replace('#^(https?:)?//#i', '', self::storedHomeUrl());
+        return strstr($host, '/', true) ?: $host;
+    }
+
     public function modifyForCaching()
     {
-        // Multisite does not require rewrite rules
+        
         if (is_multisite()) {
             return;
         }
 
-        // Korean is having problems, does not require rules
+        
         if ('ko_KR' === get_locale() || (defined('WPLANG') && 'ko_KR' === WPLANG)) {
             return;
         }
 
-        // Get root base.
-        $homeRoot = $this->extractUrlComponent(home_url(), PHP_URL_PATH);
+        $siteHome = self::storedHomeUrl();
+
+        
+        $homeRoot = $this->extractUrlComponent($siteHome, PHP_URL_PATH);
         $homeRoot = isset($homeRoot) ? trailingslashit($homeRoot) : '/';
 
-        $siteRoot = $this->extractUrlComponent(site_url(), PHP_URL_PATH);
+        $siteRoot = $this->extractUrlComponent(self::storedSiteUrl(), PHP_URL_PATH);
         $siteRoot = isset($siteRoot) ? trailingslashit($siteRoot) : '';
 
         if (strpos(WPS_IC_CACHE, ABSPATH) === false && isset($_SERVER['DOCUMENT_ROOT'])) {
@@ -664,9 +715,8 @@ HTACCESS;
         }
 
 
-        $http_host = $this->removeUrlProtocol(home_url());
-        $http_host = strstr($http_host, '/', true) ?: $http_host;
-        $homeIsHttps = stripos((string) home_url(), 'https://') === 0;
+        $http_host = self::storedHomeHost();
+        $homeIsHttps = stripos($siteHome, 'https://') === 0;
         $sslCond = $homeIsHttps ? 'RewriteCond %{ENV:WPC_SSL} =-https' . PHP_EOL : '';
 
         $rules = '';
@@ -693,12 +743,12 @@ HTACCESS;
         $rules .= 'RewriteEngine On' . PHP_EOL;
         $rules .= 'RewriteBase ' . $homeRoot . PHP_EOL;
         $rules .= $this->sslRewrite();
-        // Upgrade a plain-http visit to https only on the proxy-aware WPC_SSL signal set just above
-        // (sslRewrite() lists its signals), and only when the home URL is https.
-        // A pair judged by %{HTTPS} alone looped forever behind a proxy that ends TLS (Cloudflare
-        // flexible, load balancers: %{HTTPS} is never on there, ERR_TOO_MANY_REDIRECTS), and the
-        // same pair on an http home redirected sites that were never https. GET only: a 301 turns
-        // a POST into a GET and drops its body.
+        
+        
+        
+        
+        
+        
         if ($homeIsHttps) {
             $rules .= 'RewriteCond %{ENV:WPC_SSL} !=-https' . PHP_EOL;
             $rules .= 'RewriteCond %{REQUEST_METHOD} GET' . PHP_EOL;
@@ -707,17 +757,22 @@ HTACCESS;
         $rules .= $this->webpRewrite($cache_dir_path);
         $rules .= $gzip_rules;
 
-        // TODO: Exclude Mobile?
+        
         $mobileCacheEnabled = false;
-        #if (!$mobileCacheEnabled) {
+        
         $mobilePatterns = wpc_ua_mobile_patterns();
         $rules .= 'RewriteCond %{HTTP_USER_AGENT} "' . $mobilePatterns['contains'] . '|' . $mobilePatterns['tokens'] . '" [NC,OR]' . PHP_EOL;
         $rules .= 'RewriteCond %{HTTP_USER_AGENT} "^(' . $mobilePatterns['prefix'] . ')" [NC]' . PHP_EOL;
         $rules .= 'RewriteRule .* - [E=WPC_MOBILE:mobile_]' . PHP_EOL;
 
+        if (!function_exists('wpc_cache_host_config') && defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . 'traits/url_key.php')) {
+            include_once WPS_IC_DIR . 'traits/url_key.php';
+        }
+        $config = function_exists('wpc_cache_host_config') ? wpc_cache_host_config(false, [$siteHome]) : ['hosts' => []];
+        $authorities = array_map('preg_quote', array_keys($config['hosts']));
+        $hostCond = 'RewriteCond %{HTTP_HOST} ^(?:' . ($authorities ? implode('|', $authorities) : '(?!)') . ')$ [NC]' . PHP_EOL;
+        $rules .= $hostCond;
         $rules .= 'RewriteCond %{REQUEST_METHOD} GET' . PHP_EOL;
-
-
         $rules .= 'RewriteCond %{HTTP:X-WPC-Cache-Warm} ^$' . PHP_EOL;
         $rules .= 'RewriteCond %{QUERY_STRING} ^$' . PHP_EOL;
         $rules .= $sslCond;
@@ -728,54 +783,77 @@ HTACCESS;
         }
         $rules .= $this->mandatoryCookieConditions();
 
+        $rules .= 'RewriteCond "' . wpc_crit_mode_pending_file() . '" !-f' . PHP_EOL;
         $rules .= 'RewriteCond "' . $cache_dir_path . '/%{ENV:WPC_MOBILE}index.html' . $enc . '" -s' . PHP_EOL;
         $rules .= 'RewriteRule .* "' . $cacheRoot . $http_host . '%{REQUEST_URI}/%{ENV:WPC_MOBILE}index.html' . $enc . '" [L]' . PHP_EOL;
-        #}
+        
 
+        $rules .= $hostCond;
         $rules .= 'RewriteCond %{REQUEST_METHOD} GET' . PHP_EOL;
-
-
         $rules .= 'RewriteCond %{HTTP:X-WPC-Cache-Warm} ^$' . PHP_EOL;
         $rules .= 'RewriteCond %{QUERY_STRING} ^$' . PHP_EOL;
         $rules .= $sslCond;
 
-        // v7.10.682 — the desktop-file fallback must NEVER serve a mobile UA. Serving the desktop
-        // mirror to a mobile visitor bypasses PHP, so the mobile variant is never rendered and the
-        // page stays device-blind PERMANENTLY (and a device-bucketed edge in front caches that
-        // wrong copy per bucket — the wpcompress mobile-got-desktop-crit vector). A mobile UA with
-        // no mobile variant falls through to PHP, which renders AND writes the mobile copy once.
+        
+        
+        
+        
+        
         $rules .= 'RewriteCond %{ENV:WPC_MOBILE} ^$' . PHP_EOL;
 
-        #$cookies = $this->rejectCookies();
+        
         if ($cookies) {
             $rules .= 'RewriteCond %{HTTP:Cookie} !(' . $cookies . ') [NC]' . PHP_EOL;
         }
         $rules .= $this->mandatoryCookieConditions();
 
+        $rules .= 'RewriteCond "' . wpc_crit_mode_pending_file() . '" !-f' . PHP_EOL;
         $rules .= 'RewriteCond "' . $cache_dir_path . '/index.html' . $enc . '" -s' . PHP_EOL;
         $rules .= 'RewriteRule .* "' . $cacheRoot . $http_host . '%{REQUEST_URI}/index.html' . $enc . '" [L]' . PHP_EOL;
         $rules .= '</IfModule>' . PHP_EOL;
-        return self::scopeRules($rules);
+        return self::scopeRules($rules, [], trim($hostCond));
     }
 
 
-    /** Write the #StartWPC-StaticServe block (modifyForCaching rules), replacing any prior one. */
-    private function writeStaticServeBlock()
+    
+    private static function withoutStaticServeBlock($content)
     {
-        $rules = $this->modifyForCaching();
+        return ltrim((string) preg_replace('/\s*#StartWPC-StaticServe.*#EndWPC-StaticServe\s*?/isU', PHP_EOL, (string) $content));
+    }
+
+    
+
+
+
+
+
+
+
+    private function writeStaticServeBlock($rules = null)
+    {
+        $rules = $rules === null ? $this->modifyForCaching() : $rules;
         if (empty($rules)) {
             return false;
         }
-        $content = $this->getContents($this->htaccessPath);
-        if ($content === false && @file_exists($this->htaccessPath)) {
+        $block   = '#StartWPC-StaticServe' . PHP_EOL . $rules . '#EndWPC-StaticServe' . PHP_EOL . PHP_EOL;
+        $changed = false;
+        $ok = self::rewriteLocked($this->htaccessPath, function ($content) use ($block, &$changed) {
+            
+            
+            if (strpos($content, rtrim($block)) !== false) {
+                return $content;
+            }
+            $new = $block . self::withoutStaticServeBlock($content);
+            $changed = $new !== $content;
+            return $new;
+        });
+        if (!$ok) {
             return false;
         }
-        $content = ltrim((string) preg_replace('/\s*#StartWPC-StaticServe.*#EndWPC-StaticServe\s*?/isU', PHP_EOL, $content));
-        $block   = '#StartWPC-StaticServe' . PHP_EOL . $rules . '#EndWPC-StaticServe' . PHP_EOL . PHP_EOL;
-        return $this->fileSystem()->put_contents($this->htaccessPath, $block . $content);
+        return $changed ? 'written' : 'unchanged';
     }
 
-    /** Enable static serve: write rules → self-test → keep, or auto-rollback if the host doesn't serve it. */
+    
     public function applyStaticServe()
     {
         if (self::pageCacheBlocked()) {
@@ -809,20 +887,20 @@ HTACCESS;
         if (class_exists('wps_cacheHtml') && method_exists('wps_cacheHtml', 'ensureStaticMirrorHeaderHtaccess')) {
             wps_cacheHtml::ensureStaticMirrorHeaderHtaccess();
         }
-        // The load-bearing safety: prove a REAL zero-PHP static serve works on THIS host before trusting it.
+        
         if (!$this->staticServeSelfTest()) {
-            $this->removeStaticServe(); // ROLLBACK → site stays on the PHP serve, nothing broken
+            $this->removeStaticServe(); 
             $wpc_probe = get_option('wpc_static_serve_probe');
-            return ['ok' => false, 'reason' => $wpc_probe ? 'selftest failed — ' . $wpc_probe : 'selftest-failed-reverted'];
+            return ['ok' => false, 'reason' => $wpc_probe ? "selftest failed \u{2014} " . $wpc_probe : 'selftest-failed-reverted'];
         }
         update_option('wpc_static_serve_active', 1, false);
         delete_option('wpc_static_serve_failed');
 
 
-        // v7.10.530 — the purge+warm tail is a TRANSITION cost, not a steady-state one. Receipted
-        // firing from admin_init on every admin request (uri=admin-ajax?action=wpc_perf_debug), so
-        // each one wiped the whole HTML tree and fanned out a warm while visitors were rendering.
-        // Only pay it when this call actually flipped the site from off to on.
+        
+        
+        
+        
         if (empty($was_active)) {
             if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'removeHtmlCacheFiles')) {
                 try {
@@ -837,25 +915,22 @@ HTACCESS;
         return ['ok' => true];
     }
 
-    /** Remove the static-serve block (revert to PHP serve). */
+    
     public function removeStaticServe()
     {
         $this->htaccessPath = $this->getHtaccessPath();
         delete_option('wpc_static_serve_active');
-        // Any removal (manual toggle-off, self-test rollback, deactivation) also clears the
-        // TTFB auto-arm flag — else the wpc_static_serve filter keeps forcing orphaned mirror
-        // writes for rules that no longer exist, and the actuator's "already armed" gate
-        // blocks self-heal (v7.10.357).
+        
+        
+        
+        
         delete_option('wpc_ttfb_ss_auto');
         if (empty($this->htaccessPath) || !$this->isWriteable($this->htaccessPath)) {
             return;
         }
-        $content = (string) $this->getContents($this->htaccessPath);
-        if (strpos($content, '#StartWPC-StaticServe') === false) {
-            return;
-        }
-        $content = ltrim((string) preg_replace('/\s*#StartWPC-StaticServe.*#EndWPC-StaticServe\s*?/isU', PHP_EOL, $content));
-        $this->fileSystem()->put_contents($this->htaccessPath, $content);
+        self::rewriteLocked($this->htaccessPath, function ($content) {
+            return strpos($content, '#StartWPC-StaticServe') === false ? $content : self::withoutStaticServeBlock($content);
+        });
     }
 
     public function retireAutoStaticServe()
@@ -930,12 +1005,12 @@ HTACCESS;
         return preg_match('/define\(\s*[\'"]WP_CACHE[\'"]\s*,\s*true\s*\)\s*;[ \t]*\/\/\s*WP Compress Cache/i', (string) @file_get_contents($path)) === 1;
     }
 
-    /**
-     * With WPC_NO_PAGE_CACHE on, takes down what our page cache armed before the constant: the
-     * static-serve rules, our advanced-cache.php drop-in and the WP_CACHE line we wrote. Another
-     * cache's drop-in and a WP_CACHE line a person wrote stay. Reads the state first and writes
-     * only what is there; answers what it took down (an empty array when there was nothing).
-     */
+    
+
+
+
+
+
     public function retireForBlockedPageCache()
     {
         $retired = [];
@@ -971,24 +1046,32 @@ HTACCESS;
         return wpc_fs_put($path, $next) !== false;
     }
 
-    /**
-     * Self-test: write a MARKER mirror at a nonce URL that has NO WordPress page, then loopback-fetch it.
-     * Only the static .htaccess rule can produce that marker (WP would 404) — so a marker in the response
-     * proves a zero-PHP static serve is live. Fail-safe: any failure (loopback blocked, no marker, error)
-     * returns false → the caller rolls back. Cleans up the test files either way.
-     */
+    
+
+
+
+
+
     public function staticServeSelfTest()
     {
         if (!$this->isApache || !defined('WPS_IC_CACHE') || !function_exists('home_url')) {
             return false;
         }
-        $host = class_exists('wps_cacheHtml') ? wps_cacheHtml::staticMirrorHost() : '';
-        if ($host === '') {
+        
+        
+        
+        $siteHome = self::storedHomeUrl();
+        $host = self::storedHomeHost();
+        if (!class_exists('wps_cacheHtml') || $host === '' || $host[0] === '.' || preg_match('/[\\\\\/\x00-\x20\x7f]/', $host) === 1) {
             return false;
         }
         $nonce  = 'wpc-static-selftest-' . substr(md5(uniqid('', true)), 0, 12);
+        $testUrl = $siteHome . '/' . $nonce;
+        if (wps_cacheHtml::urlIsCacheExcluded($testUrl)) {
+            return false;
+        }
         $marker = 'WPCSTATICOK' . $nonce;
-        $homePath = trim((string) wp_parse_url(home_url(), PHP_URL_PATH), '/');
+        $homePath = trim((string) wp_parse_url($siteHome, PHP_URL_PATH), '/');
         if (strpos($homePath, '..') !== false) {
             return false;
         }
@@ -1003,7 +1086,7 @@ HTACCESS;
         wpc_fs_put($dir . 'index.html_gzip', gzencode($html, 8));
         wpc_fs_put($dir . 'index.html', $html);
 
-        $resp = wpc_own_html_get(home_url('/' . $nonce), [
+        $resp = wpc_own_html_get($testUrl, [
             'timeout'    => 10,
             'sslverify'  => false,
             'headers'    => ['Accept-Encoding' => 'gzip'],
@@ -1027,8 +1110,8 @@ HTACCESS;
             if (strpos((string) $this->getContents($this->getHtaccessPath()), '#StartWPC-StaticServe') === false) {
                 $wpc_probe .= ' | rules-block-missing-from-htaccess';
             }
-            // Host fingerprint: names the server class (LiteSpeed/Apache/…) and whether a
-            // proxy fronts it, so support never has to guess which host family failed.
+            
+            
             $server_software = (string) ($_SERVER['SERVER_SOFTWARE'] ?? '?');
             $wpc_probe .= ' | srv:' . substr(preg_replace('/[^a-zA-Z0-9 .\/_-]/', '', $server_software), 0, 40)
                 . (isset($_SERVER['HTTP_CF_RAY']) ? ' cf-fronted' : '');
@@ -1060,12 +1143,12 @@ HTACCESS;
         return $url;
     }
 
-    /**
-     * Sets WPC_SSL=-https when the visitor came over TLS, by any signal the server or a proxy that
-     * ends TLS gives: HTTPS on, port 443, X-Forwarded-Ssl on, Front-End-Https on, X-Forwarded-Proto
-     * https. The block's https upgrade and both mirror rule sets read it; a proxy whose signal is
-     * missing here is redirected forever on an https home.
-     */
+    
+
+
+
+
+
     public function sslRewrite()
     {
         $rules = 'RewriteCond %{HTTPS} on [OR]' . PHP_EOL;
@@ -1089,7 +1172,7 @@ HTACCESS;
         if (function_exists('is_multisite') && is_multisite()) {
             return 'multisite';
         }
-        return self::siteHost(function_exists('home_url') ? (string) home_url() : '') === '' ? 'host' : '';
+        return self::siteHost(self::storedHomeUrl()) === '' ? 'host' : '';
     }
 
     public static function siteHost($url)
@@ -1104,7 +1187,7 @@ HTACCESS;
 
     public static function hostAlternation(array $urls = [])
     {
-        $home = self::siteHost(function_exists('home_url') ? (string) home_url() : '');
+        $home = self::siteHost(self::storedHomeUrl());
         if ($home === '') {
             return '';
         }
@@ -1141,7 +1224,7 @@ HTACCESS;
         return $alt === '' ? '' : 'RewriteCond %{HTTP_HOST} ^(?:' . $alt . ')(?::\d+)?$ [NC]';
     }
 
-    public static function scopeRules($rules, array $urls = [])
+    public static function scopeRules($rules, array $urls = [], $ownedCondition = '')
     {
         $cond = self::hostScopeOn() ? self::hostCond($urls) : '';
         if ($cond === '') {
@@ -1154,7 +1237,9 @@ HTACCESS;
             $head = ltrim((string) $line);
             if (strpos($head, 'RewriteCond ') === 0) {
                 if (!$inGroup) {
-                    $out[] = $cond;
+                    if ($head !== $ownedCondition) {
+                        $out[] = $cond;
+                    }
                     $inGroup = true;
                 }
             } elseif (strpos($head, 'RewriteRule ') === 0) {
@@ -1262,13 +1347,13 @@ HTACCESS;
         return implode('|', array_unique($cookies));
     }
 
-    /**
-     * The cookie lists the advanced-cache drop-in decides with, derived where setAdvancedCache()
-     * derives them: the cookies that vary the copy (a visit carrying one is not the bare page), the
-     * ones that keep a visit out of the cache, the ones that must be present, the personal cookies
-     * the store refuses, and the cart cookies the drop-in bypasses on. Only names a rewrite
-     * condition can carry as they are (letters, digits, underscore, dash, dot).
-     */
+    
+
+
+
+
+
+
     private function dropInCookieLists()
     {
         if (!class_exists('wps_ic_url_key') && defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . 'traits/url_key.php')) {
@@ -1293,12 +1378,12 @@ HTACCESS;
         ];
     }
 
-    /**
-     * The rewrite conditions that keep a request without a mandatory cookie out of the static
-     * mirror, as the drop-in bypasses it: one condition per cookie, the name at the start of the
-     * header or after a semicolon (a prefix when it ends in an underscore), with a value that is
-     * neither empty nor 0, which PHP's empty() reads as missing.
-     */
+    
+
+
+
+
+
     private function mandatoryCookieConditions()
     {
         $rules = '';
@@ -1308,11 +1393,11 @@ HTACCESS;
         return $rules;
     }
 
-    /**
-     * Rewrites the static-serve block when it is live and differs from what the rules are now (a
-     * cookie list was saved, the phase switch changed); answers whether it wrote. A write leaves a
-     * receipt and schedules one re-probe (reprobeStaticServe) instead of testing inline.
-     */
+    
+
+
+
+
     public function refreshStaticServeBlock()
     {
         if (self::pageCacheBlocked()) {
@@ -1331,12 +1416,8 @@ HTACCESS;
         if (empty($this->htaccessPath) || !$this->isApache || !$this->isWriteable($this->htaccessPath)) {
             return false;
         }
-        $rules = $this->modifyForCaching();
-        $content = (string) $this->getContents($this->htaccessPath);
-        if (empty($rules) || strpos($content, '#StartWPC-StaticServe' . PHP_EOL . $rules . '#EndWPC-StaticServe') !== false) {
-            return false;
-        }
-        $wrote = $this->writeStaticServeBlock() !== false;
+        $rules = (string) $this->modifyForCaching();
+        $wrote = $this->writeStaticServeBlock($rules) === 'written';
         if ($wrote) {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('static-serve-refreshed', '', '', ['bytes' => strlen($rules)]);
@@ -1348,7 +1429,7 @@ HTACCESS;
         return $wrote;
     }
 
-    /** The one re-probe after a refresh rewrote the live block: runs the self-test, leaves its verdict in the probe option and a receipt, and changes nothing else. */
+    
     public function reprobeStaticServe()
     {
         if ((int) get_option('wpc_static_serve_active', 0) !== 1) {
@@ -1375,7 +1456,7 @@ HTACCESS;
         $this->htaccessPath = $this->getHtaccessPath();
         if (!$this->htaccessPath) return;
 
-        // Get Contents
+        
         $this->htaccessContent = $this->getContents($this->htaccessPath);
 
         if (!$this->htaccessContent || empty($this->htaccessContent)) return;
@@ -1393,17 +1474,17 @@ HTACCESS;
         }
     }
 
-    /**
-     * Writes (status true) or removes (status false) the WP_CACHE line in the wp-config.php
-     * WordPress loads, and returns what happened: 'found' (the file already says true),
-     * 'written', 'defined-elsewhere' (WP_CACHE is true at runtime but not in that file, so a
-     * second define would only raise a warning), 'not-found', 'not-readable', 'not-writable',
-     * or 'disabled' for status false. The verdict is recorded and a failure raises the notice
-     * that tells the admin what to add and where: this function used to return silently when
-     * ABSPATH held no wp-config.php, and greenvalleytint.com (wp-config one directory above the
-     * web root, 2026-09-22/24) ran with the drop-in installed, WP_CACHE unset and "only the home
-     * URL caches", with nothing on screen.
-     */
+    
+
+
+
+
+
+
+
+
+
+
     private static function pageCacheBlocked()
     {
         return function_exists('wpc_page_cache_blocked') ? wpc_page_cache_blocked() : (defined('WPC_NO_PAGE_CACHE') && WPC_NO_PAGE_CACHE);
@@ -1497,21 +1578,15 @@ HTACCESS;
     }
 
 
-    /**
-     * The wp-config.php WordPress loads (wpc_wp_config_path(): ABSPATH, else the directory above
-     * it when that is not another install), backed up once to wp-content/.wp-compress-backups.
-     * false when there is none.
-     */
+    
+
+
+
+
     public function getConfigPath()
     {
         if (!function_exists('get_home_path')) {
             require_once ABSPATH . 'wp-admin/includes/file.php';
-        }
-
-        // Remove legacy insecure backup
-        $legacy_backup = ABSPATH . 'wp-config-backup.php';
-        if (file_exists($legacy_backup)) {
-            @unlink($legacy_backup);
         }
 
         $config_file = wpc_wp_config_path();
@@ -1520,34 +1595,135 @@ HTACCESS;
             return false;
         }
 
-        if (!is_readable($config_file)) {
+        if (!@is_readable($config_file)) {
             return $config_file;
         }
 
-        $backup_dir  = WP_CONTENT_DIR . '/.wp-compress-backups';
-        $backup_file = $backup_dir . '/wp-config.php';
-
-        // Ensure backup directory exists
-        if (!is_dir($backup_dir)) {
-            wp_mkdir_p($backup_dir);
-            @chmod($backup_dir, 0700);
-        }
-
-        // Ensure .htaccess exists to block web access (Apache)
-        $htaccess = $backup_dir . '/.htaccess';
-        if (!file_exists($htaccess)) {
-            wpc_fs_put($htaccess, "Require all denied\n");
-            @chmod($htaccess, 0644);
-        }
-
-        // Create backup
-        if (!file_exists($backup_file)) {
-            if (@copy($config_file, $backup_file)) {
-                @chmod($backup_file, 0600);
-            }
-        }
+        $this->backupConfig($config_file);
+        self::removeLegacyConfigBackups();
 
         return $config_file;
+    }
+
+    public static function removeLegacyConfigBackups()
+    {
+        $dir = WP_CONTENT_DIR . '/.wp-compress-backups';
+        $legacy = [];
+        if (!@is_link($dir) && (@is_file($dir . '/wp-config.php') || @is_link($dir . '/wp-config.php'))) {
+            $legacy['content'] = $dir . '/wp-config.php';
+        }
+        if (@is_file(ABSPATH . 'wp-config-backup.php') || @is_link(ABSPATH . 'wp-config-backup.php')) {
+            $legacy['root'] = ABSPATH . 'wp-config-backup.php';
+        }
+        if (!$legacy) {
+            return;
+        }
+        $config = function_exists('wpc_wp_config_path') ? wpc_wp_config_path() : '';
+        $private = $config !== '' && @is_readable($config) ? self::ensurePrivateConfigBackup($config) : '';
+        if ($private === '') {
+            self::configBackupSkipped(true);
+            return;
+        }
+        $left = false;
+        foreach ($legacy as $name => $path) {
+            $bytes = @is_link($path) ? false : @file_get_contents($path);
+            if ($bytes !== false && $bytes !== '') {
+                $target = dirname($private) . '/wp-config.legacy-' . $name . '-' . substr(sha1($bytes), 0, 12) . '.php';
+                if (!@is_file($target)) {
+                    $handle = @fopen($target, 'xb');
+                    if (!$handle) {
+                        $left = true;
+                        continue;
+                    }
+                    $kept = @chmod($target, 0600) && @fwrite($handle, $bytes) === strlen($bytes);
+                    fclose($handle);
+                    if (!$kept) {
+                        @unlink($target);
+                        $left = true;
+                        continue;
+                    }
+                }
+            }
+            @unlink($path);
+        }
+        if ($left) {
+            self::configBackupSkipped(true);
+        }
+    }
+
+    private function backupConfig($config_file)
+    {
+        self::ensurePrivateConfigBackup($config_file);
+    }
+
+    private static function configBackupParentIsWebRoot($parent)
+    {
+        foreach (['index.php', 'wp-config.php', '.htaccess'] as $marker) {
+            if (@file_exists($parent . '/' . $marker)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function configBackupSkipped($legacy = false)
+    {
+        if (function_exists('wpc_set_state_notice')) {
+            $text = $legacy
+                ? __('A legacy copy of wp-config.php was kept because a private copy could not be made. Make the folder above this site private and writable so the copy can be moved there.', 'wp-compress-image-optimizer')
+                : __('A private copy of wp-config.php was not kept because the folder above this site is also a web root. Make that folder private to enable the backup.', 'wp-compress-image-optimizer');
+            wpc_set_state_notice('config_backup_skipped', 'warning', $text, '', '', '');
+        }
+        return '';
+    }
+
+    private static function ensurePrivateConfigBackup($config_file)
+    {
+        $root = @realpath(ABSPATH);
+        if ($root === false) {
+            return '';
+        }
+        $parent = dirname($root);
+        if (!@is_writable($parent)) {
+            return '';
+        }
+        foreach ([(string) @get_home_path(), (string) ($_SERVER['DOCUMENT_ROOT'] ?? '')] as $webroot) {
+            $real = $webroot !== '' ? @realpath($webroot) : false;
+            if ($real === false || !@is_dir($real)
+                || stripos($parent . DIRECTORY_SEPARATOR, rtrim($real, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR) === 0) {
+                return '';
+            }
+        }
+        if (self::configBackupParentIsWebRoot($parent)) {
+            return self::configBackupSkipped();
+        }
+        $dir = $parent . '/.wp-compress-backups-' . substr(hash('sha256', $root), 0, 16);
+        if (@is_link($dir) || (!@is_dir($dir) && !@mkdir($dir, 0700))) {
+            return '';
+        }
+        $permissions = @fileperms($dir);
+        if ($permissions === false || ($permissions & 0077) !== 0) {
+            return '';
+        }
+        $path = $dir . '/wp-config.php';
+        if (function_exists('wpc_clear_state_notice')) {
+            wpc_clear_state_notice('config_backup_skipped');
+        }
+        if (@is_file($path)) {
+            return $path;
+        }
+        $bytes = @file_get_contents($config_file);
+        $backup = $bytes !== false && $bytes !== '' ? @fopen($path, 'xb') : false;
+        if (!$backup) {
+            return '';
+        }
+        $written = @chmod($path, 0600) && @fwrite($backup, $bytes) === strlen($bytes);
+        fclose($backup);
+        if (!$written) {
+            @unlink($path);
+            return '';
+        }
+        return $path;
     }
 
 
@@ -1588,6 +1764,7 @@ HTACCESS;
         $values = [];
         $values['WPC_CACHE_DEVELOPER_MODE'] = (!empty($settings['developer_mode']) && $settings['developer_mode'] === '1') ? 'on' : 'off';
         $values['WPC_CACHE_LOGGED_IN'] = (!empty($settings['cache']['cache-logged-in']) && $settings['cache']['cache-logged-in'] == '1') ? 'true' : 'false';
+        $values['WPC_CACHE_HOST_CONFIG'] = var_export(function_exists('wpc_cache_host_config') ? wpc_cache_host_config(true) : [], true);
         $values['WPC_CACHE_COOKIES'] = self::bakedList(wps_ic_url_key::cacheCookiesFromSettings());
         $values['WPC_EXCLUDE_COOKIES'] = self::bakedList(wps_ic_url_key::excludeCookiesFromSettings());
         $values['WPC_MANDATORY_COOKIES'] = self::bakedList(wps_ic_url_key::mandatoryCookiesFromSettings());
@@ -1632,11 +1809,11 @@ HTACCESS;
         $contents = preg_replace_callback("/#WPC_TIER_CACHE_START\r?\n(.+?)\r?\n#WPC_TIER_CACHE_END/s", function () use ($values) {
             return "#WPC_TIER_CACHE_START\n define('WPC_TIER_CACHE' , " . $values['WPC_TIER_CACHE'] . " );\n#WPC_TIER_CACHE_END";
         }, $contents);
-        $developer = $values['WPC_CACHE_DEVELOPER_MODE'] === 'on' ? " define('DONOTCACHEPAGE', true);\n return;" : ' ';
+        $developer = $values['WPC_CACHE_DEVELOPER_MODE'] === 'on' ? " \$GLOBALS['wpc_cache_only'] = 'developer-mode';\n return;" : ' ';
         $contents = preg_replace_callback("/#WPC_CACHE_DEVELOPER_MODE_START\r?\n(.+?)\r?\n#WPC_CACHE_DEVELOPER_MODE_END/s", function () use ($developer) {
             return "#WPC_CACHE_DEVELOPER_MODE_START\n" . $developer . "\n#WPC_CACHE_DEVELOPER_MODE_END";
         }, $contents);
-        foreach (['WPC_CACHE_COOKIES', 'WPC_EXCLUDE_COOKIES', 'WPC_MANDATORY_COOKIES', 'WPC_PERSONAL_COOKIES', 'WPC_CACHE_QUERY_PARAMS', 'WPC_IGNORE_QUERY_PARAMS', 'WPC_URL_EXCLUDES', 'WPC_CACHE_EXCLUDES', 'WPC_HOME_PATH'] as $block) {
+        foreach (['WPC_CACHE_HOST_CONFIG', 'WPC_CACHE_COOKIES', 'WPC_EXCLUDE_COOKIES', 'WPC_MANDATORY_COOKIES', 'WPC_PERSONAL_COOKIES', 'WPC_CACHE_QUERY_PARAMS', 'WPC_IGNORE_QUERY_PARAMS', 'WPC_URL_EXCLUDES', 'WPC_CACHE_EXCLUDES', 'WPC_HOME_PATH'] as $block) {
             $contents = self::bakeBlock($contents, $block, $values[$block]);
         }
         return $contents;
@@ -1709,7 +1886,26 @@ HTACCESS;
                 $this->notice('not-writeable-adv-cache');
                 return 'not-writable';
             }
-            $verdict = wpc_fs_put($this->advancedCachePath, $newContents) === false ? 'not-writable' : 'written';
+            $dropinDir = dirname($this->advancedCachePath);
+            foreach (wpc_glob($this->advancedCachePath . '.wpc-*.tmp') as $stale) {
+                if (@filemtime($stale) < time() - 300) {
+                    @unlink($stale);
+                }
+            }
+            $verdict = 'not-writable';
+            if (@is_writable($dropinDir)) {
+                $tmp = $this->advancedCachePath . '.wpc-' . substr(md5(uniqid('', true)), 0, 8) . '.tmp';
+                if (wpc_fs_put($tmp, $newContents) === strlen($newContents) && @rename($tmp, $this->advancedCachePath)) {
+                    $verdict = 'written';
+                } else {
+                    @unlink($tmp);
+                }
+            } elseif (@is_file($this->advancedCachePath) && @is_writable($this->advancedCachePath)) {
+                $verdict = wpc_fs_put($this->advancedCachePath, $newContents) === false ? 'not-writable' : 'written';
+            }
+            if ($verdict === 'written' && function_exists('opcache_invalidate')) {
+                @opcache_invalidate($this->advancedCachePath, true);
+            }
         }
 
         if ($keyOn && $verdict !== 'not-writable') {
@@ -1732,7 +1928,7 @@ HTACCESS;
         $config_file = $this->advancedCacheFilePath();
 
         if (!file_exists($config_file)) {
-            // Initialize the WP_Filesystem
+            
             global $wp_filesystem;
             WP_Filesystem();
             $wp_filesystem->put_contents($config_file, "", 0644);
@@ -1756,13 +1952,13 @@ HTACCESS;
             return true;
         }
 
-        // Is the file writeable?
+        
         if ($this->exists($this->advancedCachePath) && !$this->isWriteable($this->advancedCachePath)) {
             $error = true;
             $this->notice('not-writeable-adv-cache');
         }
 
-        // Is the file readable?
+        
         if ($this->exists($this->advancedCachePath) && !$this->isReadble($this->advancedCachePath)) {
             $error = true;
             $this->notice('not-readable-adv-cache');
@@ -1774,13 +1970,13 @@ HTACCESS;
         delete_option(self::DROPIN_BAKE_OPTION);
     }
 
-    /**
-     * The one writer of the next-gen negotiation block. Wanted when the site serves its own
-     * images (live-cdn off) with WebP on and Advanced Cache on — the conditions the admin-load
-     * writer has always used; the settings save and the agency relay call this too, so a save no
-     * longer removes the block the next admin page load writes back (it keyed on the retired
-     * 'htaccess-webp-replace', '0' in every preset).
-     */
+    
+
+
+
+
+
+
     public function syncWebpReplace($settings)
     {
         $s = is_array($settings) ? $settings : [];
@@ -1807,9 +2003,9 @@ HTACCESS;
 
         $this->htaccessContent = $this->getContents($this->htaccessPath);
 
-        // The block in the file is rewritten whenever it differs from what the owner answers now:
-        // a policy change (the opt-out, a Cloudflare Vary for Images witness appearing or going),
-        // a ceiling change and an upgrade from a pre-7.21.34 block all land here.
+        
+        
+        
         $policyWhy = '';
         $policy = class_exists('WPC_Delivery_Resolver') ? WPC_Delivery_Resolver::negotiated_cache_policy($policyWhy) : 'private';
         $rules = self::getWebpReplaceRules($policy);
@@ -1839,8 +2035,8 @@ HTACCESS;
         return $written;
     }
 
-    /** The non-comment lines between this block's BEGIN and END markers; [] when there is no block.
-     *  insert_with_markers adds WordPress's own comment lines after BEGIN, so those are skipped. */
+    
+
     public static function markerBlockLines($content, $marker = self::WEBP_MARKER)
     {
         $q = preg_quote($marker, '/');
@@ -1861,12 +2057,12 @@ HTACCESS;
         return $out;
     }
 
-    // v7.21.257 — MISSING-VARIANT FALLBACK. An explicit .avif/.webp request whose file was
-    // never generated dies as a server-level static 404 (LiteSpeed answers before PHP exists;
-    // bestexteriorsinc: siding.avif?src=jpg = broken background while siding.jpg sits beside
-    // it). The src= hint on every minted variant URL names the source extension — a rewrite
-    // rung 302s the miss to the original, and the unhinted ladder falls to a .jpg/.png twin
-    // when one exists. Uploads-scoped, -f guarded, own marker block, once per plugin version.
+    
+    
+    
+    
+    
+    
     public function applyMissingVariantFallback()
     {
         try {
@@ -1914,7 +2110,7 @@ HTACCESS;
         return self::scopeRules($r, self::uploadHostUrls());
     }
 
-    /** The negotiation block for a cache policy (WPC_Delivery_Resolver::negotiated_cache_policy). */
+    
     public static function getWebpReplaceRules($policy = 'private')
     {
 
@@ -1957,20 +2153,20 @@ HTACCESS;
         if ($wpc_avif_ok) {
             $webp_rules .= 'Header append Vary Accept env=REDIRECT_avif'.PHP_EOL;
         }
-        // Rule: a negotiated body is private unless the owner answers 'shared-ok'. Observed
-        // failure: Cloudflare (and most CDNs) ignore Vary: Accept, so a webp body cached under
-        // the natural .jpg URL reached Safari <= 15 on Catalina as a broken image, per PoP and
-        // intermittently (7.21.34). private keeps the browser cache (its own Accept never
-        // changes) while barring every shared cache; the cost is a Cloudflare BYPASS on every
-        // negotiated body (ticket 12001), so a vary-aware edge gets the public year instead.
+        
+        
+        
+        
+        
+        
         $cacheControl = $policy === 'shared-ok' ? 'public, max-age=31536000' : 'private, max-age=31536000';
         $webp_rules .= 'Header set Cache-Control "' . $cacheControl . '" env=REDIRECT_webp'.PHP_EOL;
         if ($wpc_avif_ok) {
             $webp_rules .= 'Header set Cache-Control "' . $cacheControl . '" env=REDIRECT_avif'.PHP_EOL;
         }
         if ($policy === 'shared-ok') {
-            // The un-negotiated original varies too, so a vary-aware edge keys both answers of
-            // the same URL; without it a jpg cached first would be served to every Accept.
+            
+            
             $webp_rules .= '<FilesMatch "\.(jpe?g|png|gif)$">'.PHP_EOL;
             $webp_rules .= 'Header append Vary Accept'.PHP_EOL;
             $webp_rules .= '</FilesMatch>'.PHP_EOL;
@@ -1980,13 +2176,13 @@ HTACCESS;
         return self::scopeRules($webp_rules, self::uploadHostUrls());
     }
 
-    /** The mod_mime block the origin AVIF content-type heal writes. */
+    
     public static function getAvifMimeRules()
     {
         return ['<IfModule mod_mime.c>', 'AddType image/avif .avif', 'AddType image/avif-sequence .avifs', '</IfModule>'];
     }
 
-    /** Writes the marked AddType block once; answers written, present, not-apache, no-htaccess or not-writable. */
+    
     public function writeAvifMime()
     {
         if (!$this->isApache()) {

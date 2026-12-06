@@ -1,14 +1,22 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/combine_css.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 include_once WPS_IC_DIR . 'addons/cdn/cdn-rewrite.php';
 include_once WPS_IC_DIR . 'traits/url_key.php';
 
-/**
- * CSS helpers the render shares: the font-awesome park (lazyFontawesome), the inline @font-face
- * rewrite (rewriteInlineFontFaces), the homepage preload set (preparePreloads) and minifyCSS.
- * The visitor combine lane that gave the class its name is gone; the crit generator's corpus is
- * built by wps_ic_crit_corpus.
- */
+
+
+
+
+
+
 class wps_ic_combine_css
 {
 
@@ -57,21 +65,21 @@ class wps_ic_combine_css
                     continue;
                 }
 
-                // Href is local
+                
                 $cleanHref = explode('?', trim($href));
                 $cleanHref = trim($cleanHref[0]);
 
                 if (strpos($cleanHref, self::$site_url) !== false) {
-                    // Dead work removed: this branch read EVERY local sheet (339KB used.css
-                    // included) and ran recursive url() + background regexes per render —
-                    // 20-62s CPU — while both preload outputs were commented out. Nothing used it.
+                    
+                    
+                    
                     continue;
                 }
                 if (false) {
                     $path = str_replace([self::$site_url, $this->zone_name, 'https:///m:0/a:', 'https://' . $this->zone_name . '/m:0/a:','https:///m:1/a:', 'https://' . $this->zone_name . '/m:1/a:'], '', $cleanHref);
                     $path = urldecode(ltrim($path, '/'));
 
-                    // Skip if CDN URL patterns leaked through the str_replace
+                    
                     if (preg_match('#^https?://#i', $path)) {
                         continue;
                     }
@@ -85,18 +93,18 @@ class wps_ic_combine_css
                     $content = @file_get_contents($relativePath);
 
                     if (!empty($content)) {
-                        // Get the filename
+                        
                         $cssFilename = basename($href);
                         $cssUrlPath = str_replace($cssFilename, '', $href);
 
-                        // Remove the site URL from the Path to retrieve just the path
+                        
                         $cssPath = str_replace([self::$site_url . '/', 'http://' . $_SERVER['HTTP_HOST'] . '/', 'https://' . $_SERVER['HTTP_HOST'] . '/'], '', $cssUrlPath);
                         $cssPath = rtrim($cssPath, '/');
                         $this->cssPath = self::$site_url . '/' . $cssPath;
 
-                        // Find All The Fonts
+                        
                         $css = $this->fixUrlPaths($content);
-                        #$foundFonts = $this->findFonts($css);
+                        
                         if (!empty($foundFonts)) {
                             $AlreadyLoaded = [];
                             foreach ($foundFonts as $i => $font) {
@@ -106,22 +114,22 @@ class wps_ic_combine_css
                             }
                         }
 
-                        // Find All The Images
+                        
                         $foundBackgrounds = $this->findBackgrounds($css);
                         if (!empty($foundBackgrounds)) {
                             $AlreadyLoaded = [];
                             foreach ($foundBackgrounds as $i => $bg) {
                                 if (!in_array($bg, $AlreadyLoaded)) {
                                     $AlreadyLoaded[] = $bg;
-                                    #$wpcPreloads[] = "<link rel='preload' href='" . $bg . "' as='image' />";
+                                    
                                 }
                             }
                         }
 
                     }
                 } elseif (strpos($href, 'fonts.google')) {
-                    #$preload = "<link rel='preload' href='" . $href . "' as='style' />";
-                    #$wpcPreloads[] = $preload;
+                    
+                    
                 } elseif (strpos($href, 'fontawesome.com') && (!class_exists('wps_ic_js_delay_v3') || !wps_ic_js_delay_v3::wpc_own_assets_after_hero())) {
                     if (!in_array($href, $AlreadyLoadedLocaLFonts)) {
                         $AlreadyLoadedLocaLFonts[] = $href;
@@ -147,7 +155,7 @@ class wps_ic_combine_css
     {
         $css = preg_replace_callback('/url\(([^)]*)\)/i', [$this, 'fixPathsWalker'], $css);
 
-        // Fix URLs inside @import statements
+        
         $css = preg_replace_callback('/@import\s+["\']([^"\']+)["\'];?/i', [$this, 'fixImportPaths'], $css);
 
         return $css;
@@ -157,18 +165,18 @@ class wps_ic_combine_css
     {
         $pattern = '/(?:background(?:-image)?\s*:\s*url\s*\(\s*([\'"]?)([^)\'"]*)\1\s*\))/i';
 
-        // Perform the regular expression match
+        
         preg_match_all($pattern, $css, $matches);
 
-        // Extracted URLs will be in $matches[1]
+        
         $fontUrls = $matches[2];
 
-        // Filter the URLs based on file extensions (eot, woff, etc.)
+        
         $filteredUrls = array_filter($fontUrls, function ($url) {
             return preg_match('/\.(svg|jpeg|jpg|gif|png)\b/', $url);
         });
 
-        // Remove quotes from the filtered URLs
+        
         $filteredUrls = array_filter(array_map(function ($url) {
             return trim($url, '"\'');
         }, $filteredUrls));
@@ -234,32 +242,32 @@ class wps_ic_combine_css
 
     public function moveUpDirectories($url, $upCount = 1)
     {
-        // Validate input
+        
         if (!is_string($url) || $upCount < 0) {
             return false;
         }
 
-        // Remove any trailing slashes from the URL
+        
         $url = rtrim($url, '/');
 
-        // Split the URL into parts
+        
         $urlParts = parse_url($url);
 
-        // If the URL doesn't have a path, there's nothing to move up
+        
         if (!isset($urlParts['path'])) {
             return $url;
         }
 
-        // Get the path and split it into segments
+        
         $path = explode('/', trim($urlParts['path'], '/'));
 
-        // Move up the specified number of directories
+        
         $path = array_slice($path, 0, -$upCount);
 
-        // Reconstruct the URL
+        
         $urlParts['path'] = '/' . implode('/', $path);
 
-        // Reassemble the URL
+        
         $resultUrl = $urlParts['scheme'] . '://' . $urlParts['host'] . (isset($urlParts['port']) ? ':' . $urlParts['port'] : '') . $urlParts['path'];
 
         return $resultUrl . '/';
@@ -278,15 +286,15 @@ class wps_ic_combine_css
 
     public function removeCommentsFromCSS($css)
     {
-        // Use a regular expression to remove comments (/* ... */)
+        
         $cssWithoutComments = preg_replace('#/\*.*?\*/#s', '', $css);
-        #$cssWithoutCommentsAndNewLines = preg_replace('/\/\*[^*]*\*+([^\/][^*]*\*+)*\s*\*\//', '', $css);
+        
         return $cssWithoutComments;
     }
 
     public function removeCharsetFromCSS($css)
     {
-        // Use a regular expression to remove @charset declarations
+        
         $cssWithoutCharset = preg_replace('/@charset[^;]+;/', '', $css);
         return $cssWithoutCharset;
     }
@@ -336,7 +344,7 @@ class wps_ic_combine_css
                 if (strpos($css, '@font-face') === false) continue;
                 if (preg_match_all('/@font-face\s*\{([^}]+)\}/is', $css, $faceMatches)) {
                     foreach ($faceMatches[1] as $faceBody) {
-                        // Skip icon fonts (the shared test, which knows Divi's ETmodules)
+                        
                         if (preg_match('/font-family\s*:\s*["\']?([^"\';}]+)/i', $faceBody, $famM)) {
                             if (wpc_css_is_icon_font($famM[1])) {
                                 continue;
@@ -353,7 +361,7 @@ class wps_ic_combine_css
                 }
             }
         }
-        // v7.10.689 — post-paint injected; a static as=font tag render-holds Chrome 150.
+        
         $links = [];
         if ($found && function_exists('wpc_font_preload_postpaint_tag')) {
             $postpaintTag = wpc_font_preload_postpaint_tag(array_map('esc_url', $found));
@@ -366,12 +374,12 @@ class wps_ic_combine_css
 
     public function findFontFace($css)
     {
-        // Read settings once outside the callback to avoid repeated DB queries
+        
         $settings = get_option(WPS_IC_SETTINGS);
         $textFontDisplay = !empty($settings['font-display']) ? $settings['font-display'] : 'smart';
-        // v7.10.485 — keep the RAW so each face can resolve for ITS OWN family. Resolving once
-        // here applied one family's 'optional' to every face; this is the emitter that actually
-        // produced the live Astra optional (quoted url form, inside astra-theme-css-inline-css).
+        
+        
+        
         $textFontDisplayRaw = $textFontDisplay;
         if (function_exists('wpc_font_display_effective')) {
             $textFontDisplay = wpc_font_display_effective($textFontDisplay);
@@ -379,21 +387,21 @@ class wps_ic_combine_css
         $iconFontDisplay = function_exists('wpc_icon_font_display_effective') ? wpc_icon_font_display_effective($settings['icon-font-display'] ?? '') : 'block';
 
         return preg_replace_callback('/@font-face\s*{[^}]+}/sim', function ($fontface) use ($textFontDisplay, $textFontDisplayRaw, $iconFontDisplay) {
-            // v7.21.134 — 'off' means DON'T TOUCH: this writer emitted the literal
-            // "font-display:off", which is not a CSS value — browsers discarded the whole
-            // descriptor, so Off silently behaved like auto (optica-suiza report). Off now
-            // leaves the face exactly as the theme authored it.
+            
+            
+            
+            
             if ($textFontDisplayRaw === 'off' || $textFontDisplay === 'off') { return $fontface[0]; }
             $fontFamily = $fontStyle = $fontWeight = $woffUrl = '';
             $urlFound = false;
 
-            // Try to match .woff or .woff2 URL
+            
             if (preg_match('/url\((["\']?)([^)]+\.(woff2?))\1\)/si', $fontface[0], $matchesWoffUrl)) {
                 $woffUrl = $matchesWoffUrl[2];
                 $urlFound = true;
             }
 
-            // Extract font-family, font-style, and font-weight
+            
             if (preg_match('/font-family\s*:\s*([^;]+);/si', $fontface[0], $matchesFontFamily)) {
                 $fontFamily = "font-family: " . $matchesFontFamily[1] . ";";
             }
@@ -415,14 +423,14 @@ class wps_ic_combine_css
                 $faceBody = trim($faceBody, "; \t\r\n");
                 $otherDescriptors = $faceBody === '' ? '' : $faceBody . ';';
 
-                // An icon font takes the icon setting (block by default), never the text policy.
-                // The icon test is the shared one: this copy's own list had no 'etmodules', so
-                // Divi's icon face in divi-dynamic-critical-inline-css resolved as text, and once
-                // the service's font metrics carried an ETmodules row the text policy said
-                // optional. With optional, a font that arrives after the ~100 ms grace is never
-                // used, and the mobile menu button painted as the letter "a" in the Times New
-                // Roman fallback for the life of the page (webdesign4u.com.au /contact-us/,
-                // ticket 12053, 2026-09-28).
+                
+                
+                
+                
+                
+                
+                
+                
                 $fontDisplayValue = $textFontDisplay;
                 $familyRaw = isset($matchesFontFamily[1]) ? strtolower(trim($matchesFontFamily[1])) : '';
                 $declaredDisplay = preg_match('/font-display\s*:\s*([a-z-]+)/i', $fontface[0], $declaredMatch) ? strtolower($declaredMatch[1]) : '';
@@ -431,9 +439,9 @@ class wps_ic_combine_css
                 } elseif (function_exists('wpc_font_display_site_kept') && wpc_font_display_site_kept($textFontDisplayRaw)) {
                     $fontDisplayValue = $declaredDisplay;
                 } elseif ($familyRaw !== '' && function_exists('wpc_font_display_effective')) {
-                    // .485 PER-FAMILY: 'optional' is only safe for a family with a metric-matched
-                    // fallback. Astra has none and is fetched over the network, so optional there
-                    // means the glyph may never paint.
+                    
+                    
+                    
                     $familyDisplay = function_exists('wpc_font_display_on_page') ? wpc_font_display_on_page($textFontDisplayRaw, trim($familyRaw, " \t\"'"), $declaredDisplay) : wpc_font_display_effective($textFontDisplayRaw, trim($familyRaw, " \t\"'"));
                     if (in_array($familyDisplay, ['swap', 'block', 'auto', 'optional', 'fallback'], true)) {
                         $fontDisplayValue = $familyDisplay;
@@ -450,21 +458,21 @@ class wps_ic_combine_css
 
     public function findFonts($css)
     {
-        // Define the regular expression pattern
+        
         $pattern = '/url\(([^)]+)\)/si';
 
-        // Perform the regular expression match
+        
         preg_match_all($pattern, $css, $matches);
 
-        // Extracted URLs will be in $matches[1]
+        
         $fontUrls = $matches[1];
 
-        // Filter the URLs based on file extensions (eot, woff, etc.)
+        
         $filteredUrls = array_filter($fontUrls, function ($url) {
             return preg_match('/\.(woff2)\b/', $url);
         });
 
-        // Remove quotes from the filtered URLs
+        
         $filteredUrls = array_filter(array_map(function ($url) {
             return trim($url, '"\'');
         }, $filteredUrls));
@@ -536,16 +544,16 @@ class wps_ic_combine_css
 
     public function minifyCSS($css)
     {
-        // Remove spaces after colons
+        
         $css = str_replace(': ', ':', $css);
 
-        // Remove whitespace
+        
         $css = str_replace(["\r\n", "\r", "\n", "\t", '  ', '    ', '    '], '', $css);
 
-        $css = preg_replace('/\/\*(.*?)\*\//s', '', $css); // Remove comments
-        $css = preg_replace('/\s+/', ' ', $css); // Remove multiple whitespaces
-        $css = preg_replace('/\s?([,:;{}])\s?/', '$1', $css); // Remove spaces around selectors and declarations
-        $css = preg_replace('/;}/', '}', $css); // Remove trailing semicolons before closing brace
+        $css = preg_replace('/\/\*(.*?)\*\//s', '', $css); 
+        $css = preg_replace('/\s+/', ' ', $css); 
+        $css = preg_replace('/\s?([,:;{}])\s?/', '$1', $css); 
+        $css = preg_replace('/;}/', '}', $css); 
 
         return $css;
     }
@@ -576,7 +584,7 @@ class wps_ic_combine_css
                         strpos($href, 'font-awesome') !== false
                     )
                 ) {
-                    // Same sheet is often enqueued twice (e.g. uael + hfe handles) — one preload per href.
+                    
                     if (isset($seen[$href])) {
                         $replacement = '';
                     } else {
@@ -611,18 +619,18 @@ class wps_ic_combine_css
                 $foundUrls = str_replace('")', '', $foundUrls);
                 $foundUrls = str_replace("')", '', $foundUrls);
 
-                // Remove the wrapping brackets
+                
                 $foundUrls = rtrim($foundUrls, ')');
                 $foundUrls = ltrim($foundUrls, '(');
                 $foundUrls = trim($foundUrls);
 
-                // If the found url has // or http/s, just set on CDN?
+                
                 if (strpos($foundUrls, '//') === 0 || strpos($foundUrls, 'http') === 0) {
-                    // Real URL, leave alone?
+                    
                     return 'url("' . $foundUrls . '")';
                 } else {
 
-                    // Remove the wrapping brackets
+                    
                     $foundUrls = rtrim($foundUrls, ')');
                     $foundUrls = ltrim($foundUrls, '(');
 
@@ -630,25 +638,25 @@ class wps_ic_combine_css
                     if (strpos($foundUrls, '../') !== false) {
                         $count = substr_count($foundUrls, '../');
 
-                        #return print_r(array($this->cssPath, $count),true);
+                        
 
                         $newUrl = $this->moveUpDirectories($this->cssPath, $count);
                         $path = str_replace('../', '', $foundUrls);
 
-                        // Once again, check if the file exists in figured out path
-                        #if (file_exists($dirName . '/' . $walker)) {
+                        
+                        
                         return 'url("' . $newUrl . $path . '")';
-                        #}
+                        
                     } elseif (strpos($foundUrls, './') !== false) {
 
-                        // Same folder
+                        
                         $foundUrls = ltrim($foundUrls, '(');
                         $foundUrls = rtrim($foundUrls, ')');
 
-                        // Get just the clean path, without ../
+                        
                         $removeRelative = str_replace('./', '', $foundUrls);
 
-                        // Once again, check if the file exists in figured out path
+                        
                         return 'url("' . $this->cssPath . '/' . $removeRelative . '")';
                     } elseif (strpos($foundUrls, '/wp-content') !== false && strpos($foundUrls, '/wp-content') == 0) {
 
@@ -658,7 +666,7 @@ class wps_ic_combine_css
                         $foundUrls = str_replace("')", '', $foundUrls);
                         return 'url("' . self::$site_url . $foundUrls . '")';
                     } elseif (strpos($foundUrls, '/') === 0) {
-                        // Handle URLs starting with '/'
+                        
                         return 'url("' . $cssPath . $foundUrls . '")';
                     } else {
 

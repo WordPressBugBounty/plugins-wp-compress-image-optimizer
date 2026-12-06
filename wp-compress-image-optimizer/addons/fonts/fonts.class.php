@@ -1,4 +1,14 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/fonts/fonts.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+
 
 
 class wps_ic_fonts
@@ -17,7 +27,7 @@ class wps_ic_fonts
     const SEEN_MAX = 100;
 
 
-    /** The runtime intercept's code: M is the map from a Google Fonts stylesheet address to its local copy, A the ajax address; $seen false leaves out the beacon that names a font address not yet localized (test traffic sends none). */
+    
     public static function font_rt_code($seen = true)
     {
         return 'function h(l){var u=l.getAttribute("href")||"";if(u.indexOf("fonts.googleapis.com/css")===-1&&u.indexOf("fonts.bunny.net/css")===-1)return;'
@@ -250,7 +260,7 @@ class wps_ic_fonts
         return '(?i:(?:www\.)?(?:' . implode('|', $hosts) . '))(?::(?:' . implode('|', $ports) . '))?';
     }
 
-    /** Whether the local font file check is active for this request. */
+    
     public static function fileCheckOn()
     {
         return !function_exists('wpc_policy_cohort') || wpc_policy_cohort('off_font_file_check') !== 1;
@@ -285,7 +295,7 @@ class wps_ic_fonts
         return $state['exists'];
     }
 
-    /** Remove missing local source entries, preserving untouched declarations byte for byte. */
+    
     public static function checkedFaceSources($block, $lane)
     {
         if (!self::fileCheckOn()) { return $block; }
@@ -310,7 +320,7 @@ class wps_ic_fonts
         return $changed && !preg_match('~\b(?:url|local)\s*\(~i', $out) ? '' : $out;
     }
 
-    /** Whether all owned font files named by a stored sheet still exist. */
+    
     public static function sheetFontsOnDisk($sheetPath)
     {
         $css = (string) @file_get_contents($sheetPath, false, null, 0, 262144);
@@ -333,11 +343,11 @@ class wps_ic_fonts
         return true;
     }
 
-    private $filename;
-    /** @var string $path */
+    
     private $path;
-    private $mimeMap = ['font/woff2' => 'woff2', 'application/font-woff2' => 'woff2', 'font/woff' => 'woff', 'application/font-woff' => 'woff', 'font/ttf' => 'ttf', 'application/x-font-ttf' => 'ttf', 'font/sfnt' => 'ttf', // Can be WOFF2 or TTF, but we pick TTF.
-        'application/font-sfnt' => 'ttf', 'font/otf' => 'otf', 'application/x-font-opentype' => 'otf', 'application/vnd.ms-fontobject' => 'eot',];
+    private $mimeMap = ['font/woff2' => 'woff2', 'application/font-woff2' => 'woff2', 'font/woff' => 'woff', 'application/font-woff' => 'woff',
+        'font/ttf' => 'ttf', 'application/x-font-ttf' => 'ttf', 'font/sfnt' => 'sfnt', 'application/font-sfnt' => 'sfnt',
+        'font/otf' => 'otf', 'application/x-font-opentype' => 'otf', 'application/vnd.ms-fontobject' => 'eot'];
 
 
     public function __construct()
@@ -353,7 +363,7 @@ class wps_ic_fonts
             $options = wpc_fonts_origin_settings($options);
         }
         if (!empty($options) && !empty($options['replace-fonts'])) {
-            // Active, check if local or bunny
+            
             if ($options['replace-fonts'] == 'local') {
                 return 'local';
             } else if ($options['replace-fonts'] == 'bunny') {
@@ -371,8 +381,8 @@ class wps_ic_fonts
     }
 
 
-    /** $fontFaces is the render's @font-face owner ($ctx->fontFaces), handed down by
-     *  stage_fonts_replace_frontend: the localized sheets' faces are registered with it. */
+    
+
     public function replaceFrontend($html, wps_ic_font_face_set $fontFaces)
     {
         if (stripos($html, 'fonts.googleapis.com/css') !== false || stripos($html, 'fonts.bunny.net/css') !== false) {
@@ -386,11 +396,11 @@ class wps_ic_fonts
                     continue;
                 }
 
-                // v7.21.133 — gfonts/bunny provider URLs are OWNED by the coverage-gated swap
-                // below (.127/.133): this blind str_replace predates it and swapped a provider
-                // URL to a local file that may not declare every pipe-delimited family. Provider
-                // links only ever swap through the file-census gate; every other mapped
-                // stylesheet keeps this fast path.
+                
+                
+                
+                
+                
                 if (stripos((string) $style, 'fonts.googleapis.com/css') !== false
                     || stripos((string) $style, 'fonts.bunny.net/css') !== false) {
                     continue;
@@ -406,7 +416,7 @@ class wps_ic_fonts
                 $replaceUrl = WPS_IC_FONTS_URL . $replaceData['dir'] . '/' . $replaceData['filename'];
                 $styleEncoded = str_replace('&', '&#038;', $style);
 
-                // Try to find encoded and non encoded url
+                
                 $html = str_replace($styleEncoded, $replaceUrl, $html);
                 $html = str_replace($style, $replaceUrl, $html);
             }
@@ -434,13 +444,13 @@ class wps_ic_fonts
                 if (!preg_match_all('/family=([^&]+)/i', $u, $familyParams)) { return []; }
                 $out = [];
                 foreach ($familyParams[1] as $familyParam) {
-                    // v7.21.127 - v1 API packs families pipe-delimited INSIDE one param
-                    // (family=Mukta:300,700|Noto+Sans:700,regular). Splitting on ':' first took
-                    // only the first family and silently dropped every family after the pipe:
-                    // a Mukta-only localized file then passed the covers-all-families test and
-                    // the swap DELETED Noto Sans' faces (albertadiving serif headlines - a bare
-                    // single-family stack falls to the UA serif). Pipes split first; the colon
-                    // split is per-segment.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     foreach (explode('|', urldecode($familyParam)) as $familySegment) {
                         $n = strtolower(trim(str_replace('+', ' ', explode(':', $familySegment)[0])));
                         if ($n !== '') { $out[$n] = 1; }
@@ -454,11 +464,11 @@ class wps_ic_fonts
                 $localSheetPath = WPS_IC_FONTS_DIR . $sheetData['dir'] . '/' . $sheetData['filename'];
                 if (!file_exists($localSheetPath)) { continue; }
                 if ((self::sameOriginOn() || self::fileCheckOn()) && !self::sheetFontsOnDisk($localSheetPath)) { continue; }
-                // v7.21.133 — VERIFY THE FILE, NOT THE URL (.132's law applied to the
-                // localizer): .127 proved coverage against families the URL *asked for*;
-                // the swap's real guarantee is what the localized FILE *declares*. A file
-                // missing a pipe-delimited family (partial download, stale mint) must
-                // never win the swap — the live provider link stays.
+                
+                
+                
+                
+                
                 $declaredFamilies = [];
                 $sheetCss = (string) @file_get_contents($localSheetPath, false, null, 0, 262144);
                 if ($sheetCss !== ''
@@ -569,7 +579,7 @@ class wps_ic_fonts
                 '~<link\b(?=[^>]*href=["\'](' . self::urlPattern('~') . '[^"\']+?\.css)(?:\?[^"\']*)?["\'])' . WPC_CSS_TAG_ATTRIBUTES . '>~i',
                 function ($m) use ($inlineMaxBytes, $critTagPresent, &$deferredFontSheetHref, $html, $fontFaces) {
                     if (wpc_css_opt_out($m[0])) { return $m[0]; }
-                    if (stripos($m[0], 'wpc-late-stylesheet') !== false) { return $m[0]; } // FA-late stays late
+                    if (stripos($m[0], 'wpc-late-stylesheet') !== false) { return $m[0]; } 
                     if (preg_match('/media\s*=\s*["\']?print/i', $m[0])) { return $m[0]; }
                     if (stripos($m[0], 'as=') !== false && stripos($m[0], 'preload') !== false) { return $m[0]; }
                     $p = self::fileOf($m[1]);
@@ -579,40 +589,40 @@ class wps_ic_fonts
                     }
                     if (is_string($css) && $css !== '' && strlen($css) <= $inlineMaxBytes
                         && stripos($css, '</style') === false && stripos($css, '<script') === false) {
-                        // v7.10.529 — ATF-SCOPE THE INLINE FACES. Measured on the flagship: this
-                        // block was 6,232 b of @font-face for Roboto across 9 unicode-range
-                        // subsets, render-blocking in the head — while the ATF glyph set says the
-                        // fold uses only Circular Std (already inlined as base64). Worse, it put a
-                        // Roboto woff2 on the FCP critical path at 1,454 ms for text that is not
-                        // above the fold. Inline only the families the fold actually needs; the
-                        // rest still load, just deferred (and since .528, after LCP has painted).
+                        
+                        
+                        
+                        
+                        
+                        
+                        
                         $atfFaceSplit = self::wpc_scope_faces_to_atf_glyphs($css, $html);
                         if ($atfFaceSplit !== null) {
-                            // v7.10.577 — DO NOT INLINE A SHEET WE HAVE ALREADY DECIDED TO DEFER.
-                            // When the ATF part is empty, every face here is below the fold, and
-                            // inlining buys nothing: the point of inlining is to remove a request
-                            // from the critical path, and a deferred sheet is not on it. Worse, an
-                            // inline <style> makes the DOCUMENT the initiator of every font it
-                            // references, which is why the deferred Roboto woff2 kept appearing in
-                            // Lighthouse's critical chain hanging directly off the navigation.
-                            // Leaving it as a deferred <link> moves the initiator onto that sheet
-                            // and takes 6,232 b (~1.5 KiB gzip) out of the document at the same
-                            // time. Falls through to the normal inline path whenever any face IS
-                            // fold-critical, so nothing above the fold ever loses its inline copy.
+                            
+                            
+                            
+                            
+                            
+                            
+                            
+                            
+                            
+                            
+                            
                             if (trim((string) $atfFaceSplit['atf']) === ''
                                 && apply_filters('wpc_defer_link_over_inline', true)) {
-                                // v7.10.587 — the gfonts converter (rewriteLogic) already stamps
-                                // rel="wpc-mobile-stylesheet" before this filter runs, so testing
-                                // only for rel="stylesheet" missed every converted sheet and fell
-                                // through to inlining one that was ALREADY deferred. Inlining then
-                                // makes the DOCUMENT the initiator of every woff2 it references,
-                                // which is what put the deferred Roboto on Lighthouse's critical
-                                // chain hanging off the navigation. Already deferred => leave it.
-                                // v7.10.589 — the sheet may be deferred, its @font-face may not.
-                                // atf is empty here, so rest holds every face in the sheet; emitting
-                                // them live keeps the declaration present at first paint while the
-                                // sheet's own rules stay deferred. Duplicated when the loader later
-                                // flips the link on, which is idempotent for identical declarations.
+                                
+                                
+                                
+                                
+                                
+                                
+                                
+                                
+                                
+                                
+                                
+                                
                                 self::registerLiveFaces($atfFaceSplit['rest'], wps_ic_font_face_set::ORIGIN_DISPLAY_INJECTED, $fontFaces);
                                 if (preg_match('/(?<![\w.$])(?:rel|type)\s*=\s*(["\'])wpc-(?:mobile-)?stylesheet\1/i', $m[0])) {
                                     $deferredFontSheetHref = $m[1];
@@ -630,15 +640,15 @@ class wps_ic_fonts
                             }
                             self::registerLiveFaces($atfFaceSplit['rest'], wps_ic_font_face_set::ORIGIN_DISPLAY_INJECTED, $fontFaces);
 
-                            // The fold-critical half keeps whatever is not a face; its faces go
-                            // to the owner like every other lane's.
+                            
+                            
                             return wps_rewriteLogic::harvestFontFaces(
                                 '<style id="wpc-fonts-css">' . $atfFaceSplit['atf'] . '</style>', 'fonts-css-atf', $fontFaces);
                         }
                         return wps_rewriteLogic::harvestFontFaces('<style id="wpc-fonts-css">' . $css . '</style>', 'fonts-css', $fontFaces);
                     }
 
-                    // Attribute position only — never the copy inside an onload handler.
+                    
                     if ($critTagPresent && preg_match('/(?<![\w.$])rel\s*=\s*(["\'])stylesheet\1/i', $m[0])) {
                         $deferredFontSheetHref = $m[1];
                         return (string) preg_replace('/(?<![\w.$])rel\s*=\s*(["\'])stylesheet\1/i', 'rel="wpc-mobile-stylesheet"', $m[0], 1);
@@ -674,23 +684,23 @@ class wps_ic_fonts
     const INLINE_MAP = 'wps_ic_fonts_inline_map';
 
 
-    /**
-     * v7.10.918 — LOCALIZE FONTS DECLARED IN EXTERNAL SHEETS (ticket 11915, Breakdance).
-     * Every localizer lane read the DOCUMENT only; builders like Breakdance declare their
-     * gstatic @font-face inside generated CSS files (uploads/breakdance/css/*), so "local
-     * fonts" never engaged there. Mirror of the .795 bgset pattern: read each SAME-ORIGIN
-     * linked sheet from disk, swap gstatic URLs already localized in INLINE_MAP for their
-     * local copies, rebase relative url()s, and relink to a content-keyed derived copy under
-     * cache/wpc-fontsheet/ only when bytes changed. Verdicts indexed by mtime:size:mapcount
-     * (map growth re-derives). Unmapped gstatic faces found in sheets feed the EXISTING
-     * localizer dispatch, so the map converges without a new fetch pipeline. Derived faces
-     * are stamped font-display:swap, never optional — a sheet loads after the document's
-     * inline subsets, and optional at the tail yanks a family that is already painting.
-     *
-     * Kept when the render's @font-face passes became one owner: this is not one of them. It is
-     * file-side work in the localizer, over a sheet's own bytes, feeding the localizer's fetch
-     * map — never a pass over the rendered document.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public function wpc_fontsheet_external_sweep($html)
     {
         try {
@@ -845,7 +855,7 @@ class wps_ic_fonts
         }
     }
 
-    /** Every Google font file address the inline map has a file on disk for, as address => local address, with the entity-encoded spelling of each. */
+    
     private static function inlineSwapPairs()
     {
         $pairs = [];
@@ -870,7 +880,7 @@ class wps_ic_fonts
         return $pairs;
     }
 
-    /** $css with every Google font file address the localizer holds a copy of swapped for the copy, when the localizer is on; an address it holds no copy of, and every other byte, stays. */
+    
     public function localizeFaceUrls($css)
     {
         if (!is_string($css) || stripos($css, 'fonts.gstatic.com') === false
@@ -904,14 +914,14 @@ class wps_ic_fonts
         }
 
 
-        //      Remove the re-declaration ONLY on an exact family+weight+style match against an
-        //      embedded face — never blind; unmatched blocks keep serving (with swap).
-        //      v7.10.919: base widened from INLINE_DIR to every localized face (family-dir
-        //      sheets, faces_live589 emissions) — those carried baked optional the runtime
-        //      never re-resolved. Plus builder-duplicate removal: a raw gstatic face whose
-        //      exact family|weight|style|range is served by a file-backed LOCAL face in the
-        //      same document is redundant bytes (dalton's triple Poppins stack) — removed
-        //      only on that exact-coverage proof, never blind.
+        
+        
+        
+        
+        
+        
+        
+        
         if (self::mentions($html)) {
             $faceKeyOf = function ($block) {
                 $fam = preg_match('/font-family\s*:\s*[\'"]?([^;\'"}]+)/i', $block, $m1) ? strtolower(trim($m1[1])) : '';
@@ -937,9 +947,9 @@ class wps_ic_fonts
             foreach (array_keys($embeddedFaceKeys) as $embeddedKey) {
                 $embeddedFamilies[strtok((string) $embeddedKey, '|')] = 1;
             }
-            // Pre-scan: every localized face whose first local woff asset EXISTS on disk,
-            // keyed family|weight|style|normalized-range. This is the coverage proof the
-            // gstatic-duplicate removal requires.
+            
+            
+            
             $localFaceKeys = [];
             if (preg_match_all('#@font-face\s*\{[^{}]*\}#i', $html, $faceMatches)) {
                 foreach ($faceMatches[0] as $faceBlock) {
@@ -992,16 +1002,16 @@ class wps_ic_fonts
                 $html = $rewrittenHtml;
             }
         }
-        // Any still-unmapped LATIN inline faces? schedule a bounded background download (throttled).
+        
         $this->maybeScheduleInlineLocalize($html);
         return $html;
     }
 
-    /**
-     * The gstatic URLs the inline map names whose file is not on disk. The map is an option and
-     * the files are in the cache directory, so a staging copy, or a site whose cache directory was
-     * emptied, has the first without the second; the localizer fetches these again.
-     */
+    
+
+
+
+
     private function mappedFilesMissing($map)
     {
         $missing = [];
@@ -1017,13 +1027,13 @@ class wps_ic_fonts
         return $missing;
     }
 
-    /**
-     * Schedule the background download of the latin gstatic faces in $html that are unmapped, and
-     * of every mapped file that is not on disk (shutdown after the response where the host can
-     * flush, wp-cron otherwise; throttled). Called by the inline-face swap, the external-sheet
-     * sweep, and the combined-crit lane, which swaps gstatic URLs before the font stage can see
-     * them.
-     */
+    
+
+
+
+
+
+
     public function maybeScheduleInlineLocalize($html)
     {
         if ($this->isActive() !== 'local' || !apply_filters('wpc_localize_inline_fonts', true)) {
@@ -1033,13 +1043,13 @@ class wps_ic_fonts
             return;
         }
 
-        // Yield to visitors: the localizer (gstatic HTTP + purge) waits for a calm box
+        
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
             return;
         }
 
-        // Durable single-flight: concurrent renders on a flushed object cache must not
-        // each dispatch a localizer (gstatic HTTP + a FULL HTML-cache purge apiece)
+        
+        
         $lastInlineLocalizeAt = (int) get_option('wpc_font_inline_at');
         if (time() - $lastInlineLocalizeAt < 15 * MINUTE_IN_SECONDS) {
             return;
@@ -1073,8 +1083,8 @@ class wps_ic_fonts
         if ($wpc_can_flush) {
             register_shutdown_function(function () use ($wpc_inline_html) {
                 wpc_finish_request();
-                if (function_exists('ignore_user_abort')) { @ignore_user_abort(true); }
-                if (function_exists('set_time_limit')) { @set_time_limit(120); }
+                if (function_exists('ignore_user_abort')) { @wpc_host_call('ignore_user_abort', true); }
+                if (function_exists('set_time_limit')) { @wpc_host_call('set_time_limit', 120); }
                 try {
                     $n = (int) $this->localizeInlineFonts($wpc_inline_html);
                     if ($n > 0 && class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'removeHtmlCacheFiles')) {
@@ -1092,7 +1102,7 @@ class wps_ic_fonts
                 }
             });
         }
-        // Backstop (also the ONLY path on non-FPM): cron event, if not already queued.
+        
         if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')
             && !wp_next_scheduled('wpc_font_inline_localize_cron')) {
             wp_schedule_single_event(time() + ($wpc_can_flush ? 90 : 15), 'wpc_font_inline_localize_cron');
@@ -1128,7 +1138,7 @@ class wps_ic_fonts
         return array_keys($out);
     }
 
-    /** True if a unicode-range includes any latin-family codepoint (start < U+0370 = below Greek). */
+    
     protected function isLatinRange($range)
     {
         if (!preg_match_all('/U\+([0-9A-Fa-f]{1,6})/', (string) $range, $m)) {
@@ -1189,15 +1199,15 @@ class wps_ic_fonts
     }
 
 
-    /**
-     * Reads the page at $url (one of this site's own addresses) and the same-origin stylesheets it
-     * links, and answers the Google Fonts it uses: the stylesheets it links or its own sheets
-     * @import (googleFontsStylesheets) and the fonts.gstatic.com files it names (gstaticUrls). The
-     * page is fetched with the plugin off (disableWPC); the sheets are read from disk through the
-     * critical-CSS corpus owner, never fetched. `failed` is '' when the page was read, else why it
-     * was not: no-url, foreign-host, fetch, http-<status> or empty; a page that was read and uses
-     * no Google Fonts answers empty lists and failed ''.
-     */
+    
+
+
+
+
+
+
+
+
     public function localScan($url)
     {
         $found = ['googleFontsStylesheets' => [], 'gstaticUrls' => [], 'failed' => ''];
@@ -1212,7 +1222,7 @@ class wps_ic_fonts
             return $found;
         }
         $u .= (strpos($u, '?') === false ? '?' : '&') . 'disableWPC=true';
-        $r = wp_remote_get($u, ['timeout' => 20, 'sslverify' => false, 'headers' => [
+        $r = wpc_tls_request('wp_remote_get', $u, ['timeout' => 20, 'sslverify' => wpc_tls_loopback_sslverify($u), 'headers' => [
             'User-Agent' => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         ]]);
         if (is_wp_error($r)) {
@@ -1255,13 +1265,13 @@ class wps_ic_fonts
         return $found;
     }
 
-    /**
-     * localScan() of $url, and every stylesheet it found read, downloaded and mapped
-     * (readGoogleStylesheet). The one door every scan goes through, the automatic and the manual
-     * paths alike. With $purgeFirst the stored map is dropped, but only once the page has been
-     * read: a page that cannot be read leaves the stored fonts as they are. Answers
-     * ['found' => bool, 'failed' => localScan's reason or ''].
-     */
+    
+
+
+
+
+
+
     public function scanAndLocalize($url, $purgeFirst = false, $verify = false)
     {
         $found = $this->localScan($url);
@@ -1306,7 +1316,7 @@ class wps_ic_fonts
         return $result;
     }
 
-    /** The Google Fonts (or Bunny Fonts) stylesheets $css @imports, as written in the @import. */
+    
     private function importedProviderSheets($css)
     {
         $out = [];
@@ -1327,7 +1337,7 @@ class wps_ic_fonts
         return $out;
     }
 
-    /** The fonts.gstatic.com font files (.woff, .woff2) named in $text, once each. */
+    
     private function gstaticIn($text)
     {
         if (preg_match_all('/https?:\/\/fonts\.gstatic\.com\/[^"\'\s)>{}]+\.woff2?/i', (string) $text, $gm)) {
@@ -1336,7 +1346,7 @@ class wps_ic_fonts
         return [];
     }
 
-    /** The href of every <link rel="stylesheet"> in $html, once each, as the page wrote it. */
+    
     private function linkedSheets($html)
     {
         $out = [];
@@ -1364,18 +1374,18 @@ class wps_ic_fonts
                     $refused++;
                     continue;
                 }
-                // Read CSS Stylesheet
+                
                 $this->stylesheet = null;
                 $download = $this->read($font);
 
-                // A failed or empty fetch must not be written or mapped — the live Google
-                // link keeps serving and the next rescan retries.
+                
+                
                 if (!empty($download['error']) || !is_string($this->stylesheet) || $this->stylesheet === '') {
                     continue;
                 }
 
-                // Every referenced font file must land before the sheet is published;
-                // a partial set would bake remote URLs into the local copy for good.
+                
+                
                 $stylesheetDir = md5($font);
                 $urlReplacements = [];
                 $allFontsDownloaded = true;
@@ -1415,16 +1425,17 @@ class wps_ic_fonts
 
     public function read($stylesheet)
     {
-        // Normalize HTML-encoded ampersands (your scan example had &#038;)
+        
         $css_url = str_replace('&#038;', '&', $stylesheet);
 
-        // Support protocol-relative
+        
         if (str_starts_with($css_url, '//')) {
             $css_url = 'https:' . $css_url;
         }
 
-        $response = wp_remote_get($css_url, ['timeout' => 30, 'redirection' => 5, 'headers' => [// Browser-ish headers: helps avoid 403 with Google Fonts sometimes
-            'User-Agent' => WPS_IC_API_USERAGENT, 'Accept' => 'text/css,*/*;q=0.1',],]);
+        $response = wpc_asset_fetch_get($css_url, ['timeout' => 30, 'headers' => [
+            'User-Agent' => WPS_IC_API_USERAGENT, 'Accept' => 'text/css,*/*;q=0.1',],],
+            ['fonts.googleapis.com', 'fonts.bunny.net']);
 
         if (is_wp_error($response)) {
             return ['all' => [], 'woff2' => [], 'woff' => [], 'ttf' => [], 'otf' => [], 'eot' => [], 'svg' => [], 'unknown' => [], 'error' => $response->get_error_message(),];
@@ -1442,8 +1453,8 @@ class wps_ic_fonts
 
         $this->stylesheet = $css;
 
-        // Find all url(...) occurrences in CSS, tolerate quotes, spaces.
-        // Captures: url( ... )
+        
+        
         preg_match_all('/url\(\s*([\'"]?)([^\'")]+)\1\s*\)/i', $css, $matches);
 
         $urls = [];
@@ -1451,17 +1462,17 @@ class wps_ic_fonts
             foreach ($matches[2] as $u) {
                 $u = trim($u);
 
-                // Skip data URIs
+                
                 if (str_starts_with($u, 'data:')) {
                     continue;
                 }
 
-                // Protocol-relative inside CSS
+                
                 if (str_starts_with($u, '//')) {
                     $u = 'https:' . $u;
                 }
 
-                // Basic sanitize
+                
                 $u = esc_url_raw($u);
 
                 if ($u) {
@@ -1470,10 +1481,10 @@ class wps_ic_fonts
             }
         }
 
-        // Unique while preserving order
+        
         $urls = array_values(array_unique($urls));
 
-        // Group by extension (ignoring querystrings)
+        
         $out = ['all' => $urls, 'woff2' => [], 'woff' => [], 'ttf' => [], 'otf' => [], 'eot' => [], 'svg' => [], 'unknown' => [],];
 
         foreach ($urls as $u) {
@@ -1512,15 +1523,15 @@ class wps_ic_fonts
     {
         $stylesheetPath = WPS_IC_FONTS_DIR . $dir . '/';
 
-        // Encode the filename because of special characters
+        
         $stylesheetFilename = md5(basename($styleSheetURL)) . '.css';
 
-        // Map the stylesheet URL to Filename
+        
         if (!$this->mapStylesheets($styleSheetURL, $dir, $stylesheetFilename)) {
             return false;
         }
 
-        // Create directory
+        
         wp_mkdir_p($stylesheetPath);
 
 
@@ -1531,8 +1542,8 @@ class wps_ic_fonts
 
         $fdOpts = function_exists('get_option') ? get_option(WPS_IC_SETTINGS) : [];
         $fd = (is_array($fdOpts) && !empty($fdOpts['font-display'])) ? strtolower((string) $fdOpts['font-display']) : 'swap';
-        // v7.10.401: resolve through the effective value so a validated metrics-matched
-        // fallback upgrades swap -> optional (kills the font-swap CLS on Divi headings).
+        
+        
         $fdKept = function_exists('wpc_font_display_site_kept')
             && wpc_font_display_site_kept(is_array($fdOpts) && isset($fdOpts['font-display']) ? $fdOpts['font-display'] : '');
         if ($fd !== 'off' && function_exists('wpc_font_display_effective')) { $fd = wpc_font_display_effective($fd); }
@@ -1541,11 +1552,11 @@ class wps_ic_fonts
             if (!in_array($fd, ['swap', 'block', 'auto', 'optional', 'fallback'], true)) {
                 $fd = 'swap';
             }
-            // v7.10.483 — resolve PER FACE, because 'optional' is only safe for a family that
-            // actually has a metric-matched fallback. Resolving once outside the callback meant
-            // one family's metrics promoted every face on the site (zinsenvergleich: Astra got
-            // optional with no size-adjust and a live network fetch — a glyph that may never
-            // paint). $fdRaw is the setting; the family decides what it resolves to.
+            
+            
+            
+            
+            
             $fdRaw = $fd;
             $baked = preg_replace_callback('/@font-face\s*\{[^}]*\}/is', function ($m) use ($fdRaw) {
                 $fam = preg_match('/font-family\s*:\s*["\']?([^"\';}]+)/i', $m[0], $fm)
@@ -1565,7 +1576,7 @@ class wps_ic_fonts
             }
         }
 
-        // Write CSS content to File
+        
         if (wpc_fs_put($stylesheetPath . $stylesheetFilename, $stylesheetCSS, LOCK_EX) === false) {
             return false;
         }
@@ -1687,7 +1698,7 @@ class wps_ic_fonts
         return $confirmed && !$ok ? false : $rebakedCount;
     }
 
-    /** The font-display a provider stylesheet's address asks for (its display= parameter), '' when it asks for none, null when the address is not a Google Fonts or Bunny Fonts one. */
+    
     private static function providerDeclaredDisplay($sheetUrl)
     {
         $sheetUrl = html_entity_decode((string) $sheetUrl, ENT_QUOTES);
@@ -1701,7 +1712,7 @@ class wps_ic_fonts
         return '';
     }
 
-    /** The Google Fonts (or Bunny Fonts) stylesheets $html links, as the page wrote them (entities decoded, a protocol-relative address made https), once each. The one reader of a page's provider links: the scan and the render's note both ask it. */
+    
     public static function providerSheetsIn($html)
     {
         $out = [];
@@ -1714,14 +1725,14 @@ class wps_ic_fonts
         return array_values(array_unique($out));
     }
 
-    /** Whether $url has the shape of an address the localizer would ever read: a Google Fonts or Bunny Fonts css address of at most 700 characters, https, with the characters of a font query only. */
+    
     public static function isProviderSheet($url)
     {
         return is_string($url) && $url !== '' && strlen($url) <= 700
             && preg_match('#^https://fonts\.(googleapis\.com|bunny\.net)/css2?\?[A-Za-z0-9&=:;,+%@._\-]+$#', $url) === 1;
     }
 
-    /** Records the provider sheets of $urls that a render or the scan found on the site's own pages, the last SEEN_MAX of them. Answers how many were new. */
+    
     public function noteSheets(array $urls)
     {
         $known = get_option(self::SEEN_SHEETS);
@@ -1741,13 +1752,13 @@ class wps_ic_fonts
         return count($added);
     }
 
-    /** Whether the anonymous door and the rescan keep to the sheets the site's own pages reference; the cohort off_font_seen_only (1) lifts that and leaves BEACON_RESERVE as the only bound. */
+    
     public static function beaconSeenRequired()
     {
         return !(function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_font_seen_only') === 1);
     }
 
-    /** The addresses of $urls that a render or the scan found on the site's own pages (every provider sheet of $urls when beaconSeenRequired() is false). The one answer to whether a sheet is one the site references. */
+    
     public function seenOnly(array $urls)
     {
         if (!self::beaconSeenRequired()) {
@@ -1764,7 +1775,7 @@ class wps_ic_fonts
         }));
     }
 
-    /** Whether the anonymous door may queue $url while $queued addresses already wait: the map holds it already, or the map and the queue together leave BEACON_RESERVE of the MAP_MAX slots free for the sheets the scan finds (so a full map admits no new address, as mapAdmits says). */
+    
     public function beaconAdmits($url, $queued)
     {
         $map = get_option(WPS_IC_FONTS_MAP);
@@ -1799,21 +1810,21 @@ class wps_ic_fonts
         update_option(WPS_IC_FONTS_MAP, $this->stylesheetMap);
     }
 
-    /**
-     * Split localized @font-face CSS into fold-critical and deferrable (v7.10.529).
-     *
-     * Families the fold needs come from delay.json's atf_glyphs keys ("Family|weight|style"),
-     * i.e. the service's own measurement — never a guess. Returns null (inline everything,
-     * unchanged behaviour) whenever that list cannot be established, so a missing or
-     * old-schema manifest can never strip a face the page needs.
-     */
-    /**
-     * Name the fail-open branch (v7.10.566). This splitter has now been wrong twice in ways that
-     * were invisible from the outside — .529 never ran at all, .562 ran only when the CDN addon
-     * happened to be loaded — because "inline everything" is also the correct behaviour when it
-     * genuinely does not know. Every silent branch now says which one it took. Zero-cost when
-     * the log helper is absent.
-     */
+    
+
+
+
+
+
+
+
+    
+
+
+
+
+
+
     private static function wpc_log_atf_scope_branch($why, $key = '')
     {
         if (function_exists('wpc_cache_first_log')) {
@@ -1821,26 +1832,26 @@ class wps_ic_fonts
         }
     }
 
-    /**
-     * v7.10.589 — an @font-face DECLARATION is never inert.
-     *
-     * type="wpc-mobile-stylesheet" hid a <style> from the browser until the delay loader
-     * flipped it on. Correct for layout rules, wrong for @font-face: a hidden declaration means
-     * the family has no usable face, so matching leaves that family and lands on the next
-     * entry in the stack — a system font — for as long as the visitor never interacts.
-     * .529 deferred these to keep a below-fold woff2 off the FCP chain; that bought a
-     * Lighthouse chain item and paid for it in the wrong typeface on every page.
-     *
-     * A live @font-face costs document bytes, not requests: the woff2 is fetched only when a
-     * glyph actually matches the face, so a family this sheet declares but the page never
-     * uses downloads nothing.
-     *
-     * The faces go to the render's face owner rather than into a block of this lane's own, and
-     * the owner decides which block a face lands in. $origin names this lane in the render's
-     * face receipt, and it is also what tells the owner to put font-display:swap on a face that
-     * declares none — this lane is the only one that ever did, so it passes the origin constant
-     * the owner keys that rule on rather than a string of its own.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     private static function registerLiveFaces($faces, $origin, wps_ic_font_face_set $fontFaces)
     {
         $faces = (string) $faces;
@@ -1860,20 +1871,20 @@ class wps_ic_fonts
             return null;
         }
         try {
-            $urlKey = (new wps_ic_url_key())->setup('');
+            $urlKey = wps_ic_url_key::critRequestKey();
             if ($urlKey === '') {
                 self::wpc_log_atf_scope_branch('empty-urlkey');
                 return null;
             }
             $critDir = rtrim(WPS_IC_CRITICAL, '/') . '/' . $urlKey . '/';
-            // v7.10.562 — READ THROUGH THE CANONICAL READER, never a second implementation.
-            // .529 parsed delay.json itself and looked only at the TOP LEVEL, but the live schema
-            // nests the map per device (delay.json -> desktop|mobile -> atf_glyphs), so it
-            // returned null on every real site and .529 never once ran.
-            // v7.10.566 — that reader now lives in defines.php (include_once'd unconditionally).
-            // Routing through wps_rewriteLogic made this depend on the CDN addon, which is
-            // included only from cdn-rewrite.php:43 — on a render without it the class was absent
-            // and every face went back inline. No class dependency here, by construction.
+            
+            
+            
+            
+            
+            
+            
+            
             if (!function_exists('wpc_atf_glyphs_read')) {
                 self::wpc_log_atf_scope_branch('no-reader');
                 return null;
@@ -1895,7 +1906,7 @@ class wps_ic_fonts
                 self::wpc_log_atf_scope_branch('empty-family-list', $urlKey);
                 return null;
             }
-            // Brace-matched so a nested block can never split a face in half.
+            
             $atfCss = '';
             $restCss = '';
             $offset = 0;
@@ -1930,21 +1941,21 @@ class wps_ic_fonts
                 else { $restCss .= $faceBlock; }
                 $offset = $blockEnd;
             }
-            // Every face matched => nothing to defer, no split needed. Not a fail-open.
+            
             if (trim($restCss) === '') {
                 return null;
             }
-            // v7.10.560 — zero matches is TWO different states and .529 collapsed them:
-            //   (a) the matcher disagrees with this stylesheet's spelling  -> must fail open
-            //   (b) the fold's families are simply not in this sheet       -> defer ALL of it
-            // (b) is the case the feature exists for and .529 rejected it. Disambiguate on
-            // evidence: if every ATF family already has an @font-face elsewhere in the document,
-            // the fold is provably covered and this sheet is entirely below it.
+            
+            
+            
+            
+            
+            
             if (!$anyAtfFace) {
-                // v7.10.562 — coverage is read from the ARTIFACTS, not only from $html. This runs
-                // inside an output filter whose position relative to crit injection is not
-                // guaranteed, so "is the family declared in the document yet" is a question about
-                // pipeline order, not about the fold. The crit dir answers it order-independently.
+                
+                
+                
+                
                 $coverageSource = (is_string($html) ? $html : '');
                 foreach (['font-subsets.css', 'critical_desktop.css', 'critical_mobile.css'] as $artifactFile) {
                     if (@is_readable($critDir . $artifactFile)) {
@@ -1980,39 +1991,34 @@ class wps_ic_fonts
 
     public function download($url, $dir = '')
     {
-        $this->filename = basename($url);
-
-        if (empty($dir)) {
-            $dir = $this->path;
-            $uri = $this->uriPath;
-        } else {
-            $dir = WPS_IC_FONTS_DIR . $dir . '/';
-            $uri = WPS_IC_FONTS_URL . $dir . '/';
+        if (!is_string($url) || $url === '') {
+            return ['error' => true, 'msg' => 'Invalid font URL'];
+        }
+        if (!is_string($dir) || ($dir !== '' && !preg_match('/\A[a-z0-9_-]+\z/i', $dir))) {
+            return ['error' => true, 'msg' => 'Invalid font directory'];
+        }
+        $subdir = $dir === '' ? '' : $dir . '/';
+        $dir = $this->path . $subdir;
+        if (!wp_mkdir_p($dir) || !wpc_fonts_htaccess_ensure($this->path)) {
+            return ['error' => true, 'msg' => 'Unable to secure font directory'];
         }
 
-        wp_mkdir_p($dir);
-
-        // Use the $url passed in (your original code used $this->url)
-        $request_url = $url;
-
-        // Handle protocol-relative URLs
-        if (str_starts_with($request_url, '//')) {
+        $request_url = str_replace('&#038;', '&', $url);
+        if (strncmp($request_url, '//', 2) === 0) {
             $request_url = 'https:' . $request_url;
         }
+        $hash = hash('sha256', $request_url);
+        $temp_filename = $dir . $hash . '.' . uniqid('', true) . '.tmp';
 
-
-        $request_url = str_replace('&#038;', '&', $request_url);
-
-        $temp_filename = $dir . $this->filename . '.' . uniqid('', true) . '.tmp';
-
-        // v7.10.525 — 300s to fetch a FONT. Measured payload on a live site: a 32 KB woff2
-        // in 0.57s, so the old ceiling was ~500x the real transfer and any stalled fetch held
-        // an FPM worker for five minutes. 20s keeps ~35x headroom over the measured time while
-        // making a hung CDN cost seconds, not minutes. Streaming to disk is unchanged.
-        $args = ['timeout' => (int) apply_filters('wpc_font_download_timeout', 20), 'redirection' => 5, 'stream' => true, 'filename' => $temp_filename, 'headers' => [// Browser-like headers often prevent Google Fonts 403
+        
+        
+        
+        
+        $args = ['timeout' => (int) apply_filters('wpc_font_download_timeout', 20), 'stream' => true, 'filename' => $temp_filename, 'headers' => [
             'User-Agent' => 'Mozilla/5.0 (compatible; WordPress; +https://wordpress.org/)', 'Accept' => 'text/css,*/*;q=0.1',],];
 
-        $response = wp_remote_get($request_url, $args);
+        $providers = ['fonts.gstatic.com', 'fonts.bunny.net'];
+        $response = wpc_asset_fetch_get($request_url, $args, wpc_asset_fetch_url($request_url, $providers) !== '' ? $providers : null);
 
         if (is_wp_error($response)) {
             if (file_exists($temp_filename)) {
@@ -2028,13 +2034,13 @@ class wps_ic_fonts
                 unlink($temp_filename);
             }
 
-            // Helpful debug info for 403s
-            $server_msg = wp_remote_retrieve_header($response, 'status') ?: '';
-            return ['error' => true, 'msg' => 'Response code: ' . $code . ' ' . $server_msg];
+            
+            $server_msg = wp_remote_retrieve_header($response, 'status');
+            return ['error' => true, 'msg' => 'Response code: ' . $code . ' ' . (is_string($server_msg) ? $server_msg : '')];
         }
 
         $content_type = wp_remote_retrieve_header($response, 'content-type');
-        if (!$content_type) {
+        if (!is_string($content_type) || $content_type === '') {
             if (file_exists($temp_filename)) {
                 unlink($temp_filename);
             }
@@ -2051,9 +2057,23 @@ class wps_ic_fonts
             return ['error' => true, 'msg' => 'Extension not accepted for content-type: ' . $content_type];
         }
 
-        $final_path = $dir . '/' . $this->filename;
+        $header = (string) @file_get_contents($temp_filename, false, null, 0, 36);
+        $signature = $extension === 'eot' ? substr($header, 34, 2) : substr($header, 0, 4);
+        if ($extension === 'sfnt') {
+            $extension = $signature === 'OTTO' ? 'otf' : 'ttf';
+        }
+        $magic = ['woff2' => ['wOF2'], 'woff' => ['wOFF'], 'ttf' => ["\x00\x01\x00\x00", 'true'],
+            'otf' => ['OTTO', "\x00\x01\x00\x00", 'true'], 'eot' => ['LP']];
+        if (!in_array($signature, $magic[$extension], true)) {
+            if (is_file($temp_filename)) {
+                @unlink($temp_filename);
+            }
+            return ['error' => true, 'msg' => 'Font bytes do not match content-type: ' . $content_type];
+        }
 
-        if (!rename($temp_filename, $final_path)) {
+        $filename = $hash . '.' . $extension;
+        $final_path = $dir . $filename;
+        if (!@rename($temp_filename, $final_path)) {
             if (file_exists($temp_filename)) {
                 unlink($temp_filename);
             }
@@ -2061,7 +2081,7 @@ class wps_ic_fonts
         }
 
 
-        return ['url' => $request_url, 'path' => $final_path, 'uriPath' => $uri, 'filename' => $this->filename];
+        return ['url' => $request_url, 'path' => $final_path, 'uriPath' => WPS_IC_FONTS_URL . $subdir, 'filename' => $filename];
     }
 
     public function replaceInStylesheet($stylesheetPath, $findUrl, $replaceUrl)
@@ -2240,7 +2260,7 @@ class wps_ic_fonts
     {
         if (!empty($array['googleFontsStylesheets'])) {
             foreach ($array['googleFontsStylesheets'] as $font) {
-                #echo 'downloading: ' . $font . " -- ";
+                
                 $download = $this->download($font);
                 if (!empty($download) && empty($download['error'])) {
                     echo 'Download successful!' . "\r\n";

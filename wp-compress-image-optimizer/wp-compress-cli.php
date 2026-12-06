@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: wp-compress-cli.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 
 if (!defined('WP_CLI') || !WP_CLI) return;
@@ -9,7 +17,7 @@ class WPC_CLI_Command extends WP_CLI_Command
 
     public function backfill_avif($args, $assoc)
     {
-        // Bootstrap the plugin's core under wp-cli (normally gated out by wp-compress.php:22)
+        
         if (!function_exists('wpc_backfill_missing_avif')) {
             $core = __DIR__ . '/wp-compress-core.php';
             if (file_exists($core)) {
@@ -83,19 +91,19 @@ class WPC_CLI_Command extends WP_CLI_Command
     }
 
 
-    /**
-     * Print the plugin log's raw lines (JSONL, oldest first).
-     *
-     * ## OPTIONS
-     *
-     * [--since=<unix-time>]
-     * : Only entries written at or after this time.
-     *
-     * [--lines=<n>]
-     * : At most this many, the newest. Default 500.
-     *
-     * The log is wp-content/cache/wp-cio/wpc-cflog.php, which answers nothing over HTTP.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     public function cflog($args, $assoc)
     {
         if (!function_exists('wpc_cflog_lines')) {
@@ -106,40 +114,40 @@ class WPC_CLI_Command extends WP_CLI_Command
         }
     }
 
-    /**
-     * What each part of the plugin decided for a page, and why, read from the state it keeps and
-     * the receipts it writes. Writes nothing; no network call without --probe.
-     *
-     * ## OPTIONS
-     *
-     * [<compartment>...]
-     * : site, cache, crit, render, logs. Default: all of them.
-     *
-     * [--url=<url>]
-     * : A page of this site, absolute or as a path. Default: the homepage.
-     *
-     * [--probe]
-     * : Also fetch the page as a logged-out visitor. It may store a page copy exactly as a visit would.
-     *
-     * [--hours=<n>]
-     * : The journal window in hours. Default 24.
-     *
-     * [--device=<device>]
-     * : desktop or mobile. Default: both.
-     *
-     * [--format=<format>]
-     * : table or json. Default table.
-     *
-     * [--bundle]
-     * : A ticket bundle on stdout (JSON): every compartment plus every journal entry of the window.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public function doctor($args, $assoc)
     {
-        // Under WP-CLI the plugin core is gated out (wp-compress.php) and the cron file loads
-        // defines.php, warm.php and the url key class. Booting the core here would run its
-        // request-time boot, which can write; the doctor loads declarations only: its own files
-        // and rewriteLogic.php (a class file that runs nothing at load) for the crit payload check.
-        // Any other owner that is missing reads "unavailable" in the report.
+        
+        
+        
+        
+        
         if (!class_exists('wps_ic_url_key') && file_exists(__DIR__ . '/traits/url_key.php')) {
             require_once __DIR__ . '/traits/url_key.php';
         }
@@ -149,9 +157,9 @@ class WPC_CLI_Command extends WP_CLI_Command
         if (!function_exists('wpc_doctor_run')) {
             require_once __DIR__ . '/addons/doctor/doctor.php';
         }
-        // --url is WP-CLI's own global parameter: WP-CLI takes it before the command sees its
-        // arguments (on the rig, --url=/about/ reached the command as nothing and the report was
-        // the homepage's), so the page is read from WP-CLI's config.
+        
+        
+        
         $assoc = (array) $assoc;
         if (!isset($assoc['url'])) {
             $assoc['url'] = (string) WP_CLI::get_config('url');
@@ -161,7 +169,7 @@ class WPC_CLI_Command extends WP_CLI_Command
 
     public function purge_variants($args, $assoc)
     {
-        // Bootstrap the plugin's core under wp-cli (gated out by wp-compress.php:22)
+        
         if (!function_exists('wpc_purge_variants_for_image')) {
             $core = __DIR__ . '/wp-compress-core.php';
             if (file_exists($core)) {
@@ -196,8 +204,8 @@ class WPC_CLI_Command extends WP_CLI_Command
     }
 }
 
-// v2 protocol smoke + staging tests. Adds CLI surface for
-// driving WPS_LocalV2 directly without the wp-admin UI (which is Day 5-6
+
+
 
 
 if (!class_exists('WPC_CLI_V2_Command')) {
@@ -255,7 +263,7 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
             WP_CLI::log('Using orchestrator: ' . $url);
         }
 
-        // The same door the Compress button uses, so the test sends the envelope production sends.
+        
         $options = ['triggerContext' => 'wpcli-v2-test'];
         if (!empty($assoc['level'])) {
             $options['level'] = (string) $assoc['level'];
@@ -293,33 +301,33 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
     }
 
 
-    /**
-     * The image doctor, read-only: why an image is or is not compressed, and what this site's
-     * folders, orchestrator and loopback answer (classes/image_doctor.class.php).
-     *
-     * ## OPTIONS
-     *
-     * [--ids=<ids>]
-     * : Comma-separated attachment ids.
-     *
-     * [--parked]
-     * : The images on the parked list.
-     *
-     * [--status=<status>]
-     * : The images whose ic_status is this value.
-     *
-     * [--limit=<n>]
-     * : At most this many images. Default 200.
-     *
-     * [--format=<format>]
-     * : table or json. Default table.
-     *
-     * [--site-only]
-     * : Only the site block.
-     *
-     * [--export]
-     * : The image lane's state for the selected images as one JSON document.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public function image_doctor($args, $assoc)
     {
         if (!defined('WPC_CC_PLUGIN_FILE')) define('WPC_CC_PLUGIN_FILE', __DIR__ . '/wp-compress.php');

@@ -1,13 +1,21 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: traits/url_key.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
 
-// ─── PHP 7.4 POLYFILLS (v7.10.612) ──────────────────────────────────────────────
-// readme.txt declares "Requires PHP: 7.4" and the advanced-cache drop-in admits anything >= 7.2,
-// but nine str_contains/str_starts_with/str_ends_with calls ship across advancedCache.php,
-// fonts.class.php, rewriteLogic.php and integrations/elementor.php with no polyfill anywhere.
-// Those are PHP 8.0+. On 7.4 they are a fatal — and in advancedCache.php that fatal happens in
-// the drop-in, before WordPress loads, on EVERY request: a white screen, not a degraded page.
-// Defined in BOTH defines.php and traits/url_key.php because the drop-in loads url_key.php and
-// never loads defines.php. function_exists-guarded, so double definition is impossible.
+
+
+
+
+
+
+
+
+
 if (!function_exists('str_contains')) {
     function str_contains($haystack, $needle)
     {
@@ -31,9 +39,101 @@ if (!function_exists('str_ends_with')) {
 }
 
 
+if (!function_exists('wpc_cache_host_config')) {
+    function wpc_cache_host_config($network = false, $baseUrls = null)
+    {
+        $home = function_exists('home_url') ? home_url('/') : '';
+        $install = function_exists('site_url') ? site_url('/') : '';
+        $hosts = [];
+        $add = static function ($url) use (&$hosts) {
+            $parts = parse_url((string) $url);
+            $scheme = strtolower($parts['scheme'] ?? '');
+            $host = strtolower($parts['host'] ?? '');
+            if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
+                return;
+            }
+            if (preg_match('/[^\x00-\x7f]/', $host) && function_exists('idn_to_ascii')) {
+                $host = defined('INTL_IDNA_VARIANT_UTS46') ? @idn_to_ascii($host, 0, INTL_IDNA_VARIANT_UTS46) : @idn_to_ascii($host);
+            }
+            $ipv6 = is_string($host) && filter_var(trim($host, '[]'), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6);
+            if (!$ipv6 && (!is_string($host) || !preg_match('/^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/iD', $host))) {
+                return;
+            }
+            $port = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
+            if ($port < 1) {
+                return;
+            }
+            $names = [strtolower($host)];
+            if (!$ipv6 && strpos($host, '.') !== false && !filter_var($host, FILTER_VALIDATE_IP)) {
+                $names[] = strpos($host, 'www.') === 0 ? substr($host, 4) : 'www.' . $host;
+            }
+            foreach ($names as $name) {
+                $origin = $scheme . '://' . $name . (isset($parts['port']) ? ':' . $port : '');
+                $hosts[$name] = $hosts[$name] ?? $origin;
+                $hosts[$name . ':' . $port] = $origin;
+            }
+        };
+        foreach ($baseUrls ?? [$home, $install] as $url) {
+            $add($url);
+        }
+        if ($baseUrls !== null) {
+            return ['hosts' => $hosts];
+        }
+        $scheme = parse_url((string) $home, PHP_URL_SCHEME) === 'http' ? 'http' : 'https';
+        if (function_exists('get_option')) {
+            foreach ([defined('WPS_IC_CF_CNAME') ? WPS_IC_CF_CNAME : 'wps-ic-cf-cname', 'ic_custom_cname'] as $option) {
+                $alias = get_option($option);
+                if (is_string($alias) && $alias !== '') {
+                    $add(strpos($alias, '://') !== false ? $alias : $scheme . '://' . $alias);
+                }
+            }
+        }
+        foreach (wps_ic_url_key::languageDomains() as $domain) {
+            $add($scheme . '://' . $domain);
+        }
+        $multisite = function_exists('is_multisite') && is_multisite();
+        if ($multisite && $network && function_exists('get_sites')) {
+            $query = ['number' => 0, 'archived' => 0, 'spam' => 0, 'deleted' => 0];
+            if (function_exists('get_current_network_id')) {
+                $query['network_id'] = get_current_network_id();
+            }
+            foreach ((array) get_sites($query) as $site) {
+                if (!empty($site->domain)) {
+                    $add($scheme . '://' . $site->domain);
+                }
+            }
+        } elseif ($multisite && function_exists('get_site')) {
+            $site = get_site();
+            if (!empty($site->domain)) {
+                $add($scheme . '://' . $site->domain);
+            }
+        }
+        ksort($hosts);
+        return ['hosts' => $hosts, 'install' => $install, 'multisite' => $multisite];
+    }
+}
+
+if (!function_exists('wpc_cache_host_origin')) {
+    function wpc_cache_host_origin($authority, $config = null)
+    {
+        if (!is_string($authority) || $authority === '') {
+            return '';
+        }
+        if ($config === null) {
+            $config = function_exists('home_url') ? wpc_cache_host_config()
+                : (defined('WPC_CACHE_HOST_CONFIG') ? WPC_CACHE_HOST_CONFIG : []);
+        }
+        return $config['hosts'][strtolower($authority)] ?? '';
+    }
+}
+
+if (is_file(dirname(__DIR__) . '/addons/cache/host-admission.php')) {
+    require_once dirname(__DIR__) . '/addons/cache/host-admission.php';
+}
+
 class wps_ic_url_key
 {
-    /** How long a signed-in visitor's folder may sit untouched before the daily sweep removes it: the longest a WordPress login cookie lives (Remember Me, 14 days). */
+    
     const USER_FOLDER_IDLE_SECONDS = 1209600;
 
     public $urlKey;
@@ -42,23 +142,25 @@ class wps_ic_url_key
     public $trp_settings;
 	private static $url_mappings = [];
 
-    /**
-     * Captured host+URI from before translation plugins (e.g. Weglot) rewrite
-     * $_SERVER['REQUEST_URI'] to strip the language prefix.  Set once, early,
-     * via captureRequestUrl() and reused by every subsequent setup() call that
-     * has no explicit $url argument.
-     */
-    private static $captured_request_url = null;
+    
 
-    /**
-     * Lock in the current host + REQUEST_URI.  Call this as early as possible
-     * (e.g. at plugins_loaded priority 1) before any translation plugin has a
-     * chance to modify $_SERVER['REQUEST_URI'].
-     */
+
+
+
+
+    private static $captured_request_url = null;
+    private static $captured_request_host = null;
+
+    
+
+
+
+
     public static function captureRequestUrl()
     {
         if (self::$captured_request_url === null) {
             $host = $_SERVER['HTTP_HOST'] ?? '';
+            self::$captured_request_host = $host;
             $uri  = $_SERVER['REQUEST_URI'] ?? '';
             self::$captured_request_url = $host . $uri;
         }
@@ -74,15 +176,15 @@ class wps_ic_url_key
         }
     }
 
-    /**
-     * The host + URI this request keys from: the value captureRequestUrl() locked in before any
-     * translation plugin could rewrite REQUEST_URI, or the live one when nothing captured.
-     *
-     * setup() reads it through here so that a caller which has to CHANGE the request URL before
-     * keying it — wpc_crit_push_url_key() strips the parameters the crit push added to its own
-     * fetch — starts from the same bytes setup() would have keyed, not from a second, unprotected
-     * reading of $_SERVER.
-     */
+    
+
+
+
+
+
+
+
+
     public static function requestUrl()
     {
         if (self::$captured_request_url !== null) {
@@ -105,21 +207,21 @@ class wps_ic_url_key
         return 'x' . substr(md5($value), 0, 16);
     }
 
-    /**
-     * The one character that joins a page key to the cookie segments of its variant folder. A page
-     * key is [%a-z0-9_-] and a segment is [A-Za-z0-9_-], so this character is in neither: a folder
-     * name splits back into exactly one key and one list of segments.
-     */
+    
+
+
+
+
     public static function variantSeparator()
     {
         return '~';
     }
 
-    /**
-     * One of the three cookie lists, as the Cache Cookies row (`wps_ic_cache_cookies`, read when its
-     * switch is on) and the filter that adds to it name it, as a list of strings. $rowKey is the
-     * list's key in the row, '' for a list the row does not hold.
-     */
+    
+
+
+
+
     private static function cookieListFromSettings($rowKey, $filter)
     {
         $list = [];
@@ -146,32 +248,32 @@ class wps_ic_url_key
         return $names;
     }
 
-    /**
-     * The cookies whose value varies a page's copy: the one derivation the advanced-cache drop-in
-     * is baked from (WPC_CACHE_COOKIES) and the one an install with no drop-in reads at request time.
-     */
+    
+
+
+
     public static function cacheCookiesFromSettings()
     {
         return self::cookieListFromSettings('cookies', 'wps_ic_cache_cookies');
     }
 
-    /** The cookies whose presence keeps a visit out of the cache (WPC_EXCLUDE_COOKIES is baked from this). */
+    
     public static function excludeCookiesFromSettings()
     {
         return self::cookieListFromSettings('exclude_cookies', 'wps_ic_exclude_cookies');
     }
 
-    /** The cookies a visit must carry to be cached (WPC_MANDATORY_COOKIES is baked from this); the filter alone names them. */
+    
     public static function mandatoryCookiesFromSettings()
     {
         return self::cookieListFromSettings('', 'wps_ic_mandatory_cookies');
     }
 
-    /**
-     * The cookies that vary the copy for this request. The drop-in's baked constant is the answer
-     * when it is defined (`false` included: the row is off); an install with no drop-in reads the
-     * row, as cacheQueryParams() does for its lists.
-     */
+    
+
+
+
+
     public static function cacheCookies()
     {
         if (defined('WPC_CACHE_COOKIES')) {
@@ -181,7 +283,7 @@ class wps_ic_url_key
         return self::cacheCookiesFromSettings();
     }
 
-    /** The exclude-cookie list for this request, by the contract of cacheCookies(): a visit with one of them is never stored. */
+    
     public static function excludeCookies()
     {
         if (defined('WPC_EXCLUDE_COOKIES')) {
@@ -191,7 +293,7 @@ class wps_ic_url_key
         return self::excludeCookiesFromSettings();
     }
 
-    /** The mandatory-cookie list for this request, by the contract of cacheCookies(): a visit without one is never stored. */
+    
     public static function mandatoryCookies()
     {
         if (defined('WPC_MANDATORY_COOKIES')) {
@@ -201,12 +303,12 @@ class wps_ic_url_key
         return self::mandatoryCookiesFromSettings();
     }
 
-    /**
-     * The name of the cookie that says this visitor is signed in: WordPress's LOGGED_IN_COOKIE when
-     * the request carries it, else the first cookie with the default prefix. The advanced-cache
-     * drop-in runs before WordPress defines LOGGED_IN_COOKIE, so there it is known only when
-     * wp-config.php defines it; the prefix finds the default name.
-     */
+    
+
+
+
+
+
     public static function loginCookieName()
     {
         if (defined('LOGGED_IN_COOKIE') && is_string(LOGGED_IN_COOKIE) && LOGGED_IN_COOKIE !== '' && isset($_COOKIE[LOGGED_IN_COOKIE])) {
@@ -221,16 +323,16 @@ class wps_ic_url_key
         return '';
     }
 
-    /**
-     * The folder level of a signed-in visitor's copy ("<32 hex>/"), or '' when the copy is not kept
-     * per visitor: Cache Logged-In Users is off in the drop-in (WPC_CACHE_LOGGED_IN), or the
-     * request carries no login cookie value. The store verdict refuses a signed-in render whose copy
-     * has none, so such a render is never stored under the key every anonymous visitor reads.
-     * The name is a hash of the cookie's name and its whole value (username, expiration, session
-     * token and HMAC): the drop-in runs before WordPress can check the cookie, so a name made of
-     * anything a visitor can write without the real cookie, such as the username, would let a forged
-     * cookie read another visitor's folder. One folder per login session follows.
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function userFolder()
     {
         if (!defined('WPC_CACHE_LOGGED_IN') || !WPC_CACHE_LOGGED_IN) {
@@ -244,11 +346,11 @@ class wps_ic_url_key
         return substr(hash('sha256', $name . "\0" . $_COOKIE[$name]), 0, 32) . '/';
     }
 
-    /**
-     * The time a login cookie value expires: the second field of the four WordPress writes
-     * (user|expiration|token|hmac), the one wp_validate_auth_cookie() reads first. 0 when the value
-     * has not that shape.
-     */
+    
+
+
+
+
     public static function loginCookieExpiry($value)
     {
         if (!is_string($value)) {
@@ -262,12 +364,12 @@ class wps_ic_url_key
         return (int) $fields[1];
     }
 
-    /**
-     * Whether userFolder() names a folder for a login cookie that signs no one in: its expiration is
-     * past, or it is not of the shape WordPress writes. No stored copy is served from such a folder
-     * and no visit refreshes it; WordPress answers the visit. A visit whose cookie names no folder
-     * (Cache Logged-In Users off, an empty value) is not this.
-     */
+    
+
+
+
+
+
     public static function userFolderDead()
     {
         if (self::userFolder() === '') {
@@ -277,10 +379,10 @@ class wps_ic_url_key
         return self::loginCookieExpiry($_COOKIE[self::loginCookieName()]) < time();
     }
 
-    /**
-     * The name of the request cookie that is on the Exclude list ('' when none is): a trailing
-     * underscore makes an entry a prefix ("wp-postpass_"), the match is case-insensitive.
-     */
+    
+
+
+
     public static function excludedCookieName()
     {
         $excludeCookies = self::excludeCookies();
@@ -301,7 +403,7 @@ class wps_ic_url_key
         return '';
     }
 
-    /** Whether a Mandatory cookie is missing from the request (an empty value counts as missing). */
+    
     public static function mandatoryCookieMissing()
     {
         foreach (self::mandatoryCookies() as $mandatoryCookie) {
@@ -324,15 +426,15 @@ class wps_ic_url_key
         return false;
     }
 
-    /**
-     * Why a stored copy must not be handed to this visitor, '' when it may be. The one predicate
-     * every serve door asks, and the one whose cookie rows the store verdict shares. $signedIn is
-     * WordPress's own answer (is_user_logged_in()) from a door that runs inside WordPress, null from
-     * the advanced-cache drop-in, which runs before WordPress and knows the cookie alone. Refused:
-     * a login cookie that signs no one in; a signed-in visitor with no folder of their own (the
-     * anonymous copy is not theirs); a cookie WordPress does not accept (a revoked session) asking
-     * for a signed-in folder; an Exclude cookie; a missing Mandatory cookie.
-     */
+    
+
+
+
+
+
+
+
+
     public static function serveRefusal($signedIn = null)
     {
         if (self::userFolderDead()) {
@@ -464,11 +566,11 @@ class wps_ic_url_key
         return max(1, $cap);
     }
 
-    /**
-     * The count and the cap when storing under $suffix would make a page key's anonymous variant
-     * folder past the cap; false when the store may go on (no suffix, the folder already exists, or
-     * room is left). Reads the cache root only, so it runs in the drop-in.
-     */
+    
+
+
+
+
     public static function variantFolderOverCap($cacheRoot, $urlKey, $suffix)
     {
         if ($suffix === '' || (string) $urlKey === '' || @is_dir($cacheRoot . $urlKey . $suffix)) {
@@ -515,11 +617,36 @@ class wps_ic_url_key
         return $over === false ? false : ['reason' => 'variant-cap'] + $over;
     }
 
+    public static function requestCacheHost()
+    {
+        return wpc_cache_host_origin($_SERVER['HTTP_HOST'] ?? '') !== ''
+            && (self::$captured_request_url === null || self::$captured_request_host === ($_SERVER['HTTP_HOST'] ?? '')
+                || wpc_cache_host_origin(self::$captured_request_host) !== '');
+    }
+
+    public static function critRequestKey($clean = false)
+    {
+        $admitted = function_exists('wpc_kick_admit') && function_exists('wpc_crit_request_host_is_home')
+            ? wpc_request_host_is_home()
+            : self::requestCacheHost();
+        if (!$admitted) {
+            return '';
+        }
+        $url = self::requestUrl();
+        if ($clean) {
+            $url = strstr($url, '?', true);
+        }
+        return $url ? (new self())->setup($url) : '';
+    }
+
     public function setup($url = '')
     {
       if (empty($url)) {
-          // Use the pre-captured URL if available (prevents translation plugins
-          // that rewrite $_SERVER['REQUEST_URI'] from corrupting the cache key).
+          if (!self::requestCacheHost()) {
+              return $this->urlKey = '';
+          }
+          
+          
           $url = self::requestUrl();
       }
 
@@ -527,7 +654,7 @@ class wps_ic_url_key
 
         $this->urlKey = $this->keyFor($url);
 
-	    // Store the mapping
+	    
 	    if ($this->urlKey !== '') {
 	        self::$url_mappings[$this->urlKey] = $original_url;
 	    }
@@ -535,11 +662,11 @@ class wps_ic_url_key
         return $this->urlKey;
     }
 
-    /**
-     * The key a URL would get from setup(), without recording it: no mapping is stored and
-     * $this->urlKey is left as it is. A caller that asks what key another URL of the same request
-     * has (the same path without its query string) reads it here.
-     */
+    
+
+
+
+
     public function keyFor($url)
     {
         $url = $this->keyUrl($url);
@@ -582,7 +709,7 @@ class wps_ic_url_key
         return $url;
     }
 
-    /** The identity of the page copy a request (or $url with $pairs as its variant cookies) is: a 32-hex digest, '' when the URL has no key. */
+    
     public static function pageIdentity($url = '', $pairs = null)
     {
         $keyUrl = (new self())->keyUrl((string) $url === '' ? self::requestUrl() : $url);
@@ -618,18 +745,18 @@ class wps_ic_url_key
         return $pairs;
     }
 
-    /**
-     * v7.10.598 — params this class strips from the cache key. ONE list, exposed statically so
-     * the cache gates can agree with it instead of restating it. Lives here because the
-     * advanced-cache drop-in already include_once's this file (templates/samples/
-     * advancedCacheSample.php:49), so the read gate and the write gate see the same array and
-     * update together — there is no baked copy to drift.
-     */
-    // v7.22.12 — ARTIFACT IDENTITY IS PAGE IDENTITY. A query string outside the strip
-    // list minted a NEW key, and a new key has none of the page's measured artifacts —
-    // so ?x=1 (or a first uncached hit) ran the unmeasured delay lane while / ran the
-    // measured one (italianliquors: jQuery delayed, theme menu stuck open). The clean
-    // key for the current request = the same setup() over the path-only URL.
+    
+
+
+
+
+
+
+    
+    
+    
+    
+    
     public static function cleanRequestKey()
     {
         try {
@@ -638,7 +765,7 @@ class wps_ic_url_key
                 $url = ($_SERVER['HTTP_HOST'] ?? '') . ($_SERVER['REQUEST_URI'] ?? '');
             }
             $url = (string) $url;
-            if ($url === '' || strpos($url, '?') === false) {
+            if ($url === '' || strpos($url, '?') === false || !self::requestCacheHost()) {
                 return '';
             }
             return (string) (new self())->setup(strtok($url, '?'));
@@ -650,26 +777,26 @@ class wps_ic_url_key
     public static function trackingParams()
     {
         return ['disable_cache', 'wpcnc', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_expid', 'utm_term', 'utm_content', 'mtm_source', 'mtm_medium', 'mtm_campaign', 'mtm_keyword', 'mtm_cid', 'mtm_content', 'pk_source', 'pk_medium', 'pk_campaign', 'pk_keyword', 'pk_cid', 'pk_content', 'fb_action_ids', 'fb_action_types', 'fb_source', 'fbclid', 'campaignid', 'adgroupid', 'adid', 'gclid', 'age-verified', 'ao_noptimize', 'usqp', 'cn-reloaded', '_ga', 'sscid', 'gclsrc', '_gl', 'mc_cid', 'mc_eid', '_bta_tid', '_bta_c', 'trk_contact', 'trk_msg', 'trk_module', 'trk_sid', 'gdfms', 'gdftrk', 'gdffi', '_ke', 'redirect_log_mongo_id', 'redirect_mongo_id', 'sb_referer_host', 'mkwid', 'pcrid', 'ef_id', 's_kwcid', 'msclkid', 'dm_i', 'epik', 'pp', 'gbraid', 'wbraid', 'gad_source', 'gad_campaignid', 'srsltid', 'utm_id', 'wpc_key',
-            // The render debug flags read the page they debug: with their own key, a ?wpc_stages=1
-            // trace read an empty crit folder and showed a crit-less page (rig, 2026-09-27).
+            
+            
             'wpc_stages', 'stop_before', 'stop_after', 'no_rewriter'];
     }
 
-    /**
-     * v7.10.598 — STRIPPED FROM THE KEY IS NOT THE SAME AS SAFE TO CACHE.
-     *
-     * Two different reasons a param gets stripped above, and only one of them implies the page is
-     * cacheable:
-     *   TRACKING  — the param does not change the response, so the clean page's bytes are correct
-     *               for it. Sharing the key AND caching is right.
-     *   CONTROL   — the param exists to CHANGE behaviour (bypass, debug, force). It is stripped so
-     *               it cannot fragment the key, but serving a cached page for it defeats its whole
-     *               purpose. `disable_cache` and `ao_noptimize` sit in the list above and are
-     *               exactly this.
-     * Also held back: `age-verified` and `cn-reloaded` plausibly gate CONTENT, and `usqp` is a
-     * Google AMP viewer flag — none are pure click IDs, so they stay out of the cacheable set even
-     * though the key ignores them. Widening deliberately and conservatively beats widening whole.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function controlParams()
     {
         return ['disable_cache', 'wpcnc', 'ao_noptimize', 'age-verified', 'cn-reloaded', 'usqp',
@@ -684,29 +811,29 @@ class wps_ic_url_key
         return ['control', 'free', 'local', 'edge'];
     }
 
-    /**
-     * Cookies that make a response belong to one visitor. A request carrying one is never
-     * served a shared copy and its render is never stored as one; this list is the only place
-     * that says which cookies those are, and personalCookieMatch() is the only matcher. Read
-     * by both page cache serve paths (the advanced-cache drop-in and the in-WordPress reader),
-     * the store verdict, the send_headers no-store guard and the crit corpus stash.
-     *
-     * A name ending in "_" is a prefix, any other name is exact; both case-insensitive.
-     *
-     * WooCommerce: woocommerce_cart_hash and woocommerce_items_in_cart exist exactly while the
-     * cart holds something (WooCommerce sets both on the first add and deletes both when the
-     * cart empties). Shoppers with items in the cart were served the cached empty-cart page,
-     * and a shopper whose render was the first after a purge had their cart stored for every
-     * visitor (rosella.com.co, anacletababy.com, babypinkworld.com). wp_woocommerce_session_ is
-     * not listed: it outlives the cart by two days, so it would send every visitor who once
-     * added and removed something past the cache, while their page (an empty cart) is the
-     * shared one.
-     *
-     * The drop-in runs before any plugin has added a filter, so setAdvancedCache() bakes the
-     * filtered list into WPC_PERSONAL_COOKIES and the drop-in reads that; WordPress, once the
-     * plugins are loaded, reads the filter live. A drop-in baked before this constant existed
-     * reads the default list.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function personalCookieNames()
     {
         $defaults = ['simplefavorites', 'wp-postpass_', 'comment_author_',
@@ -719,21 +846,21 @@ class wps_ic_url_key
         return is_array($names) ? array_values($names) : [];
     }
 
-    /**
-     * The first request cookie on personalCookieNames(), or '' when the request has none.
-     *
-     * The request is the one the visitor sent: the Cookie header as it arrived, and $_COOKIE.
-     * Rule: whether a render is personal is decided once per request, so the send_headers guard,
-     * the store verdict and the crit page stash, which ask at different moments of the render,
-     * give the same answer. $_COOKIE alone is not that request: WooCommerce unsets both cart
-     * cookies from it at `wp` (priority 99) when it finds no cart behind them
-     * (WC_Cart_Session::set_cart_cookies(false)). Observed failure (ticket 12239 rosella.com.co,
-     * 2026-10-19, and the rig 2026-10-28 on 7.26.29 and our cb68f294): a request carrying
-     * woocommerce_items_in_cart answered `no-store` from the guard (X-WPC-CC:
-     * unguarded-personal-cookie-64) while the store verdict, asked after `wp`, no longer saw the
-     * cookie and wrote the render as the local-only copy, which the next cookie-less visitor was
-     * served as a hit.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function personalCookieMatch()
     {
         $requestCookieNames = self::requestCookieNames();
@@ -760,12 +887,22 @@ class wps_ic_url_key
         return '';
     }
 
-    /**
-     * The names of the cookies this request carries: those in the Cookie header as the visitor
-     * sent it, then any in $_COOKIE the header does not name (PHP turns a "." or " " in a name
-     * into "_", and a plugin may add one), each once. A plugin can unset a $_COOKIE entry while
-     * the page renders; it cannot change the header the request arrived with.
-     */
+    public static function sessionCookieMatch()
+    {
+        $personal = self::personalCookieMatch();
+        foreach (self::requestCookieNames() as $name) {
+            if (preg_match('/^(?:sbjs_|_hjSession|_hj|pys_|ajs_)|^(?:_pin_unauth|cli_user_preference|wordpress_test_cookie)$/i', $name)) { continue; }
+            if ($name === $personal || preg_match('/^(?:sid|connect[._]sid|tinv_wishlistkey|yith_wcwl_products|woocommerce_recently_viewed)$|^(?:_shopify_|bp-|pmpro_|simple_wp_membership_sec_|mepr_|learndash|phpbb)|session|sess|cart|token|auth|login|user|wordpress_|wp-postpass|comment_author/i', $name)) { return $name; }
+        }
+        return '';
+    }
+
+    
+
+
+
+
+
     private static function requestCookieNames()
     {
         $names = [];
@@ -787,26 +924,26 @@ class wps_ic_url_key
         return array_map('strval', array_keys($names));
     }
 
-    /**
-     * The site's editable query-parameter lists, in the same shape the cookie lists use
-     * (option `wps_ic_cache_query_params`, written by the "Cache by Query Parameter" row):
-     *
-     *   'params'         — parameters whose VALUE varies the response. They stay in the url key
-     *                      and the gates admit them, so ?currency=usd and ?currency=eur each get
-     *                      their own cache entry instead of both bypassing the cache.
-     *   'exclude_params' — parameters that never change the response. Stripped from the key and
-     *                      admitted, exactly like the built-in tracking list, so every value
-     *                      collapses onto the clean page's single entry.
-     *
-     * Both lists are empty by default: an unlisted parameter still mints its own key and is still
-     * refused by the gates, which is the behaviour every install has today.
-     *
-     * The baked constants win over the option because the advanced-cache drop-in runs before
-     * WordPress and cannot read an option — same contract as WPC_URL_EXCLUDES / WPC_CACHE_EXCLUDES.
-     * A constant that is defined means setAdvancedCache() has spoken, `false` included ("the row is
-     * off"); only an unbaked drop-in falls through to the option, so the read gate, the write gate
-     * and the admin can never disagree about which parameters vary the cache.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function cacheQueryParams()
     {
         $varying  = defined('WPC_CACHE_QUERY_PARAMS') ? ((WPC_CACHE_QUERY_PARAMS === false) ? [] : (array) WPC_CACHE_QUERY_PARAMS) : null;
@@ -823,9 +960,9 @@ class wps_ic_url_key
             }
         }
 
-        // One textarea line becomes one parameter name: trimmed, lower-cased and de-duplicated,
-        // with blanks and comment lines dropped. Lower-cased because both consumers compare
-        // lower-cased keys, so ?Currency= and ?currency= cannot land on different sides of a rule.
+        
+        
+        
         $normalise = function ($list) {
             $clean = [];
             foreach ((array) $list as $name) {
@@ -845,15 +982,15 @@ class wps_ic_url_key
         return ['params' => $normalise($varying), 'exclude_params' => $normalise($ignored)];
     }
 
-    /**
-     * v7.10.743 — the benchmark key, minted per site so an install needs no wp-config edit.
-     *
-     * Lives HERE and not in defines.php because the door runs at wp-compress.php file scope,
-     * before defines.php is included — the drop-in has already loaded this file by then.
-     * Never a shipped literal: a key baked into distributed source would be the same secret on
-     * every install. Never written to a file either — it stays an option, read at door time with
-     * WordPress loaded, so only the non-secret cache flag needs to reach the pre-WP drop-in.
-     */
+    
+
+
+
+
+
+
+
+
     public static function tierKey($mint = true)
     {
         if (defined('WPC_TIER_KEY') && (string) WPC_TIER_KEY !== '') {
@@ -878,27 +1015,27 @@ class wps_ic_url_key
         return $tierKey;
     }
 
-    /**
-     * v7.10.739 — the benchmark arms measure a COLD render otherwise. ?wpc_tier= sets
-     * DONOTCACHEPAGE, so every arm pays an origin render (~1.2s vs ~0.07s warm on staging) and the
-     * comparison carries a TTFB penalty no production visitor ever sees. Opt-in per site via two
-     * wp-config constants, so no production install changes behaviour by default.
-     */
+    
+
+
+
+
+
     public static function tierCacheOn()
     {
-        // The drop-in cannot read an option, so the key cannot be verified here. The constant is
-        // written by setAdvancedCache() ONLY when a key already exists, so it implies both halves.
-        // A wp-config WPC_TIER_KEY still satisfies the same contract on sites that pin one.
+        
+        
+        
         return defined('WPC_TIER_CACHE') && WPC_TIER_CACHE;
     }
 
-    /**
-     * v7.10.739 — READ may be optimistic (a miss costs nothing); WRITE may not. The drop-in read
-     * gate runs before WordPress, so it cannot check a capability — which means an anonymous
-     * ?wpc_tier=edge with no key would render UNTIERED and, with DONOTCACHEPAGE gone, write those
-     * bytes to the edge arm's key. The door defines WPC_TIER_ACTIVE only after it authorises; every
-     * cache writer consults this before storing a tier-keyed render.
-     */
+    
+
+
+
+
+
+
     public static function tierWriteBlocked()
     {
         $queryString = isset($_SERVER['QUERY_STRING']) ? (string) $_SERVER['QUERY_STRING'] : '';
@@ -908,20 +1045,20 @@ class wps_ic_url_key
         return !(defined('WPC_TIER_ACTIVE') && WPC_TIER_ACTIVE);
     }
 
-    /**
-     * v7.10.598 — may a response for this query string be written to, or served from, cache?
-     *
-     * THE INVARIANT: if the urlKey strips a param, the gates must allow it — otherwise we share
-     * the clean page's artifacts while refusing to cache, which is the worst of both. Receipted on
-     * production: `?gbraid=…` returned 200 with `plugin_cache=NONE` (a full origin render) while
-     * `?utm_source=…` returned `Advanced Cache - gzip`, because the key strips 61 params and the
-     * gates named only utm_* plus 11. At ~1.0s mean origin work per MISS against 0.10s on a HIT,
-     * that gap is capacity, not milliseconds.
-     *
-     * Costs ZERO extra cache entries: these params are stripped from the key, so every variant
-     * collapses onto the clean URL's existing entry. The "unbounded inodes" the gates were
-     * written to prevent only applies to params the key does NOT strip — those still return false.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function queryIsCacheable($queryString, $context = 'read')
     {
         $queryString = (string) $queryString;
@@ -933,28 +1070,28 @@ class wps_ic_url_key
         }
         $controlParams = array_flip(self::controlParams());
         $allowedParams = array_flip(array_map('strtolower', self::trackingParams()));
-        // Legacy allowlist the gates already honoured; keep them even though some are not in the
-        // strip list, because refusing them now would be a REGRESSION in cache coverage.
+        
+        
         foreach (['dclid', 'ref', 'igshid', 'ttclid'] as $legacyParam) {
             $allowedParams[$legacyParam] = 1;
         }
-        // The site's own lists. Both sides are admitted, for the two different reasons the invariant
-        // above names: an "ignore" param is stripped from the key (so it must be cacheable, or we
-        // share the clean page's artifacts while refusing to store them), and a "vary" param keeps
-        // its own key (so admitting it costs exactly one entry per value the visitor actually asks
-        // for). Control params are tested first in the loop below and still win.
+        
+        
+        
+        
+        
         $wpc_query_lists = self::cacheQueryParams();
         foreach (array_merge($wpc_query_lists['params'], $wpc_query_lists['exclude_params']) as $wpc_site_param) {
             $allowedParams[$wpc_site_param] = 1;
         }
         $queryArgs = [];
         parse_str($queryString, $queryArgs);
-        // v7.10.739 — the tier arms are the one CONTROL family that must be cacheable, because the
-        // whole point is measuring a warm render. Admitted only under the wp-config opt-in, only
-        // for a known tier name, and — on the write side — only once the door has authorised.
-        // wpc_tier stays IN the url key (each arm gets its own path, so no arm can ever be served
-        // to a plain visitor); wpc_key is stripped by trackingParams so the secret never becomes
-        // a directory name on disk.
+        
+        
+        
+        
+        
+        
         if (self::tierCacheOn()) {
             $tierArm = '';
             foreach ((array) $queryArgs as $argName => $argValue) {
@@ -980,8 +1117,8 @@ class wps_ic_url_key
             if (isset($controlParams[$paramName]) || strpos($paramName, 'wpc_lever_') === 0) {
                 return false;
             }
-            // Prefix families: utm_ was already honoured; mtm_ (Matomo) and pk_ (Piwik) are the
-            // same shape and are enumerated in the strip list anyway.
+            
+            
             if (strpos($paramName, 'utm_') === 0 || strpos($paramName, 'mtm_') === 0
                 || strpos($paramName, 'pk_') === 0) {
                 continue;
@@ -1003,7 +1140,7 @@ class wps_ic_url_key
         $parts = parse_url($url);
 
         if (!isset($parts['query'])) {
-            return $url; // No query, nothing to remove
+            return $url; 
         }
 
         parse_str($parts['query'], $query);
@@ -1012,10 +1149,10 @@ class wps_ic_url_key
             unset($query[$param]);
         }
 
-        // The site's "ignore" list gets the same treatment as the built-in tracking list — out of
-        // the key, so every value collapses onto the clean page's entry. Matched case-insensitively
-        // because the list is stored lower-cased; the built-in loop above stays an exact match so
-        // no shipped param changes behaviour.
+        
+        
+        
+        
         $ignoredParams = self::cacheQueryParams()['exclude_params'];
         if (!empty($ignoredParams)) {
             $ignoredParams = array_flip($ignoredParams);
@@ -1028,7 +1165,7 @@ class wps_ic_url_key
 
         $queryString = http_build_query($query);
 
-        // Rebuild URL safely
+        
         $cleanUrl = '';
 
         if (isset($parts['scheme'])) {
@@ -1111,7 +1248,7 @@ class wps_ic_url_key
         if ($this->seems_utf8($string)) {
             return strtr($string, $this->utf8_char_map());
         } else {
-            return $string; // Basic fallback; your original map can be reused here if needed.
+            return $string; 
         }
     }
 
@@ -1178,7 +1315,7 @@ class wps_ic_url_key
 
     private function utf8_char_map()
     {
-        return ['À' => 'A', 'Á' => 'A', 'Â' => 'A', 'Ã' => 'A', 'Ä' => 'A', 'Å' => 'A', 'Æ' => 'AE', 'Ç' => 'C', 'È' => 'E', 'É' => 'E', 'Ê' => 'E', 'Ë' => 'E', 'Ì' => 'I', 'Í' => 'I', 'Î' => 'I', 'Ï' => 'I', 'Ð' => 'D', 'Ñ' => 'N', 'Ò' => 'O', 'Ó' => 'O', 'Ô' => 'O', 'Õ' => 'O', 'Ö' => 'O', 'Ø' => 'O', 'Ù' => 'U', 'Ú' => 'U', 'Û' => 'U', 'Ü' => 'U', 'Ý' => 'Y', 'Þ' => 'TH', 'ß' => 's', 'à' => 'a', 'á' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'å' => 'a', 'æ' => 'ae', 'ç' => 'c', 'è' => 'e', 'é' => 'e', 'ê' => 'e', 'ë' => 'e', 'ì' => 'i', 'í' => 'i', 'î' => 'i', 'ï' => 'i', 'ð' => 'd', 'ñ' => 'n', 'ò' => 'o', 'ó' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o', 'ø' => 'o', 'ù' => 'u', 'ú' => 'u', 'û' => 'u', 'ü' => 'u', 'ý' => 'y', 'þ' => 'th', 'ÿ' => 'y'// Extend with more mappings if needed
+        return ['À' => 'A', 'Á' => 'A', 'Â' => 'A', 'Ã' => 'A', 'Ä' => 'A', 'Å' => 'A', 'Æ' => 'AE', 'Ç' => 'C', 'È' => 'E', 'É' => 'E', 'Ê' => 'E', 'Ë' => 'E', 'Ì' => 'I', 'Í' => 'I', 'Î' => 'I', 'Ï' => 'I', 'Ð' => 'D', 'Ñ' => 'N', 'Ò' => 'O', 'Ó' => 'O', 'Ô' => 'O', 'Õ' => 'O', 'Ö' => 'O', 'Ø' => 'O', 'Ù' => 'U', 'Ú' => 'U', 'Û' => 'U', 'Ü' => 'U', 'Ý' => 'Y', 'Þ' => 'TH', 'ß' => 's', 'à' => 'a', 'á' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'å' => 'a', 'æ' => 'ae', 'ç' => 'c', 'è' => 'e', 'é' => 'e', 'ê' => 'e', 'ë' => 'e', 'ì' => 'i', 'í' => 'i', 'î' => 'i', 'ï' => 'i', 'ð' => 'd', 'ñ' => 'n', 'ò' => 'o', 'ó' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o', 'ø' => 'o', 'ù' => 'u', 'ú' => 'u', 'û' => 'u', 'ü' => 'u', 'ý' => 'y', 'þ' => 'th', 'ÿ' => 'y'
         ];
     }
 
@@ -1281,7 +1418,7 @@ class wps_ic_url_key
         $site_url = str_replace(['https://', 'http://'], '', $site_url);
 
         if (strpos($url, '/') === 0 && strpos($url, '//') === false) {
-            // Absolute
+            
             return false;
         } elseif (strpos($url, $site_url) === false || strpos($url, '//') === 0) {
             return true;
@@ -1324,12 +1461,12 @@ class wps_ic_url_key
         return ['lang', 'wpc_visitor_mode'];
     }
 
-    /**
-     * The language codes this site serves, lower case with '-' for '_' (a locale also gives its
-     * primary subtag): WPML's active languages, Polylang's slugs and locales, qTranslate's enabled
-     * languages, the site's own locale and the language packs it has installed. The
-     * wpc_served_languages filter adds a translation plugin this list does not know.
-     */
+    
+
+
+
+
+
     public static function servedLanguages()
     {
         $codes = [];
@@ -1370,10 +1507,10 @@ class wps_ic_url_key
         return $codes;
     }
 
-    /**
-     * Whether $value is a language this site serves. A visitor's request names it; only a site's own
-     * language may take part in a cache key.
-     */
+    
+
+
+
     public static function languageServed($value)
     {
         if (!is_string($value)) {
@@ -1383,11 +1520,11 @@ class wps_ic_url_key
         return $code !== '' && isset(self::servedLanguages()[$code]);
     }
 
-    /**
-     * Whether a raw query string is spelled the way PHP reads it: every parameter name is written as PHP names it (no percent-encoding,
-     * `+`, `.`, leading space or array suffix to decode), no name is written twice (in any letter case), and wpc_visitor_mode and
-     * remote_generate_critical carry the plain word `true`.
-     */
+    
+
+
+
+
     public static function queryIsPlain($rawQuery)
     {
         $seen = [];
@@ -1418,11 +1555,11 @@ class wps_ic_url_key
         return true;
     }
 
-    /**
-     * Whether the values of the allowed parameters a request carries are ones the plugin itself sends:
-     * wpc_visitor_mode is the word `true` (url_key strips only that from the key) and lang is a language
-     * the site serves. A parameter the request does not carry is not judged.
-     */
+    
+
+
+
+
     public static function allowedParamValuesOk(array $query, $rawQuery)
     {
         if (!self::queryIsPlain($rawQuery)) {
@@ -1437,7 +1574,7 @@ class wps_ic_url_key
         return true;
     }
 
-	public static function getUrlFromKey($url_key)
+	public static function getUrlFromKey($url_key, $home = null, $cacheFolder = true, $record = true)
 	{
 		if (isset(self::$url_mappings[$url_key])) {
 			return self::$url_mappings[$url_key];
@@ -1449,14 +1586,14 @@ class wps_ic_url_key
 			if (defined('WPS_IC_CRITICAL')) {
 				$candidates[] = rtrim(WPS_IC_CRITICAL, '/') . '/' . $url_key . '/url.txt';
 			}
-			if (defined('WPS_IC_CACHE')) {
+			if ($cacheFolder && defined('WPS_IC_CACHE')) {
 				$candidates[] = rtrim(WPS_IC_CACHE, '/') . '/' . $url_key . '/url.txt';
 			}
 			foreach ($candidates as $file) {
 				if (@is_readable($file)) {
-					$clean = self::sanitizeSameHostUrl((string) @file_get_contents($file));
+					$clean = self::sanitizeSameHostUrl((string) @file_get_contents($file), $home);
 					if ($clean !== '') {
-						self::$url_mappings[$url_key] = $clean;
+						if ($record) { self::$url_mappings[$url_key] = $clean; }
 						return $clean;
 					}
 				}
@@ -1466,14 +1603,14 @@ class wps_ic_url_key
 	}
 
 
-	/**
-	 * Is this URL a front-end page, i.e. something a critical-CSS key may exist for?
-	 * setup() falls back to HTTP_HOST.REQUEST_URI when given no argument, so a key minted
-	 * during an admin-ajax/cron/REST request describes an endpoint, not a page — and
-	 * persistKeyUrl() would mkdir a folder for it (…/critical/host-wp-adminadmin-ajax-php/url.txt).
-	 * Tested on the URL, never on the request context: the crit AJAX legitimately persists a
-	 * front-end URL while itself running under DOING_AJAX.
-	 */
+	
+
+
+
+
+
+
+
 	public static function isPageUrl($url)
 	{
 		$path = (string) parse_url((string) $url, PHP_URL_PATH);
@@ -1519,15 +1656,15 @@ class wps_ic_url_key
 		return true;
 	}
 
-	/**
-	 * Whether $url names a page this site serves, at the address the site itself gives it: the home page, the posts page, a
-	 * published post, page or product at its permalink (and, for a post split with <!--nextpage-->, its pages 2 to the last), a term of
-	 * a public taxonomy, the archive of a public post type, an author, or a year, month or day that has posts. A listing is also a page
-	 * at /page/N/ up to the pages its posts fill. On a site whose multilingual plugin puts the language in a directory (WPML with directories,
-	 * Polylang with the language in the path, TranslatePress) an address under that directory is judged as written and without it. A search,
-	 * a comment page, a page number past the last and any other address is not; the wpc_url_is_site_page filter adds a page a plugin serves
-	 * from its own routes.
-	 */
+	
+
+
+
+
+
+
+
+
 	public static function isSitePage($url)
 	{
 		$clean = self::sanitizeSameHostUrl((string) $url);
@@ -1602,7 +1739,7 @@ class wps_ic_url_key
 		return function_exists('apply_filters') && apply_filters('wpc_url_is_site_page', false, $clean) === true;
 	}
 
-	/** Why the last isSitePage() said no: 'endpoint', 'not-a-page', 'page-number' or 'date-shape'. */
+	
 	private static $refusal = '';
 
 	public static function lastRefusal()
@@ -1610,14 +1747,14 @@ class wps_ic_url_key
 		return self::$refusal;
 	}
 
-	/** The language directories of the current proof (languageDirectories()). */
+	
 	private static $languageDirectories = [];
 
-	/**
-	 * The names a multilingual plugin gives the directory of a language, lower case; none on a site without such a plugin in directory mode
-	 * (WPML with language negotiation type 1, Polylang with force_lang 1, TranslatePress's url slugs, and what the wpc_language_directories
-	 * filter adds), so a stock site's locale is never read as a directory.
-	 */
+	
+
+
+
+
 	private static function languageDirectories()
 	{
 		$directories = [];
@@ -1647,7 +1784,7 @@ class wps_ic_url_key
 		return array_values(array_unique(array_filter(array_map(function ($name) { return strtolower(trim((string) $name, '/')); }, $directories), function ($name) { return $name !== ''; })));
 	}
 
-	/** The address as written and, when its first directory under the home is a language directory (languageDirectories()), without that directory. */
+	
 	private static function addressForms($address)
 	{
 		$forms = [(string) $address];
@@ -1669,7 +1806,7 @@ class wps_ic_url_key
 		return $forms;
 	}
 
-	/** Whether $link is any of the addresses in $forms. */
+	
 	private static function anyAddress(array $forms, $link)
 	{
 		foreach ($forms as $form) {
@@ -1680,7 +1817,7 @@ class wps_ic_url_key
 		return false;
 	}
 
-	/** Whether two addresses are one page address: host without www, path without its outer slashes, in any letter case. */
+	
 	private static function sameAddress($a, $b)
 	{
 		if (!is_string($a) || !is_string($b) || $a === '' || $b === '') {
@@ -1689,7 +1826,7 @@ class wps_ic_url_key
 		return strtolower(wpc_address_identity($a)) === strtolower(wpc_address_identity($b));
 	}
 
-	/** Whether a published post, page or product answers for $clean at its own permalink, or, split with <!--nextpage-->, at /N/ for N up to its pages. */
+	
 	private static function isSingularAddress($clean, array $forms)
 	{
 		if (!function_exists('url_to_postid') || !function_exists('get_permalink') || !function_exists('get_post_status') || !function_exists('get_post_type')) {
@@ -1718,13 +1855,13 @@ class wps_ic_url_key
 		return false;
 	}
 
-	/** The pages of a post: one more than its <!--nextpage--> breaks. */
+	
 	private static function postPages($postId)
 	{
 		return function_exists('get_post_field') ? substr_count((string) get_post_field('post_content', $postId), '<!--nextpage-->') + 1 : 1;
 	}
 
-	/** The path in front of the year in the site's date archive links (get_year_link), '' for none, null when the links are not paths. */
+	
 	private static function dateFront()
 	{
 		if (!function_exists('get_year_link')) {
@@ -1734,7 +1871,7 @@ class wps_ic_url_key
 		return $path !== null && preg_match('#^(.*?)1999$#', $path, $parts) === 1 ? $parts[1] : null;
 	}
 
-	/** The path of $address below the site's home, without outer slashes; null when the address is not below it. */
+	
 	private static function pathUnderHome($address)
 	{
 		$path = trim((string) parse_url((string) $address, PHP_URL_PATH), '/');
@@ -1748,11 +1885,11 @@ class wps_ic_url_key
 		return strpos($path, $home . '/') === 0 ? substr($path, strlen($home) + 1) : null;
 	}
 
-	/**
-	 * [year, month, day] (0 for a part the address does not have) of an address that is in the shape of one of the site's date archives:
-	 * the date front, four digits, and up to two numbers of one or two digits, whatever they hold (/2026/00/, /2026/5/, /2026/05/00/
-	 * included, so none reaches WordPress's own date query); null for any other address.
-	 */
+	
+
+
+
+
 	private static function dateShape(array $forms)
 	{
 		$front = self::dateFront();
@@ -1768,7 +1905,7 @@ class wps_ic_url_key
 		return null;
 	}
 
-	/** Whether the period is a real date, from 1970 and no later than tomorrow. */
+	
 	private static function datePeriodValid(array $period)
 	{
 		$month = $period[1] > 0 ? $period[1] : 1;
@@ -1776,7 +1913,7 @@ class wps_ic_url_key
 		return $period[0] >= 1970 && ($period[2] === 0 || $period[1] > 0) && checkdate($month, $day, $period[0]) && gmmktime(0, 0, 0, $month, $day, $period[0]) <= time() + 86400;
 	}
 
-	/** The archive link WordPress builds for the period, from the site's own date structure. */
+	
 	private static function datePeriodLink(array $period)
 	{
 		if ($period[2] > 0) {
@@ -1788,10 +1925,10 @@ class wps_ic_url_key
 		return function_exists('get_year_link') ? get_year_link($period[0]) : '';
 	}
 
-	/**
-	 * Whether the period holds a published post (an archive with none is a 404), or, with $count, how many: one post by id over a range of
-	 * post_date, nothing else read or counted unless the count is asked for (a page number past the first).
-	 */
+	
+
+
+
 	private static function datePeriodPosts(array $period, $count)
 	{
 		if (!class_exists('WP_Query')) {
@@ -1809,11 +1946,11 @@ class wps_ic_url_key
 		return $count ? (int) $query->found_posts : count((array) $query->posts);
 	}
 
-	/**
-	 * The last page of a listing of $postTypes: the posts it can hold ($count when the caller knows it, a closure that counts them, else every
-	 * published post of the types), asked only for a page number past the first, over the posts it shows a page (the products per page of the shop for a listing of products, else the site's posts per
-	 * page); 50 when the counts cannot be read. The wpc_site_page_max_pages filter answers for a listing that shows another number.
-	 */
+	
+
+
+
+
 	private static function listingMaxPages(array $postTypes, $count, $url)
 	{
 		$max = 50;
@@ -1837,8 +1974,14 @@ class wps_ic_url_key
 		return function_exists('apply_filters') ? (int) apply_filters('wpc_site_page_max_pages', $max, (string) $url) : $max;
 	}
 
-	/** The hosts the site's own language domains answer on (WPML and Polylang in domain mode), lower case, without www; none when neither plugin is in that mode. */
+	
 	public static function languageDomainHosts()
+	{
+		return array_map('strval', array_keys(self::languageDomains()));
+	}
+
+	
+	public static function languageDomains()
 	{
 		if (!function_exists('apply_filters') || !function_exists('get_option')) {
 			return [];
@@ -1856,19 +1999,19 @@ class wps_ic_url_key
 			$domain = trim((string) $domain);
 			$host = strtolower((string) parse_url(strpos($domain, '//') === false ? '//' . $domain : $domain, PHP_URL_HOST));
 			if ($host !== '') {
-				$hosts[] = strpos($host, 'www.') === 0 ? substr($host, 4) : $host;
+				$hosts += [(strpos($host, 'www.') === 0 ? substr($host, 4) : $host) => $host];
 			}
 		}
-		return array_values(array_unique($hosts));
+		return $hosts;
 	}
 
-	/**
-	 * Validate + normalize a URL for purge use: must parse, must be same-host as home_url
-	 * (www/non-www alias tolerated), reduced to scheme://host/path (query/fragment dropped —
-	 * url_keys strip params anyway; scheme pinned to the site's canonical scheme). Returns ''
-	 * when the URL isn't safe to purge against.
-	 */
-	public static function sanitizeSameHostUrl($url)
+	
+
+
+
+
+
+	public static function sanitizeSameHostUrl($url, $home = null)
 	{
 		$url = trim((string) $url);
 		if ($url === '' || !function_exists('home_url')) {
@@ -1884,7 +2027,8 @@ class wps_ic_url_key
 		if (empty($parts['host'])) {
 			return '';
 		}
-		$homeHost = strtolower((string) parse_url(home_url(), PHP_URL_HOST));
+		$home = $home === null ? (string) home_url() : (string) $home;
+		$homeHost = strtolower((string) parse_url($home, PHP_URL_HOST));
 		$urlHost  = strtolower($parts['host']);
 		$stripWww = function ($h) {
 			return (strpos($h, 'www.') === 0) ? substr($h, 4) : $h;
@@ -1892,7 +2036,7 @@ class wps_ic_url_key
 		if ($homeHost === '' || ($stripWww($homeHost) !== $stripWww($urlHost) && !in_array($stripWww($urlHost), self::languageDomainHosts(), true))) {
 			return '';
 		}
-		$homeScheme = (string) parse_url(home_url(), PHP_URL_SCHEME);
+		$homeScheme = (string) parse_url($home, PHP_URL_SCHEME);
 		$scheme     = ($homeScheme === 'http') ? 'http' : 'https';
 		$path       = isset($parts['path']) && $parts['path'] !== '' ? $parts['path'] : '/';
 		return $scheme . '://' . $urlHost . $path;

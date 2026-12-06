@@ -1,9 +1,17 @@
 <?php
-
-
 /**
- * Class - Enqueues
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/enqueues.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
 class wps_ic_enqueues extends wps_ic
 {
 
@@ -40,7 +48,9 @@ class wps_ic_enqueues extends wps_ic
         self::$site_url = site_url();
         self::$preloaderAPI = 0;
         self::$isAmp = new wps_ic_amp();
-        $users = new wps_ic_users();
+        if (class_exists('wps_ic_users')) {
+            new wps_ic_users();
+        }
 
         if (self::$isAmp->isAmp()) {
             self::$settings['delay-js'] = '0';
@@ -72,7 +82,7 @@ class wps_ic_enqueues extends wps_ic
             }
         }
 
-        //Rocket settings check
+        
         if (function_exists('get_rocket_option')) {
             $rocket_settings = get_option('wp_rocket_settings');
 
@@ -101,15 +111,15 @@ class wps_ic_enqueues extends wps_ic
         }
 
         if (!empty($_GET['trp-edit-translation']) || (!empty($_GET['action']) && $_GET['action'] == 'in-front-editor') || !empty($_GET['elementor-preview']) || !empty($_GET['preview']) || !empty($_GET['tatsu']) || (!empty($_GET['fl_builder']) || isset($_GET['fl_builder'])) || !empty($_GET['PageSpeed']) || !empty($_GET['et_fb']) || !empty($_GET['is-editor-iframe']) || !empty($_GET['tve']) || !empty($_GET['fb-edit']) || !empty($_GET['bricks']) || !empty($_GET['ct_builder']) || (!empty($_SERVER['SCRIPT_URL']) && $_SERVER['SCRIPT_URL'] == "/wp-admin/customize.php" || strpos($_SERVER['REQUEST_URI'], 'wp-login.php') !== false)) {
-            // Do nothing
+            
         } else {
 
             if ($this->isAgencyPortal()) {
 
-                // extractApiKey() only matches /view-site/{key}/, so the bulk
-                // settings page needs its own check — it renders the same v4
-                // UI with no single target site. URL-based on purpose: this
-                // runs at init, before $GLOBALS['wpc_agency_ui'] is set.
+                
+                
+                
+                
                 if ($this->extractApiKey() || preg_match('#^/bulk-settings/?#', $_SERVER['REQUEST_URI'] ?? '')) {
                     add_action('wp_enqueue_scripts', [$this, 'agencyScripts']);
                 }
@@ -129,7 +139,7 @@ class wps_ic_enqueues extends wps_ic
             if (is_admin()) {
 
                 if (!empty($_GET['page']) && ($_GET['page'] == 'wpcompress-mu')) {
-                    // Multisite
+                    
                     add_action('admin_enqueue_scripts', [$this, 'enqueue_all_scripts']);
                     add_action('admin_enqueue_scripts', [$this, 'enqueue_v4']);
                 } elseif (!empty($_GET['view']) && ($_GET['view'] == 'advanced_settings_v4')) {
@@ -155,15 +165,15 @@ class wps_ic_enqueues extends wps_ic
                 add_action('wp_print_scripts', [$this, 'inlineFrontend'], 1);
                 add_action('wp_footer', [$this, 'inline_delay_v2_placeholder'], PHP_INT_MAX);
                 if (!self::$isAmp->isAmp()) {
-                    /**
-                     * Remove CSS/JS Versioning - required for CDN
-                     */
+                    
+
+
 
 
                     if (!is_user_logged_in() && !$this->isAgencyPortal()) {
                         if (empty($_GET['disableDelay2'])) {
                             if ((!empty(self::$settings['delay-js']) && self::$settings['delay-js'] == '1' && !self::$delay_js_override && !self::$preloaderAPI) || (isset(self::$page_excludes['delay_js']) && self::$page_excludes['delay_js'] == '1')) {
-                                #add_filter('script_loader_tag', [$this->js_delay, 'delay_script_replace'], 10, 3);
+                                
                             } elseif (!empty(self::$settings['defer-js']) && self::$settings['defer-js'] == '1' && !self::$preloaderAPI) {
                                 add_filter('script_loader_tag', [$this, 'deferJS'], 10, 3);
                             }
@@ -173,7 +183,7 @@ class wps_ic_enqueues extends wps_ic
             }
         }
 
-        // Disable cart fragments for WooCommerce
+        
         if ($this->isPluginActive('woocommerce/woocommerce.php') && !empty(self::$settings['disable-cart-fragments']) && self::$settings['disable-cart-fragments'] == 1) {
             add_action('wp_enqueue_scripts', [$this, 'disableCartFragments'], 999);
         }
@@ -186,7 +196,7 @@ class wps_ic_enqueues extends wps_ic
         if (!apply_filters('wpc_gf_nonce_refresh', true)) {
             return;
         }
-        // Only when Gravity Forms is actually present — no cost on non-GF sites.
+        
         if (!class_exists('GFForms') && !class_exists('GFCommon') && !function_exists('gravity_form')) {
             return;
         }
@@ -262,13 +272,13 @@ JS;
         if (isset($wp_scripts->registered[$slug]) && $wp_scripts->registered[$slug]) {
             $load_cart_fragments_path = $wp_scripts->registered[$slug]->src;
             $wp_scripts->registered[$slug]->src = null;
-            // The loader rides jQuery's -after slot so it moves wherever jQuery's tag moves
-            // (eager, deferred, delayed). cart-fragments.js calls jQuery the moment it runs, so
-            // the loader injects it only once jQuery exists and otherwise looks again shortly:
-            // when the loader ran before a deferred jQuery the injected script threw "jQuery is
-            // not defined", and the click retry then found the script element already there and
-            // never tried again, so shoppers on the cached /shop/ never saw their cart
-            // (rosella.com.co, anacletababy.com, babypinkworld.com).
+            
+            
+            
+            
+            
+            
+            
             wp_add_inline_script('jquery', 'function wpc_getCookie(name) {
 					var c = document.cookie.match("(^|;) ?" + name + "=([^;]*)(;|$)");
 					return c ? c[2] : null;
@@ -305,7 +315,7 @@ JS;
     public function removeVersion($src)
     {
         if (!empty(self::$settings['css']) && self::$settings['css'] == '1') {
-            // Remove for CSS Files
+            
             if (strpos($src, '.css')) {
                 if (strpos($src, '?ver=')) {
                     $src = remove_query_arg('ver', $src);
@@ -314,7 +324,7 @@ JS;
         }
 
         if (!empty(self::$settings['js']) && self::$settings['js'] == '1') {
-            // Check for JS Files
+            
             if (strpos($src, '.js')) {
                 $verPosition = strpos($src, '?ver=');
                 if ($verPosition !== false) {
@@ -330,18 +340,18 @@ JS;
 
     public function inlineFrontend()
     {
-        // Until ticket 12267 this printed `var n489D_vars = {...}` for the optimizer scripts'
-        // hover link-preload branch: hard-disabled on 2025-07-03 (8267aae8, linkPreload always
-        // "false") and now deleted from the scripts, so nothing reads the variable. The scripts
-        // read it at parse through this hook while the script itself rides wp_enqueue_scripts;
-        // on syr-o.com this hook's output never reached the page and every optimizer script
-        // died at parse ("n489D_vars is not defined"), images unoptimised. A config nothing
-        // consumes is not printed; the lazy style below is all that remains here.
+        
+        
+        
+        
+        
+        
+        
 
-        // The legacy service-hosted optimize.js (v2 delay engine) is never emitted: the v3 lane is
-        // the only engine, and "no v3 on this page" (a per-page JS-off writes delay-js-v2=0 into
-        // the settings copy, or JS optimization globally off) means NOTHING should run — not the
-        // legacy runtime the page had just asked to switch off (platformtraining /courses/).
+        
+        
+        
+        
 
         if (!empty(self::$settings['lazy']) && self::$settings['lazy'] == '1') {
             echo '<style type="text/css">';
@@ -379,9 +389,9 @@ JS;
     }
 
 
-    /**
-     * Enqueues the optimizer runtime under the -aio handle, with the defer strategy unless wpc_optimizer_script_defer says otherwise.
-     */
+    
+
+
     private function enqueue_optimizer_script($file)
     {
         $src = WPS_IC_URI . 'assets/js/dist/' . $this->wpc_optimizer_filename($file);
@@ -392,7 +402,7 @@ JS;
         wp_enqueue_script($this::$slug . '-aio', $src, [], $this::$version);
     }
 
-    /** Select the adaptive runtime variant for this render cohort. */
+    
     private function wpc_optimizer_filename($file)
     {
         self::$adaptive_enqueued = (bool) preg_match('/^(optimizer\.adaptive(?:\.pixel)?)(\.min)?\.js$/D', $file, $parts);
@@ -405,13 +415,13 @@ JS;
         return $file;
     }
 
-    /** The one config flag the plain lazy runtime reads for cohort lazy_lane_after_lcp; empty while the cohort is off or killed. */
+    
     private function wpc_lazy_lane_vars()
     {
         return function_exists('wpc_lazy_lane_after_lcp_on') && wpc_lazy_lane_after_lcp_on() ? ['lazy_lane_after_lcp' => '1'] : [];
     }
 
-    /** Whether this page still enqueues the adaptive optimizer runtime. */
+    
     public static function wpc_adaptive_enqueued()
     {
         return self::$adaptive_enqueued && wp_script_is(self::$slug . '-aio', 'enqueued');
@@ -458,12 +468,10 @@ JS;
         }
 
         if (is_user_logged_in() && (current_user_can('manage_wpc_settings') || current_user_can('manage_wpc_purge'))) {
-            // Required for Admin Bar
-            wp_enqueue_style($this::$slug . '-admin-bar', WPS_IC_URI . 'assets/css/admin-bar.css', [], $this::$version);
-            wp_enqueue_script($this::$slug . '-admin-bar-js', WPS_IC_URI . 'assets/js/admin/admin-bar' . WPS_IC_MIN . '.js', ['jquery'], $this::$version, true);
-            wp_localize_script($this::$slug . '-admin-bar-js', 'wpc_ajaxVar', $this->get_ajax_var_data());
-            // v2 head-poll is admin bulk-screen only (see enqueue_bulk) — never front-end:
-            // cacheable front-end HTML would serve the poller to anon visitors + crawlers.
+            
+            $this->enqueue_toolbar();
+            
+            
         }
 
 
@@ -531,10 +539,10 @@ JS;
                     }
                 }
 
-                // v7.21.111 — the anon dbg=direct toggle (webp/retina only, no host/key —
-                // benign, but David's report flagged that ANY dbg= param is parsed for
-                // unauthenticated callers). Gate it behind the same admin+uncacheable
-                // check as the CDN dbg=direct sites, so no debug param acts for anon.
+                
+                
+                
+                
                 if (!empty($_GET['dbg']) && $_GET['dbg'] == 'direct'
                     && function_exists('wpc_cdn_debug_is_allowed') && wpc_cdn_debug_is_allowed()) {
                     if (!empty($_GET['webp']) && $_GET['webp'] == 'true') {
@@ -550,7 +558,7 @@ JS;
                     }
                 }
 
-                // Force retina
+                
                 $force_retina = '0';
                 if (!empty($_GET['force_retina'])) {
                     $retina = 'true';
@@ -558,10 +566,10 @@ JS;
                 }
 
 
-                // v7.21.227 — CDN RESURRECTION HEAL: with every image serve flag OFF the
-                // lazy runtime must not carry a zone at all, or it re-fetches every lazy
-                // image through the cdn host on a CDN-off site (bestexteriorsinc: 13 images
-                // downloaded twice). Zone fields empty = runtime restores origin srcs.
+                
+                
+                
+                
                 $zone_off = true;
                 if (class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::cdn_images_enabled(self::$settings)) { $zone_off = false; }
                 wp_localize_script($this::$slug . '-aio', 'ngf298gh738qwbdh0s87v_vars', ['zoneName' => $zone_off ? '' : get_option('ic_cdn_zone_name'), 'siteurl' => site_url(), 'api_url' => $zone_off ? '' : ('https://' . self::$zone_name . '/'), 'quality' => self::$quality, 'lazyMargin' => (int) apply_filters('wpc_lazy_margin_px', 120), 'ajaxurl' => admin_url('admin-ajax.php'), 'spinner' => WPS_IC_URI . 'assets/images/spinner.svg', 'background_sizing' => $background_sizing, 'lazy_enabled' => $lazy, 'webp_enabled' => $webp, 'retina_enabled' => $retina, 'force_retina' => $force_retina, 'exif_enabled' => $exif, 'adaptive_enabled' => $adaptive, 'js_debug' => self::$js_debug, 'slider_compatibility' => self::$slider_compatibility, 'triggerDomEvent' => self::$settings['disable-trigger-dom-event']] + $this->wpc_lazy_lane_vars());
@@ -575,7 +583,7 @@ JS;
                         $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/optimizer.local' . $retinaJS . WPS_IC_MIN . '.js');
                         wp_add_inline_script($this::$slug . '-aio', $scriptContent);
                     } else {
-                        // Live CDN Disabled
+                        
                         $this->enqueue_optimizer_script('optimizer.local' . $retinaJS . WPS_IC_MIN . '.js');
                     }
 
@@ -588,7 +596,7 @@ JS;
                             $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/' . $this->wpc_optimizer_filename('optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js'));
                             wp_add_inline_script($this::$slug . '-aio', $scriptContent);
                         } else {
-                            // Live CDN Enabled
+                            
                             $this->enqueue_optimizer_script('optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js');
                         }
                     } else {
@@ -603,7 +611,7 @@ JS;
                     }
                 }
 
-                // Force retina
+                
                 $force_retina = 'false';
                 if (!empty($_GET['force_retina'])) {
                     $retina = 'true';
@@ -633,7 +641,7 @@ JS;
             $this->wpc_inline_vars_shim(false);
         }
 
-        // Integration for Javascript in Themes/Plugins
+        
         add_action('wp_footer', [$this, 'enqueueIntegration'], 9999);
     }
 
@@ -644,6 +652,7 @@ JS;
 
             'pullEnabled' => function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled(),
             'settingsSaveRetry' => __('Save incomplete. Retry', WPS_IC_TEXTDOMAIN),
+            'savedPurgePending' => __('Saved. Cache still clearing', WPS_IC_TEXTDOMAIN),
         ];
 
         if ($this->isAgencyPortal()) {
@@ -657,9 +666,9 @@ JS;
     public function enqueueIntegration()
     {
 
-        $theme = wp_get_theme(); // Get the current theme object
+        $theme = wp_get_theme(); 
 
-        // Check if the theme name or template matches BuddyBoss
+        
         if ($theme->get('Name') === 'BuddyBoss Theme' || $theme->get('Template') === 'buddyboss-theme') {
             if (!empty(self::$settings['delay-js']) && self::$settings['delay-js'] == '1') { ?>
                 <script type="wpc-delay-last-script">
@@ -672,24 +681,37 @@ JS;
         }
     }
 
-    public function enqueue_all_scripts()
+    private function enqueue_toolbar()
     {
-        $screen = get_current_screen();
-
-        // SAME page under a toplevel hook; without it here the whole v4 UI loads unstyled.
-        $page_array = ['upload', 'toplevel_page_' . $this::$slug,
-                'toplevel_page_' . $this::$slug . '-mu-network',
-                'media_page_' . $this::$slug . '_optimize', 'media_page_' . $this::$slug . '_restore', 'media_page_' . $this::$slug . '_restore', 'settings_page_' . $this::$slug, 'plugins'];
-
-        $this->asset_style('menu-icon', 'css/menu.wp.css');
+        if (!current_user_can('manage_wpc_settings') && !current_user_can('manage_wpc_purge')) return;
         wp_enqueue_style($this::$slug . '-admin-bar', WPS_IC_URI . 'assets/css/admin-bar.css', [], $this::$version);
         wp_enqueue_script($this::$slug . '-admin-bar-js', WPS_IC_URI . 'assets/js/admin/admin-bar' . WPS_IC_MIN . '.js', ['jquery'], $this::$version, true);
+        wp_localize_script($this::$slug . '-admin-bar-js', 'wpc_toolbar_vars', [
+            'ajaxurl' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('wpc_toolbar'),
+        ]);
+    }
 
-        wp_localize_script($this::$slug . '-admin-bar-js', 'wpc_ajaxVar', $this->get_ajax_var_data());
+    private function is_plugin_admin_screen()
+    {
+        $base = get_current_screen()->base ?? '';
+        $slug = $this::$slug;
+        if ($base === 'upload') return current_user_can('upload_files');
+        $screens = ['toplevel_page_' . $slug, 'settings_page_' . $slug, 'toplevel_page_' . $slug . '-mu',
+            'toplevel_page_' . $slug . '-mu-network', 'media_page_' . $slug . '_optimize', 'media_page_' . $slug . '_restore',
+            'media_page_wp_hard_restore_bulk'];
+        return current_user_can('manage_wpc_settings')
+            && in_array($base, apply_filters('add_whitelabel_page_to_enqueue', $screens), true);
+    }
 
-        if (in_array($screen->base, $page_array)) {
+    public function enqueue_all_scripts()
+    {
+        $this->asset_style('menu-icon', 'css/menu.wp.css');
+        $this->enqueue_toolbar();
+        if ($this->is_plugin_admin_screen()) {
             $this->enqueue_v4();
             $this->enqueue_all();
+        } elseif ((get_current_screen()->base ?? '') === 'plugins' && current_user_can('manage_wpc_settings')) {
+            $this->style('admin', 'admin.styles.css');
         }
     }
 
@@ -700,23 +722,23 @@ JS;
 
     public function enqueue_v4()
     {
+        if (is_admin() && !$this->is_plugin_admin_screen()) return;
+
         $this->asset_script('settings-save', 'js/admin/settings-save.js');
         $this->asset_script('admin-settings-page-charts', 'js/admin/charts/chartsjs.min.js?ver=' . $this::$version);
         $this->asset_style('menu-icon', 'css/menu.wp.css?ver=' . $this::$version);
-        wp_enqueue_style($this::$slug . '-admin-bar', WPS_IC_URI . 'assets/css/admin-bar.css', [], $this::$version);
-        wp_enqueue_script($this::$slug . '-admin-bar-js', WPS_IC_URI . 'assets/js/admin/admin-bar' . WPS_IC_MIN . '.js?ver=' . $this::$version, ['jquery'], $this::$version, true);
-        wp_localize_script($this::$slug . '-admin-bar-js', 'wpc_ajaxVar', $this->get_ajax_var_data());
+        $this->enqueue_toolbar();
 
         wp_enqueue_script($this::$slug . '-circle', WPS_IC_URI . 'assets/js/circle-progress/circle-progress.min.js?ver=' . $this::$version, ['jquery'], '1.0.0');
 
-        // Icons
+        
         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-        // Tooltipster
+        
         $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
         $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-        // Sweetalert
+        
         $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
         $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
 
@@ -726,7 +748,7 @@ JS;
         $this->script('admin-settings-live', 'admin/live-settings.admin' . WPS_IC_MIN . '.js?ver=' . $this::$version);
         wp_localize_script($this::$slug . '-admin-settings-live', 'wpc_ajaxVar', $this->get_ajax_var_data());
 
-        #$this->bootstrap();
+        
         $gui = get_option(WPS_IC_GUI);
         if (!empty($gui) && $gui == 'lite') {
             $this->lite();
@@ -773,7 +795,7 @@ JS;
         $color = sanitize_hex_color(WPC_BRAND_COLOR);
         if (empty($color)) return;
 
-        // Derive tint/light/dark variants from the brand color
+        
         $r = hexdec(substr($color, 1, 2));
         $g = hexdec(substr($color, 3, 2));
         $b = hexdec(substr($color, 5, 2));
@@ -794,7 +816,7 @@ JS;
 
     public function agencyScripts()
     {
-        // v4 UI assets always needed in agency mode (view-site renders the settings page)
+        
         $ui = $GLOBALS['wpc_agency_ui'] ?? '';
         if ($ui !== '' && $ui !== 'new') {
             return;
@@ -803,11 +825,11 @@ JS;
         wp_enqueue_style($this::$slug . '-tooltip-bundle-wcio', WPS_IC_URI . 'assets/tooltip/css/tooltipster.bundle.min.css', [], $this::$version);
         wp_enqueue_script($this::$slug . '-admin-tooltip-wcio', WPS_IC_URI . 'assets/tooltip/js/tooltipster.bundle.min.js', ['jquery'], $this::$version);
 
-        // Sweetalert
+        
         $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
         $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
 
-        // Icons
+        
         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
         wp_enqueue_style($this::$slug . '-v4-style-css', WPS_IC_URI . 'assets/v4/css/style.css', [], $this::$version);
@@ -825,13 +847,11 @@ JS;
         if (!empty(self::$api_key)) {
             $this->asset_script('admin-settings-page-charts', 'js/admin/charts/chartsjs.min.js?ver=' . $this::$version);
             $this->asset_style('menu-icon', 'css/menu.wp.css?ver=' . $this::$version);
-            wp_enqueue_style($this::$slug . '-admin-bar', WPS_IC_URI . 'assets/css/admin-bar.css', [], $this::$version);
-            wp_enqueue_script($this::$slug . '-admin-bar-js', WPS_IC_URI . 'assets/js/admin/admin-bar' . WPS_IC_MIN . '.js?ver=' . $this::$version, ['jquery'], $this::$version, true);
-            wp_localize_script($this::$slug . '-admin-bar-js', 'wpc_ajaxVar', $this->get_ajax_var_data());
+            $this->enqueue_toolbar();
 
             wp_enqueue_script($this::$slug . '-circle', WPS_IC_URI . 'assets/js/circle-progress/circle-progress.min.js?ver=' . $this::$version, ['jquery'], '1.0.0');
 
-            // Tooltipster
+            
             $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
             $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
@@ -871,9 +891,7 @@ JS;
         $screen = get_current_screen();
 
         $this->asset_style('menu-icon', 'css/menu.wp.css');
-        wp_enqueue_style($this::$slug . '-admin-bar', WPS_IC_URI . 'assets/css/admin-bar.css', [], $this::$version);
-        wp_enqueue_script($this::$slug . '-admin-bar-js', WPS_IC_URI . 'assets/js/admin/admin-bar' . WPS_IC_MIN . '.js', ['jquery'], $this::$version, true);
-        wp_localize_script($this::$slug . '-admin-bar-js', 'wpc_ajaxVar', $this->get_ajax_var_data());
+        $this->enqueue_toolbar();
 
         $page_array = ['upload', 'toplevel_page_' . $this::$slug,
                 'toplevel_page_' . $this::$slug . '-mu-network',
@@ -887,36 +905,36 @@ JS;
                 if ($screen->base == 'toplevel_page_' . $this::$slug . '-mu-network') {
                     $this->script('admin-mu-connect', 'mu.connect' . WPS_IC_MIN . '.js');
 
-                    // CSS
+                    
                     $this->style('admin', 'admin.styles.css');
                     $this->style('admin-media-library', 'admin.media-library.css');
                     $this->style('admin-settings-page', 'settings_page.css');
                     $this->style('admin-checkboxes', 'checkbox.css');
 
-                    // Icons
+                    
                     $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-                    // Tooltipster
+                    
                     $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
                     $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-                    // Sweetalert
+                    
                     $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
                     $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
 
-                    // Mu style
+                    
                     $this->style('admin-mu', 'multisite.style.css');
 
-                    // Vars
+                    
                     wp_localize_script($this::$slug . '-admin-mu-connect', 'wpc_ajaxVar', $this->get_ajax_var_data());
                 }
 
                 if ($screen->base == 'toplevel_page_' . $this::$slug || $screen->base == 'settings_page_' . $this::$slug) {
 
-                    // Select Modes
+                    
                     $this->script('admin-select-modes', 'admin/select-modes' . WPS_IC_MIN . '.js');
 
-                    // Settings Area
+                    
                     $this->script('admin-settings', 'admin/settings.admin' . WPS_IC_MIN . '.js');
                     $this->script('admin-lottie-player', 'admin/lottie/lottie-player.min.js');
                     $this->script('admin-settings-live', 'admin/live-settings.admin' . WPS_IC_MIN . '.js');
@@ -931,15 +949,15 @@ JS;
 
                 if (!empty($apikey)) {
                     if (($screen->base == 'settings_page_' . $this::$slug || $screen->base == 'toplevel_page_' . $this::$slug) && (!empty($_GET['view']) && $_GET['view'] == 'bulk')) {
-                        // Shared bulk UI module. Must enqueue BEFORE both consumers
-                        // so window.WPCBulk is defined when their poll callbacks fire.
+                        
+                        
                         $this->script('bulk-ui', 'admin/bulk-ui' . WPS_IC_MIN . '.js');
                         $this->script('media-library-bulk', 'admin/media-library-bulk' . WPS_IC_MIN . '.js');
                         wp_localize_script($this::$slug . '-media-library-bulk', 'ajaxVar', $this->get_ajax_var_data());
                         $this->script('check-bulk-running', 'admin/check-bulk-running' . WPS_IC_MIN . '.js');
                         $this->sd_page_script();
 
-                        // Manifest/activity poller — bulk screen only, gated on enablement.
+                        
                         if ((function_exists('wpc_v2_head_poll_enabled') && wpc_v2_head_poll_enabled())
                             || (function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled())) {
                             wp_enqueue_script($this::$slug . '-v2-head-poll', WPS_IC_URI . 'addons/v2/v2-head-poll.js', ['jquery'], $this::$version, true);
@@ -947,12 +965,12 @@ JS;
                         }
                     }
 
-                    // Media Library Area
+                    
                     if ($screen->base == 'upload' || $screen->base == 'media_page_' . $this::$slug . '_optimize' || $screen->base == 'plugins' || $screen->base == 'media_page_' . $this::$slug . '_restore' || $screen->base == 'media_page_wp_hard_restore_bulk') {
-                        // Icons
+                        
                         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-                        // Tooltips
+                        
                         $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.css');
                         $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
@@ -961,8 +979,8 @@ JS;
                     }
 
                     if ($screen->base == 'toplevel_page_' . $this::$slug || $screen->base == 'upload' || $screen->base == 'media_page_' . $this::$slug . '_optimize' || $screen->base == 'plugins' || $screen->base == 'media_page_' . $this::$slug . '_restore' || $screen->base == 'media_page_wp_hard_restore_bulk' || $screen->base == 'settings_page_' . $this::$slug) {
-                        #$this->script('admin', 'admin' . WPS_IC_MIN . '.js');
-                        #$this->script('popups', 'popups' . WPS_IC_MIN . '.js');
+                        
+                        
                     }
                 }
 
@@ -970,7 +988,7 @@ JS;
                     $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
                     $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-                    // Fontello
+                    
                     $this->asset_style('admin-fontello', 'icons/css/fontello.css');
                 }
 
@@ -981,12 +999,12 @@ JS;
                     $this->style('admin-checkboxes', 'checkbox.css');
                     $this->asset_script('admin-settings-page-charts', 'js/admin/charts/chartsjs.min.js');
 
-                    // Sweetalert
+                    
                     $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
                     $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
                 }
 
-                // Print footer script
+                
                 wp_localize_script('wps_ic-admin', 'wps_ic', ['uri' => WPS_IC_URI]);
             }
         }
@@ -999,20 +1017,20 @@ JS;
 
     public function enqueue_v3()
     {
+        if (is_admin() && !$this->is_plugin_admin_screen()) return;
+
         $this->asset_style('menu-icon', 'css/menu.wp.css');
-        wp_enqueue_style($this::$slug . '-admin-bar', WPS_IC_URI . 'assets/css/admin-bar.css', [], $this::$version);
-        wp_enqueue_script($this::$slug . '-admin-bar-js', WPS_IC_URI . 'assets/js/admin/admin-bar' . WPS_IC_MIN . '.js', ['jquery'], $this::$version, true);
-        wp_localize_script($this::$slug . '-admin-bar-js', 'wpc_ajaxVar', $this->get_ajax_var_data());
+        $this->enqueue_toolbar();
         wp_enqueue_script($this::$slug . '-circle', WPS_IC_URI . 'assets/js/circle-progress/circle-progress.min.js', ['jquery'], '1.0.0');
 
-        // Icons
+        
         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-        // Tooltipster
+        
         $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
         $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-        // Sweetalert
+        
         $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
         $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
 
@@ -1042,20 +1060,22 @@ JS;
 
     public function enqueue_v2()
     {
+        if (is_admin() && !$this->is_plugin_admin_screen()) return;
+
         $this->bootstrap();
         $this->v2();
         $this->asset_style('menu-icon', 'css/menu.wp.css');
 
         wp_enqueue_script($this::$slug . '-circle', WPS_IC_URI . 'assets/js/circle-progress/circle-progress.min.js', ['jquery'], '1.0.0');
 
-        // Icons
+        
         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-        // Tooltipster
+        
         $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
         $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-        // Sweetalert
+        
         $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
         $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
 
@@ -1073,6 +1093,8 @@ JS;
 
     public function enqueue_bulk()
     {
+        if (is_admin() && !$this->is_plugin_admin_screen()) return;
+
         $apikey = self::$api_key;
         $settings = self::$settings;
 
@@ -1088,7 +1110,7 @@ JS;
                 wp_enqueue_script($this::$slug . '-circle', WPS_IC_URI . 'assets/js/circle-progress/circle-progress.min.js', ['jquery'], '1.0.0');
 
                 if ($screen->base == 'toplevel_page_' . $this::$slug || in_array($screen->base, $page_array)) {
-                    // Settings Area
+                    
                     $this->script('admin-settings', 'admin/settings.admin' . WPS_IC_MIN . '.js');
                     $this->script('admin-lottie-player', 'admin/lottie/lottie-player.min.js');
                     $this->script('admin-settings-live', 'admin/live-settings.admin' . WPS_IC_MIN . '.js');
@@ -1101,15 +1123,15 @@ JS;
 
                 if (!empty($apikey)) {
                     if (in_array($screen->base, $page_array) && (!empty($_GET['view']) && $_GET['view'] == 'bulk')) {
-                        // Shared bulk UI module. Must enqueue BEFORE both consumers
-                        // so window.WPCBulk is defined when their poll callbacks fire.
+                        
+                        
                         $this->script('bulk-ui', 'admin/bulk-ui' . WPS_IC_MIN . '.js');
                         $this->script('media-library-bulk', 'admin/media-library-bulk' . WPS_IC_MIN . '.js');
                         wp_localize_script($this::$slug . '-media-library-bulk', 'ajaxVar', $this->get_ajax_var_data());
                         $this->script('check-bulk-running', 'admin/check-bulk-running' . WPS_IC_MIN . '.js');
                         $this->sd_page_script();
 
-                        // Manifest/activity poller — bulk screen only, gated on enablement.
+                        
                         if ((function_exists('wpc_v2_head_poll_enabled') && wpc_v2_head_poll_enabled())
                             || (function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled())) {
                             wp_enqueue_script($this::$slug . '-v2-head-poll', WPS_IC_URI . 'addons/v2/v2-head-poll.js', ['jquery'], $this::$version, true);
@@ -1117,12 +1139,12 @@ JS;
                         }
                     }
 
-                    // Media Library Area
+                    
                     if ($screen->base == 'upload' || $screen->base == 'media_page_' . $this::$slug . '_optimize' || $screen->base == 'plugins' || $screen->base == 'media_page_' . $this::$slug . '_restore' || $screen->base == 'media_page_wp_hard_restore_bulk') {
-                        // Icons
+                        
                         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-                        // Tooltips
+                        
                         $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.css');
                         $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
@@ -1137,7 +1159,7 @@ JS;
                     $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
                     $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-                    // Fontello
+                    
                     $this->asset_style('admin-fontello', 'icons/css/fontello.css');
                 }
 
@@ -1148,12 +1170,12 @@ JS;
                     $this->style('admin-checkboxes', 'checkbox.css');
                     $this->asset_script('admin-settings-page-charts', 'js/admin/charts/chartsjs.min.js');
 
-                    // Sweetalert
+                    
                     $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
                     $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
                 }
 
-                // Print footer script
+                
                 wp_localize_script('wps_ic-admin', 'wps_ic', ['uri' => WPS_IC_URI]);
             }
         }

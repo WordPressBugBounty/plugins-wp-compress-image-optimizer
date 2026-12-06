@@ -1,13 +1,24 @@
 <?php
-/*
- * The cache compartment: "page not cached", "served old", "always MISS", "no-store".
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/doctor/compartments/cache.php
  *
- * The store verdict itself runs only inside a render (it needs the rendered buffer), so for a URL
- * this reads its outcome: the copies on disk per device and family (through the copy owner's own
- * names), the page cache setting, whether the URL's query may be cached at all, the update window
- * (read, never healed), a live warm run, and the last store-verdict receipt for the key. The opt-in
- * probe asks the site for the page as a logged-out visitor and reads the headers it answers with.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+if (is_file(__DIR__ . '/../../cache/wpc-shim.php')) {
+    include __DIR__ . '/../../cache/wpc-shim.php';
+}
+
+
+
+
+
+
+
+
+
 if (!class_exists('wps_ic_doctor_cache')) {
     class wps_ic_doctor_cache extends wps_ic_doctor_compartment
     {
@@ -17,13 +28,13 @@ if (!class_exists('wps_ic_doctor_cache')) {
         const EVENTS = ['store-verdict', 'store-refusal', 'copy-', 'mirror-', 'stale-serve-', 'warm-', 'hit-kick', 'cc-headers-sent', 'wpcache-verdict',
             'purge-soft-', 'purge-page'];
 
-        /** The device prefix the copy writer and readers use. */
+        
         const DEVICE_PREFIX = ['desktop' => '', 'mobile' => 'mobile_'];
 
-        /** The headers a probe reports: the store verdict, the cache layers and the update window. */
+        
         const PROBE_HEADERS = ['x-wpc-cc', 'cache-control', 'server-timing', 'x-cache-by', 'x-wpc-cache', 'x-wpc-update-window', 'x-wpc-cache-save', 'age', 'cf-cache-status'];
 
-        /** The user agents a probe sends per device. */
+        
         const PROBE_AGENTS = [
             'desktop' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36 wpc-doctor',
             'mobile'  => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 wpc-doctor',
@@ -44,7 +55,7 @@ if (!class_exists('wps_ic_doctor_cache')) {
             $facts[] = self::fact('cache by cookie', ['option' => get_option('wps_ic_cache_cookies', []), 'baked' => defined('WPC_CACHE_COOKIES') ? WPC_CACHE_COOKIES : 'not baked'], 'option:wps_ic_cache_cookies, const:WPC_CACHE_COOKIES');
             $facts[] = self::fact('cache by query parameter', class_exists('wps_ic_url_key') ? wps_ic_url_key::cacheQueryParams() : self::unavailable('wps_ic_url_key'), 'fn:wps_ic_url_key::cacheQueryParams');
 
-            // The copies, per device: the family a reader serves and the files it consists of.
+            
             $copies = [];
             $haveCopy = false;
             $localOnly = [];
@@ -78,7 +89,7 @@ if (!class_exists('wps_ic_doctor_cache')) {
                 $facts[] = self::fact('copies', $copies, 'fn:wpc_copy_family_on_disk + wpc_copy_names under ' . self::relative($ctx->cache_dir));
             }
 
-            // The static mirror Apache serves, when the mirror is on.
+            
             $mirrorOn = function_exists('apply_filters') ? (bool) apply_filters('wpc_static_serve', defined('WPC_STATIC_SERVE') && WPC_STATIC_SERVE) : false;
             $mirror = 'off';
             if ($mirrorOn && defined('WPS_IC_CACHE')) {
@@ -99,6 +110,12 @@ if (!class_exists('wps_ic_doctor_cache')) {
             $facts[] = self::fact('update window', ['state' => $window, 'until' => self::at($windowUntil)], 'option:wpc_update_window_until + fn:wpc_update_window_state');
             $facts[] = self::fact('warm run', function_exists('wpc_warm_run_status') ? wpc_warm_run_status() : self::unavailable('wpc_warm_run_status'), 'fn:wpc_warm_run_status');
             $lastVerdict = self::last_entry($ctx, 'store-verdict');
+            $dncp = $lastVerdict['layers'] ?? [];
+            $origin = in_array($dncp['origin'] ?? '', ['own', 'foreign'], true) ? $dncp['origin'] : 'unobserved';
+            if ($origin === 'unobserved' && function_exists('wpc_render_dncp_foreign') && defined('DONOTCACHEPAGE') && DONOTCACHEPAGE) {
+                $origin = wpc_render_unshared_why() !== '' || !wpc_render_dncp_foreign() ? 'own' : 'foreign';
+            }
+            $facts[] = self::fact('DONOTCACHEPAGE', ['origin' => $origin, 'force' => function_exists('wpc_policy_cohort') && wpc_policy_cohort('cache_force_dncp') === 1 ? 'on' : 'off'], 'receipt:store-verdict + cohort:cache_force_dncp');
             $facts[] = self::fact('last store verdict', $lastVerdict === null ? 'none in the window (sampled once per page per 120 s)' : ['at' => self::at((int) ($lastVerdict['t'] ?? 0)), 'layers' => $lastVerdict['layers'] ?? []], 'receipt:store-verdict');
 
             if (!$cacheOn) {
@@ -117,20 +134,23 @@ if (!class_exists('wps_ic_doctor_cache')) {
             } else {
                 $verdict = self::verdict('ok', 'cached', 'a public copy on ' . implode(', ', array_keys($copies)));
             }
+            $markerSource = (string) ($lastVerdict['layers']['source'] ?? '');
+            if (function_exists('wpc_crit_ignore_dncp') && (!wpc_crit_ignore_dncp() || wpc_render_unshared_why() !== '')) { $markerSource = ''; }
+            if ($markerSource !== '') { $verdict['line'] .= '; DONOTCACHEPAGE first seen: ' . $markerSource; }
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => $artifacts];
         }
 
-        /**
-         * One cookie-less GET per device as a logged-out visitor, then a second to see whether the
-         * first stored a copy. X-WPC-Diag marks it a diagnostic render, so it never asks for crit;
-         * otherwise it is a visit, and it can store a copy exactly as a visit would.
-         */
+        
+
+
+
+
         public function probe(wps_ic_doctor_context $ctx)
         {
             return self::fetch_pages($ctx, $ctx->url, true);
         }
 
-        /** The self-fetch both page probes share: status, the listed headers, size; $twice asks again. */
+        
         public static function fetch_pages(wps_ic_doctor_context $ctx, $url, $twice)
         {
             $started = time();
@@ -143,7 +163,7 @@ if (!class_exists('wps_ic_doctor_cache')) {
                 $rounds = [];
                 foreach ($twice ? [1, 2] : [1] as $round) {
                     $row = self::fetch_once($url, $device);
-                    // Page HTML never enters a report: headers, status and size only.
+                    
                     unset($row['body']);
                     $rounds[] = $row;
                 }
@@ -154,10 +174,10 @@ if (!class_exists('wps_ic_doctor_cache')) {
             return $out;
         }
 
-        /**
-         * The journal entries for this page (or site-wide) written since $since, by event with a
-         * count: what the probe's own renders wrote, told apart by time. A read of the log.
-         */
+        
+
+
+
         public static function receipts_since(wps_ic_doctor_context $ctx, $since)
         {
             $events = [];
@@ -174,20 +194,20 @@ if (!class_exists('wps_ic_doctor_cache')) {
             return $events;
         }
 
-        /**
-         * One GET, through the render guard's one exemption for a fetch a person is waiting on. The
-         * row carries the body for the caller to read; the caller drops it before it is reported.
-         */
+        
+
+
+
         public static function fetch_once($url, $device)
         {
-            $args = ['timeout' => 10, 'redirection' => 0, 'sslverify' => false, 'cookies' => [],
+            $args = ['timeout' => 10, 'redirection' => 0, 'sslverify' => wpc_tls_loopback_sslverify($url), 'cookies' => [],
                 'headers' => ['X-WPC-Diag' => function_exists('wpc_warm_header_for') ? wpc_warm_header_for($url, 'diag') : '1', 'X-WPC-Debug' => '1', 'User-Agent' => self::PROBE_AGENTS[$device] ?? self::PROBE_AGENTS['desktop'], 'Cache-Control' => 'no-cache']];
             $began = microtime(true);
             if (function_exists('wpc_render_guard_self_fetch')) {
                 wpc_render_guard_self_fetch($url);
             }
             try {
-                $response = wp_remote_get($url, $args);
+                $response = wpc_tls_request('wp_remote_get', $url, $args);
             } finally {
                 if (function_exists('wpc_render_guard_self_fetch')) {
                     wpc_render_guard_self_fetch('');
@@ -211,7 +231,7 @@ if (!class_exists('wps_ic_doctor_cache')) {
                 }
             }
             $row['headers'] = $headers;
-            // A file hit answers with the drop-in's or the reader's hit marker.
+            
             $row['hit'] = preg_match('/(?:^|,)\s*wpc-cache\s*;\s*desc="?hit\b/i', (string) ($headers['server-timing'] ?? '')) === 1 || isset($headers['x-cache-by']);
             $row['body'] = (string) wp_remote_retrieve_body($response);
             return $row;

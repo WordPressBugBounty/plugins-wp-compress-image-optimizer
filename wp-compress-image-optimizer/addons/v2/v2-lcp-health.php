@@ -1,10 +1,18 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-lcp-health.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (!defined('ABSPATH')) {
     exit;
 }
 
-// The health endpoint reports the observation, so it needs the reader even when the v2
-// bootstrap runs on its own (the drop-in path does not include the CDN addons).
+
+
 if (!class_exists('wps_ic_atf_observation') && defined('WPS_IC_DIR')) {
     require_once WPS_IC_DIR . 'classes/atf_observation.class.php';
 }
@@ -39,7 +47,7 @@ add_action('init', function () {
     $key   = hash_hmac('sha256', 'wpc-lcp-health-v1', $apikey);
     $given = (string) $_GET['wpc_lcp_health'];
 
-    // Admin key retrieval: ?wpc_lcp_health=mykey
+    
     if ($given === 'mykey') {
         if (function_exists('current_user_can') && current_user_can('manage_options')) {
             wpc_lcp_health_json([
@@ -54,7 +62,7 @@ add_action('init', function () {
     }
     if (function_exists('wpc_cmd_census')) { wpc_cmd_census('get:wpc_lcp_health', 'key-token'); }
 
-    // ---- build state ----
+    
     $url     = (isset($_GET['url']) && $_GET['url'] !== '') ? esc_url_raw(urldecode((string) $_GET['url'])) : home_url('/');
     $url_key = class_exists('wps_ic_url_key') ? (new wps_ic_url_key())->setup($url) : '';
     $dir     = (defined('WPS_IC_CRITICAL') ? WPS_IC_CRITICAL : '') . $url_key . '/';
@@ -91,7 +99,7 @@ add_action('init', function () {
         $j = wps_ic_atf_observation::folderDocument($dir);
         if (is_array($j)) {
             $lcp_hint = (isset($j['lcp']) && is_array($j['lcp'])) ? $j['lcp'] : null;
-            // Report the widths the render will actually use, resolved, not the raw entries.
+            
             $map = [];
             foreach (wps_ic_atf_observation::widths(wps_ic_atf_observation::SCOPE_ATF) as $st => $record) {
                 $map[] = ['stem' => $st, 'mobile_w' => (int) $record['m'], 'desktop_w' => (int) $record['d']];
@@ -133,10 +141,10 @@ add_action('init', function () {
             'on_disk'    => $lcp_on_disk,
             'path'       => $lcp_file,
             'mtime'      => $iso($lcp_file),
-            'last_fetch' => is_array($heal_rec) ? $heal_rec : null,   // {at, http_status, wrote}
+            'last_fetch' => is_array($heal_rec) ? $heal_rec : null,   
         ],
         'healer'         => [
-            'give_up_count' => $giveup,   // >=15 = gave up (producer never wrote it for this uuid)
+            'give_up_count' => $giveup,   
             'throttled'     => ($stash_url !== '' && function_exists('get_transient') && get_transient('wpc_lcp_heal_' . md5($dir))) ? true : false,
         ],
         'hints'          => [

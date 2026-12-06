@@ -1,4 +1,15 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cache/link-preset.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+if (is_file(__DIR__ . '/wpc-shim.php')) {
+    include __DIR__ . '/wpc-shim.php';
+}
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -31,7 +42,7 @@ if (!function_exists('wpc_detect_foreign_page_cache')) {
         if (class_exists('SiteGround_Optimizer\\Supercacher\\Supercacher')) {
             return 'sg-optimizer';
         }
-        // A non-WPC advanced-cache.php drop-in = another full-page cache owns the drop-in.
+        
         if (defined('WP_CACHE') && WP_CACHE && defined('WP_CONTENT_DIR') && @is_readable(WP_CONTENT_DIR . '/advanced-cache.php')
             && function_exists('wpc_advanced_cache_dropin_state')
             && wpc_advanced_cache_dropin_state(WP_CONTENT_DIR . '/advanced-cache.php') === 'foreign') {
@@ -42,9 +53,9 @@ if (!function_exists('wpc_detect_foreign_page_cache')) {
 }
 
 if (!function_exists('wpc_drop_preset_advanced_cache_if_foreign')) {
-    // Never two page caches: every preset-shaped settings array passes through here before
-    // being written. A foreign page cache owning the site drops cache.advanced to 0; the
-    // user's explicit Advanced Cache toggle is untouched (it does not route through presets).
+    
+    
+    
     function wpc_drop_preset_advanced_cache_if_foreign($settings)
     {
         if (!apply_filters('wpc_preset_cache_gate', true)) {
@@ -126,9 +137,9 @@ if (!function_exists('wpc_font_localizer_sheet')) {
 
 if (!function_exists('wpc_font_localizer_faces')) {
 
-    // Option B of the font-map contract (service-accepted 2026-08-06): send the localizer's
-    // @font-face inventory beside html/css in the dispatch. Match key on their side is
-    // family + weight + style (+ unicode-range when present); same-origin remap only.
+    
+    
+    
     function wpc_font_localizer_faces()
     {
         static $faces = null;
@@ -169,13 +180,13 @@ if (!function_exists('wpc_font_localizer_faces')) {
                     }
                     $font_url = (string) $src_match[1];
                     if (strpos($font_url, '//') === false) {
-                        // Sheet-relative path -> absolute uploads URL beside the sheet.
+                        
                         $relative_dir = ltrim((string) substr(dirname($sheet), strlen(rtrim((string) $upload_dir['basedir'], '/'))), '/');
                         $font_url = rtrim((string) $upload_dir['baseurl'], '/') . '/' . ($relative_dir !== '' ? $relative_dir . '/' : '') . ltrim($font_url, './');
                     }
                     $font_host = strtolower((string) parse_url($font_url, PHP_URL_HOST));
                     if ($font_host !== '' && $font_host !== $home_host) {
-                        continue; // same-origin only, per the contract
+                        continue; 
                     }
                     $face = ['family' => trim($family_match[1]), 'src' => $font_url];
                     if (preg_match('/font-weight\s*:\s*([^;}]+)/i', $face_block, $weight_match)) {
@@ -233,8 +244,8 @@ if (!function_exists('wpc_link_preset_levers')) {
 }
 
 if (!function_exists('wpc_apply_link_preset')) {
-    // Non-destructive: sets each lever ONLY when it is currently unset/blank. Existing user values
-    // always win. Returns ['applied'=>[], 'skipped'=>[]] or false if settings unavailable.
+    
+    
     function wpc_apply_link_preset($ctx = 'link')
     {
         if (!defined('WPS_IC_SETTINGS') || !function_exists('get_option')) {
@@ -255,7 +266,7 @@ if (!function_exists('wpc_apply_link_preset')) {
         $applied = [];
         $skipped = [];
 
-        // Flat levers — set-if-unset.
+        
         foreach ((array) $levers['flat'] as $k => $v) {
             if ($k === 'replace-fonts' && function_exists('wpc_font_localizer_present')) {
                 $localizer = wpc_font_localizer_present();
@@ -274,7 +285,7 @@ if (!function_exists('wpc_apply_link_preset')) {
             }
         }
 
-        // Critical CSS (nested critical.css) — set the sub-key without touching siblings.
+        
         if (!isset($s['critical']) || !is_array($s['critical'])) {
             $s['critical'] = [];
         }
@@ -285,7 +296,7 @@ if (!function_exists('wpc_apply_link_preset')) {
             $skipped['critical.css'] = $s['critical']['css'];
         }
 
-        // Advanced Cache (nested cache.advanced) — gated on NO foreign page cache. Never two caches.
+        
         if (!isset($s['cache']) || !is_array($s['cache'])) {
             $s['cache'] = [];
         }
@@ -304,7 +315,7 @@ if (!function_exists('wpc_apply_link_preset')) {
         }
 
         update_option(WPS_IC_SETTINGS, $s);
-        update_option('wpc_settings_initialized', '1', false); // P4 latch
+        update_option('wpc_settings_initialized', '1', false); 
         update_option('wpc_link_preset_applied', time(), false);
 
 
@@ -346,7 +357,7 @@ if (!function_exists('wpc_apply_link_preset')) {
         }
 
         if (function_exists('wpc_cohort_beacon')) {
-            wpc_cohort_beacon('linked', ['ctx' => (string) $ctx]); // T0 for the tracker Δt columns
+            wpc_cohort_beacon('linked', ['ctx' => (string) $ctx]); 
         }
 
         wpc_link_preset_journal('preset-apply', ['ctx' => (string) $ctx, 'applied' => $applied, 'skipped' => $skipped]);
@@ -354,7 +365,7 @@ if (!function_exists('wpc_apply_link_preset')) {
             wpc_cohort_beacon('preset_applied', ['applied' => array_keys($applied), 'skipped' => array_keys($skipped)]);
         }
 
-        // Immediate gen dispatch — inline, no cron. One warm fire = one render = one crit dispatch.
+        
         if (function_exists('wpc_warm_url_fire') && function_exists('home_url')) {
             try {
                 wpc_warm_url_fire(home_url('/'));
@@ -370,8 +381,8 @@ if (!function_exists('wpc_apply_link_preset')) {
 }
 
 if (!function_exists('wpc_link_preset_safe_mode')) {
-    // Safe-mode: revert ONLY the preset-managed keys to conservative (off/unset) values, purge once,
-    // journal {from-preset}. NOT a full-blob replace (never wps_ic_set_default_settings).
+    
+    
     function wpc_link_preset_safe_mode()
     {
         if (!defined('WPS_IC_SETTINGS')) {

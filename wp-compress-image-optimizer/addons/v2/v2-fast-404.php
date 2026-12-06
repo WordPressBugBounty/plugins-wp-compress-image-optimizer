@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-fast-404.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 
 if (!defined('ABSPATH')) {
@@ -46,7 +54,7 @@ if (defined('WPC_FAST404_OFF') && WPC_FAST404_OFF) { return; }
     if (!is_string($path) || $path === '' || $path[0] !== '/') { return; }
     if (!preg_match('~\.(avif|webp|jpe?g|png|gif|svg|ico|bmp|tiff?)$~i', $path)) { return; }
     $rel = rawurldecode($path);
-    if (strpos($rel, '..') !== false || strpos($rel, "\0") !== false) { return; }
+    if (strpos($rel, "\0") !== false || array_intersect(['..', '.'], preg_split('~[/\\\\]+~', $rel)) !== []) { return; }
     $abs = rtrim(ABSPATH, '/\\') . '/' . ltrim($rel, '/');
     $dir = dirname($abs);
     if ($dir === '' || !is_dir($dir)) { return; }   // parent must be a real dir -> never false-404 (virtual/dynamic endpoints, foreign/relocated paths fall through to WP)
@@ -159,10 +167,10 @@ if (!function_exists('wpc_v2_fast404_remove')) {
 }
 
 if (!function_exists('wpc_v2_fast404_sync')) {
-    /**
-     * Write/refresh the mu-plugin when missing or stale (version drift), or remove it when disabled.
-     * Best-effort: a read-only mu-plugins dir just leaves the in-WP early-404 handler as the fallback.
-     */
+    
+
+
+
     function wpc_v2_fast404_sync()
     {
         $file = wpc_v2_fast404_file();
@@ -178,8 +186,8 @@ if (!function_exists('wpc_v2_fast404_sync')) {
 
         $existing = @is_file($file) ? (string) @file_get_contents($file) : '';
         if ($existing === $body) {
-            // .277 — bytes current but the OPCODE may not be (validate_timestamps=0 hosts):
-            // force-invalidate on every sync so a stale compile never outlives an update.
+            
+            
             if (function_exists('opcache_invalidate')) { @opcache_invalidate($file, true); }
             return;
         }
@@ -194,8 +202,8 @@ if (!function_exists('wpc_v2_fast404_sync')) {
     }
 }
 
-// Self-install / keep-fresh on admin loads (re-writes on version drift) + on activation; remove on
-// deactivation. All guarded + best-effort.
+
+
 add_action('admin_init', 'wpc_v2_fast404_sync');
 if (defined('WPC_CC_PLUGIN_FILE')) {
     register_activation_hook(WPC_CC_PLUGIN_FILE, 'wpc_v2_fast404_sync');

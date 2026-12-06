@@ -1,20 +1,31 @@
 <?php
-
 /**
- * The one owner of the Cloudflare rules this plugin provisions: the cache rules and the WAF skip
- * rule that lets the service's origin fetches through the zone's security (Optimizer Bypass).
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/cf_rules.class.php
  *
- * It answers what the rules on this zone should be for this site right now (desired) and
- * whether the zone was last converged on exactly that (needs_converge). Callers pass a zone id;
- * none of them builds a rule.
- *
- * Rule: the desired state is resolved from every input that changes its bytes (the site's hosts,
- * the deploy-side combined/split mode, the TTL filters, the CF panel settings) and fingerprinted,
- * so an upgrade whose definitions did not move costs zero Cloudflare calls. Observed failure this
- * replaces: perkzilla.com kept override_origin rules from July 2026 while the code shipped
- * respect_origin, because the reassert lived in a once-per-site lane (wpc_cf_bypass_v7) and every
- * other patch path sat behind a keys round trip that timed out.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
+    include __DIR__ . '/../addons/cache/wpc-shim.php';
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 class wps_ic_cf_rules
 {
     const OPTION_CONVERGED = 'wpc_cf_rules_converged';
@@ -23,31 +34,55 @@ class wps_ic_cf_rules
     const AUDIT_OPTION = 'wpc_cf_audit';
     const AUDIT_EVENT = 'wpc_cf_audit';
     const AUDIT_TRIES = 3;
+    const IP_ALLOW_OPTION = 'wpc_cf_ip_allow';
+    const EGRESS_OPTION = 'wpc_crit_egress_ips';
+    const EGRESS_URL = 'https://crit-push.zapwp.net/v1/egress-ips';
+    const IP_ALLOW_DUE = 72000;
     const ROTATE_UNSYNCED_CAP = 3;
     const REF_BROWSER_TTL_MEDIA = 'wpc-browser-ttl-media';
     const REF_BROWSER_TTL_STATIC = 'wpc-browser-ttl-static';
+    private const DESCRIPTION_BYPASS = '[DO NOT EDIT] Bypass cache for admin/login/commerce';
+    private const DESCRIPTION_STATIC = '[DO NOT EDIT] Static assets cache';
+    private const DESCRIPTION_HOMEPAGE = '[DO NOT EDIT] Homepage HTML cache';
+    private const DESCRIPTION_FULLHTML = '[DO NOT EDIT] Full HTML cache';
+    private const DESCRIPTION_ROBOTS = '[DO NOT EDIT] Robots + sitemap edge cache';
+    private const DESCRIPTION_BROWSER_TTL_MEDIA = 'WPC Browser TTL Media [DO NOT EDIT]';
+    private const DESCRIPTION_BROWSER_TTL_STATIC = 'WPC Browser TTL Static [DO NOT EDIT]';
 
-    /**
-     * The WAF skip rule's key in desired(). It is not a Cloudflare ref: the deployed rule has never
-     * carried one and rotateCdnBypassToken() rewrites it by description, so it is matched by
-     * SKIP_DESCRIPTION only.
-     */
+    
+
+
+
+
     const SKIP_KEY = 'wpc-origin-bypass';
     const SKIP_DESCRIPTION = 'Optimizer Bypass [DO NOT EDIT]';
-    /** Stands for the bypass token in the desired expression; only a create fills it. */
+    
     const SKIP_TOKEN_SLOT = '{bypass-token}';
     const SKIP_PHASES = ['http_request_firewall_managed', 'http_ratelimit', 'http_request_sbfm'];
 
-    /** The HTML edge-cache modes the panel offers; desired() reads 'all' and 'home', every other value as off. */
+    
     const EDGE_MODES = ['off', 'home', 'all'];
 
-    /** Requests that carry one of these query parameters are never served from the edge. */
+    
     const QUERY_BYPASS = 'lower(http.request.uri.query) contains "nocache=" or lower(http.request.uri.query) contains "no-cache=" or lower(http.request.uri.query) contains "wc-ajax=" or lower(http.request.uri.query) contains "add-to-cart=" or lower(http.request.uri.query) contains "edd_action=" or lower(http.request.uri.query) contains "preview=" or lower(http.request.uri.query) contains "currency=" or lower(http.request.uri.query) contains "wc-api="';
 
-    /** Visitors carrying one of these cookies (logged in, password post, cart) are never served from the edge. */
-    const COOKIE_BYPASS = 'http.cookie contains "wordpress_logged_in_" or http.cookie contains "wordpress_sec_" or http.cookie contains "wp-postpass_" or http.cookie contains "woocommerce_cart_hash" or http.cookie contains "woocommerce_items_in_cart" or http.cookie contains "wp_woocommerce_session_" or http.cookie contains "wp_woocs_session_" or http.cookie contains "edd_"';
+    
+    const COOKIE_BYPASS = 'http.cookie contains "wordpress_logged_in_" or http.cookie contains "wordpress_sec_" or http.cookie contains "wp-postpass_" or http.cookie contains "woocommerce_cart_hash" or http.cookie contains "woocommerce_items_in_cart" or http.cookie contains "wp_woocommerce_session_" or http.cookie contains "wp_woocs_session_" or http.cookie contains "edd_"'
+        . ' or http.cookie contains "comment_author_"';
 
-    /** The site host and its www twin: the host-scoped HTML rules must match both. */
+    const PATH_BYPASS = 'starts_with(http.request.uri.path, "/wp-admin")'
+        . ' or http.request.uri.path contains "/wp-login.php"'
+        . ' or http.request.uri.path contains "/wp-cron.php"'
+        . ' or http.request.uri.path contains "/xmlrpc.php"'
+        . ' or http.request.uri.path eq "/wp-json" or starts_with(http.request.uri.path, "/wp-json/")'
+        . ' or http.request.uri.path contains "/admin-ajax.php"'
+        . ' or http.request.uri.path eq "/cart" or http.request.uri.path contains "/cart/"'
+        . ' or http.request.uri.path eq "/checkout" or http.request.uri.path contains "/checkout/"'
+        . ' or http.request.uri.path contains "/wc-api/" or http.request.uri.path contains "/my-account"';
+
+    const AUTHORIZATION_BYPASS = 'any(http.request.headers["authorization"][*] ne "") or any(http.request.headers["authorization"][*] eq "")';
+
+    
     public static function hosts()
     {
         $host = (string) parse_url(get_site_url(), PHP_URL_HOST);
@@ -57,32 +92,45 @@ class wps_ic_cf_rules
         return strpos($host, 'www.') === 0 ? [$host, substr($host, 4)] : [$host, 'www.' . $host];
     }
 
+    public static function purge_hosts($zoneId)
+    {
+        $hosts = self::hosts();
+        if ($hosts === [] || !defined('WPS_IC_CF_CNAME')) {
+            return $hosts;
+        }
+
+        $cname = get_option(WPS_IC_CF_CNAME);
+        $cname = is_string($cname) ? strtolower(trim($cname)) : '';
+        $cf = get_option(WPS_IC_CF);
+        if ($cname === '' || !is_array($cf) || ($cf['zone'] ?? '') !== (string) $zoneId
+            || !is_string($cf['zoneName'] ?? null)) {
+            return $hosts;
+        }
+
+        $zone = strtolower(trim($cf['zoneName']));
+        if ($zone !== '' && ($cname === $zone || substr($cname, -strlen($zone) - 1) === '.' . $zone)
+            && filter_var($cname, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false
+            && !in_array($cname, array_map('strtolower', $hosts), true)) {
+            $hosts[] = $cname;
+        }
+        return $hosts;
+    }
+
     private static function host_list()
     {
         return implode(' ', array_map(function ($host) { return '"' . $host . '"'; }, self::hosts()));
     }
 
-    /**
-     * True when the edge should hold one device-universal HTML copy (no device key).
-     *
-     * Rule: this is the DEPLOY desire (wpc_deploy_combined, no floors), never the floor-gated
-     * render decision wpc_combined_crit_on(). v7.10.669 found the circular trap: a floor-gated
-     * deploy strips the device key, the readback then never sees one, and the edge can never be
-     * bootstrapped to split.
-     */
     private static function combined_mode()
     {
-        if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_deploy_combined')) {
-            return (bool) wps_rewriteLogic::wpc_deploy_combined();
-        }
-        return false;
+        return wpc_cf_deploy_combined();
     }
 
-    /**
-     * A submitted HTML edge-cache mode: $value when the panel offers it, off for the spellings of off
-     * that panel_settings() reads (an empty value, 0, false and their strings), otherwise $keep when
-     * that is a mode, otherwise 'off'. Any other value the panel cannot have sent changes nothing.
-     */
+    
+
+
+
+
     public static function edge_mode($value, $keep = 'off')
     {
         if (is_scalar($value) && ((string) $value === '' || (string) $value === '0')) {
@@ -94,10 +142,10 @@ class wps_ic_cf_rules
         return (is_string($keep) && in_array($keep, self::EDGE_MODES, true)) ? $keep : 'off';
     }
 
-    /**
-     * Whether a stored HTML edge-cache value is one a person's site may keep as it is although the panel does not list it:
-     * a plain word or number (an earlier release's spelling), not a mode, not an off spelling, nothing that carries markup.
-     */
+    
+
+
+
     public static function edge_value_kept($value)
     {
         if (is_int($value)) {
@@ -106,10 +154,10 @@ class wps_ic_cf_rules
         return is_string($value) && $value !== '0' && !in_array($value, self::EDGE_MODES, true) && preg_match('/^[A-Za-z0-9_.-]{1,32}$/', $value) === 1;
     }
 
-    /**
-     * edge_mode() for a save: a submitted value equal to the stored value that edge_value_kept() allows stays as stored; anything
-     * else is edge_mode()'s answer.
-     */
+    
+
+
+
     public static function edge_mode_saved($value, $stored = 'off')
     {
         if (is_int($stored)) {
@@ -121,11 +169,11 @@ class wps_ic_cf_rules
         return self::edge_mode($value, $stored);
     }
 
-    /**
-     * The CF panel's two cache switches. An absent settings array reads as the connect default
-     * (assets on, all HTML), the value every connect path writes; an empty or '0' edge-cache
-     * reads as off, as the panel and wps_rewriteLogic read it.
-     */
+    
+
+
+
+
     private static function panel_settings()
     {
         $cf = get_option(WPS_IC_CF);
@@ -140,55 +188,75 @@ class wps_ic_cf_rules
         return ['assets' => (string) ($settings['assets'] ?? '1') !== '0', 'edge-cache' => $edge];
     }
 
-    // ── definitions ──────────────────────────────────────────────────────────────────────────
-    // Each shipped definition exists once, here; the SDK's remaining getters (used by
-    // updateWPCCacheConfig) delegate to these.
+    
+    
+    
+
+    public static function private_request_expression()
+    {
+        return '(' . self::PATH_BYPASS . ') or (' . self::COOKIE_BYPASS . ') or (' . self::QUERY_BYPASS . ') or (' . self::AUTHORIZATION_BYPASS . ')';
+    }
+
+    public static function owned_definitions()
+    {
+        return [
+            WPC_BYPASS_RULE_REF => [self::DESCRIPTION_BYPASS],
+            WPC_STATIC_RULE_REF => [self::DESCRIPTION_STATIC, '[DO NOT EDIT] Static asset TTL'],
+            WPC_HOMEPAGE_RULE_REF => [self::DESCRIPTION_HOMEPAGE],
+            WPC_FULLHTML_RULE_REF => [self::DESCRIPTION_FULLHTML],
+            WPC_ROBOTS_RULE_REF => [self::DESCRIPTION_ROBOTS],
+            self::REF_BROWSER_TTL_MEDIA => [self::DESCRIPTION_BROWSER_TTL_MEDIA],
+            self::REF_BROWSER_TTL_STATIC => [self::DESCRIPTION_BROWSER_TTL_STATIC],
+        ];
+    }
 
     public static function bypass_rule()
     {
-        return ['ref' => WPC_BYPASS_RULE_REF, 'action' => 'set_cache_settings', 'description' => '[DO NOT EDIT] Bypass cache for admin/login/commerce', 'enabled' => true,
-            'expression' => '(http.host in {' . self::host_list() . '}) and ((http.request.method ne "GET" and http.request.method ne "HEAD") or (starts_with(http.request.uri.path, "/wp-admin") or http.request.uri.path contains "/wp-login.php" or http.request.uri.path contains "/wp-cron.php" or http.request.uri.path contains "/xmlrpc.php" or starts_with(http.request.uri.path, "/wp-json/") or http.request.uri.path contains "/admin-ajax.php" or http.request.uri.path contains "/cart/" or http.request.uri.path contains "/checkout/" or http.request.uri.path contains "/wc-api/" or http.request.uri.path contains "/my-account") or (' . self::COOKIE_BYPASS . ') or (' . self::QUERY_BYPASS . '))',
+        return ['ref' => WPC_BYPASS_RULE_REF, 'action' => 'set_cache_settings', 'description' => self::DESCRIPTION_BYPASS, 'enabled' => true,
+            'expression' => '(http.host in {' . self::host_list() . '}) and ((http.request.method ne "GET" and http.request.method ne "HEAD") or (' . self::private_request_expression() . '))',
             'action_parameters' => ['cache' => false]];
     }
 
-    /**
-     * Statics: the edge respects the origin, the browser gets a year. v7.21.18: no 'default'
-     * beside respect_origin, CF rejects the pair ("default is useless in respect_origin mode")
-     * and every patch failed and retried forever.
-     */
+    
+
+
+
+
     public static function static_assets_rule()
     {
-        return ['ref' => WPC_STATIC_RULE_REF, 'action' => 'set_cache_settings', 'description' => '[DO NOT EDIT] Static assets cache', 'enabled' => true,
-            'expression' => '(http.host in {' . self::host_list() . '}) and (http.request.method in {"GET" "HEAD"}) and lower(http.request.uri.path.extension) in {"css" "js" "mjs" "json" "map" "jpg" "jpeg" "png" "gif" "webp" "avif" "svg" "ico" "ttf" "otf" "woff" "woff2" "eot" "mp4" "webm" "ogg"} and not starts_with(http.request.uri.path, "/cdn-cgi/")',
+        return ['ref' => WPC_STATIC_RULE_REF, 'action' => 'set_cache_settings', 'description' => self::DESCRIPTION_STATIC, 'enabled' => true,
+            'expression' => '(http.host in {' . self::host_list() . '}) and (http.request.method in {"GET" "HEAD"}) and not (' . self::private_request_expression() . ')'
+                . ' and lower(http.request.uri.path.extension) in {"css" "js" "mjs" "json" "map" "jpg" "jpeg" "png" "gif" "webp" "avif" "svg" "ico" "ttf" "otf" "woff" "woff2" "eot" "mp4" "webm" "ogg"} and not starts_with(http.request.uri.path, "/cdn-cgi/")',
             'action_parameters' => ['cache' => true, 'edge_ttl' => ['mode' => 'respect_origin'],
                 'browser_ttl' => ['mode' => 'override_origin', 'default' => (int) apply_filters('wpc_cf_static_browser_ttl', 31536000)],
                 'cache_key' => ['ignore_query_strings_order' => true]]];
     }
 
-    /**
-     * robots.txt and sitemaps are PHP-generated on most WP sites: every crawler request hits the
-     * origin, and an origin micro-stall makes PSI/SEO fail the robots fetch. One hour at the edge
-     * ends that failure class; staleness is harmless here.
-     */
+    
+
+
+
+
     public static function robots_rule()
     {
-        return ['ref' => WPC_ROBOTS_RULE_REF, 'action' => 'set_cache_settings', 'description' => '[DO NOT EDIT] Robots + sitemap edge cache', 'enabled' => true,
-            'expression' => '(http.host in {' . self::host_list() . '}) and (http.request.method in {"GET" "HEAD"}) and (http.request.uri.path eq "/robots.txt" or ends_with(http.request.uri.path, "sitemap.xml") or ends_with(http.request.uri.path, "sitemap_index.xml"))',
+        return ['ref' => WPC_ROBOTS_RULE_REF, 'action' => 'set_cache_settings', 'description' => self::DESCRIPTION_ROBOTS, 'enabled' => true,
+            'expression' => '(http.host in {' . self::host_list() . '}) and (http.request.method in {"GET" "HEAD"}) and not (' . self::private_request_expression() . ')'
+                . ' and (http.request.uri.path eq "/robots.txt" or ends_with(http.request.uri.path, "sitemap.xml") or ends_with(http.request.uri.path, "sitemap_index.xml"))',
             'action_parameters' => ['cache' => true,
                 'edge_ttl' => ['mode' => 'override_origin', 'default' => (int) apply_filters('wpc_cf_robots_edge_ttl', 3600)],
                 'browser_ttl' => ['mode' => 'respect_origin']]];
     }
 
-    /**
-     * HTML at the edge follows the origin's headers. An override pinned even no-store pages for
-     * the full TTL (perkzilla.com, 2026-09-24: override_origin 1800 s masked the crit-less
-     * no-store verdict), and device-keyed entries cannot be purged by URL on non-Enterprise
-     * plans, so the origin's max-age=60 must-revalidate governs instead.
-     *
-     * Split mode keys the edge per device. Combined mode carries no cache_key at all: any
-     * cache_key on a combined zone's HTML rule is drift (governed_keys), so the edge holds one
-     * default-keyed copy per URL that a purge by URL reaches on every plan.
-     */
+    
+
+
+
+
+
+
+
+
+
     private static function html_action_parameters()
     {
         $params = ['cache' => true, 'edge_ttl' => ['mode' => 'respect_origin'], 'browser_ttl' => ['mode' => 'respect_origin'],
@@ -201,30 +269,32 @@ class wps_ic_cf_rules
 
     public static function homepage_html_rule()
     {
-        return ['ref' => WPC_HOMEPAGE_RULE_REF, 'action' => 'set_cache_settings', 'description' => '[DO NOT EDIT] Homepage HTML cache', 'enabled' => true,
-            'expression' => '(http.host in {' . self::host_list() . '}) and (http.request.method in {"GET" "HEAD"}) and http.request.uri.path eq "/" and not (' . self::QUERY_BYPASS . ') and not starts_with(http.request.uri.path, "/cdn-cgi/") and not (' . self::COOKIE_BYPASS . ')',
+        return ['ref' => WPC_HOMEPAGE_RULE_REF, 'action' => 'set_cache_settings', 'description' => self::DESCRIPTION_HOMEPAGE, 'enabled' => true,
+            'expression' => '(http.host in {' . self::host_list() . '}) and (http.request.method in {"GET" "HEAD"}) and not (' . self::private_request_expression() . ')'
+                . ' and http.request.uri.path eq "/" and not starts_with(http.request.uri.path, "/cdn-cgi/")',
             'action_parameters' => self::html_action_parameters()];
     }
 
     public static function full_html_rule()
     {
-        return ['ref' => WPC_FULLHTML_RULE_REF, 'action' => 'set_cache_settings', 'description' => '[DO NOT EDIT] Full HTML cache', 'enabled' => true,
-            'expression' => '(http.host in {' . self::host_list() . '}) and (http.request.method in {"GET" "HEAD"}) and not starts_with(http.request.uri.path, "/cdn-cgi/") and not starts_with(http.request.uri.path, "/wp-admin") and not (http.request.uri.path contains "/wp-login.php") and not starts_with(http.request.uri.path, "/wp-json/") and (http.request.uri.path.extension eq "" or lower(http.request.uri.path.extension) in {"html" "htm" "xhtml"}) and not (' . self::QUERY_BYPASS . ') and not (http.request.uri.path contains "/cart/" or http.request.uri.path contains "/checkout/" or http.request.uri.path contains "/wc-api/" or http.request.uri.path contains "/my-account" or http.request.uri.path contains "/admin-ajax.php" or http.request.uri.path contains "/wp-cron.php" or http.request.uri.path contains "/xmlrpc.php") and not (' . self::COOKIE_BYPASS . ')',
+        return ['ref' => WPC_FULLHTML_RULE_REF, 'action' => 'set_cache_settings', 'description' => self::DESCRIPTION_FULLHTML, 'enabled' => true,
+            'expression' => '(http.host in {' . self::host_list() . '}) and (http.request.method in {"GET" "HEAD"}) and not (' . self::private_request_expression() . ')'
+                . ' and not starts_with(http.request.uri.path, "/cdn-cgi/") and (http.request.uri.path.extension eq "" or lower(http.request.uri.path.extension) in {"html" "htm" "xhtml"})',
             'action_parameters' => self::html_action_parameters()];
     }
 
-    /**
-     * Browser TTL at the edge for origins that send no expiry (nginx ignores .htaccess):
-     * immutable-content media a year, css/js a week (the htaccess values). Neither expression
-     * can reach HTML.
-     */
+    
+
+
+
+
     public static function browser_ttl_rules()
     {
         return [
-            self::REF_BROWSER_TTL_MEDIA => ['ref' => self::REF_BROWSER_TTL_MEDIA, 'action' => 'set_cache_settings', 'description' => 'WPC Browser TTL Media [DO NOT EDIT]', 'enabled' => true,
+            self::REF_BROWSER_TTL_MEDIA => ['ref' => self::REF_BROWSER_TTL_MEDIA, 'action' => 'set_cache_settings', 'description' => self::DESCRIPTION_BROWSER_TTL_MEDIA, 'enabled' => true,
                 'expression' => '(http.host in {' . self::host_list() . '}) and http.request.uri.path.extension in {"jpg" "jpeg" "png" "gif" "svg" "webp" "avif" "ico" "woff" "woff2" "ttf" "otf"}',
                 'action_parameters' => ['browser_ttl' => ['mode' => 'override_origin', 'default' => 31536000]]],
-            self::REF_BROWSER_TTL_STATIC => ['ref' => self::REF_BROWSER_TTL_STATIC, 'action' => 'set_cache_settings', 'description' => 'WPC Browser TTL Static [DO NOT EDIT]', 'enabled' => true,
+            self::REF_BROWSER_TTL_STATIC => ['ref' => self::REF_BROWSER_TTL_STATIC, 'action' => 'set_cache_settings', 'description' => self::DESCRIPTION_BROWSER_TTL_STATIC, 'enabled' => true,
                 'expression' => '(http.host in {' . self::host_list() . '}) and http.request.uri.path.extension in {"css" "js"}',
                 'action_parameters' => ['browser_ttl' => ['mode' => 'override_origin', 'default' => 604800]]],
         ];
@@ -235,18 +305,18 @@ class wps_ic_cf_rules
         return 'any(http.request.headers["x-origin-auth"][*] == "' . $token . '")';
     }
 
-    /**
-     * The WAF skip rule: a request carrying the service's x-origin-auth token skips the managed
-     * rules, rate limiting, super bot fight mode and every later custom rule, and it must be the
-     * FIRST custom rule because a skip only protects what runs after it (v7.21.07/.12, ridgeway:
-     * the customer's "managed challenge if not in US" rule ran before ours and challenged the
-     * pods). The same rule addCdnBypassRule() wrote since v7.21.12.
-     *
-     * The token is not part of the definition. It is minted by keys and changed only by
-     * rotateCdnBypassToken(), which widens the deployed expression to old-or-new and tightens it
-     * later, so converge never compares or rewrites a deployed expression; a create fills the slot
-     * with the token keys answers at that moment.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     public static function skip_rule()
     {
         return ['action' => 'skip', 'description' => self::SKIP_DESCRIPTION, 'enabled' => true,
@@ -255,19 +325,16 @@ class wps_ic_cf_rules
                 'phases' => self::SKIP_PHASES, 'ruleset' => 'current']];
     }
 
-    /**
-     * The rules this site wants on the zone right now, keyed by ref, in provisioning order.
-     *
-     * The panel's HTML mode picks ONE HTML rule, as the SDK's own panel writer does
-     * (updateWPCCacheConfig): 'all' wants the full-HTML rule (it already covers "/"), 'home' wants
-     * only the homepage rule, anything else wants neither. Desiring both would put every page at
-     * the edge on a site whose owner chose homepage-only. The bypass rule is wanted whenever any
-     * edge cache is on. The WAF skip rule (SKIP_KEY, last) is always wanted: the service fetches
-     * the origin through this zone whatever the panel caches.
-     *
-     * Absent means "not ours to touch", never "delete", with one exception converge() owns: when
-     * one HTML mode is selected, our rule of the other mode is removed (other_mode_html_rule()).
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function desired($zoneId)
     {
         $panel = self::panel_settings();
@@ -295,6 +362,9 @@ class wps_ic_cf_rules
         }
         if (apply_filters('wpc_cf_browser_ttl', true)) {
             $set += self::browser_ttl_rules();
+            if (self::static_covers_media($set)) {
+                unset($set[self::REF_BROWSER_TTL_MEDIA]);
+            }
         }
         if (apply_filters('wpc_cf_robots_rule', true)) {
             $set[WPC_ROBOTS_RULE_REF] = self::robots_rule();
@@ -303,7 +373,7 @@ class wps_ic_cf_rules
         return $set;
     }
 
-    /** sha1 of the canonical JSON of desired(): keys sorted at every depth, refs included. */
+    
     public static function fingerprint($zoneId)
     {
         $set = self::desired($zoneId);
@@ -328,11 +398,11 @@ class wps_ic_cf_rules
         unset($child);
     }
 
-    /**
-     * No network: true when the zone was never converged, was converged as another zone, or on
-     * a desired set that has since changed. The upgrade pass calls this on every version change,
-     * so it must stay a local read.
-     */
+    
+
+
+
+
     public static function needs_converge($zoneId)
     {
         $record = get_option(self::OPTION_CONVERGED);
@@ -342,13 +412,13 @@ class wps_ic_cf_rules
         return (string) ($record['fp'] ?? '') !== self::fingerprint($zoneId);
     }
 
-    // ── converge ─────────────────────────────────────────────────────────────────────────────
+    
 
-    /**
-     * The action_parameters keys a definition governs; anything else on the deployed rule is
-     * kept. The HTML rules also govern cache_key when the definition leaves it out: combined mode
-     * wants no cache key at all, so a deployed device key there is drift, not someone else's field.
-     */
+    
+
+
+
+
     private static function governed_keys(array $desired)
     {
         $keys = array_keys($desired['action_parameters']);
@@ -358,23 +428,58 @@ class wps_ic_cf_rules
         return $keys;
     }
 
-    /**
-     * The deployed rule for a definition: by ref, else by description for a rule an older release
-     * created without a ref. perkzilla's two browser-TTL rules (2026-09-24 09:19) were POSTed
-     * ref-less; matching by ref alone would create a duplicate of each on every converge.
-     */
+    
+
+
+
+
     private static function find_deployed(array $deployed, array $desired)
     {
         foreach ($deployed as $rule) {
             if (isset($rule['ref']) && $rule['ref'] === $desired['ref']) { return $rule; }
         }
+        $legacy = null;
         foreach ($deployed as $rule) {
-            if (empty($rule['ref']) && isset($rule['description']) && $rule['description'] === $desired['description']) { return $rule; }
+            if (self::matches_cache_rule_description($rule, $desired) && self::cache_rule_covers_site($rule)) {
+                if ($rule['description'] === $desired['description']) { return $rule; }
+                $legacy = $legacy ?? $rule;
+            }
         }
-        return null;
+        return $legacy;
     }
 
-    /** The hosts named in an expression's `http.host in {...}` set, [] when it has none. */
+    private static function matches_cache_rule_description(array $rule, array $definition)
+    {
+        $ref = $rule['ref'] ?? '';
+        $usesDefaultRef = $ref === '' || (!empty($rule['id']) && $ref === $rule['id']);
+        $description = $rule['description'] ?? '';
+        return $usesDefaultRef && ($description === $definition['description']
+            || ($definition['ref'] === self::REF_BROWSER_TTL_MEDIA
+                && in_array($description, ['WPC Browser TTL', 'WPC Browser TTL [DO NOT EDIT]'], true)));
+    }
+
+    private static function cache_rule_covers_site(array $rule)
+    {
+        $hosts = self::expression_hosts($rule['expression'] ?? '');
+        return $hosts === [] || array_intersect($hosts, self::hosts()) !== [];
+    }
+
+    private static function removable_cache_rules(array $deployed, array $definition, $keepId = null)
+    {
+        $copies = [];
+        foreach ($deployed as $rule) {
+            if (empty($rule['id']) || $rule['id'] === $keepId) {
+                continue;
+            }
+            if ((($rule['ref'] ?? '') === $definition['ref'] || self::matches_cache_rule_description($rule, $definition))
+                && self::cache_rule_covers_site($rule)) {
+                $copies[] = $rule;
+            }
+        }
+        return $copies;
+    }
+
+    
     private static function expression_hosts($expression)
     {
         if (!preg_match('/http\.host in \{([^}]*)\}/', (string) $expression, $m)) {
@@ -384,20 +489,20 @@ class wps_ic_cf_rules
         return $hosts[1];
     }
 
-    /** The expression with its host set replaced by $hosts, quoted, in the given order. */
+    
     private static function with_hosts($expression, array $hosts)
     {
         $list = implode(' ', array_map(function ($host) { return '"' . $host . '"'; }, $hosts));
         return preg_replace('/http\.host in \{[^}]*\}/', 'http.host in {' . $list . '}', (string) $expression, 1);
     }
 
-    /**
-     * Host-scoped expressions accumulate other sites' hosts on a shared zone, so "equal" means:
-     * this site's hosts are named and, with the host set put aside, the expression is the
-     * definition's. That also rejects every retired form (the tk_ai carve-out, the starts_with
-     * my-account form, a rule without add-to-cart), which the old patchers each tested for one by
-     * one. Expressions without a host set compare byte for byte.
-     */
+    
+
+
+
+
+
+
     private static function expression_ok(array $deployed, array $desired)
     {
         $expr = (string) ($deployed['expression'] ?? '');
@@ -422,7 +527,7 @@ class wps_ic_cf_rules
                     if (!empty($have)) { return false; }
                     continue;
                 }
-                // Only the flags we set are compared; Cloudflare adds its own defaults to the readback.
+                
                 foreach ((array) $want as $flag => $v) { if (($have[$flag] ?? null) != $v) { return false; } }
                 if (!isset($want['cache_by_device_type']) && !empty($have['cache_by_device_type'])) { return false; }
                 continue;
@@ -432,11 +537,11 @@ class wps_ic_cf_rules
         return !empty($deployed['enabled']) === !empty($desired['enabled']);
     }
 
-    /**
-     * The PATCH body: the deployed rule with the desired enabled flag and governed parameters over
-     * it. The expression is replaced only when expression_ok() failed, and then keeps every host
-     * the deployed one named (another site on the zone put them there) plus this site's.
-     */
+    
+
+
+
+
     private static function patch_body(array $rule, array $desired, $expressionOk)
     {
         $patch = $rule;
@@ -460,10 +565,10 @@ class wps_ic_cf_rules
         return $patch;
     }
 
-    /**
-     * The HTML definition of the panel mode that is NOT selected, or null when no HTML mode is
-     * selected ('off', or the HTML rules filtered off: then neither rule is converge's to remove).
-     */
+    
+
+
+
     private static function other_mode_html_rule(array $desiredSet)
     {
         if (isset($desiredSet[WPC_FULLHTML_RULE_REF])) { return self::homepage_html_rule(); }
@@ -471,10 +576,11 @@ class wps_ic_cf_rules
         return null;
     }
 
-    /**
-     * Our rules whose panel feature is switched off, by ref: the static-assets rule when assets are off, both HTML rules when the HTML
-     * mode is off (the HTML rules filtered off, or a stored spelling the panel does not list, is not a switch), the bypass rule when neither assets nor HTML is wanted.
-     */
+    private static function static_covers_media(array $desiredSet)
+    {
+        return ($desiredSet[WPC_STATIC_RULE_REF]['action_parameters']['browser_ttl']['default'] ?? null) === 31536000;
+    }
+
     private static function switched_off_rules(array $desiredSet)
     {
         $panel = self::panel_settings();
@@ -490,14 +596,17 @@ class wps_ic_cf_rules
         if (!$panel['assets'] && !$htmlSelected && !isset($desiredSet[WPC_BYPASS_RULE_REF])) {
             $off[WPC_BYPASS_RULE_REF] = self::bypass_rule();
         }
+        if (self::static_covers_media($desiredSet)) {
+            $off[self::REF_BROWSER_TTL_MEDIA] = self::browser_ttl_rules()[self::REF_BROWSER_TTL_MEDIA];
+        }
         return $off;
     }
 
-    /**
-     * What a CF panel save stores. A configureCF() answer that is a WP_Error stores nothing of the two cache switches (the
-     * stored mode stays what the zone was last told) and answers the failure; otherwise each switch is stored unless its own
-     * answer is a WP_Error. Returns ['settings' => stored settings, 'errors' => messages, 'failed' => bool].
-     */
+    
+
+
+
+
     public static function apply_panel_result($result, array $stored, $newAssets, $newEdgeCache, $sdk)
     {
         $out = ['settings' => $stored, 'errors' => [], 'failed' => false];
@@ -526,14 +635,14 @@ class wps_ic_cf_rules
         return $out;
     }
 
-    /**
-     * Removes this site from our deployed rule of the other HTML mode: the whole rule when it names
-     * only this site's hosts (or no host set), else only this site's hosts, because on a zone other
-     * sites share the rest of the host set is theirs (the same domain-by-domain rule as
-     * updateWPCCacheConfig). A rule that does not name this site is another site's: null, no write.
-     * Returns [action, write answer] or null.
-     */
-    private static function remove_other_mode_rule($sdk, $zoneId, array $leftover)
+    
+
+
+
+
+
+
+    private static function remove_other_mode_rule($sdk, $zoneId, array $leftover, $ref)
     {
         $deployedHosts = self::expression_hosts($leftover['expression'] ?? '');
         $remainingHosts = array_values(array_diff($deployedHosts, self::hosts()));
@@ -541,7 +650,7 @@ class wps_ic_cf_rules
             return null;
         }
         if ($remainingHosts === []) {
-            return ['deleted', $sdk->deleteCacheRule($zoneId, $leftover['id'])];
+            return ['deleted', $sdk->deleteCacheRule($zoneId, $leftover['id'], $ref)];
         }
         $patch = $leftover;
         $patch['expression'] = self::with_hosts($leftover['expression'], $remainingHosts);
@@ -549,31 +658,26 @@ class wps_ic_cf_rules
         return ['hosts-removed', $sdk->patchCacheRule($zoneId, $leftover['id'], $patch)];
     }
 
-    /** A write answer is ok unless it is a WP_Error or says success=false. */
+    private static function wait_ttl($openUntil, $failed, $refused)
+    {
+        return $openUntil > time() && $refused > 0 && $failed === $refused ? max(1, $openUntil - time()) : HOUR_IN_SECONDS;
+    }
+
+    
     private static function write_ok($resp)
     {
         return !is_wp_error($resp) && (!is_array($resp) || !array_key_exists('success', $resp) || $resp['success']);
     }
 
-    /**
-     * One readback, then per desired rule: missing → create, drifted → PATCH, equal → skip. Rules
-     * outside desired() are never touched, except our own HTML rule of the panel mode not selected:
-     * one HTML rule per mode holds on the zone too, so converge removes it (receipt field `removed`
-     * names it). Observed failure: a July-form homepage rule left on an "all" site keeps pinning "/"
-     * with override_origin 1800 while converge reported the zone converged, and a device-blind
-     * leftover turns the device-key stamp false. Only a rule recognised as ours (our ref, or our
-     * description on a ref-less rule) that names this site is removed; a foreign rule is never
-     * touched. It is removed only after the selected mode's rule converged, so the zone never goes
-     * without an HTML rule for this site.
-     *
-     * Records the fingerprint only when every rule converged. A readback failure writes nothing
-     * (withhold rather than guess: a failed list read as "rule missing" is how duplicate rules were
-     * created) and arms an hour's wait, as does any refused write, so a zone that keeps failing is
-     * not hit again by every automatic caller; Refresh Connection ('refresh') always runs.
-     *
-     * The device-key stamp reads the ruleset Cloudflare answered to the last write (a rule write
-     * answers the whole ruleset), or the readback when nothing was written, so the zone is read once.
-     */
+    
+
+
+
+
+
+
+
+
     public static function converge($zoneId, $reason)
     {
         $t0 = microtime(true);
@@ -589,6 +693,7 @@ class wps_ic_cf_rules
         $cf = get_option(WPS_IC_CF);
         if (!is_array($cf) || empty($cf['token'])) { $report['why'] = 'no-token'; return $report; }
         $sdk = new WPC_CloudflareAPI($cf['token']);
+        $cfOpen = function_exists('wpc_net_breaker_until') ? (int) wpc_net_breaker_until('https://api.cloudflare.com/client/v4/') : 0;
 
         $desiredSet = self::desired($zoneId);
         $skipDesired = $desiredSet[self::SKIP_KEY];
@@ -609,7 +714,7 @@ class wps_ic_cf_rules
             $latestRules = $cache['latest'];
             $cacheRead = $cache['read'];
             $report['capabilities']['cache_rules'] = $cache['read'] ? ($cache['failed'] === 0 ? 'ok' : 'failed:' . $cache['failed']) : 'failed:' . $report['why'];
-            if ($cache['failed'] > 0) { set_transient(self::WAIT_TRANSIENT, 1, HOUR_IN_SECONDS); }
+            if ($cache['failed'] > 0) { set_transient(self::WAIT_TRANSIENT, 1, self::wait_ttl($cfOpen, $cache['failed'], $cache['refused'])); }
         }
 
         if ($skipWait) {
@@ -622,7 +727,12 @@ class wps_ic_cf_rules
             $report['skip_token'] = (string) ($skip['token'] ?? '');
             if (strpos($skip['outcome'], 'failed') === 0) {
                 $failed++;
-                set_transient(self::WAIT_SKIP_TRANSIENT, 1, HOUR_IN_SECONDS);
+                $skipRefused = function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($skip['result'] ?? null) ? 1 : 0;
+                $skipOpen = $cfOpen;
+                if ($skipRefused && function_exists('wpc_net_breaker_until') && defined('WPS_IC_KEYSURL')) {
+                    $skipOpen = max($cfOpen, (int) wpc_net_breaker_until(WPS_IC_KEYSURL));
+                }
+                set_transient(self::WAIT_SKIP_TRANSIENT, 1, self::wait_ttl($skipOpen, 1, $skipRefused));
             } else {
                 delete_transient(self::WAIT_SKIP_TRANSIENT);
                 if (in_array($skip['outcome'], ['created', 'created-not-first'], true)) {
@@ -633,97 +743,143 @@ class wps_ic_cf_rules
             }
         }
 
+        $report['ip_allow'] = self::converge_ip_allow($sdk, $zoneId);
+
         $report['ok'] = ($failed === 0 && !$cacheWait && !$skipWait);
         if ($report['ok']) {
             update_option(self::OPTION_CONVERGED, ['fp' => self::fingerprint($zoneId), 'zone' => (string) $zoneId, 't' => time()], false);
             delete_transient(self::WAIT_TRANSIENT);
         }
         if ($cacheRead) {
-            $sdk->recordHtmlKeyState($zoneId, self::combined_mode(), $latestRules);
+            $sdk->recordHtmlKeyState($zoneId, self::combined_mode(), $latestRules, $cache['read_id']);
             $report['tiered'] = $sdk->applyTieredVerdict($zoneId);
         }
         self::receipt($reason, $report, $t0, $patched, $created, $failed, $removed);
         return $report;
     }
 
-    /**
-     * The cache-rule half of converge(): one readback, then only drift written. Answers failed / patched / created counts,
-     * the removed-rule note, the ruleset to stamp from (null = read the zone), and whether the readback succeeded.
-     */
+    
+
+
+
     private static function converge_cache_rules($sdk, $zoneId, array $desiredSet, array &$report)
     {
-        $out = ['failed' => 0, 'patched' => 0, 'created' => 0, 'removed' => '', 'latest' => null, 'read' => false];
+        $out = ['failed' => 0, 'patched' => 0, 'created' => 0, 'removed' => '', 'latest' => null, 'read' => false, 'refused' => 0];
+        $readId = wpc_cf_devkey_current_write();
         $deployed = $sdk->listCacheRules($zoneId);
         if (is_wp_error($deployed)) {
-            set_transient(self::WAIT_TRANSIENT, 1, HOUR_IN_SECONDS);
+            if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($deployed)) {
+                $out['refused'] = 1;
+            }
             $report['why'] = 'readback:' . substr($deployed->get_error_message(), 0, 120);
             $out['failed'] = 1;
             return $out;
         }
         $out['read'] = true;
         $latestRules = (array) $deployed;
+        $kept = $missing = [];
         foreach ($desiredSet as $ref => $desired) {
             $rule = self::find_deployed((array) $deployed, $desired);
             if (!$rule) {
-                $resp = $sdk->addCacheRule($zoneId, $desired);
-                $action = 'created';
-            } else {
-                $expressionOk = self::expression_ok($rule, $desired);
-                if ($expressionOk && self::parameters_ok($rule, $desired)) { $report['rules'][$ref] = 'equal'; continue; }
-                $resp = $sdk->patchCacheRule($zoneId, $rule['id'], self::patch_body($rule, $desired, $expressionOk));
-                $action = 'patched';
-            }
-            if (!self::write_ok($resp)) {
-                $report['rules'][$ref] = 'failed:' . self::why($resp);
-                $out['failed']++;
+                $missing[$ref] = $desired;
                 continue;
             }
-            $report['rules'][$ref] = $action;
-            if ($action === 'created') { $out['created']++; } else { $out['patched']++; }
-            // null = the answer carried no ruleset: the stamp then reads the zone itself.
-            $latestRules = (is_array($resp) && isset($resp['result']['rules']) && is_array($resp['result']['rules'])) ? $resp['result']['rules'] : null;
+            $kept[$ref] = $rule;
+            $expressionOk = self::expression_ok($rule, $desired);
+            if ($expressionOk && self::parameters_ok($rule, $desired)) {
+                $report['rules'][$ref] = 'equal';
+                continue;
+            }
+            $latestRules = null;
+            $resp = $sdk->patchCacheRule($zoneId, $rule['id'], self::patch_body($rule, $desired, $expressionOk));
+            if (self::cache_rule_write_outcome($ref, 'patched', $resp, $report, $out, $latestRules)) {
+                $out['patched']++;
+            }
         }
 
-        $otherModeRule = self::other_mode_html_rule($desiredSet);
-        $leftover = $otherModeRule ? self::find_deployed((array) $deployed, $otherModeRule) : null;
-        $selectedHtmlOutcome = (string) ($report['rules'][WPC_FULLHTML_RULE_REF] ?? $report['rules'][WPC_HOMEPAGE_RULE_REF] ?? '');
-        if ($leftover && !empty($leftover['id']) && strpos($selectedHtmlOutcome, 'failed') !== 0) {
-            $removal = self::remove_other_mode_rule($sdk, $zoneId, $leftover);
-            if ($removal !== null) {
-                list($action, $resp) = $removal;
-                $otherRef = $otherModeRule['ref'];
-                if (!self::write_ok($resp)) {
-                    $report['rules'][$otherRef] = 'failed:' . self::why($resp);
-                    $out['failed']++;
-                } else {
-                    $report['rules'][$otherRef] = $action;
-                    $out['removed'] = $otherRef . ':' . $action . ':' . $leftover['id'];
-                    $latestRules = (is_array($resp) && isset($resp['result']['rules']) && is_array($resp['result']['rules'])) ? $resp['result']['rules'] : null;
+        $off = self::switched_off_rules($desiredSet);
+        $media = $off[self::REF_BROWSER_TTL_MEDIA] ?? null;
+        if (isset($missing[WPC_STATIC_RULE_REF]) || strpos($report['rules'][WPC_STATIC_RULE_REF] ?? '', 'failed') === 0) {
+            unset($off[self::REF_BROWSER_TTL_MEDIA]);
+        }
+        foreach ($kept as $ref => $rule) {
+            if (isset($rule['id']) && strpos($report['rules'][$ref], 'failed') !== 0) {
+                $copies = self::removable_cache_rules($deployed, $desiredSet[$ref], $rule['id']);
+                self::remove_cache_rule_copies($sdk, $zoneId, $ref, $copies, $report, $out, $latestRules);
+            }
+        }
+        foreach ($off as $ref => $definition) {
+            $copies = self::removable_cache_rules($deployed, $definition);
+            self::remove_cache_rule_copies($sdk, $zoneId, $ref, $copies, $report, $out, $latestRules);
+        }
+
+        foreach ($missing as $ref => $desired) {
+            $position = null;
+            if ($ref === WPC_STATIC_RULE_REF) {
+                $following = array_column(array_diff_key($kept, [WPC_BYPASS_RULE_REF => true]), 'id');
+                foreach ($deployed as $rule) {
+                    if (in_array($rule['id'] ?? null, $following, true)) {
+                        $position = ['before' => $rule['id']];
+                        break;
+                    }
+                }
+            }
+            $latestRules = null;
+            $resp = $sdk->addCacheRule($zoneId, $desired, $position);
+            if (self::cache_rule_write_outcome($ref, 'created', $resp, $report, $out, $latestRules)) {
+                $out['created']++;
+                if ($ref === WPC_STATIC_RULE_REF && $media) {
+                    $copies = self::removable_cache_rules($deployed, $media);
+                    self::remove_cache_rule_copies($sdk, $zoneId, $media['ref'], $copies, $report, $out, $latestRules);
                 }
             }
         }
-        foreach (self::switched_off_rules($desiredSet) as $offRef => $offDef) {
-            $gone = self::find_deployed((array) $deployed, $offDef);
-            if (!$gone || empty($gone['id']) || isset($report['rules'][$offRef])) { continue; }
-            $removal = self::remove_other_mode_rule($sdk, $zoneId, $gone);
-            if ($removal === null) { continue; }
-            list($action, $resp) = $removal;
-            if (!self::write_ok($resp)) {
-                $report['rules'][$offRef] = 'failed:' . self::why($resp);
-                $out['failed']++;
-                continue;
-            }
-            $report['rules'][$offRef] = $action;
-            $out['removed'] .= ($out['removed'] === '' ? '' : ',') . $offRef . ':' . $action . ':' . $gone['id'];
-            $latestRules = (is_array($resp) && isset($resp['result']['rules']) && is_array($resp['result']['rules'])) ? $resp['result']['rules'] : null;
+
+        $otherMode = self::other_mode_html_rule($desiredSet);
+        $selectedHtmlOutcome = $report['rules'][WPC_FULLHTML_RULE_REF] ?? $report['rules'][WPC_HOMEPAGE_RULE_REF] ?? '';
+        if ($otherMode && strpos($selectedHtmlOutcome, 'failed') !== 0) {
+            $copies = self::removable_cache_rules($deployed, $otherMode);
+            self::remove_cache_rule_copies($sdk, $zoneId, $otherMode['ref'], $copies, $report, $out, $latestRules);
         }
+
         $out['latest'] = $latestRules;
+        $out['read_id'] = $sdk->cacheRuleWriteId() ?? $readId;
         return $out;
     }
 
-    // ── Vary for Images ──────────────────────────────────────────────────────────────────────
+    private static function remove_cache_rule_copies($sdk, $zoneId, $ref, array $copies, array &$report, array &$out, &$latestRules)
+    {
+        foreach ($copies as $copy) {
+            $removal = self::remove_other_mode_rule($sdk, $zoneId, $copy, $ref);
+            if ($removal === null) { continue; }
+            $latestRules = null;
+            list($action, $resp) = $removal;
+            if (self::cache_rule_write_outcome($ref, $action, $resp, $report, $out, $latestRules)) {
+                $out['removed'] .= ($out['removed'] === '' ? '' : ',') . $ref . ':' . $action . ':' . $copy['id'];
+            }
+        }
+    }
 
-    /** The MIME types the Apache negotiation block may answer each image extension with. */
+    private static function cache_rule_write_outcome($ref, $action, $resp, array &$report, array &$out, &$latestRules)
+    {
+        if (!self::write_ok($resp)) {
+            $report['rules'][$ref] = 'failed:' . self::why($resp);
+            $out['failed']++;
+            if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($resp)) {
+                $out['refused']++;
+            }
+            return false;
+        }
+        if (strpos($report['rules'][$ref] ?? '', 'failed') !== 0) {
+            $report['rules'][$ref] = $action;
+        }
+        $latestRules = (is_array($resp) && isset($resp['result']['rules']) && is_array($resp['result']['rules'])) ? $resp['result']['rules'] : null;
+        return true;
+    }
+
+    
+
+    
     public static function vary_images_value()
     {
         return [
@@ -734,55 +890,66 @@ class wps_ic_cf_rules
         ];
     }
 
-    /**
-     * Sets Cloudflare's "Vary for Images" on the zone and keeps the witness the negotiated-body
-     * policy reads (WPC_Delivery_Resolver::negotiated_cache_policy). One read; a write only when the
-     * zone does not already vary every extension the block negotiates; a readback after the write;
-     * the witness (WPC_CF_VARY_IMAGES_OPTION = {t, zone}) only on a readback that matches, cleared
-     * on anything else. When the witness changes the negotiation block is rewritten there and then.
-     *
-     * Answers ['result' => equal | set | refused | permission | mismatch | failed | off, 'code' => the
-     * Cloudflare error code or ''], receipt cf-vary-images. Rule: public negotiated bodies only when
-     * the edge is proven to key them by Accept. Observed failure: Cloudflare ignores Vary: Accept
-     * without this setting, so a webp body cached under a .jpg URL reached Safari 15 (7.21.34); the
-     * setting is Pro and above and API-only, so a Free zone answers an error here ('refused') and
-     * keeps the private floor. WPC_CF_VARY_IMAGES_OFF skips the attempt and clears the witness.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function converge_vary_images($sdk, $zoneId)
     {
         if (defined('WPC_CF_VARY_IMAGES_OFF') && WPC_CF_VARY_IMAGES_OFF) {
             return self::vary_images_outcome($zoneId, 'off', '', false);
         }
-        $current = $sdk->getCacheVariants($zoneId);
-        if (!is_wp_error($current) && self::vary_images_cover($current)) {
+        $current = $sdk->getCacheVariants($zoneId, true);
+        if (is_wp_error($current)) {
+            list($result, $code) = self::vary_images_refusal($current);
+            return self::vary_images_outcome($zoneId, $result === 'failed' ? 'unanswered' : $result, $code, false);
+        }
+        if (!is_array($current) || ($current['success'] ?? null) !== true || !is_array($current['result'] ?? null)
+            || !is_array($current['result']['value'] ?? [])) {
+            return self::vary_images_outcome($zoneId, 'unanswered', '', false);
+        }
+        $value = $current['result']['value'] ?? [];
+        if (self::vary_images_cover($value)) {
             return self::vary_images_outcome($zoneId, 'equal', '', true);
         }
-        $written = $sdk->patchCacheVariants($zoneId, self::vary_images_value());
+        foreach (self::vary_images_value() as $ext => $types) {
+            $value[$ext] = array_values(array_unique(array_merge((array) ($value[$ext] ?? []), $types)));
+        }
+        $written = $sdk->patchCacheVariants($zoneId, $value);
         if (is_wp_error($written) || (is_array($written) && array_key_exists('success', $written) && !$written['success'])) {
             list($result, $code) = self::vary_images_refusal($written);
             return self::vary_images_outcome($zoneId, $result, $code, false);
         }
         $readback = $sdk->getCacheVariants($zoneId);
-        if (!is_wp_error($readback) && self::vary_images_cover($readback)) {
+        if (!is_wp_error($readback) && self::vary_images_cover($readback['result']['value'] ?? [])) {
             return self::vary_images_outcome($zoneId, 'set', '', true);
         }
         return self::vary_images_outcome($zoneId, is_wp_error($readback) ? 'failed' : 'mismatch',
             is_wp_error($readback) ? self::vary_images_refusal($readback)[1] : '', false);
     }
 
-    /** Does a variants answer vary every extension the block negotiates, for every type it serves? */
-    private static function vary_images_cover($answer)
+    
+    private static function vary_images_cover($value)
     {
-        $value = is_array($answer) && isset($answer['result']['value']) && is_array($answer['result']['value']) ? $answer['result']['value'] : null;
-        if ($value === null) { return false; }
+        if (!is_array($value)) { return false; }
         foreach (self::vary_images_value() as $ext => $types) {
             if (!isset($value[$ext]) || !is_array($value[$ext]) || array_diff($types, $value[$ext]) !== []) { return false; }
         }
         return true;
     }
 
-    /** [result, code] for a refused call: an answer from Cloudflare is 'refused' (or 'permission'), a
-     *  call that never got one (timeout, non-JSON, 429) is 'failed'. */
+    
+
     private static function vary_images_refusal($resp)
     {
         $code = '';
@@ -796,15 +963,18 @@ class wps_ic_cf_rules
     private static function vary_images_outcome($zoneId, $result, $code, $witnessed)
     {
         $before = class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::cf_vary_images_witnessed();
-        $stored = is_array(get_option(WPC_CF_VARY_IMAGES_OPTION));
-        if ($witnessed) {
-            update_option(WPC_CF_VARY_IMAGES_OPTION, ['t' => time(), 'zone' => (string) $zoneId], false);
-        } else {
-            delete_option(WPC_CF_VARY_IMAGES_OPTION);
-        }
-        $after = class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::cf_vary_images_witnessed();
-        if (($before !== $after || ($stored && !$witnessed)) && class_exists('wps_ic_htaccess')) {
-            (new wps_ic_htaccess())->syncWebpReplace(get_option(WPS_IC_SETTINGS));
+        $after = $before;
+        if ($result !== 'unanswered') {
+            $stored = is_array(get_option(WPC_CF_VARY_IMAGES_OPTION));
+            if ($witnessed) {
+                update_option(WPC_CF_VARY_IMAGES_OPTION, ['t' => time(), 'zone' => (string) $zoneId], false);
+            } else {
+                delete_option(WPC_CF_VARY_IMAGES_OPTION);
+            }
+            $after = class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::cf_vary_images_witnessed();
+            if (($before !== $after || ($stored && !$witnessed)) && class_exists('wps_ic_htaccess')) {
+                (new wps_ic_htaccess())->syncWebpReplace(get_option(WPS_IC_SETTINGS));
+            }
         }
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('cf-vary-images', '', '', ['result' => $result, 'code' => $code, 'witness' => $after ? 1 : 0]);
@@ -813,23 +983,23 @@ class wps_ic_cf_rules
     }
 
 
-    // ── the daily audit ──────────────────────────────────────────────────────────────────────
+    
 
-    /**
-     * One bounded look at the connected zone, recorded in wpc_cf_audit: the token (read the zone,
-     * verify it), the cache rules against desired() (missing, drifted, a switched-off rule still
-     * deployed, order), the skip rule (present, enabled, first, carrying the token the plugin last
-     * saw), the CNAME (record, target, proxied), Vary for Images (its witness is renewed here),
-     * and tiered caching against the purge proof (recorded, never an issue). About ten reads; the only writes are Vary's own
-     * converge and the token rotation keys asks for (audit_rotate); the rules are otherwise left to
-     * converge() (the record asks for it). The skip rule's token is compared with the one keys
-     * holds, not only with the copy this site last stored.
-     *
-     * A call that never got an answer (timeout, 429, a non-JSON body) does not move the status:
-     * it retries, and only the AUDIT_TRIES-th consecutive one is recorded as degraded. A token
-     * Cloudflare rejects, or reports expired or disabled, is revoked and stays so until a later
-     * audit reads the zone again.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function audit($zoneId)
     {
         $t0 = microtime(true);
@@ -868,7 +1038,7 @@ class wps_ic_cf_rules
             self::audit_cname($sdk, $zoneId, (string) $zoneName, $checks, $issues, $unanswered);
             $vary = self::converge_vary_images($sdk, $zoneId);
             $checks['vary'] = $vary['result'];
-            if ($vary['result'] === 'failed') { $unanswered[] = 'vary'; }
+            if ($vary['result'] === 'failed' || $vary['result'] === 'unanswered') { $unanswered[] = 'vary'; }
             elseif ($vary['result'] === 'mismatch') { $issues[] = 'vary-mismatch'; }
             $verifiedPurge = get_option('wpc_cf_purge_verified');
             $earned = is_array($verifiedPurge) && strpos((string) ($verifiedPurge['method'] ?? ''), 'tiered') !== false
@@ -906,7 +1076,7 @@ class wps_ic_cf_rules
         return $record;
     }
 
-    /** How a failed read answers: transient (never heard back, 429, non-JSON), revoked (the token is not accepted), permission, zone or other. */
+    
     private static function audit_failure($error)
     {
         $class = WPC_CloudflareAPI::classifyResult($error);
@@ -922,6 +1092,7 @@ class wps_ic_cf_rules
     private static function audit_rules($sdk, $zoneId, array &$checks, array &$issues, array &$unanswered)
     {
         $out = ['converge' => false];
+        $readId = wpc_cf_devkey_current_write();
         $deployed = $sdk->listCacheRules($zoneId);
         if (is_wp_error($deployed)) {
             $kind = self::audit_failure($deployed);
@@ -929,6 +1100,7 @@ class wps_ic_cf_rules
             if ($kind === 'transient') { $unanswered[] = 'rules'; } else { $issues[] = 'rules-' . $kind; }
             return $out;
         }
+        $sdk->recordHtmlKeyState($zoneId, self::combined_mode(), $deployed, $readId);
         $desiredSet = self::desired($zoneId);
         unset($desiredSet[self::SKIP_KEY]);
         $drift = [];
@@ -938,12 +1110,13 @@ class wps_ic_cf_rules
             if (!$rule) { $drift[] = 'rule-missing:' . $ref; continue; }
             $positions[] = array_search($rule, (array) $deployed, true);
             if (!self::expression_ok($rule, $desired) || !self::parameters_ok($rule, $desired)) { $drift[] = 'rule-drift:' . $ref; }
+            if (self::removable_cache_rules($deployed, $desired, $rule['id'] ?? null) !== []) { $drift[] = 'rule-stale:' . $ref; }
         }
         foreach (self::switched_off_rules($desiredSet) as $offRef => $offDef) {
-            if (self::find_deployed((array) $deployed, $offDef)) { $drift[] = 'rule-stale:' . $offRef; }
+            if (self::removable_cache_rules($deployed, $offDef) !== []) { $drift[] = 'rule-stale:' . $offRef; }
         }
         $otherMode = self::other_mode_html_rule($desiredSet);
-        if ($otherMode && self::find_deployed((array) $deployed, $otherMode)) { $drift[] = 'rule-stale:' . $otherMode['ref']; }
+        if ($otherMode && self::removable_cache_rules($deployed, $otherMode) !== []) { $drift[] = 'rule-stale:' . $otherMode['ref']; }
         $sorted = $positions;
         sort($sorted);
         $checks['rules'] = $drift === [] ? 'ok' : 'drift';
@@ -1028,13 +1201,13 @@ class wps_ic_cf_rules
         return $out;
     }
 
-    /**
-     * The audit's one token rotation, taken only when keys says one is due and the rule exists in
-     * the current ruleset. A refusal or a failed re-key is unanswered (the audit retries it in
-     * minutes, up to AUDIT_TRIES); a 429 or a 503 (keys could not sync its pods) waits for the next daily audit; a rotation whose pods are
-     * not in sync keeps the union and asks again after the rate-limit hour, ROTATE_UNSYNCED_CAP times
-     * and then once every three days, with the issue showing meanwhile.
-     */
+    
+
+
+
+
+
+
     private static function audit_rotate($sdk, $zoneId, array &$checks, array &$issues, array &$unanswered, array &$rotate)
     {
         $out = ['rotated' => false, 'retry_at' => 0];
@@ -1103,31 +1276,31 @@ class wps_ic_cf_rules
         $checks['cname'] = 'ok';
     }
 
-    // ── the WAF skip rule ────────────────────────────────────────────────────────────────────
+    
 
-    /**
-     * Converges the WAF skip rule: one read of the custom-rules entrypoint, then equal → no write;
-     * missing → created first (the token is fetched from keys only now); present but not first →
-     * deleted and created first with the deployed expression; first but without the phases or
-     * ruleset:'current' shape, or disabled → PATCHed in place with the deployed products and
-     * expression. Answers ['outcome' => equal | created | recreated | created-not-first |
-     * recreated-not-first (written, but Cloudflare refused the first position) | patched | kept:<why> |
-     * legacy | permission | failed:<why>, 'result' => what addCdnBypassRule() answers, 'twins' =>
-     * how many OTHER custom rules test the x-origin-auth header]. Twins are counted, never touched:
-     * keys' updateCFConfig (called by configureCF on a CF panel save) writes its own
-     * "WP Compress CDN Bypass" rule of another shape (keys cfSDK ensureCdnBypassRule, June 2026
-     * source), so a zone can carry two token skips that rotation does not keep in step.
-     *
-     * The CDN host exempt runs first, as it did inside addCdnBypassRule(): it positions itself first, and
-     * this rule then moves back in front of it once. The retired renderer allow is retired last, and only
-     * when the zone holds this rule (retireRendererAllowRule decides).
-     *
-     * Rule: this and rotation are the only writers of the skip rule. Observed failure it replaces:
-     * three healers re-asserted it (the doctrine reconciler once per version, origin-reach through
-     * keys cdn_setcname_v6, which carries no Cloudflare token and cannot write a zone rule, and
-     * Refresh/Connect through addCdnBypassRule), none of them fed one converged state, and keys
-     * was asked for the token on every call even when the rule was present.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function converge_skip($sdk, $zoneId, ?array $desired = null)
     {
         $desired = $desired ?: self::skip_rule();
@@ -1162,21 +1335,21 @@ class wps_ic_cf_rules
         return $answer;
     }
 
-    /** True when the last audit found the deployed skip rule without the token keys holds. */
+    
     private static function skip_token_due()
     {
         $record = get_option(self::AUDIT_OPTION);
         return is_array($record) && in_array('skip-token-differs', (array) ($record['issues'] ?? []), true);
     }
 
-    /**
-     * Makes the deployed skip rule accept the token keys holds for this site, and makes the token
-     * this site presents the one the rule accepts. A rule that lacks keys' token is widened to
-     * old-or-new, never swapped (the edge pods cache the token for fifteen minutes); the other
-     * custom rules that test x-origin-auth are not read here and never written. Answers state
-     * agrees | adopted | failed | unknown (keys gave no usable token) and the widened expression
-     * when one was written.
-     */
+    
+
+
+
+
+
+
+
     private static function skip_token_follow($sdk, $zoneId, array $entry, $index)
     {
         $out = ['state' => 'unknown', 'expression' => null];
@@ -1201,7 +1374,7 @@ class wps_ic_cf_rules
         return $out;
     }
 
-    /** The write half of converge_skip(): $index is our rule's position in $entry, null when absent. */
+    
     private static function converge_skip_found($sdk, $zoneId, array $desired, array $entry, $index)
     {
         if ($index === null) {
@@ -1210,7 +1383,8 @@ class wps_ic_cf_rules
             }
             $token = $sdk->getCdnBypassToken();
             if (!$token) {
-                return ['outcome' => 'failed:no-bypass-token', 'result' => false];
+                $keysOpen = function_exists('wpc_net_breaker_until') && defined('WPS_IC_KEYSURL') ? (int) wpc_net_breaker_until(WPS_IC_KEYSURL) : 0;
+                return ['outcome' => 'failed:no-bypass-token', 'result' => $keysOpen > time() ? new WP_Error('wpc_net_breaker', 'keys host paused') : false];
             }
             $rule = $desired;
             $rule['expression'] = self::skip_expression($token);
@@ -1236,29 +1410,29 @@ class wps_ic_cf_rules
                 $rest['rules'] = array_values($rest['rules']);
                 return self::skip_write_outcome('recreated', self::create_skip_first($sdk, $zoneId, $rest, $rule));
             }
-            // Delete refused: upgrade the shape where it stands, as addCdnBypassRule did.
+            
         }
         $patch = ['action' => 'skip', 'description' => self::SKIP_DESCRIPTION, 'enabled' => true, 'expression' => $expression,
             'action_parameters' => array_merge($params, ['phases' => self::SKIP_PHASES, 'ruleset' => 'current'])];
         $resp = $sdk->patchFirewallCustomRule($zoneId, $entry['ruleset'], $deployed['id'], $patch);
         if (!self::write_ok($resp) || empty($resp['success'])) {
-            // Some plans reject the sbfm phase.
+            
             $patch['action_parameters']['phases'] = array_values(array_diff(self::SKIP_PHASES, ['http_request_sbfm']));
             $resp = $sdk->patchFirewallCustomRule($zoneId, $entry['ruleset'], $deployed['id'], $patch);
         }
         if (self::write_ok($resp) && !empty($resp['success'])) {
             return ['outcome' => 'patched', 'result' => $resp];
         }
-        // The rule is present and still skips; the zone refuses the fuller shape. Not a failure,
-        // as before: a zone on such a plan would otherwise never converge.
+        
+        
         return ['outcome' => 'kept:' . self::why($resp), 'result' => true];
     }
 
-    /**
-     * The create ladder of v7.21.07/.12: the full shape first, then without sbfm, then products +
-     * ruleset:'current', then products only (some plans reject phases); each positioned before the
-     * first custom rule, and appended when the position is refused (better last than absent).
-     */
+    
+
+
+
+
     private static function create_skip_first($sdk, $zoneId, array $entry, array $rule)
     {
         $products = $rule['action_parameters']['products'];
@@ -1293,6 +1467,125 @@ class wps_ic_cf_rules
         return ['outcome' => $mode === 'permission' ? 'permission' : 'failed:' . self::why($resp), 'result' => $resp];
     }
 
+    private static function ip_key($ip)
+    {
+        $packed = @inet_pton(strtolower(trim((string) $ip)));
+        return $packed === false ? '' : (string) inet_ntop($packed);
+    }
+
+    public static function egress_static()
+    {
+        $ips = [];
+        if (defined('WPC_API_WHITELIST') && is_readable(WPC_API_WHITELIST)) {
+            foreach (explode("\n", (string) file_get_contents(WPC_API_WHITELIST)) as $line) {
+                $key = self::ip_key($line);
+                if ($key !== '') { $ips[$key] = $key; }
+            }
+        }
+        return ['version' => 'static', 'ips' => array_values($ips)];
+    }
+
+    
+    public static function egress_list($fetch = false)
+    {
+        if ($fetch) { return self::egress_fetch(); }
+        $kept = get_option(self::EGRESS_OPTION);
+        if (is_array($kept) && !empty($kept['ips']) && is_array($kept['ips']) && !empty($kept['version'])) {
+            return ['version' => (string) $kept['version'], 'ips' => array_values($kept['ips'])];
+        }
+        return self::egress_static();
+    }
+
+    private static function egress_fetch()
+    {
+        $args = ['timeout' => (int) apply_filters('wpc_egress_ips_timeout', 6), 'redirection' => 0, 'sslverify' => true];
+        if (defined('WPS_IC_API_USERAGENT')) { $args['user-agent'] = WPS_IC_API_USERAGENT; }
+        $answer = wpc_tls_request('wp_remote_get', self::EGRESS_URL, $args);
+        $data = (!is_wp_error($answer) && (int) wp_remote_retrieve_response_code($answer) === 200)
+            ? json_decode((string) wp_remote_retrieve_body($answer), true) : null;
+        $version = is_array($data) && isset($data['version']) && is_scalar($data['version']) ? substr(preg_replace('/[^A-Za-z0-9._-]/', '', (string) $data['version']), 0, 40) : '';
+        $ips = [];
+        if ($version !== '') {
+            foreach (['v4' => FILTER_FLAG_IPV4, 'v6' => FILTER_FLAG_IPV6] as $family => $flag) {
+                foreach (is_array($data[$family] ?? null) ? $data[$family] : [] as $ip) {
+                    if (is_string($ip) && filter_var(trim($ip), FILTER_VALIDATE_IP, $flag) !== false) {
+                        $key = self::ip_key($ip);
+                        $ips[$key] = $key;
+                    }
+                }
+            }
+        }
+        if ($ips === []) {
+            return self::egress_list(false);
+        }
+        $list = ['version' => $version, 'ips' => array_values($ips)];
+        update_option(self::EGRESS_OPTION, $list + ['t' => time()], false);
+        return $list;
+    }
+
+    
+
+
+
+    public static function converge_ip_allow($sdk, $zoneId)
+    {
+        $list = self::egress_list(true);
+        $result = $sdk->whitelistIPs($zoneId, $list);
+        $why = '';
+        if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($result)) {
+            $held = get_option(self::IP_ALLOW_OPTION);
+            return is_array($held) ? $held : ['zone' => (string) $zoneId, 'version' => (string) $list['version'], 'ok' => 0, 'why' => 'refused', 'checked_at' => 0, 't' => 0];
+        }
+        if (is_wp_error($result)) {
+            $failed = $result->get_error_data();
+            $why = is_array($failed) && $failed !== [] && is_string(reset($failed)) && count($failed) < count($list['ips']) ? 'partial' : 'api_error';
+        } elseif ($result !== true) {
+            $why = 'api_error';
+        } elseif (empty($sdk->ipAllowVerified)) {
+            $why = 'partial';
+        }
+        $prev = get_option(self::IP_ALLOW_OPTION);
+        $checked = is_array($prev) && (string) ($prev['zone'] ?? '') === (string) $zoneId && (string) ($prev['version'] ?? '') === (string) $list['version'] ? (int) ($prev['checked_at'] ?? 0) : 0;
+        if ($why === '') { $checked = time(); }
+        $state = ['zone' => (string) $zoneId, 'version' => (string) $list['version'], 'ok' => $why === '' ? 1 : 0, 'why' => $why, 'checked_at' => $checked, 't' => time()];
+        update_option(self::IP_ALLOW_OPTION, $state, false);
+        return $state;
+    }
+
+    
+    public static function refresh_ip_allow($zoneId)
+    {
+        $cf = get_option(WPS_IC_CF);
+        if (empty($zoneId) || !is_array($cf) || empty($cf['token'])) { return null; }
+        $state = get_option(self::IP_ALLOW_OPTION);
+        if (is_array($state) && (string) ($state['zone'] ?? '') === (string) $zoneId && (time() - (int) ($state['t'] ?? 0)) < self::IP_ALLOW_DUE) { return null; }
+        return self::converge_ip_allow(new WPC_CloudflareAPI($cf['token']), $zoneId);
+    }
+
+    
+    public static function ip_allow_receipt()
+    {
+        $receipt = self::ip_allow_state_receipt();
+        $token = trim((string) get_option('wpc_cf_bypass_tok2114', ''));
+        if ($token !== '') { $receipt['tok'] = hash('sha256', $token . ':' . (int) $receipt['checked_at'] . ':' . (string) $receipt['version'] . ':' . ((int) $receipt['ok'] ? 1 : 0)); }
+        return $receipt;
+    }
+
+    private static function ip_allow_state_receipt()
+    {
+        $cf = get_option(WPS_IC_CF);
+        $state = get_option(self::IP_ALLOW_OPTION);
+        $state = is_array($state) ? $state : [];
+        $version = (string) ($state['version'] ?? '');
+        $checked = (int) ($state['checked_at'] ?? 0);
+        if (!is_array($cf) || empty($cf['token'])) { return ['version' => $version, 'ok' => 0, 'checked_at' => $checked, 'why' => 'no_token']; }
+        if (empty($cf['zone'])) { return ['version' => $version, 'ok' => 0, 'checked_at' => $checked, 'why' => 'no_zone']; }
+        if ($state === [] || (string) ($state['zone'] ?? '') !== (string) $cf['zone']) { return ['version' => '', 'ok' => 0, 'checked_at' => 0, 'why' => 'never']; }
+        if (!empty($state['ok'])) { return ['version' => $version, 'ok' => 1, 'checked_at' => $checked]; }
+        $why = (string) ($state['why'] ?? '');
+        return ['version' => $version, 'ok' => 0, 'checked_at' => $checked, 'why' => in_array($why, ['partial', 'api_error'], true) ? $why : 'api_error'];
+    }
+
     private static function why($resp)
     {
         if (is_wp_error($resp)) { return substr($resp->get_error_message(), 0, 120); }
@@ -1306,7 +1599,7 @@ class wps_ic_cf_rules
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('cf-rules-converged', '', '', ['reason' => (string) $reason, 'ok' => $report['ok'] ? 1 : 0, 'why' => $report['why'],
                 'patched' => $patched, 'created' => $created, 'failed' => $failed, 'removed' => $removed,
-                'skip' => (string) ($report['rules'][self::SKIP_KEY] ?? ''), 'skip_twins' => (int) ($report['skip_twins'] ?? 0), 'skip_token' => (string) ($report['skip_token'] ?? ''), 'ms' => $report['ms']]);
+                'skip' => (string) ($report['rules'][self::SKIP_KEY] ?? ''), 'skip_twins' => (int) ($report['skip_twins'] ?? 0), 'skip_token' => (string) ($report['skip_token'] ?? ''), 'ip_allow' => !empty($report['ip_allow']['ok']) ? 1 : 0, 'ms' => $report['ms']]);
         }
     }
 }

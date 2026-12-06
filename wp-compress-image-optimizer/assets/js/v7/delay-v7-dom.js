@@ -6,9 +6,9 @@
     var api = window.wpcV7DOM = {};
     var add = window.wpcNativeAddEventListener || EventTarget.prototype.addEventListener;
     if (+f.diviMenuGuard === 1) {
-        // Keep closed panels out of paint without changing the header/nav layout.
-        // Divi's slideDown must see display:none at the trusted gesture; doing that
-        // only then also avoids changing a speed-only page's LCP candidate area.
+        
+        
+        
         var protectedMenus = new WeakMap(), style;
         var protect = function (menu) {
             if (protectedMenus.has(menu)) return;
@@ -33,9 +33,9 @@
         });
         observer.observe(document.documentElement, { childList: true, subtree: true });
         var arm = function (event) {
-            // G1: the loader's replay of a held first tap is the visitor's gesture too. A tap that
-            // lands before Divi clones .et_mobile_menu arms nothing (no protected menu yet); the
-            // replay that later opens the menu must un-hide it, or it opens invisible.
+            
+            
+            
             if ((!event.isTrusted && event.__wpcReplay !== true) || !event.target || !event.target.closest) return;
             var control = event.target.closest(".mobile_menu_bar");
             var owner = control && control.closest(".mobile_nav.closed");
@@ -45,8 +45,8 @@
                 var menu = menus[i], record = protectedMenus.get(menu);
                 if (!record || record.armed) continue;
                 record.armed = true;
-                // jQuery clears inline display while measuring slideDown. Keep a
-                // panel-only rule until it explicitly writes display:block.
+                
+                
                 if (!style) {
                     style = document.createElement("style");
                     style.id = "wpc-v7-divi";

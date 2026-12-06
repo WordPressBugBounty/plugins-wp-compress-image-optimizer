@@ -1,7 +1,15 @@
 <?php
-/**
- * Is Live OFF?
- */
+
+
+
+
+
+
+
+
+
+
+
 if (empty($wps_ic::$settings['live-cdn']) || $wps_ic::$settings['live-cdn'] == '0') {
 $donut_size = 1;
 $savings    = false;
@@ -37,16 +45,16 @@ if (empty($user_savings) || $user_savings == '') {
                 <?php
             } ?>
         </div>
-        <!-- -35s == 35% -->
+        
     </div>
 </div>
 
 <div class="right-side-box">
     <div class="youve-saved">
         <?php
-        /**
-         * Live Stats Exist OR  Stats Local Exists
-         */
+        
+
+
         if ( ! empty($stats_live) || ! empty($stats_local)) { ?>
             <?php
             if (empty($wps_ic::$settings['live-cdn']) || $wps_ic::$settings['live-cdn'] == '0') {
@@ -238,7 +246,7 @@ else {
                         echo $donut_text; ?>%</h5>
                     <h4><?php esc_html_e('Savings', WPS_IC_TEXTDOMAIN); ?></h4>
                 </div>
-                <!-- -35s == 35% -->
+                
             </div>
         </div>
 

@@ -1,48 +1,58 @@
 <?php
-
 /**
- * Hero-first land: the AVIF twin of a page's hero is dispatched on demand, proven on disk, and named by the page only while the proof holds.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/hero_land.class.php
  *
- * Per-site cohorts, each off by default and each read through wpc_policy_cohort():
- *
- *   hero_land_first    when a page's lcp.json lands, every device's hero (lcp_element, and the atf_images rows stamped role hero) is
- *                      resolved to its attachment and rendition; a rendition whose twin is not landed is sent through the one image
- *                      dispatch door (wps_ic_image_optimize::dispatch($id, 'hero')); the manifest is pulled within a minute; the twin
- *                      is proven; a twin that is not proven is sent again on a bounded schedule. Nothing is scheduled, sent or
- *                      written while the cohort is off.
- *   hero_same_origin   rule 8: the hero's <img>, its preload and the CSS that paints it name the site-domain twin while its receipt
- *                      says landed and the file on disk is still the file that was proven (sameOriginPass(), twinFor()).
- *   atf_same_origin    every atf_images row of each device (up to ATF_MAX_ROWS rows) goes through the same land, proof, receipt and naming as
- *                      the hero; needs hero_same_origin; off_atf_same_origin restores the hero-only job set.
- *   hero_typed         typed sources, fallback-safe background declarations and same-origin rendering on both delivery lanes.
- *   hero_sheet_override a foreign stylesheet may be followed by a scoped typed background rule when its selector and cascade can be proven.
- *   hero_slider_lane   a slider's first slide that a hero row names takes the same lane as a plain <img>: the first Slider Revolution 7 slide's
- *                      image in its stashed module config, and the first .swiper-slide's <img> even when its address is in data-src or the
- *                      tag is loading=lazy (sliderOn(); kill filter wpc_hero_slider_lane).
- *
- * THE RECEIPT. Post meta `hero_land` on the attachment, a map twin-file-name => {state, at, sha, size, file}: `size` is the size label
- * of the rendition, `file` the twin's file name, `sha` the sha256 of the file on disk when the state was written. `state` is
- *   landed    all four checks passed
- *   pending   sent, nothing proven yet
- *   missing   no file on disk
- *   fake      a file that is not AVIF (bytes 4..12 are not ftypavif or ftypavis), or the same-origin HEAD did not answer 200 image/avif
- *   mismatch  the file's sha256 is not the sha256 the manifest announced (ic_local_variants[key].bytes_sha256)
- *   larger    the file is bigger than the CDN variant the page serves today (lcp_element fetched_bytes)
- *   unproven  every check that could be made passed, one could not be made (no recorded manifest sha, no HEAD, no served bytes)
- * Only `landed` is ever read as a reason to change a page. The retry book, post meta `hero_land_try`, a map file => {n, last, next,
- * why, gave_up, addr, served, key}, is the land report's list of tries and give-ups.
- *
- * THE IDEAL WIDTH. A hero is drawn at the width the service measured (`need_px`, its own device's, read through
- * wps_ic_atf_observation::needPxOf). When no size on disk has the upload's aspect and is at least that wide, the request also asks for one
- * ideal-width rendition: the need rounded up to 64 px, never past the width of the upload, named by wpc_v2_adaptive_variant_suffix() (the
- * name every read derives), sent as the per-variant entry of the envelope (`extra_variants`, AVIF only). A need that rounds to the upload's
- * own width asks for the upload itself (the scaled or unscaled file). The ideal rendition has its own receipt and its own proof.
- *
- * THE PROOF is the order file on disk, manifest sha, same-origin HEAD, size. The HEAD is a raw loopback to the site's own web server
- * (wps_ic_ajax::wpc_loopback_open_socket) that follows no redirect: a missing .avif that the plugin's fallbacks answer with a 302 to the
- * .jpg is not a landed file (classes/htaccess.class.php Missing Variant Fallback, addons/cdn/fast404-guard.php, addons/v2/v2-fast-404.php,
- * addons/v2/v2-rung-intercept.php), and a sibling rung streamed under the requested name has no file at the path.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+include __DIR__ . '/../addons/cache/wpc-shim.php';
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 final class wps_ic_hero_land
 {
     const META = 'hero_land';
@@ -115,10 +125,22 @@ final class wps_ic_hero_land
         if ($phase === 'retry') {
             return $in <= $ahead && self::backoffRemaining($id) <= 0;
         }
-        return ($in <= $ahead || in_array($id, $delivered, true)) && self::proveReady($args);
+        if ($in > $ahead && !in_array($id, $delivered, true)) { return false; }
+        if (self::proveReady($args, $in > $ahead)) { return true; }
+        self::wakeAbsent($args);
+        return false;
     }
 
-    private static function proveReady(array $args)
+    private static function wakeAbsent(array $args)
+    {
+        if (!self::$wakeRunning) { return; }
+        $book = self::book((int) ($args[0] ?? 0), (string) ($args[1] ?? ''));
+        if ($book !== [] && (string) $book['key'] !== '' && !array_key_exists((string) $book['key'], self::$wakeJobs)) {
+            self::$wakeJobs[(string) $book['key']] = null;
+        }
+    }
+
+    private static function proveReady(array $args, $every = false)
     {
         $id = (int) ($args[0] ?? 0);
         $book = self::book($id, (string) ($args[1] ?? ''));
@@ -126,10 +148,15 @@ final class wps_ic_hero_land
         $job = self::jobOf($book);
         if ($job === [] || $job['targets'] === []) { return false; }
         foreach ($job['targets'] as $target) {
-            clearstatcache(true, (string) $target['twin_abs']);
-            if (!@is_file((string) $target['twin_abs']) || (int) @filesize((string) $target['twin_abs']) <= 0) { return false; }
+            if (self::twinOnDisk($target) !== $every) { return !$every; }
         }
-        return true;
+        return $every;
+    }
+
+    private static function twinOnDisk(array $target)
+    {
+        clearstatcache(true, (string) $target['twin_abs']);
+        return @is_file((string) $target['twin_abs']) && (int) @filesize((string) $target['twin_abs']) > 0;
     }
 
     public static function delivered($id)
@@ -140,6 +167,22 @@ final class wps_ic_hero_land
         }
         if (self::map($id, self::META_TRY) === []) {
             return false;
+        }
+        foreach (self::map($id, self::META_TRY) as $file => $book) {
+            if (!empty($book['reproved']) || !empty($book['gave_up']) || (int) ($book['next'] ?? 0) <= time()
+                || wp_next_scheduled(self::TICK_EVENT, [$id, (string) $file, 'prove']) !== false) { continue; }
+            $job = self::jobOf($book);
+            $ready = false;
+            foreach ((array) ($job['targets'] ?? []) as $target) {
+                $rec = self::receipt($id, $target['file']);
+                if (($rec['why'] ?? '') !== 'no-manifest-sha') { continue; }
+                if (self::manifestSha($id, $target) === '') { $ready = false; break; }
+                $ready = true;
+            }
+            if ($ready && self::schedule(1, $id, $file, 'prove')) {
+                $book['reproved'] = 1;
+                self::saveBook($id, $file, $book);
+            }
         }
         if (!in_array($id, self::$deliveredIds, true)) { self::$deliveredIds[] = $id; }
         if (!self::$deliveredHooked) {
@@ -162,10 +205,202 @@ final class wps_ic_hero_land
         if (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('hero_land_first') !== 1 || self::killed('off_hero_land_wake')) {
             return null;
         }
-        return get_option('wpc_hero_land_wake_last', ['on' => 1, 'ran' => 0, 'left' => 0, 'at' => 0, 'why' => 'never', 'ts' => 0, 'rows' => []]);
+        $last = get_option('wpc_hero_land_wake_last', ['on' => 1, 'ran' => 0, 'left' => 0, 'at' => 0, 'why' => 'never', 'ts' => 0, 'rows' => []]);
+        return is_array($last) ? self::wakeFresh($last) : $last;
     }
 
-    /** The newest render notes of each page key, per device initial: the twin files the render named, or the reason it named none. */
+    private static function wakeFresh(array $last)
+    {
+        $rows = $last['rows'] ?? null;
+        if (!is_array($rows) || $rows === []) {
+            return $last;
+        }
+        try {
+            $keys = [];
+            $memo = [];
+            foreach ($rows as $row) {
+                if (is_array($row) && isset($row['k'], $row['d'], $row['f'], $row['s'])) {
+                    foreach (isset($row['i']) ? [(string) $row['k']] : self::pageKeys((string) $row['k'], $memo) as $full) {
+                        $keys[$full] = true;
+                    }
+                }
+            }
+            if ($keys === []) {
+                return $last;
+            }
+            $now = time();
+            $named = self::renderNamed(array_map('strval', array_keys($keys)));
+            $sameOrigin = self::sameOriginOn();
+            $cdnOnly = !self::typedOn() && function_exists('wpc_cdn_active') && empty(wpc_cdn_active(null, true)['on']);
+            $held = [];
+            $heldCut = [];
+            foreach (array_map('strval', array_keys($keys)) as $key) {
+                $document = self::document($key);
+                foreach ($document === null ? [] : self::heroes($document) as $job) {
+                    $book = self::book($job['res']['id'], $job['res']['file']);
+                    $seen = $named[rtrim($key, '/')][substr((string) $job['device'], 0, 1)] ?? null;
+                    foreach ($job['targets'] as $target) {
+                        $built = self::wakeRowOf($key, $job, $target, $book, $seen, $sameOrigin, $cdnOnly, $now)['row'];
+                        $cand = ['row' => $built, 'blind' => $seen === null];
+                        $held[$built['k'] . "\0" . $built['d'] . "\0" . $built['f']][] = $cand;
+                        if (strlen($built['k']) > 80) {
+                            $heldCut[substr($built['k'], 0, 80) . "\0" . $built['d'] . "\0" . $built['f']][] = $cand;
+                        }
+                    }
+                }
+            }
+            $out = [];
+            $taken = [];
+            $ts = (int) ($last['ts'] ?? 0);
+            foreach ($rows as $row) {
+                if (!is_array($row) || !isset($row['k'], $row['d'], $row['f'], $row['s'])) {
+                    $out[] = $row;
+                    continue;
+                }
+                $id = (string) $row['k'] . "\0" . (string) $row['d'] . "\0" . (string) $row['f'];
+                $list = array_merge($held[$id] ?? [], isset($row['i']) ? [] : ($heldCut[$id] ?? []));
+                $pick = null;
+                foreach ($list as $n => $cand) {
+                    if (!isset($taken[$id][$n]) && self::wakeSame($row, $cand, $now, $ts)) {
+                        $pick = $n;
+                        break;
+                    }
+                }
+                if ($pick === null) {
+                    foreach ($list as $n => $cand) {
+                        if (!isset($taken[$id][$n])) {
+                            $pick = $n;
+                            break;
+                        }
+                    }
+                }
+                if ($pick === null && $list !== []) {
+                    $pick = count($list) - 1;
+                }
+                if ($pick !== null) {
+                    $taken[$id][$pick] = true;
+                    $out[] = self::wakeSame($row, $list[$pick], $now, $ts) ? $row : $list[$pick]['row'];
+                    continue;
+                }
+                $owned = self::wakeOwned($row, $now);
+                if ($owned !== null) {
+                    $out[] = $owned;
+                }
+            }
+            $last['rows'] = $out;
+        } catch (\Throwable $e) {
+        }
+        return $last;
+    }
+
+    private static function wakeSame(array $row, array $cand, $now, $ts)
+    {
+        $built = $cand['row'];
+        $fields = ['s', 'w', 'n', 'u', 'pv'];
+        if ($cand['blind'] && $built['s'] === 'landed' && ($row['s'] ?? '') === 'landed') {
+            if ($now - (int) $built['age_s'] >= $ts) {
+                return false;
+            }
+            $own = ['file-changed', 'cohort-off', 'cdn-only', 'cache-foreign'];
+            $fields = in_array((string) ($row['w'] ?? ''), $own, true) || in_array((string) $built['w'], $own, true) ? ['s', 'w', 'n', 'u', 'pv'] : ['s', 'n', 'pv'];
+        }
+        foreach ($fields as $field) {
+            if (($row[$field] ?? null) !== ($built[$field] ?? null)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static function wakeOwned(array $row, $now)
+    {
+        $id = (int) ($row['i'] ?? 0);
+        $file = basename((string) $row['f']);
+        if ($file === '') {
+            return null;
+        }
+        if ($id <= 0) {
+            return $row;
+        }
+        $rec = self::receipt($id, $file);
+        $book = self::bookFor($id, $file, $row);
+        $state = $rec === [] ? '' : $rec['state'];
+        if ($state === 'landed') {
+            $s = 'landed';
+        } elseif (!empty($book['gave_up'])) {
+            $s = 'gave-up';
+        } elseif (in_array($state, ['unproven', 'mismatch', 'fake', 'larger', 'unlanded'], true)) {
+            $s = 'on-disk';
+        } elseif ($state === 'pending' || $state === 'missing') {
+            $s = 'requested';
+        } elseif ($state === '' && $book === []) {
+            $s = 'none';
+        } else {
+            return null;
+        }
+        if ((string) $row['s'] === $s) {
+            return $row;
+        }
+        $changed = $s === 'gave-up' ? max((int) ($rec['since'] ?? 0), (int) $book['gave_up']) : (int) ($rec['since'] ?? 0);
+        $age = $changed > 0 ? max(0, $now - $changed) : 0;
+        return [
+            'k'     => $row['k'],
+            'd'     => $row['d'],
+            'f'     => $row['f'],
+            's'     => $s,
+            'w'     => $s === 'landed' ? 'unseen' : substr((string) preg_replace('/[^\x20-\x7e]/', '?', (string) ($rec['why'] ?? $book['why'] ?? '')), 0, 24),
+            'n'     => (int) ($book['n'] ?? 0),
+            'age_s' => $age,
+            'u'     => 0,
+            'i'     => $id,
+        ] + ($s === 'gave-up' ? ['h' => max(0, self::GIVE_UP_HOLD - ($now - (int) $book['gave_up']))] : [])
+          + ($s === 'landed' && !empty($rec['pv']) ? ['pv' => substr((string) $rec['pv'], 0, 10)] : []);
+    }
+
+    private static function bookFor($id, $file, array $row)
+    {
+        $page = substr((string) $row['k'], 0, 80);
+        $found = [];
+        foreach (array_keys(self::map((int) $id, self::META_TRY)) as $name) {
+            $book = self::book($id, (string) $name);
+            if ($book !== [] && substr($book['key'], 0, 80) === $page && substr($book['device'], 0, 1) === (string) $row['d']) {
+                $found[(string) $name] = $book;
+            }
+        }
+        if (isset($found[$file])) {
+            return $found[$file];
+        }
+        foreach ($found as $book) {
+            if (!empty($book['gave_up'])) {
+                return $book;
+            }
+        }
+        if ($found !== []) {
+            return reset($found);
+        }
+        $own = self::book($id, $file);
+        return $own !== [] && $own['key'] === '' ? $own : [];
+    }
+
+    
+    private static function pageKeys($key, array &$memo)
+    {
+        if (strlen($key) !== 80 || !defined('WPS_IC_CRITICAL') || !preg_match('#^[A-Za-z0-9._/-]+$#', $key) || strpos($key, '..') !== false) {
+            return [$key];
+        }
+        if (!isset($memo[$key])) {
+            $root = rtrim((string) WPS_IC_CRITICAL, '/') . '/';
+            if (is_dir($root . ltrim($key, '/'))) {
+                return $memo[$key] = [$key];
+            }
+            $dirs = (array) glob($root . ltrim($key, '/') . '*', GLOB_ONLYDIR);
+            $full = count($dirs) === 1 ? substr((string) $dirs[0], strlen($root)) : '';
+            $memo[$key] = $full === '' ? [] : [$full];
+        }
+        return $memo[$key];
+    }
+
+    
     private static function renderNamed(array $keys)
     {
         $out = [];
@@ -195,10 +430,56 @@ final class wps_ic_hero_land
         return $out;
     }
 
-    /**
-     * The wake answer's rows for the pages this run touched: each hero twin's state (none, requested, on-disk, landed, gave-up), why, tries,
-     * seconds since its state last changed, and whether the page's last render for that device named it. A page with no hero row answers its scan's skip.
-     */
+    private static function wakeRowOf($key, array $job, array $target, array $book, $seen, $sameOrigin, $cdnOnly, $now)
+    {
+        $initial = substr((string) $job['device'], 0, 1);
+        $rec = self::receipt($target['id'], $target['file']);
+        $state = $rec === [] ? '' : $rec['state'];
+        $proved = $state === 'landed' && self::stillLanded($target, $rec);
+        if ($state === 'landed') {
+            $s = 'landed';
+        } elseif (!empty($book['gave_up'])) {
+            $s = 'gave-up';
+        } elseif (in_array($state, ['unproven', 'mismatch', 'fake', 'larger', 'unlanded'], true)) {
+            $s = 'on-disk';
+        } elseif ($state === 'pending' || $state === 'missing' || ($book !== [] && !self::twinOnDisk($target))) {
+            $s = 'requested';
+        } else {
+            $s = 'none';
+        }
+        $fresh = $seen !== null && $seen['t'] >= (int) ($rec['since'] ?? 0);
+        $used = $sameOrigin && !$cdnOnly && $proved && $fresh && in_array((string) $target['file'], $seen['twins'], true);
+        $why = (string) ($rec['why'] ?? $book['why'] ?? '');
+        if ($s === 'requested' && $why === '' && !self::twinOnDisk($target)) {
+            $why = 'twin-absent';
+        }
+        if ($s === 'landed') {
+            $why = $used ? '' : (!$proved ? 'file-changed' : (!$sameOrigin ? 'cohort-off' : ($cdnOnly ? 'cdn-only' : ((int) $rec['fc'] > 0 && (int) $rec['fc'] >= (int) $rec['since'] ? 'cache-foreign' : (!$fresh ? 'unseen' : ($seen['why'] !== '' ? $seen['why'] : (($rec['pv'] ?? '') === 'disk' && self::shapesNarrow() ? 'disk-no-type' : 'not-named')))))));
+        }
+        $changed = $s === 'gave-up' ? max((int) ($rec['since'] ?? 0), (int) $book['gave_up']) : (int) ($rec['since'] ?? 0);
+        $age = $changed > 0 ? max(0, $now - $changed) : 0;
+        return [
+            'age'  => $age,
+            'real' => 1,
+            'row'  => [
+                'k'     => (string) preg_replace('/[^\x20-\x7e]/', '?', $key),
+                'd'     => $initial,
+                'f'     => substr((string) preg_replace('/[^\x20-\x7e]/', '?', ((string) $target['dir'] !== '' ? trim((string) $target['dir'], '/') . '/' : '') . (string) $target['file']), 0, 120),
+                's'     => $s,
+                'w'     => substr((string) preg_replace('/[^\x20-\x7e]/', '?', $why), 0, 24),
+                'n'     => (int) ($book['n'] ?? 0),
+                'age_s' => $age,
+                'u'     => $used ? 1 : 0,
+                'i'     => (int) $target['id'],
+            ] + ($s === 'gave-up' ? ['h' => max(0, self::GIVE_UP_HOLD - ($now - (int) $book['gave_up']))] : [])
+              + ($s === 'landed' && !empty($rec['pv']) ? ['pv' => substr((string) $rec['pv'], 0, 10)] : []),
+        ];
+    }
+
+    
+
+
+
     private static function wakeRows()
     {
         try {
@@ -226,43 +507,7 @@ final class wps_ic_hero_land
                     $initial = substr((string) $job['device'], 0, 1);
                     $seen = $named[rtrim($key, '/')][$initial] ?? null;
                     foreach ($job['targets'] as $target) {
-                        $rec = self::receipt($target['id'], $target['file']);
-                        $state = $rec === [] ? '' : $rec['state'];
-                        $proved = $state === 'landed' && self::stillLanded($target, $rec);
-                        if ($state === 'landed') {
-                            $s = 'landed';
-                        } elseif (!empty($book['gave_up'])) {
-                            $s = 'gave-up';
-                        } elseif (in_array($state, ['unproven', 'mismatch', 'fake', 'larger', 'unlanded'], true)) {
-                            $s = 'on-disk';
-                        } elseif ($state === 'pending') {
-                            $s = 'requested';
-                        } else {
-                            $s = 'none';
-                        }
-                        $fresh = $seen !== null && $seen['t'] >= (int) ($rec['since'] ?? 0);
-                        $used = $sameOrigin && !$cdnOnly && $proved && $fresh && in_array((string) $target['file'], $seen['twins'], true);
-                        $why = (string) ($book['why'] ?? '');
-                        if ($s === 'landed') {
-                            $why = $used ? '' : (!$proved ? 'file-changed' : (!$sameOrigin ? 'cohort-off' : ($cdnOnly ? 'cdn-only' : ((int) $rec['fc'] > 0 && (int) $rec['fc'] >= (int) $rec['since'] ? 'cache-foreign' : (!$fresh ? 'unseen' : ($seen['why'] !== '' ? $seen['why'] : (($rec['pv'] ?? '') === 'disk' && self::shapesNarrow() ? 'disk-no-type' : 'not-named')))))));
-                        }
-                        $changed = $s === 'gave-up' ? max((int) ($rec['since'] ?? 0), (int) $book['gave_up']) : (int) ($rec['since'] ?? 0);
-                        $age = $changed > 0 ? max(0, $now - $changed) : 0;
-                        $page[] = [
-                            'age'  => $age,
-                            'real' => 1,
-                            'row'  => [
-                                'k'     => substr((string) preg_replace('/[^\x20-\x7e]/', '?', $key), 0, 80),
-                                'd'     => $initial,
-                                'f'     => substr((string) preg_replace('/[^\x20-\x7e]/', '?', ((string) $target['dir'] !== '' ? trim((string) $target['dir'], '/') . '/' : '') . (string) $target['file']), 0, 120),
-                                's'     => $s,
-                                'w'     => substr((string) preg_replace('/[^\x20-\x7e]/', '?', $why), 0, 24),
-                                'n'     => (int) ($book['n'] ?? 0),
-                                'age_s' => $age,
-                                'u'     => $used ? 1 : 0,
-                            ] + ($s === 'gave-up' ? ['h' => max(0, self::GIVE_UP_HOLD - ($now - (int) $book['gave_up']))] : [])
-                              + ($s === 'landed' && !empty($rec['pv']) ? ['pv' => substr((string) $rec['pv'], 0, 10)] : []),
-                        ];
+                        $page[] = self::wakeRowOf($key, $job, $target, $book, $seen, $sameOrigin, $cdnOnly, $now);
                     }
                 }
                 if ($page === [] && ($skip = (string) (self::$wakeSkips[$key] ?? '')) !== '') {
@@ -354,25 +599,25 @@ final class wps_ic_hero_land
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_same_origin') === 1 && !self::avifBarred();
     }
 
-    /** Whether every first-screen image row, not only the hero, goes through the hero machinery. */
+    
     public static function atfOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('atf_same_origin') === 1 && !self::killed('off_atf_same_origin') && self::sameOriginOn();
     }
 
-    /** Whether the hero pass uses typed sources and runs on the local delivery lane. */
+    
     public static function typedOn()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('hero_typed') === 1;
     }
 
-    /** Whether a slider's first slide goes through the hero pass like a plain <img>. */
+    
     public static function sliderOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_slider_lane') === 1 && apply_filters('wpc_hero_slider_lane', true) !== false;
     }
 
-    /** Whether the measured hero's device width determines its requested and named rung. */
+    
     public static function needPxOn()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('hero_need_px') === 1;
@@ -383,10 +628,10 @@ final class wps_ic_hero_land
         return class_exists('WPC_Delivery_Resolver') && defined('WPS_IC_SETTINGS') && WPC_Delivery_Resolver::format_barred('avif');
     }
 
-    /**
-     * Called whenever the policies change: a site that has hero_land_first on and has not yet walked its crit folders gets one walk event
-     * (armWalk). The walk state is cleared while the cohort is off, so the next arming walks again. off_hero_land_arm_walk leaves all of it alone.
-     */
+    
+
+
+
     public static function armWalkSync()
     {
         if (!function_exists('wpc_policy_cohort') || !function_exists('get_option') || self::killed('off_hero_land_arm_walk')) {
@@ -411,11 +656,11 @@ final class wps_ic_hero_land
         return (bool) wp_schedule_single_event(time() + self::SCAN_DELAY, self::WALK_EVENT);
     }
 
-    /**
-     * A policy turned hero_land_first from not-1 to 1: every book (tries, defers, give-up hold), its page's scan debounce and its attachment's
-     * ic_v2_attempts are cleared so the arm starts from nothing, and the walk is armed again. Receipts (what landed) stay.
-     * $was and $now are the cohorts before and after the write. off_hero_land_reset leaves all of it alone.
-     */
+    
+
+
+
+
     public static function armReset($was, $now)
     {
         $was = is_array($was) ? $was : [];
@@ -459,10 +704,10 @@ final class wps_ic_hero_land
         return true;
     }
 
-    /**
-     * One slice of the walk over the crit folders whose lcp.json landed before the cohort was on: up to WALK_SLICE pages are handed to
-     * onLcpLanded, spaced WALK_SPACING seconds apart, and the walk event is set again from the saved cursor until the folders are used up.
-     */
+    
+
+
+
     public static function armWalk()
     {
         if (!function_exists('get_option') || !function_exists('update_option') || self::killed('off_hero_land_arm_walk') || !self::landOn() || !defined('WPS_IC_CRITICAL')) {
@@ -508,10 +753,10 @@ final class wps_ic_hero_land
         return $scheduled;
     }
 
-    /**
-     * An lcp.json landed in $dir: one scan event, five minutes apart at most per page. Called by the one crit file writer
-     * (wpc_crit_meta_write), so every writer of lcp.json lands here; nothing but the cohort read happens when the cohort is off.
-     */
+    
+
+
+
     public static function onLcpLanded($dir, $delay = self::SCAN_DELAY)
     {
         if ((!self::landOn() && !self::foreignOn()) || !function_exists('wp_schedule_single_event')) {
@@ -534,7 +779,7 @@ final class wps_ic_hero_land
         return (bool) wp_schedule_single_event(time() + max(self::SCAN_DELAY, (int) $delay), self::SCAN_EVENT, [$key]);
     }
 
-    /** The cron handler of the scan event: every hero of the page's lcp.json, each job taken one step. Answers how many were stepped. */
+    
     public static function scan($key)
     {
         $land = self::landOn();
@@ -604,7 +849,7 @@ final class wps_ic_hero_land
         return $stepped;
     }
 
-    /** The cron handler of the tick event: phase 'pull' fires the manifest pull, 'prove' proves, 'retry' proves and sends again. */
+    
     public static function tick($id, $file, $phase)
     {
         if ((int) $id === 0 && strpos((string) $file, 'foreign:') === 0) {
@@ -658,7 +903,7 @@ final class wps_ic_hero_land
         return true;
     }
 
-    /** The job a retry book describes: the hero's rendition, the ideal rendition it asked for, the rungs that cover each device's need, what the page serves. [] when the address no longer resolves. */
+    
     private static function jobOf(array $book)
     {
         if (wps_ic_atf_observation::heroRecordExactOn()) {
@@ -681,7 +926,7 @@ final class wps_ic_hero_land
         return ['res' => $res, 'ideal' => $ideal, 'targets' => self::targetsOf($res, $ideal, $needs), 'served' => $served, 'addr' => (string) $book['addr'], 'need' => (int) $book['need'], 'needs' => $needs, 'device' => (string) ($book['device'] ?? '')] + (!empty($book['atf']) ? ['atf' => true] : []);
     }
 
-    /** The rendition of the smaller WordPress size the document's accepted phone background record names, [] when none is on this install, the record is an edge rung, or off_phone_hero_twin is on. */
+    
     private static function phoneSizeRes(array $document)
     {
         if (self::killed('off_phone_hero_twin') || !class_exists('wps_ic_atf_observation')) {
@@ -695,7 +940,7 @@ final class wps_ic_hero_land
         return $res === [] ? [] : $res + ['addr' => $record['to']];
     }
 
-    /** The renditions the plan's hero_phone entries name as the phone image, resolved on this install; [] under off_phone_hero_twin. */
+    
     private static function planPhoneRes(array $document)
     {
         if (self::killed('off_phone_hero_twin') || !class_exists('wps_ic_atf_observation')) {
@@ -711,7 +956,7 @@ final class wps_ic_hero_land
         return $out;
     }
 
-    /** The renditions the plan's img_swap entries of $device name as the copy to serve, resolved on this install. */
+    
     private static function planSwapRes(array $document, $device)
     {
         if (!class_exists('wps_ic_atf_observation')) {
@@ -729,8 +974,9 @@ final class wps_ic_hero_land
 
     private static $planPhone = [];
     private static $planSwap = [];
+    private static $swapWrites = [];
 
-    /** One row per landed plan hero_phone entry of a mobile render, keyed 'plan:<index>'; every entry's outcome is left in $planPhone. */
+    
     private static function planRows(array $devices)
     {
         self::$planPhone = [];
@@ -743,6 +989,7 @@ final class wps_ic_hero_land
         }
         $rows = [];
         foreach (array_values($leg['value']) as $index => $entry) {
+            if (isset($entry['served'])) { continue; }
             $out = self::planPhoneOutcome($entry);
             if (isset($out['why'])) {
                 self::$planPhone[$index] = ['why' => $out['why']];
@@ -758,7 +1005,14 @@ final class wps_ic_hero_land
         return $rows;
     }
 
-    /** What one plan hero_phone entry has on disk: its reason (not_local, landing_failed, pending), or its landed twin with the rendition and receipt. */
+    
+    public static function planServedOutcome($verb, array $entry, $device)
+    {
+        if (($verb === 'hero_phone' && self::killed('off_phone_hero_twin')) || self::planKilled($verb)) { return ['why' => 'killed']; }
+        if (!self::sameOriginOn() || !self::landOn()) { return ['why' => 'setting_off']; }
+        return $verb === 'hero_phone' ? self::planPhoneOutcome($entry) : self::swapOutcome($entry, $device);
+    }
+
     private static function planPhoneOutcome(array $entry)
     {
         $res = self::resolve($entry['to']);
@@ -775,14 +1029,14 @@ final class wps_ic_hero_land
         return ['twin' => $twin, 'b' => (int) @filesize((string) $res['twin_abs']), 'res' => $res, 'rec' => $rec];
     }
 
-    /** The upload a plan address names without its size suffix and extension, in the site's own address form; '' when it is not one. */
+    
     private static function planFamily($address)
     {
         $found = wps_ic_plan_rules::address((string) $address, true);
         return is_array($found) ? (string) preg_replace('/(?:-\d+x\d+)?\.[a-z0-9]+$/i', '', $found['path']) : '';
     }
 
-    /** The twin of a plain spelling of the exact renditions a plan row names (its url and its to), else null; every other use of the upload is left to the ordinary rows. */
+    
     private static function planTwin($address, array $rows, $includingTwin)
     {
         foreach ($rows as $row) {
@@ -808,7 +1062,7 @@ final class wps_ic_hero_land
         return null;
     }
 
-    /** The parsed address when it is a plain image spelling on the site's host or the zone (no /u: wrapper, no transform segment, an image extension); null otherwise. */
+    
     private static function plainParts($address, $vector = false)
     {
         $address = trim((string) $address);
@@ -832,7 +1086,7 @@ final class wps_ic_hero_land
         return $parts;
     }
 
-    /** Record what each mobile hero_phone entry did on this render: gates first, then the landing, then whether the page names the landed copy. */
+    
     public static function planPhoneReport($html, wps_ic_plan_rules $rules)
     {
         $devices = $rules->devices();
@@ -843,6 +1097,7 @@ final class wps_ic_hero_land
         $leg = wps_ic_atf_observation::plan('mobile')['hero_phone'];
         $gate = self::killed('off_phone_hero_twin') ? 'killed' : (!self::sameOriginOn() || !self::landOn() ? 'setting_off' : '');
         foreach (array_values((array) $leg['value']) as $index => $entry) {
+            if (isset($entry['served'])) { continue; }
             $found = $gate !== '' || isset(self::$planPhone[$index]) ? (self::$planPhone[$index] ?? []) : self::planPhoneOutcome($entry);
             $why = $gate !== '' ? $gate : (isset($found['why']) ? $found['why'] : null);
             if ($why === null) {
@@ -856,10 +1111,11 @@ final class wps_ic_hero_land
         self::$planPhone = [];
     }
 
-    /** One row per landed img_swap entry of a single-device render, keyed 'swap:<index>'; every entry's outcome is left in $planSwap. */
+    
     private static function swapRows(array $devices)
     {
         self::$planSwap = [];
+        self::$swapWrites = [];
         if (count($devices) !== 1 || !class_exists('wps_ic_plan_rules')) {
             return [];
         }
@@ -870,6 +1126,7 @@ final class wps_ic_hero_land
         }
         $rows = [];
         foreach (array_values($leg['value']) as $index => $entry) {
+            if (isset($entry['served'])) { continue; }
             $out = self::swapOutcome($entry, $device);
             if (isset($out['why'])) {
                 self::$planSwap[$index] = ['why' => $out['why']];
@@ -880,12 +1137,12 @@ final class wps_ic_hero_land
             }
             self::$planSwap[$index] = ['twin' => $out['twin'], 'b' => $out['b']];
             $rows['swap:' . $index] = ['res' => $out['res'], 'twin' => $out['twin'], 'sha' => $out['sha'], 'scope' => ['selector' => '', 'url' => '', 'why' => 'plan'], 'pv' => $out['pv'],
-                'plan' => [(string) $entry['url'], (string) $entry['to']], 'swap' => true];
+                'plan' => [(string) $entry['url'], (string) $entry['to']], 'swap' => true, 'swap_index' => $index];
         }
         return $rows;
     }
 
-    /** What one img_swap entry has on disk: its reason (user_exclude, lcp, not_local, landing_failed, not_landed, bad_src, bad_format), or its landed twin with bytes, rendition and receipt. */
+    
     private static function swapOutcome(array $entry, $device)
     {
         $url = (string) $entry['url'];
@@ -926,14 +1183,20 @@ final class wps_ic_hero_land
         return wps_rewriteLogic::isExcludedFrom('cdn', $url) || wps_rewriteLogic::isExcludedFrom('cdn', $to) || wps_rewriteLogic::isExcluded('', $url);
     }
 
-    /** The format an own copy's name claims: 'avif', 'webp' (not while off_plan_swap_src is on), or '' for any other name. */
+    
+    public static function planSwapOwned($url, $to)
+    {
+        return self::swapExcluded((string) $url, (string) $to);
+    }
+
+    
     private static function swapToKind(array $own)
     {
         $kind = $own['url'] !== '' && preg_match('/\.(avif|webp)$/i', $own['url'], $ext) ? strtolower($ext[1]) : '';
         return $kind === 'webp' && self::killed('off_plan_swap_src') ? '' : $kind;
     }
 
-    /** The format the first bytes of an image are: 'avif' (ftyp with an avif or avis brand), 'webp' (RIFF....WEBP), or ''. */
+    
     private static function swapKind($head)
     {
         $head = (string) $head;
@@ -943,7 +1206,7 @@ final class wps_ic_hero_land
         return strlen($head) >= 12 && substr($head, 0, 4) === 'RIFF' && substr($head, 8, 4) === 'WEBP' ? 'webp' : '';
     }
 
-    /** The hosts of this site's zone, lower case: the zone name and the custom host. */
+    
     private static function zoneHosts()
     {
         $hosts = [];
@@ -962,10 +1225,10 @@ final class wps_ic_hero_land
         return is_array($held) ? $held : [];
     }
 
-    /**
-     * What an img_swap entry whose own copy is not on disk waits on, for page $key under plan $gen: why (not_landed, bad_src, bad_format),
-     * fetch (its src is due a fetch now), id (the name its fetch record is kept under) and tries (the fetches that failed under this plan).
-     */
+    
+
+
+
     private static function swapSrc(array $entry, array $own, $key, $gen)
     {
         $state = ['why' => 'not_landed', 'fetch' => false, 'id' => '', 'tries' => 0];
@@ -996,11 +1259,11 @@ final class wps_ic_hero_land
         return $state;
     }
 
-    /**
-     * The scan's fetch of the src copies the page's landed plan names for own files that are not on disk: at most SWAP_SRC_PER_SCAN a scan, each to its own path.
-     * A copy in another format than its name is refused for this plan; a reply that did not land the copy and any other failure is tried again on RETRY_DELAYS.
-     * Landed copies owe the page one purge, paid by the scan that leaves nothing due. Answers how many landed.
-     */
+    
+
+
+
+
     private static function swapSrcScan($key, array $document)
     {
         $plan = $document['plan'] ?? null;
@@ -1028,7 +1291,7 @@ final class wps_ic_hero_land
         $again = 0;
         foreach (array_slice($jobs, 0, self::SWAP_SRC_PER_SCAN, true) as $id => $job) {
             $why = self::swapSrcLand($job['src'], $job['path'], $job['kind']);
-            if ($why === 'busy') {
+            if ($why === 'busy' || $why === 'refused') {
                 continue;
             }
             $held = self::swapSrcHeld();
@@ -1060,7 +1323,7 @@ final class wps_ic_hero_land
             unset($owed[$key]);
             update_option(self::SWAP_SRC_OWED, $owed, false);
             if (function_exists('wpc_land_purge_coalesced')) {
-                wpc_land_purge_coalesced($key, function_exists('wpc_land_page_url') ? (string) wpc_land_page_url($key) : '', 'crit-plan');
+                wpc_land_purge_coalesced($key, function_exists('wpc_plan_page_address') ? (string) wpc_plan_page_address($key) : '', 'crit-plan');
             }
         }
         if (($left || $again > 0) && function_exists('wp_schedule_single_event') && !(function_exists('wp_next_scheduled') && wp_next_scheduled(self::SCAN_EVENT, [$key]))) {
@@ -1069,14 +1332,14 @@ final class wps_ic_hero_land
         return $landed;
     }
 
-    /** The pages that have a copy landed from a src and are not purged for it yet, by page key. */
+    
     private static function swapSrcOwed()
     {
         $owed = function_exists('get_option') ? get_option(self::SWAP_SRC_OWED, []) : [];
         return is_array($owed) ? $owed : [];
     }
 
-    /** Whether $body is a whole $kind image by its container: a WebP whose RIFF length is its length, an AVIF that is ftyp then whole boxes to its end. */
+    
     private static function swapWhole($body, $kind)
     {
         $size = strlen($body);
@@ -1103,10 +1366,10 @@ final class wps_ic_hero_land
         return $at === $size && $boxes >= 2;
     }
 
-    /**
-     * One GET of $src into $path: '' when the copy is now on disk, else why not (busy, pressure, no-dir, transport, status-N, not_landed, no-store, oversize, empty, bad_format, write, present).
-     * Nothing already at $path is replaced: a file that appears while the fetch runs keeps its bytes and the fetch is dropped as 'present'.
-     */
+    
+
+
+
     private static function swapSrcLand($src, $path, $kind)
     {
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
@@ -1131,6 +1394,9 @@ final class wps_ic_hero_land
                 'user-agent'          => 'WPCHeroLand/1.0',
                 'headers'             => ['Accept' => 'image/avif,image/webp'],
             ]);
+            if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($response)) {
+                return 'refused';
+            }
             if (is_wp_error($response)) {
                 return 'transport';
             }
@@ -1192,7 +1458,7 @@ final class wps_ic_hero_land
         }
     }
 
-    /** The upload file an address of this site names ('file', '' when absent; 'path', where it is or would be) and its address in the site's own form ('url'); all '' when it is not inside the uploads folder. */
+    
     private static function swapFile($address)
     {
         $none = ['file' => '', 'url' => '', 'path' => ''];
@@ -1215,7 +1481,7 @@ final class wps_ic_hero_land
         return ['file' => @is_file($file) ? $file : '', 'url' => rtrim((string) $upload['baseurl'], '/') . '/' . implode('/', array_map('rawurlencode', explode('/', $rel))), 'path' => $file];
     }
 
-    /** True when $url names the image the page's measured LCP paints on $device. */
+    
     private static function swapIsLcp($url, $device)
     {
         foreach (wps_ic_atf_observation::heroAddresses(wps_ic_atf_observation::measuredLcp($device)) as $address) {
@@ -1226,7 +1492,7 @@ final class wps_ic_hero_land
         return false;
     }
 
-    /** True when $address is exactly the url a swap row names, or with $includingTwin the row's twin. */
+    
     private static function swapMatches($address, array $row, $includingTwin)
     {
         if (self::plainParts($address, true) === null) {
@@ -1255,7 +1521,7 @@ final class wps_ic_hero_land
         return false;
     }
 
-    /** Where the page spells $url: 'img' (outside any style), 'css' (only in a style block or attribute), or 'none'. */
+    
     private static function swapPlace($html, $url)
     {
         $name = rawurldecode(basename((string) parse_url((string) $url, PHP_URL_PATH)));
@@ -1271,7 +1537,7 @@ final class wps_ic_hero_land
     private static $swapRefused = [];
     private static $swapBroken = false;
 
-    /** Leaves every row of $rows refused as unsupported in $planSwap. */
+    
     private static function swapRefuse(array $rows)
     {
         foreach ($rows as $key => $row) {
@@ -1279,7 +1545,7 @@ final class wps_ic_hero_land
         }
     }
 
-    /** A preg_* result handed back as it is; a false or null one marks the image pass broken for every swap row. */
+    
     private static function scanned($result)
     {
         if ($result === false || $result === null) {
@@ -1288,7 +1554,7 @@ final class wps_ic_hero_land
         return $result;
     }
 
-    /** The start tag $text opens with, as a browser tokenizes it: its lower-case name, its attributes (the first occurrence of a name is kept, a valueless one is empty) and the offset of its closing '>'; null when it never closes. */
+    
     private static function startTag($text)
     {
         $text = (string) $text;
@@ -1336,7 +1602,7 @@ final class wps_ic_hero_land
         return null;
     }
 
-    /** True when $text is exactly one <img> start tag, holds no other '<', and its width and height are both positive whole numbers. */
+    
     private static function sizedImage($text)
     {
         $text = (string) $text;
@@ -1353,7 +1619,7 @@ final class wps_ic_hero_land
         return true;
     }
 
-    /** True when $text is exactly one <picture> element made of its open tag, text, <source> tags, at least one <img>, every <img> sized, and its close tag. */
+    
     private static function sizedPicture($text)
     {
         $parts = explode('<', (string) $text);
@@ -1381,7 +1647,7 @@ final class wps_ic_hero_land
         return $images > 0;
     }
 
-    /** Every address the <img> tags (src, srcset, data-src, data-srcset) and <source> tags (srcset) of $text name. */
+    
     private static function swapNamed($text)
     {
         $found = [];
@@ -1403,7 +1669,7 @@ final class wps_ic_hero_land
         return $found;
     }
 
-    /** The swap rows whose url no unsized <img> of the page as written names (src, srcset, data-src, data-srcset, or a <source srcset> of its <picture>); a row an unsized img names is refused as unsupported, and every row is when a scan of the page fails. */
+    
     private static function swapSized($html, array $rows)
     {
         if ($rows === []) {
@@ -1466,10 +1732,10 @@ final class wps_ic_hero_land
         return $rows;
     }
 
-    /**
-     * $edit($rows, $stats) over one <img> tag or one <picture> block, $text being that tag or block as the editor holds it.
-     * The swap rows take part only when the tag or block, as it will be written, is sized; otherwise $edit runs without them and every swap row that names an address there, or would have changed the result, is left in $swapRefused.
-     */
+    
+
+
+
     private static function guarded($text, $picture, array $rows, array &$stats, $edit)
     {
         $swap = [];
@@ -1488,6 +1754,7 @@ final class wps_ic_hero_land
         if ($picture ? self::sizedPicture($text) : self::sizedImage($text)) {
             return $edit($rows, $stats);
         }
+        $writes = self::$swapWrites;
         $plain = array_diff_key($rows, $swap);
         $out = $edit($plain, $stats);
         $named = self::swapNamed($text);
@@ -1511,44 +1778,33 @@ final class wps_ic_hero_land
         if ($moved && $swap !== [] && $edit($plain + $swap, $probe) !== $out) {
             self::$swapRefused += array_fill_keys(array_keys($swap), true);
         }
+        self::$swapWrites = $writes;
         return $out;
     }
 
-    /** Record what each img_swap entry of a single-device render did: gates, the entry's own refusals, whether the page names the url, the landing, then whether the page names the landed copy. */
     public static function planSwapReport($html, wps_ic_plan_rules $rules)
     {
         $devices = $rules->devices();
         if (count($devices) !== 1) {
             $rules->unavailable(['img_swap'], 'device_scope');
-            self::$planSwap = [];
-            return;
-        }
-        $device = (string) reset($devices);
-        $leg = wps_ic_atf_observation::plan($device)['img_swap'];
-        $gate = self::killed('off_plan_img_swap') ? 'killed' : (!self::sameOriginOn() || !self::landOn() ? 'setting_off' : '');
-        foreach (array_values((array) $leg['value']) as $index => $entry) {
-            $found = $gate !== '' ? [] : (self::$planSwap[$index] ?? self::swapOutcome($entry, $device));
-            $why = $gate;
-            if ($why === '' && isset($found['why']) && in_array($found['why'], ['user_exclude', 'lcp'], true)) {
-                $why = $found['why'];
-            }
-            if ($why === '') {
-                $twin = isset($found['twin']) ? basename((string) parse_url($found['twin'], PHP_URL_PATH)) : '';
-                $place = self::swapPlace($html, (string) $entry['url']);
-                if ($place === 'none') {
-                    $why = 'not_on_page';
-                } elseif ($place === 'css') {
-                    $why = 'css_background';
-                } elseif ($twin !== '' && strpos($html, $twin) !== false) {
-                    $why = '';
-                } else {
-                    $why = isset($found['why']) ? $found['why'] : 'unsupported';
+        } else {
+            $device = (string) reset($devices);
+            $leg = wps_ic_atf_observation::plan($device)['img_swap'];
+            $gate = self::planKilled('img_swap') ? 'killed' : (!self::sameOriginOn() || !self::landOn() ? 'setting_off' : '');
+            foreach (array_values((array) $leg['value']) as $index => $entry) {
+                if (isset($entry['served'])) { continue; }
+                $found = $gate !== '' ? [] : (self::$planSwap[$index] ?? self::swapOutcome($entry, $device));
+                $why = $gate !== '' ? $gate : ($found['why'] ?? '');
+                $count = self::$swapWrites[$index] ?? 0;
+                if ($why === '' && $count === 0) {
+                    $place = self::swapPlace($html, (string) $entry['url']);
+                    $why = $place === 'none' ? 'not_on_page' : ($place === 'css' ? 'css_background' : 'unsupported');
                 }
+                $rules->imageSwapResult('img_swap', $device, $index, $why, $count, isset($found['b']) ? ['b' => $found['b']] : []);
             }
-            $rules->record('img_swap', [$device => 1], $why);
-            $rules->item('img_swap', $device, $index, $why, $why === '' && isset($found['b']) ? ['b' => $found['b']] : []);
         }
         self::$planSwap = [];
+        self::$swapWrites = [];
     }
 
     private static function killed($name)
@@ -1556,7 +1812,12 @@ final class wps_ic_hero_land
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort((string) $name) === 1;
     }
 
-    /** The bytes a background hero's twin may not exceed when its record names no fetched bytes: the WebP beside the rendition, else the source file. 0 when neither is on disk. */
+    private static function planKilled($verb)
+    {
+        return function_exists('wpc_plan_killed') && wpc_plan_killed((string) $verb);
+    }
+
+    
     private static function diskBound(array $res)
     {
         $folder = dirname((string) $res['twin_abs']) . '/';
@@ -1569,7 +1830,7 @@ final class wps_ic_hero_land
         return 0;
     }
 
-    /** The served bound the page's current record gives the hero $res, 0 when the record no longer names it. */
+    
     private static function servedFromRecord($key, array $res)
     {
         $document = self::document($key);
@@ -1584,7 +1845,7 @@ final class wps_ic_hero_land
         return 0;
     }
 
-    /** The renditions a hero job is about: the hero's own, the ideal-width one when no rung covers the need, and for each device's need the rung that covers it (coveringRung()). */
+    
     private static function targetsOf(array $res, $ideal, array $needs)
     {
         $targets = [$res];
@@ -1618,10 +1879,10 @@ final class wps_ic_hero_land
         return true;
     }
 
-    /**
-     * One step for a job whose twins are not all landed: prove each, and send what is not proven (or wait, or give up).
-     * Answers 'landed', 'sent', 'wait' or 'gave_up'. One send carries every rendition of the attachment that needs one.
-     */
+    
+
+
+
     private static function advance(array $job, $key)
     {
         $res = $job['res'];
@@ -1718,13 +1979,13 @@ final class wps_ic_hero_land
         return 'sent';
     }
 
-    // ─── the first-screen land ceiling (cohort atf_same_origin) ──────────────────────────────
+    
 
-    /**
-     * The one ledger of the first-screen land lane (an option, never autoloaded): the image -> the page that sent it, each page's images sent
-     * in the last day, the sends of the last hour, and the pages and images the scans saw (the volume receipt). Entries past their window are
-     * dropped on every read; each map holds at most ATF_LEDGER_MAX entries, the newest kept.
-     */
+    
+
+
+
+
     private static function atfLedger()
     {
         $now = time();
@@ -1784,7 +2045,7 @@ final class wps_ic_hero_land
         }
     }
 
-    /** One name per image site-wide: the attachment id, else the source address without query, size suffix or case. */
+    
     private static function atfImageKey(array $res)
     {
         if ((int) $res['id'] > 0) {
@@ -1794,7 +2055,7 @@ final class wps_ic_hero_land
         return 'u' . md5((string) preg_replace('/-\d+x\d+(?=\.[a-z0-9]+$)/', '', $address));
     }
 
-    /** True while another page's land of this image is the one on record: this page waits for its receipt instead of sending it again. */
+    
     private static function atfOwnedElsewhere(array $res, $key)
     {
         $led = self::atfLedger();
@@ -1802,17 +2063,17 @@ final class wps_ic_hero_land
         return $own !== null && $own['key'] !== (string) $key;
     }
 
-    /** True for a first-screen job whose image another page's land holds: every path that dispatches asks this before it sends. */
+    
     private static function atfHeld(array $job, $key)
     {
         return !empty($job['atf']) && self::atfOwnedElsewhere($job['res'], $key);
     }
 
-    /**
-     * The ceiling on the lands the plugin starts for first-screen images (a hero or LCP land is never asked): at most ATF_PAGE_CAP images per
-     * page in a day, at most ATF_HOUR_CAP sends per site in a rolling hour. Answers null (send), or the reason and the seconds the job waits in
-     * its own book (no new queue, nothing dropped: the book sends it when the window has room).
-     */
+    
+
+
+
+
     private static function atfAdmit(array $res, $key)
     {
         $now = time();
@@ -1828,7 +2089,7 @@ final class wps_ic_hero_land
         return null;
     }
 
-    /** A send the door took: the image's owner page; for a first-screen job also the page's day count and the site's hour count. */
+    
     private static function atfNote(array $res, $key, $atfJob)
     {
         $now = time();
@@ -1844,7 +2105,7 @@ final class wps_ic_hero_land
         self::atfLedgerSave($led);
     }
 
-    /** One scan of a page with the cohort on: the page's first-screen rows and images into the ledger; the volume receipt carries the site's totals. */
+    
     private static function atfVolumeNote($key, array $document, array $jobs)
     {
         $led = self::atfLedger();
@@ -1860,7 +2121,7 @@ final class wps_ic_hero_land
         self::log('atfso-volume', $key, self::atfVolume($led));
     }
 
-    /** The cohort's volume on this site: pages scanned, first-screen rows over those pages, distinct images, lands sent in the last hour. */
+    
     public static function atfVolume($led = null)
     {
         $led = $led === null ? self::atfLedger() : $led;
@@ -1891,7 +2152,7 @@ final class wps_ic_hero_land
         return 'gave_up';
     }
 
-    /** Seconds from the n-th try to the next: 5 min, 30 min, 2 h, 12 h, then once a day. */
+    
     public static function delayAfter($n)
     {
         $n = max(1, (int) $n);
@@ -1906,12 +2167,12 @@ final class wps_ic_hero_land
         return (bool) wp_schedule_single_event(time() + max(1, (int) $seconds), self::TICK_EVENT, [(int) $id, (string) $file, (string) $phase]);
     }
 
-    /**
-     * Send the renditions to the one dispatch door as one job. The reason is the local `hero`; the request reports trigger `prewarm` (the value
-     * the service already takes from the Compress button) and carries `priority: hero`, which is the lane the orchestrator is asked to read.
-     * Only AVIF is asked for, and only these sizes (the smart-lazy needed_widths; an ideal-width rendition rides as an extra variant).
-     * Answers {ok, why, defer}: `defer` is the seconds a back-off still has to run (the attempt admission), which is a wait and not a try.
-     */
+    
+
+
+
+
+
     private static function send($id, array $targets)
     {
         $id = (int) $id;
@@ -1972,8 +2233,7 @@ final class wps_ic_hero_land
         $a = get_post_meta((int) $id, 'ic_v2_attempts', true);
         $n = (is_array($a) && isset($a['n'])) ? (int) $a['n'] : 0;
         $last = (is_array($a) && isset($a['last'])) ? (int) $a['last'] : 0;
-        $spacing = (array) apply_filters('wpc_v2_attempt_spacing', [600, 1800, 7200]);
-        $wait = isset($spacing[$n - 1]) ? (int) $spacing[$n - 1] : 7200;
+        $wait = function_exists('wpc_v2_attempt_wait') ? wpc_v2_attempt_wait($n) : 0;
         return max(30, $wait - (time() - $last));
     }
 
@@ -1983,18 +2243,17 @@ final class wps_ic_hero_land
         $n = (is_array($a) && isset($a['n'])) ? (int) $a['n'] : 0;
         if ($n <= 0) { return 0; }
         $last = (is_array($a) && isset($a['last'])) ? (int) $a['last'] : 0;
-        $spacing = (array) apply_filters('wpc_v2_attempt_spacing', [600, 1800, 7200]);
-        $wait = isset($spacing[$n - 1]) ? (int) $spacing[$n - 1] : 7200;
+        $wait = function_exists('wpc_v2_attempt_wait') ? wpc_v2_attempt_wait($n) : 0;
         return $wait - (time() - $last);
     }
 
-    // ─── the proof ───────────────────────────────────────────────────────────────────────────
+    
 
-    /**
-     * The four checks, in order: the file is on disk and is AVIF; its sha256 is the one the manifest announced; the site's own web
-     * server answers a HEAD for its address 200 image/avif without a redirect; it is not larger than the CDN variant the page serves
-     * (`$served` bytes, lcp_element fetched_bytes). Answers {state, sha, why}.
-     */
+    
+
+
+
+
     public static function prove(array $res, $served)
     {
         $file = (string) $res['twin_abs'];
@@ -2010,19 +2269,20 @@ final class wps_ic_hero_land
             fclose($handle);
         }
         $sha = (string) @hash_file('sha256', $file);
-        if (!self::isAvifHead($head)) {
+        $box = strlen($head) >= 4 ? unpack('Nsize', substr($head, 0, 4)) : [];
+        if (!self::isAvifHead($head) || $bytes < 16 || (int) ($box['size'] ?? 0) > $bytes) {
             return ['state' => 'fake', 'sha' => $sha, 'why' => 'not-avif-bytes'];
         }
         $unproven = '';
         $held = self::receipt((int) $res['id'], (string) $res['file']);
         if ($held !== [] && $held['state'] === 'unlanded' && $held['sha'] !== '' && $sha !== '' && hash_equals($held['sha'], $sha)) {
-            return ['state' => 'unproven', 'sha' => $sha, 'why' => 'unlanded', 'blind' => 1];
+            $unproven = 'unlanded';
         }
         $recorded = self::manifestSha((int) $res['id'], $res);
-        if ($recorded === '') {
+        if ($recorded === '' && $unproven === '') {
             $unproven = 'no-manifest-sha';
-        } elseif ($sha === '' || !hash_equals($recorded, $sha)) {
-            return ['state' => 'mismatch', 'sha' => $sha, 'why' => 'sha'];
+        } elseif ($recorded !== '' && ($sha === '' || !hash_equals($recorded, $sha)) && $unproven === '') {
+            $unproven = 'sha';
         }
         $answer = self::head((string) $res['twin_url']);
         $status = (int) $answer['status'];
@@ -2043,6 +2303,8 @@ final class wps_ic_hero_land
         if ($served > 0 && $bytes > $served) {
             return ['state' => 'larger', 'sha' => $sha, 'why' => 'bytes'];
         }
+        if ($unproven === 'sha') { return ['state' => 'mismatch', 'sha' => $sha, 'why' => 'sha']; }
+        if ($unproven === 'unlanded') { return ['state' => 'unproven', 'sha' => $sha, 'why' => 'unlanded', 'blind' => 1]; }
         if ($blind && $unproven === $blindWhy) {
             $disk = $served > 0 ? self::diskProof($blindWhy) : ['why' => $blindWhy];
             if (isset($disk['pv'])) {
@@ -2059,14 +2321,14 @@ final class wps_ic_hero_land
         return ['state' => 'landed', 'sha' => $sha, 'why' => ''];
     }
 
-    /** True for a loopback answer that proves nothing about the file: no answer, or a refusal that is the server's own (401, 403, 429, 5xx). */
+    
     private static function blindAnswer($status)
     {
         $status = (int) $status;
         return $status === 0 || $status === 401 || $status === 403 || $status === 429 || $status >= 500;
     }
 
-    /** True when the HEAD of the twin's source sibling answers 200: the server refuses the AVIF path itself. */
+    
     private static function siblingAnswers(array $res)
     {
         $sibling = preg_replace('/\.avif(?=[?#]|$)/i', '.' . (string) $res['ext'], (string) $res['twin_url'], 1);
@@ -2078,7 +2340,7 @@ final class wps_ic_hero_land
         return self::landOn() && !self::killed('off_hero_land_disk_prove');
     }
 
-    /** What the plugin already holds about the site's AVIF type: v (the origin MIME verdict), type (a known image/avif answer or our AddType rule), nosniff. */
+    
     private static function siteType()
     {
         $state = function_exists('wpc_origin_avif_mime_state') ? wpc_origin_avif_mime_state() : ['v' => 'unknown', 'nosniff' => ''];
@@ -2094,7 +2356,7 @@ final class wps_ic_hero_land
         ];
     }
 
-    /** The disk proof for a twin whose loopback could not answer: {pv} when it may land, {why} when it may not. */
+    
     private static function diskProof($blindWhy)
     {
         if (!self::diskOn()) {
@@ -2110,13 +2372,13 @@ final class wps_ic_hero_land
         return ['pv' => $site['type'] ? 'disk+type' : 'disk'];
     }
 
-    /** True while a disk-proven receipt may still be read: the cohort is on, the kill is off, and the origin does not answer AVIF with a wrong type. */
+    
     private static function diskHolds()
     {
         return self::diskOn() && self::siteType()['v'] !== 'bad';
     }
 
-    /** True for the ISO base media header of an AVIF: `ftyp` at byte 4 and the brand avif or avis (major or compatible) in the next 24 bytes. */
+    
     public static function isAvifHead($head)
     {
         $head = (string) $head;
@@ -2127,10 +2389,10 @@ final class wps_ic_hero_land
         return strpos($brands, 'avif') !== false || strpos($brands, 'avis') !== false;
     }
 
-    /**
-     * A HEAD to the site's own web server for an address on the site, through the loopback helper (the order of hosts the plugin's
-     * other loopbacks use). No redirect is followed. Answers {status, type, why}: status 0 when no answer could be had.
-     */
+    
+
+
+
     public static function head($url)
     {
         $parts = function_exists('wp_parse_url') ? wp_parse_url((string) $url) : parse_url((string) $url);
@@ -2172,19 +2434,19 @@ final class wps_ic_hero_land
         return ['status' => $status, 'type' => $type, 'why' => $status === 0 ? 'no-answer' : '', 'rung' => $rung];
     }
 
-    /** The loopback rung a HEAD went to, in the few characters a why can spare: 127, lh, host or alt. */
+    
     private static function rungTag($chost, $host)
     {
         return $chost === '127.0.0.1' ? '127' : ($chost === 'localhost' ? 'lh' : ($chost === (string) $host ? 'host' : 'alt'));
     }
 
-    /** "@rung" for the why of a HEAD that failed, '' when the answer names none. */
+    
     private static function rungWhy(array $answer)
     {
         return !empty($answer['rung']) ? '@' . $answer['rung'] : '';
     }
 
-    /** The sha256 the manifest announced for the file: ic_local_variants[key].bytes_sha256 of the entry whose url is the twin's address. '' when none is recorded. */
+    
     private static function manifestSha($id, array $res)
     {
         wp_cache_delete((int) $id, 'post_meta');
@@ -2193,19 +2455,20 @@ final class wps_ic_hero_land
             return '';
         }
         $tail = ($res['dir'] !== '' ? '/' . $res['dir'] : '') . '/' . $res['file'];
+        $newest = null;
         foreach ($set as $entry) {
-            if (!is_array($entry) || empty($entry['bytes_sha256']) || empty($entry['url'])) {
+            if (!is_array($entry) || empty($entry['url'])) {
                 continue;
             }
             $path = rawurldecode((string) parse_url((string) $entry['url'], PHP_URL_PATH));
             if ($path !== '' && substr($path, -strlen($tail)) === $tail) {
-                return strtolower(trim((string) $entry['bytes_sha256']));
+                if ($newest === null || (int) ($entry['bg_upgraded'] ?? 0) > (int) ($newest['bg_upgraded'] ?? 0)) { $newest = $entry; }
             }
         }
-        return '';
+        return strtolower(trim((string) ($newest['bytes_sha256'] ?? '')));
     }
 
-    /** True while the receipt's file is on disk and is still the file that was proven. */
+    
     private static function stillLanded(array $res, array $rec)
     {
         $sha = self::fileSha((string) $res['twin_abs']);
@@ -2414,42 +2677,9 @@ final class wps_ic_hero_land
         return ($dirs === [] || !self::foreignFileOk($rec['file'])) ? '' : $dirs['url'] . $rec['file'];
     }
 
-    private static function foreignPublicIp($ip)
+    public static function foreignPublicIp($ip)
     {
-        $ip = (string) $ip;
-        if (!filter_var($ip, FILTER_VALIDATE_IP) || !filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-            return false;
-        }
-        if (strpos($ip, ':') === false) {
-            $long = ip2long($ip);
-            if ($long === false) {
-                return false;
-            }
-            foreach ([['0.0.0.0', 8], ['127.0.0.0', 8], ['100.64.0.0', 10], ['169.254.0.0', 16], ['192.0.0.0', 24], ['192.0.2.0', 24], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24], ['224.0.0.0', 4], ['240.0.0.0', 4]] as $net) {
-                $mask = -1 << (32 - $net[1]);
-                if (($long & $mask) === (ip2long($net[0]) & $mask)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        $packed = @inet_pton($ip);
-        if (!is_string($packed) || strlen($packed) !== 16) {
-            return false;
-        }
-        $hex = bin2hex($packed);
-        if ($packed === str_repeat("\0", 16) || $packed === str_repeat("\0", 15) . "\1" || (ord($packed[0]) & 0xfe) === 0xfc || ord($packed[0]) === 0xff
-            || (ord($packed[0]) === 0xfe && (ord($packed[1]) & 0x80) === 0x80) || strpos($hex, '20010db8') === 0 || strpos($hex, '20010000') === 0
-            || strpos($hex, '0100000000000000') === 0 || strpos($hex, '0064ff9b0001') === 0 || strpos($hex, '2001001') === 0 || strpos($hex, '2001002') === 0) {
-            return false;
-        }
-        if (strpos($hex, '00000000000000000000ffff') === 0 || strpos($hex, '000000000000000000000000') === 0 || strpos($hex, '0064ff9b0000000000000000') === 0) {
-            return self::foreignPublicIp(inet_ntop(substr($packed, 12, 4)));
-        }
-        if (strpos($hex, '2002') === 0) {
-            return self::foreignPublicIp(inet_ntop(substr($packed, 2, 4)));
-        }
-        return true;
+        return wpc_is_public_ip($ip);
     }
 
     private static function foreignAdmit($url, $host)
@@ -2677,8 +2907,9 @@ final class wps_ic_hero_land
         if (!@is_dir($dirs['dir']) && !(function_exists('wp_mkdir_p') ? wp_mkdir_p($dirs['dir']) : @mkdir($dirs['dir'], 0755, true))) {
             return $fail('pending', 'no-dir');
         }
-        $part = $abs . '.part';
-        $prev = $abs . '.prev';
+        $held = wpc_tmp_token();
+        $part = $abs . '.part.' . $held;
+        $prev = $abs . '.prev.' . $held;
         $had = @is_file($abs);
         if (@file_put_contents($part, $body) === false || ($had && !@copy($abs, $prev))) {
             @unlink($part);
@@ -2968,7 +3199,7 @@ final class wps_ic_hero_land
         $loose = [];
         foreach ((array) @scandir($dirs['dir']) as $name) {
             $name = (string) $name;
-            if (preg_match('/^[0-9a-f]{40}-\d{2,4}\.avif\.(?:part|prev)$/', $name)) {
+            if (preg_match('/^[0-9a-f]{40}-\d{2,4}\.avif\.(?:part|prev)(?:\.[0-9]+\.[0-9a-f]{8})?$/', $name)) {
                 if ($now - (int) @filemtime($dirs['dir'] . $name) > 3600) {
                     @unlink($dirs['dir'] . $name);
                 }
@@ -3012,7 +3243,7 @@ final class wps_ic_hero_land
             return false;
         }
         foreach ((array) @scandir($dirs['dir']) as $name) {
-            if ($name !== '.' && $name !== '..' && preg_match('/^[0-9a-f]{40}-\d{2,4}\.avif(?:\.part|\.prev)?$/', (string) $name)) {
+            if ($name !== '.' && $name !== '..' && preg_match('/^[0-9a-f]{40}-\d{2,4}\.avif(?:\.(?:part|prev)(?:\.[0-9]+\.[0-9a-f]{8})?)?$/', (string) $name)) {
                 @unlink($dirs['dir'] . $name);
             }
         }
@@ -3020,22 +3251,22 @@ final class wps_ic_hero_land
         return true;
     }
 
-    // ─── what a page's lcp.json names ────────────────────────────────────────────────────────
+    
 
-    private static function document($key)
+    private static function document($key, $unstripped = false)
     {
-        return class_exists('wps_ic_atf_observation') ? wps_ic_atf_observation::heroDocument($key) : null;
+        return class_exists('wps_ic_atf_observation') ? wps_ic_atf_observation::heroDocument($key, $unstripped) : null;
     }
 
-    /**
-     * The heroes of one decoded lcp.json: for each measured device, the LCP element (lcp_element, then lcp) when it is an image or a
-     * background, and the atf_images rows stamped role hero. Each is resolved from the address the service's browser fetched (the
-     * rendition the page serves today), then src, url, entry_url. Answers one job per rendition: {device, res, ideal, targets, served,
-     * addr, need, needs}. `served` is the smallest fetched_bytes of the devices naming it, `need` the largest need_px of their own devices,
-     * `needs` each device's own, `ideal` the ideal-width rendition to ask for (idealFor()) or null, `targets` the renditions whose twins the job
-     * is about: the hero's own, the ideal one, and for each device's need the on-disk rung that covers it (coveringRung(); the rung the page names
-     * when the preload is the cheapest rung at least as wide as the device needs, which need not be the file the service's browser fetched).
-     */
+    
+
+
+
+
+
+
+
+
     public static function heroes(array $document, array $devices = ['mobile', 'desktop'], &$skips = null, &$foreign = null)
     {
         $out = [];
@@ -3047,9 +3278,9 @@ final class wps_ic_hero_land
             }
             return $out;
         }
-        // Two passes over the devices. The first is the hero's own, exactly as without the cohort; with the cohort on a second pass over the same
-        // devices adds the first-screen rows that are not heroes, after every hero job of every device, so an extra row can never change the
-        // device, the job or the verdict of a hero or LCP row.
+        
+        
+        
         $passes = [];
         foreach ($devices as $device) {
             $passes[] = [$device, false];
@@ -3135,7 +3366,7 @@ final class wps_ic_hero_land
                         if ($known['res']['id'] === $res['id'] && $known['res']['file'] === $res['file']) {
                             $seen = true;
                             if ($rowExtra) {
-                                // an extra row touches only an extra job of its own device; a hero's job, and any other device's, are left as they are
+                                
                                 if (!empty($known['atf']) && $known['device'] === $device && $served > 0 && ($known['served'] <= 0 || $served < $known['served'])) {
                                     $out[$at]['served'] = $served;
                                 }
@@ -3208,14 +3439,14 @@ final class wps_ic_hero_land
         return $out;
     }
 
-    /**
-     * The ideal-width rendition a hero of $need device pixels is to be given, or null when none is to be asked for. Null when no width is
-     * known, when the upload's dimensions are not, and when some rung on disk (a -WxH file beside the upload, in any format) has the
-     * upload's aspect (within 2 percent) and is at least $need wide. Otherwise the width is $need rounded up to the next 64 px, and a width
-     * that reaches the upload's own is the upload itself (the scaled or unscaled file): the answer is then that rendition's resolve() row
-     * (null when it is the hero's own). Below it the answer is a row for the rendition `<stem><wpc_v2_adaptive_variant_suffix(w)>` with
-     * `variant`, the per-variant envelope entry (AVIF only, h on the upload's aspect), and `ideal` true.
-     */
+    
+
+
+
+
+
+
+
     public static function idealFor(array $res, $need)
     {
         $need = (int) $need;
@@ -3283,12 +3514,12 @@ final class wps_ic_hero_land
         ];
     }
 
-    /**
-     * The rung a hero of $need device pixels may be served from when it is not the rendition $res names: the smallest -WxH file of the attachment on
-     * disk (any format) at least $need wide with the aspect of $res (within 2 percent), as its resolve() row, with `served_bytes` the bytes of the file the
-     * CDN would deliver for it (the WebP beside it, else the JPEG) and `covering` true. Null when $res already is the smallest rung that covers the need,
-     * when no rung does (idealFor() asks for one then) and when the rung has no file a rendition can be resolved from.
-     */
+    
+
+
+
+
+
     public static function coveringRung(array $res, $need, $landedOnly = false)
     {
         $need = (int) $need;
@@ -3375,7 +3606,7 @@ final class wps_ic_hero_land
         return $row;
     }
 
-    /** The LCP-only covering rung in the caller's URL form, using the same picker as the dispatch targets. */
+    
     public static function needRungUrl($address, $device)
     {
         if (!self::needPxOn()) {
@@ -3402,7 +3633,7 @@ final class wps_ic_hero_land
         return substr($address, 0, $at) . $named . substr($address, $at + strlen($path));
     }
 
-    /** True when a -WxH rung of the attachment, in any format, has the upload's aspect (within 2 percent) and is at least $need wide. The upload itself is the ceiling, not a rung, and so is the ideal rendition's own name ($except), which a landed twin of the job must not disqualify. */
+    
     private static function sizeOnDisk($folder, $stem, $mw, $mh, $need, $except)
     {
         $reference = $mw / $mh;
@@ -3428,11 +3659,11 @@ final class wps_ic_hero_land
         return false;
     }
 
-    /**
-     * An image address of this site (the zone's spelling, a transform wrapper, the origin's, a next-gen twin or the upload itself) resolved to
-     * the rendition it names: {id, size, name, dir, ext, file, twin_abs, twin_url, width, parent}, or [] for an address that is not an upload of
-     * this install with an attachment. `file` is the twin's file name (the rendition's name with .avif), `size` the rendition's size label.
-     */
+    
+
+
+
+
     public static function resolve($address, &$why = null, $field = '')
     {
         $why = 'not-image';
@@ -3538,7 +3769,7 @@ final class wps_ic_hero_land
         ];
     }
 
-    /** The size label, width and parent flag of the rendition called $name on an attachment (the labels the lazy lane records: scaled, unscaled, original, a WordPress size, WxH). */
+    
     private static function sizeOf($id, $name)
     {
         $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata((int) $id) : [];
@@ -3569,9 +3800,9 @@ final class wps_ic_hero_land
         return ['label' => $name, 'width' => $width, 'parent' => true];
     }
 
-    // ─── the receipt and the retry book ──────────────────────────────────────────────────────
+    
 
-    /** The receipt for one twin file, or [] when none. */
+    
     public static function receipt($id, $file)
     {
         $map = self::map((int) $id, self::META);
@@ -3588,14 +3819,14 @@ final class wps_ic_hero_land
             'file'  => (string) $file,
             'fc'    => isset($r['fc']) ? (int) $r['fc'] : 0,
             'pv'    => isset($r['pv']) ? (string) $r['pv'] : '',
-        ];
+        ] + (array_key_exists('why', $r) ? ['why' => (string) $r['why']] : []);
     }
 
-    /**
-     * What the warm fetch of a page answered after its hero-land purge: $head is the response's header block, $named the twin files
-     * (by name) its body named. A landed twin whose page is answered by a page cache this plugin does not own, with a body that does not
-     * name the twin, carries fc (the time) on its receipt; any other answer clears it. The body is scanned as it arrives and never kept.
-     */
+    
+
+
+
+
     public static function foreignCacheNote(array $probe, $head, array $named)
     {
         if (self::killed('off_hero_land_wake') || !function_exists('update_post_meta')) {
@@ -3626,7 +3857,7 @@ final class wps_ic_hero_land
         return $marked;
     }
 
-    /** Whether a response's headers say a page cache this plugin does not own answered it: a LiteSpeed, Varnish or host-cache hit, or an Age with none of our own mint. */
+    
     private static function foreignHit($head)
     {
         $h = [];
@@ -3663,6 +3894,7 @@ final class wps_ic_hero_land
             'at'    => time(),
             'since' => (($was['state'] ?? '') === (string) $verdict['state'] && !empty($was['since'])) ? (int) $was['since'] : time(),
             'sha'   => (string) $verdict['sha'],
+            'why'   => (string) $verdict['why'],
             'size'  => (string) $res['size'],
             'file'  => (string) $res['file'],
         ] + (!empty($verdict['pv']) ? ['pv' => (string) $verdict['pv']] : []);
@@ -3721,7 +3953,7 @@ final class wps_ic_hero_land
         return is_array($value) ? $value : [];
     }
 
-    /** A kept note that only ends an earlier applied one: written once per page, event and device an hour, and marked so the digest keeps reading the newest applied note. */
+    
     public static function keptNote($event, $why, $dev)
     {
         if (!function_exists('wpc_render_belt_note')) {
@@ -3748,10 +3980,10 @@ final class wps_ic_hero_land
         }
     }
 
-    /**
-     * The land report's line for one page: each hero's twin, its state, the tries made and whether it gave up. [] while the cohort is
-     * off or the page has no measured hero.
-     */
+    
+
+
+
     public static function report($key)
     {
         if (!self::landOn() || !defined('WPS_IC_CRITICAL')) {
@@ -3785,9 +4017,9 @@ final class wps_ic_hero_land
         return $rows;
     }
 
-    // ─── rule 8 ──────────────────────────────────────────────────────────────────────────────
+    
 
-    /** Counts and resource hosts before the unique measured hero element in served HTML. Unknown markers retain null counts. */
+    
     public static function beforeHero($html, array $document, $device)
     {
         $result = ['scripts' => null, 'images' => null, 'preloads' => null, 'hosts' => [], 'marker' => false];
@@ -3851,7 +4083,7 @@ final class wps_ic_hero_land
         return $result;
     }
 
-    /** Attribute text for reporting without loading the render pipeline. */
+    
     private static function markerAttribute($tag, $name)
     {
         if (function_exists('wpc_link_header_attr')) { return (string) wpc_link_header_attr($tag, $name); }
@@ -3859,16 +4091,16 @@ final class wps_ic_hero_land
             ? html_entity_decode((string) (($match[1] ?? '') . ($match[2] ?? '') . ($match[3] ?? '')), ENT_QUOTES) : '';
     }
 
-    /** The addresses identifying a hero marker in a saved document. */
+    
     private static function markerAddresses(array $row)
     {
         return class_exists('wps_ic_atf_observation') ? wps_ic_atf_observation::heroAddresses($row) : [];
     }
 
-    /**
-     * A landed twin is on disk for a page: with rule 8 on, the page's stored copy is purged once for this file (this sha), so the next copy names it.
-     * The purge is the coalesced soft purge of a land (wpc_land_purge_coalesced); nothing happens while hero_same_origin is off.
-     */
+    
+
+
+
     private static function surface($key, array $targets, $device = '')
     {
         $key = (string) $key;
@@ -3901,7 +4133,7 @@ final class wps_ic_hero_land
 
     const WARM_UNSENT = 'wpc_hero_land_warm_unsent';
 
-    /** The hero-land purge of a page; a warm that was neither queued nor left to the land cycle's finalize is remembered as unsent for that page and device. */
+    
     private static function purgeWarm($key, $device)
     {
         $before = (array) ($GLOBALS['wpc_warm_queued'] ?? []);
@@ -3920,7 +4152,7 @@ final class wps_ic_hero_land
         update_option(self::WARM_UNSENT, array_slice($list, 0, 6), false);
     }
 
-    /** The warm fires that could not be sent, newest first, as the wake answer carries them; an entry goes once a render of its page and device is stored after it. */
+    
     public static function warmUnsent()
     {
         $list = function_exists('get_option') ? get_option(self::WARM_UNSENT, []) : [];
@@ -3942,12 +4174,15 @@ final class wps_ic_hero_land
         return array_map(static function ($row) { return ['path' => (string) $row['p'], 'device' => (string) $row['d']]; }, array_slice($kept, 0, 6));
     }
 
-    /**
-     * The signed wake door's un-land: each named twin file (its uploads-relative path or its name) loses its receipt, the event is journaled
-     * as hero-land-unland, and each page that named it is purged through the hero-land path. Answers the number of receipts dropped.
-     */
-    public static function unland(array $files)
+    
+
+
+
+
+
+    public static function unland(array $files, &$report = null)
     {
+        $report = [];
         $want = [];
         foreach (array_slice($files, 0, 20) as $file) {
             if (is_string($file) && $file !== '' && strpos($file, '..') === false) {
@@ -3956,18 +4191,23 @@ final class wps_ic_hero_land
         }
         $last = function_exists('get_option') ? get_option('wpc_hero_land_wake_last', []) : [];
         $pages = [];
+        $memo = [];
         foreach ((array) (is_array($last) ? ($last['rows'] ?? []) : []) as $row) {
             if (is_array($row) && isset($row['f'], $row['k']) && isset($want[basename((string) $row['f'])])) {
-                $pages[(string) $row['k']] = true;
+                foreach (isset($row['i']) ? [(string) $row['k']] : self::pageKeys((string) $row['k'], $memo) as $full) {
+                    $pages[$full] = true;
+                }
             }
         }
         $dropped = 0;
+        $gone = [];
         foreach (array_keys($pages) as $key) {
-            $document = self::document($key);
+            $document = self::document($key, true);
             foreach ($document === null ? [] : self::heroes($document) as $job) {
                 foreach ($job['targets'] as $target) {
                     $map = self::map((int) $target['id'], self::META);
                     if (isset($want[$target['file']], $map[$target['file']])) {
+                        $gone[(string) $target['file']] = true;
                         $sha = isset($map[$target['file']]['sha']) ? (string) $map[$target['file']]['sha'] : '';
                         $map[$target['file']] = ['state' => 'unlanded', 'at' => time(), 'since' => time(), 'sha' => $sha, 'size' => (string) ($map[$target['file']]['size'] ?? ''), 'file' => (string) $target['file']];
                         update_post_meta((int) $target['id'], self::META, $map);
@@ -3982,14 +4222,38 @@ final class wps_ic_hero_land
                 self::purgeWarm($key, '');
             }
         }
+        foreach (array_keys($want) as $name) {
+            $report[(string) $name] = isset($gone[(string) $name]) ? 'unlanded' : self::receiptStanding((string) $name);
+        }
         return $dropped;
     }
 
-    /**
-     * The site-domain twin an address may be renamed to under rule 8, or '' to leave it as it is: the cohort is on, the address names an
-     * upload of this install, the attachment's receipt for that rendition says landed, and the file on disk is still the file that was
-     * proven (its sha256 is the receipt's). No receipt, a receipt in any other state, a missing file and a changed file are all ''.
-     */
+    private static function receiptStanding($name)
+    {
+        global $wpdb;
+        if (!isset($wpdb) || !is_object($wpdb) || !method_exists($wpdb, 'get_col') || !method_exists($wpdb, 'esc_like')) {
+            return 'unknown';
+        }
+        $ids = (array) $wpdb->get_col($wpdb->prepare("SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND meta_value LIKE %s LIMIT 50", self::META, '%' . $wpdb->esc_like('"' . $name . '"') . '%'));
+        $standing = 'none';
+        foreach (array_unique(array_map('intval', $ids)) as $id) {
+            $map = self::map($id, self::META);
+            if (!isset($map[$name]) || !is_array($map[$name])) {
+                continue;
+            }
+            if (($map[$name]['state'] ?? '') !== 'unlanded') {
+                return 'held';
+            }
+            $standing = 'already';
+        }
+        return $standing;
+    }
+
+    
+
+
+
+
     public static function twinFor($address)
     {
         if (!self::sameOriginOn()) {
@@ -3999,7 +4263,7 @@ final class wps_ic_hero_land
         return $res === [] ? '' : self::twinOfRes($res);
     }
 
-    /** The twin's address when the rendition's receipt says landed and the file is the one proven, else ''. */
+    
     public static function twinOfRes(array $res)
     {
         if (!self::landOn()) {
@@ -4012,23 +4276,23 @@ final class wps_ic_hero_land
         return (string) $res['twin_url'];
     }
 
-    /**
-     * RULE 8 over the finished CDN document, or either lane with hero_typed. Every address of a hero rendition whose twin is landed and proven (twinOfRes) is renamed to
-     * the twin on the site's domain, wherever the document paints it, in one pass over the final markup, so the preload and the paint are one URL:
-     *   - <link rel=preload as=image>: href and the imagesrcset entries, with type="image/avif" (a browser without AVIF skips the preload);
-     *   - <img> outside a <picture>, eager only: src/srcset rename with onerror fallback; hero_typed uses a complete typed source when proven;
-     *   - <source type="image/avif"> inside a <picture>: proven srcset entries; non-AVIF arms retain their formats, and an already-swapped <img> regains its source format;
-     *     a missing AVIF arm is added with its source's media, sizes and dimensions, or before the fallback <img> for the default branch;
-     *   - background declarations of <style> blocks and style attributes: the declaration is kept and followed by the same declaration with the
-     *     url() in image-set(url(twin) type("image/avif"), url(old)), so a browser that does not read it keeps the old declaration;
-     *   - the preload set's written hero ($set->retargetWritten), which the after-hero starters are built from.
-     * Only a plain spelling on the zone or the site's host is renamed (not a /u: or /w:N/ transform: that is another file). A stylesheet the document
-     * links that names a rendition would paint the old address over the new, so it is dealt with first (sheetPlan()): one of the plugin's own sheets is
-     * copied with the same rename inside the copy and the link is swapped to the copy (the sheet itself is never touched); a sheet that is not ours holds
-     * the rendition back unless hero_sheet_override can prove a scoped override. The whole document is left as it was when any use of a renamed rendition cannot be renamed.
-     * A phone's accepted background source (bg_mobile_src) is left to that cohort. Answers the document.
-     * $document is the page's lcp.json decoded; null reads the page's own file.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function sameOriginPass($html, array $devices, $set = null, $document = null, $phoneStage = false, ?array &$modules = null)
     {
         if (!is_string($html) || $html === '' || !self::sameOriginOn() || !class_exists('wps_ic_image_preload_set') || !class_exists('wps_ic_atf_observation')) {
@@ -4176,6 +4440,7 @@ final class wps_ic_hero_land
             }
             self::$swapMask = [$attributes, $payloads];
             for ($pass = 0; ; $pass++) {
+                self::$swapWrites = [];
                 self::$swapRefused = [];
                 self::$swapBroken = false;
                 $stats = ['preloads' => 0, 'imgs' => 0, 'sources' => 0, 'css' => 0, 'attrs' => 0, 'left' => 0, 'sheets' => 0];
@@ -4201,11 +4466,13 @@ final class wps_ic_hero_land
                 return $html;
             }
             $out = self::typedOn() ? self::renameTypedCss($out, $rows, $stats) : self::renameCss($out, $rows, $stats);
+            $out = self::swapBackgrounds($out, array_filter($swapRows, static function ($row) use ($html) { return !self::swapCssBound($html, $row); }), $stats);
             foreach ($pictures as $at => $block) {
                 $out = str_replace("\x01P" . $at . "\x02", $block, $out);
             }
             $stats['left'] += self::foreignLeft(strtr(strtr($out, $attributes), $payloads), $rows);
             if ($stats['left'] > 0) {
+                self::$swapWrites = [];
                 $note('kept', ['why' => 'residual', 'left' => $stats['left']]);
                 return $html;
             }
@@ -4225,6 +4492,7 @@ final class wps_ic_hero_land
                 }
             }
             if (self::typedOn() && $stats['preloads'] > 0 && $stats['imgs'] + $stats['sources'] + $stats['css'] + $stats['attrs'] + $stats['sheets'] + $moduleCount === 0) {
+                self::$swapWrites = [];
                 $note('kept', ['why' => 'residual', 'left' => 1]);
                 return $html;
             }
@@ -4241,6 +4509,7 @@ final class wps_ic_hero_land
                 + ($heldFields !== [] ? $heldFields : ($changed > 0 ? [] : ['why' => 'nothing-named']))
                 + ($changed > 0 ? ['twins' => substr(implode(',', array_keys($named)), 0, 400)] : []));
             if ($changed === 0) {
+                self::$swapWrites = [];
                 return $html;
             }
             if ($set !== null && is_object($set) && method_exists($set, 'retargetWritten')) {
@@ -4259,6 +4528,7 @@ final class wps_ic_hero_land
             return $out;
         } catch (\Throwable $e) {
             self::$swapMask = [];
+            self::$swapWrites = [];
             self::swapRefuse(isset($swapRows) ? $swapRows : []);
             return $html;
         }
@@ -4284,18 +4554,18 @@ final class wps_ic_hero_land
         return is_string($out) ? $out : $html;
     }
 
-    /**
-     * What the linked stylesheets of the document do to the renditions in $rows: {holds: file => why, swaps: original href => the copy's href, copies: how many
-     * copies this plan wrote or found}. A sheet that names a rendition is one of three things.
-     *   - Ours (a file of the plugin's own cache: the combined and sidecar sheets and the used-css under cache/critical, the processed copies under cache/wp-cio/css, the copies under
-     *     cache/wpc-bgset, wpc-hostfix and wpc-fontsheet): a copy of it is written to the content-addressed store under cache/wp-cio/css with the proven renditions renamed inside it (sheetCopy()),
-     *     and the link is swapped to the copy. The sheet itself is never touched; the copy's name carries the sha of every receipt it renames, so a receipt that changes names another copy.
-     *     A copy is never deleted here: the store's one collector (wpc_processed_copy_gc) removes it when no page copy this server can still serve links it.
-     *   - Not ours (the site's own file, another plugin's cache, a host that is not the site's or its zone's): the rendition is held back unless an eager <img> paints it and no CSS in
-     *     the document does (the sheet then paints some other element with the same file), or hero_sheet_override proves the observed selector's rule can follow the link.
-     *   - A sheet of ours that cannot be copied with certainty (a reference that cannot be rebased, a pinned integrity hash, a use of the file outside a background declaration, a write that
-     *     failed): the rendition it names is held back in the same way.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     private static function sheetPlan($html, array $rows, $set = null)
     {
         $plan = ['holds' => [], 'swaps' => [], 'copies' => 0, 'sheets' => [], 'overrides' => [], 'copied' => []];
@@ -4346,12 +4616,12 @@ final class wps_ic_hero_land
         return $plan;
     }
 
-    /**
-     * A foreign sheet may be followed by the observed hero's own rule only when the selector is proven and the sheet's matching rules
-     * have exactly that specificity, no conditional or layered cascade, and one background-image value. The original declaration and
-     * its typed twin share the selector and importance. Unknown syntax, another selector, a parked or alternate sheet, and a use outside
-     * background-image keep the hold. No stylesheet is fetched or changed.
-     */
+    
+
+
+
+
+
     private static function sheetOverride(array $info, array $tags, array $row, &$why)
     {
         $scope = $row['scope'] ?? ['selector' => '', 'url' => '', 'why' => 'sheet-selector'];
@@ -4436,7 +4706,7 @@ final class wps_ic_hero_land
         return $selector . '{' . $renamed . '}';
     }
 
-    /** The sheet's path under wp-content (no host, no query), at most 120 characters: what a receipt names a sheet by. */
+    
     private static function sheetRelative(array $info)
     {
         $path = (string) $info['path'];
@@ -4449,7 +4719,7 @@ final class wps_ic_hero_land
         return substr(($root !== '' && strpos($disk, $root) === 0) ? substr($disk, strlen($root)) : basename($disk), 0, 120);
     }
 
-    /** Per rendition file: whether an eager <img> of the document names it (markup) and whether a <style> block of the document does (css). */
+    
     private static function documentPaints($html, array $names)
     {
         if (!self::typedOn()) {
@@ -4509,7 +4779,7 @@ final class wps_ic_hero_land
         return $out;
     }
 
-    /** CSS from at most forty linked plugin-owned copies, within a four-megabyte read budget. */
+    
     public static function ownedSheetBodies($html)
     {
         $bodies = [];
@@ -4523,7 +4793,7 @@ final class wps_ic_hero_land
         return $bodies;
     }
 
-    /** The stylesheet addresses the document links, each with the <link> tags that carry it (href, and data-wpc-rest and data-wpc-lf-href of a parked sheet), at most 40. */
+    
     private static function linkedSheets($html)
     {
         $found = [];
@@ -4549,10 +4819,10 @@ final class wps_ic_hero_land
         return $found;
     }
 
-    /**
-     * Where a linked stylesheet is on this install: {disk, path, host, port, scheme, origin, onZone, ours, size, mtime, stem}, or null for an address that is not
-     * a readable file of this site (another host, a relative address, a file that is not there or is empty or over the cap).
-     */
+    
+
+
+
     private static function sheetInfo($href)
     {
         $parts = function_exists('wp_parse_url') ? wp_parse_url($href) : parse_url($href);
@@ -4594,7 +4864,7 @@ final class wps_ic_hero_land
         ];
     }
 
-    /** True for a file the plugin writes: its cache folders for combined, sidecar, used-css, processed and bg-source sheets. */
+    
     private static function ourSheet($disk, $includeCombined = false)
     {
         $disk = str_replace('\\', '/', (string) $disk);
@@ -4620,7 +4890,7 @@ final class wps_ic_hero_land
         return false;
     }
 
-    /** The files (keys of $names) whose rendition name the sheet's bytes carry as `<name>.`; remembered under the sheet's path, size and time. */
+    
     private static function sheetNames(array $info, array $names)
     {
         static $memo = [];
@@ -4645,12 +4915,12 @@ final class wps_ic_hero_land
         return $memo[$key];
     }
 
-    /**
-     * The copy of one of our sheets with the renditions in $rows renamed inside it: {name, url}, or null with $why. The copy lives in the content-addressed store under cache/wp-cio/css as
-     * `<sheet>.hero-<12 hex>.css`; the 12 hex are the hash of the sheet's path, size and time and of the file name and sha256 of every receipt the copy renames, so a sheet
-     * that changes or a receipt that comes or goes names another copy, and an existing copy is the proof its build passed. A copy is made only when every use of a renamed
-     * rendition in the sheet is a background declaration (renameDeclarations() leaves none behind) and every reference of the sheet can be rebased to where the copy is served.
-     */
+    
+
+
+
+
+
     private static function sheetCopy(array $info, $href, $tag, array $rows, &$why)
     {
         $why = '';
@@ -4711,7 +4981,7 @@ final class wps_ic_hero_land
         if (!@is_dir($dir)) {
             @mkdir($dir, 0755, true);
         }
-        $tmp = $file . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
+        $tmp = $file . '.tmp.' . wpc_host_call('getmypid') . '.' . substr(md5(uniqid('', true)), 0, 8);
         if (!function_exists('wpc_fs_put') || wpc_fs_put($tmp, $renamed) === false || !@rename($tmp, $file)) {
             @unlink($tmp);
             $why = 'write';
@@ -4723,7 +4993,7 @@ final class wps_ic_hero_land
         return ['name' => $name, 'url' => $url];
     }
 
-    /** The address the copy is linked at, in the form the sheet was linked in: the zone's or the site's host (with the sheet's scheme) or a root-relative path. */
+    
     private static function copyUrl(array $info, $name, $href)
     {
         $copy = (string) content_url('cache/wp-cio/css/' . $name);
@@ -4737,7 +5007,7 @@ final class wps_ic_hero_land
         return ($info['scheme'] !== '' ? $info['scheme'] . ':' : '') . '//' . $info['host'] . (self::typedOn() ? $info['port'] : '') . $path;
     }
 
-    /** $html with the sheet addresses of $swaps (href, data-wpc-rest, data-wpc-lf-href of a <link>) pointing at their copies. */
+    
     private static function swapSheets($html, array $swaps, array &$stats)
     {
         if ($swaps === []) {
@@ -4762,10 +5032,10 @@ final class wps_ic_hero_land
         return is_string($out) ? $out : $html;
     }
 
-    /**
-     * The twin of $address when it is a plain spelling of one of the renditions in $rows on the zone or the site's host, else ''.
-     * A /u: wrapper or a /w:N/ transform is another file; an address that already is the twin is not renamed.
-     */
+    
+
+
+
     private static function matchTwin($address, array $rows, $includingTwin = false)
     {
         $foreignTwin = self::foreignTwin($address, $rows, $includingTwin);
@@ -4810,7 +5080,21 @@ final class wps_ic_hero_land
         return '';
     }
 
-    /** Rename proven list members in place, preserving every original candidate and descriptor. */
+    private static function swapWrote($old, $new, $list, array $rows, $insert = false)
+    {
+        if ($old === $new) { return; }
+        $written = [];
+        foreach (wpc_srcset_parse(html_entity_decode((string) $list, ENT_QUOTES)) as $address) {
+            foreach ($rows as $row) {
+                if (empty($row['swap']) || !self::swapMatches($address[0], $row, true)) { continue; }
+                if (isset($row['swap_index']) && ($insert || $address[0] !== (string) $row['twin'])) { $written[$row['swap_index']] = true; }
+                break;
+            }
+        }
+        foreach ($written as $index => $unused) { wps_ic_plan_rules::imageSwapWrite(self::$swapWrites[$index], $old, $new); }
+    }
+
+    
     private static function renameList($list, array $rows, &$count)
     {
         $responsive = self::typedOn() && self::scanned(preg_match('/\s+\d+(?:\.\d+)?[wx](?:\s*,|\s*$)/', (string) $list));
@@ -4829,7 +5113,7 @@ final class wps_ic_hero_land
         return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
     }
 
-    /** An element's own HTML attribute, case-insensitive and entity-decoded, through the shared tag reader. */
+    
     private static function attribute($tag, $name)
     {
         foreach (wps_rewriteLogic::tagAttributes($tag) as $attribute) {
@@ -4840,7 +5124,7 @@ final class wps_ic_hero_land
         return null;
     }
 
-    /** A complete typed candidate set whose own AVIF receipts hold, preserving every descriptor; empty when any proof is absent. */
+    
     private static function provenList($list, array $rows)
     {
         $entries = [];
@@ -4854,7 +5138,7 @@ final class wps_ic_hero_land
         return implode(', ', $entries);
     }
 
-    /** A non-AVIF fallback for an already-swapped address: its source sibling, or the attachment source when that rendition exists only as AVIF. */
+    
     private static function fallbackFor($address, array $rows)
     {
         if (!self::scanned(preg_match('/\.avif$/i', (string) parse_url($address, PHP_URL_PATH)))) {
@@ -4878,7 +5162,7 @@ final class wps_ic_hero_land
         return $address;
     }
 
-    /** The type of the copies a candidate list names: image/webp when every one is a .webp, image/avif when none is, '' when the list mixes the two. */
+    
     private static function listType($list)
     {
         $webp = 0;
@@ -4889,7 +5173,7 @@ final class wps_ic_hero_land
         return $webp === 0 ? 'image/avif' : ($webp === count($entries) ? 'image/webp' : '');
     }
 
-    /** The typed source of an eager image, using only proven candidates and preserving their descriptors and sizes. */
+    
     private static function imageSource($tag, array $rows)
     {
         if (self::scanned(preg_match('/\sloading\s*=\s*(["\'])lazy\1/i', $tag)) || stripos($tag, 'data-wpc-qw-src') !== false) {
@@ -4914,7 +5198,7 @@ final class wps_ic_hero_land
             . wps_rewriteLogic::picture_source_sizes($sourceSizes, $entries, $src, (string) self::attribute($tag, 'class'), (string) $list) . '>';
     }
 
-    /** Eager fallback attributes retain their original format when an earlier writer already chose AVIF. */
+    
     private static function fallbackImage($tag, array $rows)
     {
         return wps_rewriteLogic::editMasked($tag, static function ($own) use ($rows) {
@@ -4922,13 +5206,15 @@ final class wps_ic_hero_land
                 $list = wpc_srcset_map(html_entity_decode($attr[3], ENT_QUOTES), static function ($url) use ($rows) {
                     return self::fallbackFor($url, $rows);
                 });
-                return $list === html_entity_decode($attr[3], ENT_QUOTES) ? $attr[0] : $attr[1] . $attr[2] . self::encode($list) . $attr[2];
+                $next = $list === html_entity_decode($attr[3], ENT_QUOTES) ? $attr[0] : $attr[1] . $attr[2] . self::encode($list) . $attr[2];
+                self::swapWrote($attr[0], $next, $attr[3], $rows, true);
+                return $next;
             }, $own));
             return is_string($out) ? $out : $own;
         });
     }
 
-    /** A proven AVIF arm with the media, sizes and dimensions of the picture source it precedes. */
+    
     private static function pictureSource($tag, array $rows, $img)
     {
         $list = self::provenList((string) self::attribute($tag, 'srcset'), $rows);
@@ -4946,8 +5232,8 @@ final class wps_ic_hero_land
         return $source . '>';
     }
 
-    /** <picture> blocks are lifted out of the document (placeholders in $pictures) after their AVIF arms are renamed, so the <img> inside stays the arm-less fallback it is. */
-    /** The rows a picture or a background may name: with hero_land_disk_shapes at 0, a twin landed on disk proof alone without a known AVIF type is left to the <img>. */
+    
+    
     private static function shapesNarrow()
     {
         $cohorts = function_exists('wpc_policy_get') ? wpc_policy_get('cohorts', []) : [];
@@ -4986,7 +5272,9 @@ final class wps_ic_hero_land
                                 return $attr[0];
                             }
                             $stats['sources'] += $count;
-                            return $attr[1] . '"' . self::encode($list) . '"';
+                            $next = $attr[1] . '"' . self::encode($list) . '"';
+                            self::swapWrote($attr[0], $next, $attr[3], $rows);
+                            return $next;
                         }, $tag));
                         return is_string($new) ? $new : $tag;
                     });
@@ -5022,7 +5310,9 @@ final class wps_ic_hero_land
                                 return $attr[0];
                             }
                             $stats['sources']++;
-                            return $attr[1] . '"' . self::encode($list) . '"';
+                            $next = $attr[1] . '"' . self::encode($list) . '"';
+                            self::swapWrote($attr[0], $next, $value, $rows);
+                            return $next;
                         }, $tag));
                         return is_string($new) ? $new : $tag;
                     });
@@ -5048,11 +5338,13 @@ final class wps_ic_hero_land
                             return $source[0];
                         }
                         $stats['sources']++;
+                        self::swapWrote($source[0], $arm . $source[0], self::attribute($source[0], 'srcset'), $rows, true);
                         return $arm . $source[0];
                     }, $text));
                     if (is_string($text) && !isset($avifMedia['']) && self::scanned(preg_match('/' . wps_rewriteLogic::IMG_TAG . '/i', $text, $img))) {
                         $arm = self::imageSource($img[0], $rows);
                         if ($arm !== '') {
+                            self::swapWrote($img[0], $arm . $img[0], self::attribute($img[0], 'srcset') ?: self::attribute($img[0], 'src'), $rows, true);
                             $text = str_replace($img[0], $arm . $img[0], $text);
                             $stats['sources']++;
                         }
@@ -5183,7 +5475,9 @@ final class wps_ic_hero_land
                             return $attr[0];
                         }
                         $count += $changed;
-                        return $attr[1] . '"' . self::encode($list) . '"';
+                        $next = $attr[1] . '"' . self::encode($list) . '"';
+                        self::swapWrote($attr[0], $next, $attr[3], $rows);
+                        return $next;
                     }, $tag));
                     if (!is_string($new) || $count === 0) {
                         return $tag;
@@ -5217,7 +5511,9 @@ final class wps_ic_hero_land
                         return self::renameImages($tag, $rows, $stats, $slide ? 0 : -1);
                     }
                     $stats['imgs']++;
-                    return '<picture class="wpc-picture">' . $source . self::fallbackImage($tag, $rows) . '</picture>';
+                    $next = '<picture class="wpc-picture">' . $source . self::fallbackImage($tag, $rows) . '</picture>';
+                    self::swapWrote($tag, $next, self::attribute($tag, 'srcset') ?: self::attribute($tag, 'src'), $rows, true);
+                    return $next;
                 });
             });
         }, $html));
@@ -5225,7 +5521,7 @@ final class wps_ic_hero_land
         return is_string($out) ? $out : $html;
     }
 
-    /** The position, among the document's <img> tags, of the first <img> of the first .swiper-slide that is not a loop clone; -1 when there is none. */
+    
     private static function sliderSlideImage($html)
     {
         $html = (string) $html;
@@ -5280,7 +5576,7 @@ final class wps_ic_hero_land
         return -1;
     }
 
-    /** Stashed Slider Revolution 7 modules whose first slide's image (wps_rewriteLogic::slider_sr7_first_slide) a hero row names, with that slide's reference renamed to the twin; $count counts the references renamed. */
+    
     private static function renameSliderModules(array $modules, array $rows, &$count)
     {
         $count = 0;
@@ -5328,6 +5624,86 @@ final class wps_ic_hero_land
             }
         }
         return $renamed;
+    }
+
+    private static function swapCssBound($html, array $row)
+    {
+        $name = rawurldecode(basename((string) parse_url((string) $row['plan'][0], PHP_URL_PATH)));
+        if ($name === '') {
+            return true;
+        }
+        $css = '';
+        $styled = preg_match_all('#<style\b[^>]*>.*?</style\s*>#is', (string) $html, $blocks);
+        $inline = preg_match_all('/\sstyle\s*=\s*(?:"[^"]*"|\'[^\']*\')/i', (string) $html, $attributes);
+        if ($styled === false || $inline === false) {
+            return true;
+        }
+        if ($styled > 0) {
+            $css .= implode("\n", $blocks[0]);
+        }
+        if ($inline > 0) {
+            $css .= implode("\n", $attributes[0]);
+        }
+        return stripos($css, $name) !== false || stripos($css, rawurlencode($name)) !== false;
+    }
+
+    private static function swapBackgrounds($html, array $rows, array &$stats)
+    {
+        if ($rows === [] || stripos((string) $html, 'data-wpc-bg') === false) {
+            return $html;
+        }
+        $retarget = static function ($value) use ($rows) {
+            $value = trim($value);
+            foreach ($rows as $row) {
+                if (stripos($value, 'image-set(') !== false) {
+                    return null;
+                }
+                if (stripos($value, 'url(') === false) {
+                    if (self::swapMatches($value, $row, false)) {
+                        return [(string) $row['twin'], $value];
+                    }
+                    continue;
+                }
+                $count = 0;
+                $named = '';
+                $out = preg_replace_callback('/url\(\s*(["\']?)(.*?)\1\s*\)/is', static function ($url) use ($row, &$count, &$named) {
+                    if (!self::swapMatches(html_entity_decode(trim($url[2]), ENT_QUOTES), $row, false)) {
+                        return $url[0];
+                    }
+                    $count++;
+                    $named = html_entity_decode(trim($url[2]), ENT_QUOTES);
+                    return 'url(' . $url[1] . $row['twin'] . $url[1] . ')';
+                }, $value);
+                if (is_string($out) && $count > 0) {
+                    return [$out, $named];
+                }
+            }
+            return null;
+        };
+        $writes = self::$swapWrites;
+        $out = preg_replace_callback('/' . wps_rewriteLogic::openTag('[a-z][a-z0-9:-]*') . '/i', static function ($element) use ($retarget, &$stats, $rows) {
+            if (stripos($element[0], 'data-wpc-bg') === false) {
+                return $element[0];
+            }
+            return wps_rewriteLogic::editMasked($element[0], static function ($tag) use ($retarget, &$stats, $rows) {
+                $writes = self::$swapWrites;
+                $out = preg_replace_callback('/(\sdata-wpc-bg\s*=\s*)(?:"([^"<>]*)"|\'([^\'<>]*)\')/i', static function ($attr) use ($retarget, &$stats, $rows) {
+                    $quote = (isset($attr[3]) && $attr[3] !== '') ? "'" : '"';
+                    $next = $retarget(html_entity_decode(isset($attr[3]) && $attr[3] !== '' ? $attr[3] : $attr[2], ENT_QUOTES));
+                    if ($next === null) {
+                        return $attr[0];
+                    }
+                    $stats['attrs']++;
+                    $new = $attr[1] . $quote . self::encode($next[0]) . $quote;
+                    self::swapWrote($attr[0], $new, $next[1], $rows);
+                    return $new;
+                }, $tag);
+                if (!is_string($out)) { self::$swapWrites = $writes; }
+                return is_string($out) ? $out : $tag;
+            });
+        }, (string) $html);
+        if (!is_string($out)) { self::$swapWrites = $writes; }
+        return is_string($out) ? $out : $html;
     }
 
     private static function renameCss($html, array $rows, array &$stats)
@@ -5423,11 +5799,11 @@ final class wps_ic_hero_land
         return is_string($out) ? $out : $html;
     }
 
-    /**
-     * $css with each background declaration that names a renamed address followed by the same declaration with that url() as
-     * image-set(url(twin) type("image/avif"), url(old)); existing sets are retargeted in place and a fallback already swapped to AVIF regains its source format.
-     * $count counts the declarations and typed arms confirmed or changed.
-     */
+    
+
+
+
+
     private static function renameDeclarations($css, array $rows, &$count, &$left = 0)
     {
         $rows = self::shapeRows($rows);

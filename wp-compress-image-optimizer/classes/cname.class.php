@@ -1,10 +1,21 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/cname.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
+    include __DIR__ . '/../addons/cache/wpc-shim.php';
+}
 
 class wps_ic_cname
 {
 	public function __construct()
 	{
-		// Constructor can be empty or add initialization if needed
+		
 	}
 
 	public function add($cname_input = null)
@@ -18,7 +29,7 @@ class wps_ic_cname
 			$options = get_option(WPS_IC_OPTIONS);
 			$apikey = $options['api_key'];
 
-			// TODO is cname valid?
+			
 			$cname = sanitize_text_field($cname_input);
 			$cname = str_replace(['http://', 'https://'], '', $cname);
 			$cname = rtrim($cname, '/');
@@ -35,7 +46,7 @@ class wps_ic_cname
 
 			if (empty($error)) {
 				if (!preg_match('/^([a-zA-Z0-9\_\-]+)\.([a-zA-Z0-9\_\-]+)\.([a-zA-Z0-9\_\-]+)$/', $cname, $matches) && !preg_match('/^([a-zA-Z0-9\_\-]+)\.([a-zA-Z0-9\_\-]+)\.([a-zA-Z0-9\_\-]+)\.([a-zA-Z0-9\_\-]+)$/', $cname, $matches)) {
-					// Subdomain is not valid
+					
 					$error = 'This domain is invalid, please link a new domain...';
 					delete_option('ic_custom_cname');
 					$settings = get_option(WPS_IC_SETTINGS);
@@ -43,29 +54,29 @@ class wps_ic_cname
 					update_option(WPS_IC_SETTINGS, $settings);
 					wp_send_json_error('invalid-domain');
 				} else {
-					// v7.10.500 — CF-LINKED SITES DO NOT USE THE ZONE TARGET. add() validated
-					// recordsTarget == $zone_name (the Bunny pull zone), so entering
-					// media.yoursite.com on a CF site was rejected before it could ever be linked.
-					// When CF is connected we create the record ourselves instead of demanding one.
+					
+					
+					
+					
 					$cfa = $this->cf_link_cname($cname, true);
 					if ($cfa['code'] !== 'cf-off') {
 						if (empty($cfa['ok'])) {
 							wp_send_json_error($cfa['code']);
 						}
-						// v7.10.501 — CF hostnames live in WPS_IC_CF_CNAME ONLY (written by the helper).
-						// Writing ic_custom_cname here made a CF host survive a CF disconnect as the
-						// emit target via the zone fallback, bypassing the cf.settings.cdn gate — the
-						// exact "custom cname they never linked" state. On disconnect the site must
-						// fall back to the plain zone host instead.
+						
+						
+						
+						
+						
 						$requests = new wps_ic_requests();
-						// v7.21.06 — the CF lane never fired the service registration, only the zone
-						// lane did: a proxied hostname the customer's Cloudflare answers for is
-						// invisible to the DNS audit, so the pull zone never learned it and every
-						// cache miss died as a 522 (ridgeway). Registration is idempotent; the
-						// service-side weekly heal is the backstop, this is the at-setup guarantee.
-						// The host is already stored here (cf_link_cname proved the Cloudflare record), and
-						// it is emitted only after the orchestrator's witness, so a cdn_setcname refusal
-						// is reported, not undone: the Cloudflare doors and /v2/config own this row.
+						
+						
+						
+						
+						
+						
+						
+						
 						$legacyAnswer = $requests->keys('cdn_setcname', ['apikey' => $apikey,
 							'cname' => $cname, 'zone_name' => $zone_name, 'time' => microtime(true)], 30);
 						$v6Answer = $requests->GET(WPS_IC_KEYSURL, ['action' => 'cdn_setcname_v6', 'apikey' => $apikey,
@@ -82,7 +93,7 @@ class wps_ic_cname
 						]);
 					}
 
-					// Verify CNAME DNS
+					
 					$requests = new wps_ic_requests();
 					$check = $this->dns_check($cname, $zone_name, 60, 'add');
 					$body = $check['body'];
@@ -99,11 +110,11 @@ class wps_ic_cname
 
 						if ($recordsType == 'CNAME') {
 							if ($recordsTarget == $zone_name) {
-								// Rule: keys is asked before the host is stored, and a refused host is not
-								// stored. keys d9b24cde (hub asks 011/044) writes agencySites.cname only
-								// when the host is verified on this site's pull zone and otherwise answers
-								// success:false with data.step; this lane stored the host first and ignored
-								// the answer, so the site emitted a host the CDN row did not name.
+								
+								
+								
+								
+								
 								$legacyAnswer = $requests->keys('cdn_setcname', ['apikey' => $apikey, 'cname' => $cname, 'zone_name' => $zone_name, 'time' => microtime(true)], 30);
 								self::log_twin_registration($cname, $legacyAnswer, null, 'zone-add');
 								$refusedStep = self::setcname_refused_step($legacyAnswer);
@@ -115,7 +126,7 @@ class wps_ic_cname
 
 								$requests->GET(WPS_IC_KEYSURL, ['action' => 'cdn_purge', 'apikey' => $apikey, 'domain' => site_url(), 'zone_name' => $zone_name, 'time' => microtime(true)]);
 
-								// Wait for SSL?
+								
 								wpc_diag_sleep(2, 'cname-add');
 
 								wps_ic_cache_integrations::purgeAll(false, true, false, true, true);
@@ -145,24 +156,24 @@ class wps_ic_cname
 		}
 	}
 
-	/**
-	 * v7.10.500 — ONE CF implementation, shared by add() and retry(). Links $cname to
-	 * cdn-mc.zapwp.net, proxied, and retires a previously-managed hostname when the user changes it.
-	 * Returns ['ok'=>bool, 'code'=>string, 'msg'=>string, 'proxied'=>bool, 'target'=>string].
-	 * 'cf-off' means Cloudflare is not connected — callers fall through to the zone path.
-	 */
-	/**
-	 * v7.10.501 — the hostname we currently manage. CF owns it when CF is connected; otherwise the
-	 * zone custom cname. Mirrors the EMIT precedence in enqueues/combine_css so the UI, Refresh and
-	 * the served host can never disagree.
-	 */
-	/**
-	 * cname-register {host, via, legacy, v6}: one hostname is registered with keys through two
-	 * actions, cdn_setcname and cdn_setcname_v6, because it is not known which one live keys acts
-	 * on. Both answers are logged side by side so the journal settles which is the working one.
-	 * An answer is ok, refused (success false), text (a non-JSON 200 body), fail (no 200) or
-	 * http:<code> for a raw wp_remote_get() response.
-	 */
+	
+
+
+
+
+
+	
+
+
+
+
+	
+
+
+
+
+
+
 	public static function log_twin_registration($host, $legacyAnswer, $v6Answer, $via)
 	{
 		if (!function_exists('wpc_belt_receipt')) {
@@ -194,16 +205,16 @@ class wps_ic_cname
 			'step' => self::setcname_refused_step($legacyAnswer)], false, '');
 	}
 
-	/**
-	 * The step of a cdn_setcname answer that did not accept the host, or '' when keys accepted it.
-	 * keys d9b24cde (hub asks 011/044) answers success:false with data.step (zone_lookup, cname_invalid,
-	 * registered_on_other_zone, verify_failed) and writes nothing; a refusal with no step reads as
-	 * 'refused'. An answer that never came (a transport error, a timeout, a status outside 2xx with an
-	 * empty body) is 'keys_unreachable': keys did not accept the host. Any other answer with no
-	 * success:false (a non-JSON 200 body, a status outside 2xx with a body) reads ''. Takes a
-	 * wps_ic_requests::keys() answer, a decoded GET() body or a raw wp_remote_get() response
-	 * (mu.class.php).
-	 */
+	
+
+
+
+
+
+
+
+
+
 	public static function setcname_refused_step($answer)
 	{
 		if (is_array($answer) && array_key_exists('ok', $answer) && array_key_exists('why', $answer)) {
@@ -234,13 +245,13 @@ class wps_ic_cname
 		return $step !== '' ? substr($step, 0, 60) : 'refused';
 	}
 
-	/** What Refresh of a stored host says when cdn_setcname never answered. */
+	
 	public static function setcname_unanswered_msg()
 	{
 		return 'The CDN did not answer just now; press Refresh again in a minute.';
 	}
 
-	/** What a refused step means to the admin and the one action that moves it on. */
+	
 	public static function setcname_refusal_msg($step, $cname, $zone_name)
 	{
 		$host = '<strong>' . esc_html($cname) . '</strong>';
@@ -283,20 +294,20 @@ class wps_ic_cname
 		return trim((string) get_option('ic_custom_cname'));
 	}
 
-	/**
-	 * v7.10.502 — is Cloudflare AUTHORITATIVE for this host's zone? A valid token proves permissions,
-	 * NOT delegation: a zone can sit in Cloudflare as "Pending Nameserver Update" forever, in which
-	 * case API writes succeed, a read-back from the API confirms them, and public DNS never changes —
-	 * so no proxying and no certificate. Verifying via the CF API alone reports false success.
-	 * Returns ['known'=>bool, 'cf'=>bool, 'ns'=>string[]]; known=false means we could not tell (fail open).
-	 */
+	
+
+
+
+
+
+
 	private function zone_ns_is_cloudflare($host)
 	{
 		if (!function_exists('dns_get_record')) {
 			return ['known' => false, 'cf' => false, 'ns' => []];
 		}
 		$labels = explode('.', trim((string) $host, '.'));
-		// Walk up to the zone apex — correct for multi-label TLDs (example.co.uk) too.
+		
 		for ($i = 0; $i < count($labels) - 1; $i++) {
 			$candidate = implode('.', array_slice($labels, $i));
 			$rec = @dns_get_record($candidate, DNS_NS);
@@ -328,14 +339,14 @@ class wps_ic_cname
 			return ['ok' => false, 'code' => 'cf-off', 'msg' => '', 'proxied' => false, 'target' => $target];
 		}
 		if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) {
-			@include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php';
+			@(include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php');
 		}
 		if (!class_exists('WPC_CloudflareAPI')) {
 			return ['ok' => false, 'code' => 'cf-sdk-missing', 'proxied' => false, 'target' => $target,
 				'msg' => 'Could not load the Cloudflare client. Nothing was changed — try again.'];
 		}
 
-		// Delegation gate — before any write, so a pending zone never gets a phantom record.
+		
 		$ns = $this->zone_ns_is_cloudflare($cname);
 		if (!empty($ns['known']) && empty($ns['cf'])) {
 			return ['ok' => false, 'code' => 'cf-not-authoritative', 'proxied' => false, 'target' => $target,
@@ -366,7 +377,7 @@ class wps_ic_cname
 			}
 		}
 
-		// Verify by RE-READ, never from the write.
+		
 		$rec     = $cfsdk->findDNSRecord($cf['zone'], $cname, 'CNAME');
 		$content = is_array($rec) && isset($rec['content']) ? rtrim((string) $rec['content'], '.') : '';
 		$proxied = is_array($rec) && !empty($rec['proxied']);
@@ -399,8 +410,8 @@ class wps_ic_cname
 			wpc_cf_cname_persist($cname, 'cf-dns-record');
 		}
 
-		// The API read-back only proves CF stored it. Confirm a public resolver agrees before
-		// calling this linked — otherwise a pending zone reports success on an invisible record.
+		
+		
 		if (function_exists('dns_get_record')) {
 			$pub = @dns_get_record($cname, DNS_CNAME);
 			$seen = '';
@@ -435,14 +446,14 @@ class wps_ic_cname
 		return ['ok' => true, 'code' => 'cf-ok', 'msg' => '', 'proxied' => $proxied, 'target' => $target];
 	}
 
-	// v7.21.11 — THE POD'S 200 IS THE ONLY PROOF. A green Refresh proved DNS, rule write and
-	// SSL; none of that proves our optimization servers can fetch this origin — a free-plan
-	// Bot Fight Mode site passes every local check and still 403s every pod, silently
-	// unoptimized. The keys server's test_origin_fetch has a real pod fetch a nonce file we
-	// mint under uploads (uncacheable by construction — an arbitrary asset can false-green
-	// off the customer's CF cache), and the verdict becomes words in the UI instead of a
-	// silent degrade. Fail-open on every edge: endpoint absent/rate-limited/unreachable ->
-	// state 'unknown', message unchanged. Kill filter wpc_origin_fetch_verdict.
+	
+	
+	
+	
+	
+	
+	
+	
 	protected static function wpc_origin_fetch_verdict($apikey, $fresh)
 	{
 		$unknown_verdict = ['state' => 'unknown', 'msg' => ''];
@@ -461,7 +472,7 @@ class wps_ic_cname
 		if (wpc_fs_put($probe_file, $nonce) === false) {
 			return $unknown_verdict;
 		}
-		$r = wp_remote_get(WPS_IC_KEYSURL . '?action=test_origin_fetch&apikey=' . urlencode((string) $apikey)
+		$r = wpc_tls_request('wp_remote_get', WPS_IC_KEYSURL . '?action=test_origin_fetch&apikey=' . urlencode((string) $apikey)
 			. '&nonce=' . urlencode($nonce) . '&time=' . time(),
 			['timeout' => (int) apply_filters('wpc_origin_fetch_timeout', 25), 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL),
 			 'user-agent' => defined('WPS_IC_API_USERAGENT') ? WPS_IC_API_USERAGENT : 'wpc']);
@@ -473,7 +484,7 @@ class wps_ic_cname
 		$d = (is_array($b) && isset($b['data']) && is_array($b['data'])) ? $b['data'] : (is_array($b) ? $b : []);
 		$fetch_status = isset($d['status']) ? (int) $d['status'] : 0;
 		if ($fetch_status === 200 && !empty($d['body_match'])) {
-			return ['state' => 'ok', 'msg' => ' Optimization servers verified — a real fetch from our network reached this site directly.'];
+			return ['state' => 'ok', 'msg' => " Optimization servers verified \u{2014} a real fetch from our network reached this site directly."];
 		}
 		if ($fetch_status === 403 || !empty($d['cf_mitigated'])) {
 			return ['state' => 'challenged', 'msg' => ' <strong>Cloudflare is challenging our optimization servers'
@@ -485,7 +496,7 @@ class wps_ic_cname
 		return $unknown_verdict;
 	}
 
-	/** Retire the CF record we manage. Only deletes a CNAME whose content is our target. */
+	
 	private function cf_unlink_cname($keep_record = false)
 	{
 		delete_option('wpc_cf_cname_retire');
@@ -498,7 +509,7 @@ class wps_ic_cname
 			return;
 		}
 		if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) {
-			@include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php';
+			@(include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php');
 		}
 		if (class_exists('WPC_CloudflareAPI')) {
 			$cfsdk = new WPC_CloudflareAPI($cf['token']);
@@ -508,16 +519,16 @@ class wps_ic_cname
 				$cfsdk->deleteDNSRecord($cf['zone'], $rec['id']);
 			}
 		}
-		// Emit host must not survive removal — enqueues/combine_css/comms read this option.
+		
 		delete_option(WPS_IC_CF_CNAME);
 	}
 
 	public function retry()
 	{
-		// v7.10.498 — refresh used to verify NOTHING: it slept 2s and returned unconditional success,
-		// and its only possible error (retry_count >= 3) made the UI DELETE the CNAME. It now re-runs
-		// the same DNS check add() performs, re-fires provisioning so the cert can be issued, probes
-		// SSL for real, and never returns an error that means "give up" rather than "not ready yet".
+		
+		
+		
+		
 		$cname     = $this->managed_cname();
 		$zone_name = trim((string) get_option('ic_cdn_zone_name'));
 		$options   = get_option(WPS_IC_OPTIONS);
@@ -527,7 +538,7 @@ class wps_ic_cname
 			wp_send_json_error(['code' => 'no-cname', 'retry' => 0,
 				'msg' => 'No linked domain is stored. Add the CNAME again to start over.']);
 		}
-		// Key/zone problems are reported as such — they are not DNS faults and must not read as one.
+		
 		if ($apikey === '') {
 			wp_send_json_error(['code' => 'no-apikey', 'retry' => 1,
 				'msg' => 'Your API key is missing, so the CDN cannot be reconfigured. Reconnect the key, then press Refresh again. Your CNAME has been left in place.']);
@@ -537,16 +548,16 @@ class wps_ic_cname
 				'msg' => 'This site has no CDN zone assigned yet — usually a key that has not finished connecting. Reconnect the key, then press Refresh again.']);
 		}
 
-		// Rate limit, NOT a lockout: each press re-fires provisioning + a purge upstream. A user
-		// waiting on certificate issuance may legitimately need many checks, so this never fails
-		// permanently and never removes anything.
+		
+		
+		
 		$last = (int) get_option('ic_cname_retry_at', 0);
 		$fresh = (time() - $last) >= (int) apply_filters('wpc_cname_retry_min_interval', 10);
 		update_option('ic_cname_retry_at', time(), false);
 		$retry_count = (int) get_option('ic_cname_retry_count', 0);
 		update_option('ic_cname_retry_count', $retry_count + 1);
 
-		// ── CLOUDFLARE PATH (shared helper — one implementation for add() and retry()) ────────
+		
 		$cfr = $this->cf_link_cname($cname, $fresh);
 		if ($cfr['code'] !== 'cf-off') {
 			if (empty($cfr['ok'])) {
@@ -554,9 +565,9 @@ class wps_ic_cname
 			}
 			if ($fresh) {
 				$requests = new wps_ic_requests();
-				// v7.21.06 — Refresh on a CF-linked host now re-fires the service registration the
-				// same way the zone lane always has, so a hostname the pull zone lost (or never
-				// learned) heals on the next press instead of waiting for the weekly sweep.
+				
+				
+				
 				$legacyAnswer = $requests->keys('cdn_setcname', ['apikey' => $apikey,
 					'cname' => $cname, 'zone_name' => $zone_name, 'time' => microtime(true)], 30);
 				$v6Answer = $requests->GET(WPS_IC_KEYSURL, ['action' => 'cdn_setcname_v6', 'apikey' => $apikey,
@@ -567,7 +578,7 @@ class wps_ic_cname
 					'domain' => site_url(), 'zone_name' => $zone_name, 'time' => microtime(true)]);
 			}
 			$ssl_ok = false; $ssl_err = '';
-			$probe = wp_remote_head('https://' . $cname . '/' . WPS_IC_IMAGES . '/fireworks.svg',
+			$probe = wpc_tls_request('wp_remote_head', 'https://' . $cname . '/' . WPS_IC_IMAGES . '/fireworks.svg',
 				['timeout' => 10, 'sslverify' => true, 'redirection' => 2]);
 			if (is_wp_error($probe)) { $ssl_err = $probe->get_error_message(); }
 			else { $ssl_ok = (int) wp_remote_retrieve_response_code($probe) < 400; }
@@ -591,10 +602,10 @@ class wps_ic_cname
 			]);
 		}
 
-		// ── ZONE (non-Cloudflare) PATH ───────────────────────────────────────────────────────
+		
 		$requests = new wps_ic_requests();
 
-		// 1) RE-VERIFY DNS for the domain the user actually entered — same checker add() uses.
+		
 		$check = $this->dns_check($cname, $zone_name, 30, 'retry');
 		$body = $check['body'];
 		if (!$check['ok'] || empty($body->data)) {
@@ -620,11 +631,11 @@ class wps_ic_cname
 				'msg' => '<strong>' . esc_html($cname) . '</strong> points to <strong>' . esc_html($target !== '' ? $target : 'nothing') . '</strong>, but it must point to <strong>' . esc_html($expect) . '</strong>.']);
 		}
 
-		// 2) DNS is correct — re-run provisioning so the zone (re)issues the certificate for this host.
+		
 		if ($fresh) {
-			// A refusal (keys d9b24cde: the host is not verified on this pull zone; keys wrote nothing)
-			// is said, and the stored state is left as it is: the old handler ignored the answer and
-			// reported the host as reconfigured.
+			
+			
+			
 			$legacyAnswer = $requests->keys('cdn_setcname', ['apikey' => $apikey,
 				'cname' => $cname, 'zone_name' => $zone_name, 'time' => microtime(true)], 30);
 			self::log_twin_registration($cname, $legacyAnswer, null, 'zone-refresh');
@@ -637,10 +648,10 @@ class wps_ic_cname
 				'domain' => site_url(), 'zone_name' => $zone_name, 'time' => microtime(true)]);
 		}
 
-		// 3) Probe SSL for real — sslverify is on, so a hostname/cert mismatch fails here.
+		
 		$ssl_ok  = false;
 		$ssl_err = '';
-		$probe = wp_remote_head('https://' . $cname . '/' . WPS_IC_IMAGES . '/fireworks.svg',
+		$probe = wpc_tls_request('wp_remote_head', 'https://' . $cname . '/' . WPS_IC_IMAGES . '/fireworks.svg',
 			['timeout' => 10, 'sslverify' => true, 'redirection' => 2]);
 		if (is_wp_error($probe)) {
 			$ssl_err = $probe->get_error_message();
@@ -658,8 +669,8 @@ class wps_ic_cname
 			delete_option('ic_cname_retry_count');
 		}
 
-		// DNS verified + provisioning re-fired = success, even while the cert is still issuing.
-		// Report which half is outstanding rather than claiming a blanket success.
+		
+		
 		wp_send_json_success([
 			'image'      => 'https://' . $cname . '/' . WPS_IC_IMAGES . '/fireworks.svg',
 			'configured' => 'Connected Domain: <strong>' . esc_html($cname) . '</strong>',
@@ -676,7 +687,7 @@ class wps_ic_cname
 	private function dns_check($cname, $zone_name, $timeout, $via)
 	{
 		$url = add_query_arg(['dnsCheck' => 'true', 'host' => $cname, 'zoneName' => $zone_name, 'hash' => microtime(true)], 'https://frankfurt.zapwp.net/');
-		$call = wp_remote_get($url, ['timeout' => (int) $timeout, 'sslverify' => wpc_service_sslverify($url), 'user-agent' => WPS_IC_API_USERAGENT]);
+		$call = wpc_tls_request('wp_remote_get', $url, ['timeout' => (int) $timeout, 'sslverify' => wpc_service_sslverify($url), 'user-agent' => WPS_IC_API_USERAGENT]);
 		$out = ['ok' => false, 'body' => null, 'status' => 0, 'error' => ''];
 		$class = '';
 		if (is_wp_error($call)) {
@@ -721,9 +732,9 @@ class wps_ic_cname
 		delete_option('ic_cname_retry_count');
 		delete_option('ic_cname_retry_at');
 
-		// v7.10.500 — retire the CF record too. remove() left it live AND left
-		// WPS_IC_CF_CNAME set, which enqueues/combine_css/comms read as the emit host:
-		// the site kept emitting from a hostname the UI reported as removed.
+		
+		
+		
 		$this->cf_unlink_cname($keep_cf_record);
 
 		$requests = new wps_ic_requests();
@@ -740,17 +751,17 @@ class wps_ic_cname
 		$settings['fonts'] = '';
 		update_option(WPS_IC_SETTINGS, $settings);
 
-		// Clear cache.
+		
 		if (function_exists('rocket_clean_domain')) {
 			rocket_clean_domain();
 		}
 
-		// Lite Speed
+		
 		if (defined('LSCWP_V')) {
 			do_action('litespeed_purge_all');
 		}
 
-		// HummingBird
+		
 		if (defined('WPHB_VERSION')) {
 			do_action('wphb_clear_page_cache');
 		}

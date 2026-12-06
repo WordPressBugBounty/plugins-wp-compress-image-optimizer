@@ -1,17 +1,25 @@
 <?php
-/*
- * The site compartment: where every ticket starts. "Which build, which host, which theme and
- * builder, is the page cache wired in, can the plugin write its folders, is the box under load."
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/doctor/compartments/site.php
  *
- * The build and what the site runs (wpc_site_facts(), the same reader getSettings() answers the
- * agency portal with); whether the page cache is wired: WP_CACHE at runtime, what the wp-config.php
- * WordPress loads says about it (its path from wpc_wp_config_path(), the file matched for the one
- * line and never printed), the last verdict of the WP_CACHE writer, and whether
- * wp-content/advanced-cache.php is present and ours; whether the cache and critical roots are
- * writable; safe mode and the warm pause; the box: cores, load, memory, opcache, the WP-Cron
- * backlog, the object cache. Everything is read; the pressure governor itself is not called,
- * because it writes a receipt when the box is hot, so its rule is applied here to what it reads.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 if (!class_exists('wps_ic_doctor_site')) {
     class wps_ic_doctor_site extends wps_ic_doctor_compartment
     {
@@ -20,7 +28,7 @@ if (!class_exists('wps_ic_doctor_site')) {
         const SYMPTOMS = 'which build and host; is the page cache wired in; can the plugin write its folders; is the box under load';
         const EVENTS = ['plugin-file-gutted', 'opcache-full', 'meta-write-fail', 'mc-breaker-trip', 'pressure-', 'rail-', 'wpcache-verdict', 'selfcheck-'];
 
-        /** The marker the plugin's drop-in defines (templates/samples/advancedCacheSample.php). */
+        
         const DROPIN_MARKER = 'WP_COMPRESS_ADVANCED_CACHE';
 
         public function collect(wps_ic_doctor_context $ctx)
@@ -48,7 +56,7 @@ if (!class_exists('wps_ic_doctor_site')) {
                 $facts[] = self::fact('active plugins', $siteFacts['active_plugins'], 'fn:wpc_site_facts (option:active_plugins)');
             }
 
-            // The page cache wiring.
+            
             $cacheOn = !empty($ctx->settings['cache']['advanced']) && (string) $ctx->settings['cache']['advanced'] !== '0';
             $wpCacheRuntime = defined('WP_CACHE') && WP_CACHE;
             $configPath = function_exists('wpc_wp_config_path') ? wpc_wp_config_path() : null;
@@ -75,7 +83,7 @@ if (!class_exists('wps_ic_doctor_site')) {
                 'loaded' => defined(self::DROPIN_MARKER),
             ], 'file:advanced-cache.php (ours = defines ' . self::DROPIN_MARKER . ')');
 
-            // The folders the plugin writes.
+            
             $folders = [];
             $unwritable = [];
             foreach (['cache' => defined('WPS_IC_CACHE') ? WPS_IC_CACHE : '', 'critical' => defined('WPS_IC_CRITICAL') ? WPS_IC_CRITICAL : ''] as $name => $dir) {
@@ -89,7 +97,7 @@ if (!class_exists('wps_ic_doctor_site')) {
             }
             $facts[] = self::fact('plugin folders', $folders, 'const:WPS_IC_CACHE, WPS_IC_CRITICAL; fn:is_writable');
 
-            // The operator levers.
+            
             $safeMode = function_exists('wpc_safe_mode') ? wpc_safe_mode() : (bool) get_option('wpc_safe_mode', 0);
             $safeSince = (int) get_option('wpc_safe_mode_at', 0);
             $facts[] = self::fact('safe mode (every background lane stands down, every render is shed)', $safeMode ? ['on' => true, 'since' => self::at($safeSince), 'source' => function_exists('wpc_safe_mode_source') ? wpc_safe_mode_source() : ''] : false, 'fn:wpc_safe_mode, wpc_safe_mode_source; option:wpc_safe_mode_at');
@@ -114,7 +122,7 @@ if (!class_exists('wps_ic_doctor_site')) {
             $warmOn = (bool) get_option('wpc_url_warm_on_purge', 1);
             $facts[] = self::fact('warm scheduler', $warmOn ? 'enabled' : ['paused' => true, 'since' => self::at((int) get_option('wpc_warm_paused_at', 0))], 'option:wpc_url_warm_on_purge, wpc_warm_paused_at');
 
-            // The box.
+            
             $box = self::box($now);
             $facts[] = self::fact('box', $box['box'], 'fn:wpc_cpu_capacity, wpc_load_average, wpc_cpu_throttle_ratio, wpc_memory_pressure');
             $facts[] = self::fact('opcache', $box['opcache'], 'ini:opcache.*; fn:opcache_get_status');
@@ -144,10 +152,10 @@ if (!class_exists('wps_ic_doctor_site')) {
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => array_values(array_filter([$dropin]))];
         }
 
-        /**
-         * What a wp-config.php says about WP_CACHE: 'true', 'false', 'absent', 'unreadable' or
-         * 'no file'. Only the define is matched; nothing of the file enters the report.
-         */
+        
+
+
+
         private static function config_says($path)
         {
             if ((string) $path === '' || !@is_file($path)) {
@@ -163,11 +171,11 @@ if (!class_exists('wps_ic_doctor_site')) {
             return strtolower($m[1]);
         }
 
-        /**
-         * The box as wpc_box_debug_report() reads it, bounded: cores and load, memory, opcache,
-         * the WP-Cron backlog. 'hot' names the governor's rule when it holds (memory near the
-         * ceiling, host load, or CPU throttling), '' otherwise.
-         */
+        
+
+
+
+
         private static function box($now)
         {
             $capacity = function_exists('wpc_cpu_capacity') ? wpc_cpu_capacity() : ['visible' => 0, 'known' => false];

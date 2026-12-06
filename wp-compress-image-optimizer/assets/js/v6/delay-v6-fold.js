@@ -1,9 +1,9 @@
-/*
- * Delay JS loader v6: fold helper (C foldImages, M8 preloader). Emitted INLINE by classes/delay_v6_flags.php (wpc_v6_bootstrap_tag) in a
- * data-no-optimize tag, and only on a page where foldImages or preloader is switched on, so it runs whether or not the delay loader or its
- * registry ever starts (another optimizer can hold both until the first gesture). It reads window.wpcV6Flags, never the loader's config,
- * touches nothing before the window load event, and only acts on what is visible in the first viewport at that moment.
- */
+
+
+
+
+
+
 (function() {
     "use strict";
     var flags = window.wpcV6Flags;
@@ -16,7 +16,7 @@
         var e = window.wpcV6Evidence || (window.wpcV6Evidence = { decisions: [] });
         if (e.decisions.length < 60) e.decisions.push({ kind: kind, value: value, at: Math.round(performance.now()) });
     };
-    // Rendered, in the viewport, and (hit=true) the element that answers a tap at its centre.
+    
     api.visible = function(el, hit) {
         if (!el || !el.isConnected) return false;
         var r = el.getBoundingClientRect(), s = getComputedStyle(el);
@@ -37,11 +37,11 @@
         return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
     };
 
-    /* ---- C foldImages ----------------------------------------------------------------------------------------------------
-     * An above-the-fold <img> still parked behind a lazy attribute at the window load event (the lazy loader that would read
-     * it is a delayed script, or the plugin's quiet-wire hold waits for a gesture) gets its file. Same restore the quiet-wire
-     * lane does for an image near the viewport (srcset, sizes, picture sources, src), applied only to images that are visible
-     * in the first viewport. Below-the-fold images are not touched.                                                          */
+    
+
+
+
+
     var LAZY = ["data-wpc-qw-src", "data-lazy-src", "data-src", "data-lazy"];
     var firstAttr = function(el, names) { for (var i = 0; i < names.length; i++) { var v = el.getAttribute(names[i]); if (v) return v; } return ""; };
     api.loadImage = function(img) {
@@ -70,16 +70,16 @@
             }
         }, { once: true });
         img.setAttribute("src", src);
-        // Only the consumed attributes go, so another lazy loader cannot write the same file again.
+        
         ["data-wpc-qw-src", "data-lazy-src", "data-src", "data-lazy", "data-wpc-qw-srcset", "data-lazy-srcset", "data-srcset", "data-wpc-qw-sizes", "data-sizes", "data-wpc-qw-hold"].forEach(function(a) { img.removeAttribute(a); });
         api.note("fold-image", 1);
         return true;
     };
 
-    /* ---- M8 preloader ----------------------------------------------------------------------------------------------------
-     * A full-viewport, fixed, decorative overlay that the site's own (delayed) script was going to remove stays on screen until
-     * the first gesture. At load it is hidden, which is what the site's script does once it runs. Anything that can be read or
-     * answered (links, inputs, buttons, forms, video, dialogs, modal surfaces) is a consent wall or a menu, never a preloader. */
+    
+
+
+
     api.releasePreloaders = function() {
         var released = 0;
         Array.prototype.forEach.call(document.querySelectorAll("#preloader,.preloader,#loader,.page-loader,.av-siteloader-wrap"), function(el) {

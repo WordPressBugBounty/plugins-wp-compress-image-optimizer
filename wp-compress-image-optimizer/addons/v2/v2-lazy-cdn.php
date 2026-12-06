@@ -1,4 +1,14 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-lazy-cdn.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+
 if (!function_exists('wpc_v2_att')) {
     function wpc_v2_att($u)
     {
@@ -14,12 +24,12 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-/**
- * Sha256 dedup transient. The same variant can arrive via push (bg_swap_single)
- * AND pull (manifest); a short-TTL transient keyed on the sha256 prefix gives us
- * single-process semantics across both. 10-minute window matches the LS contract.
- * (Transients route to Redis when an object cache is present, else wp_options.)
- */
+
+
+
+
+
+
 if (!function_exists('wpc_v2_sha256_dedup_seen')) {
     function wpc_v2_sha256_dedup_seen($sha256)
     {
@@ -59,7 +69,7 @@ if (!function_exists('wpc_v2_lazy_cdn_clear_dedup_transients')) {
 }
 
 if (!function_exists('wpc_v2_same_aspect')) {
-    // w x h has the aspect of mw x mh when either side, scaled from the other, lands within 1.5 px. Any side <= 0 is no answer and counts as the same.
+    
     function wpc_v2_same_aspect($w, $h, $mw, $mh)
     {
         $w = (int) $w; $h = (int) $h; $mw = (int) $mw; $mh = (int) $mh;
@@ -107,11 +117,11 @@ if (!function_exists('wpc_v2_adaptive_variant_suffix')) {
 }
 
 if (!function_exists('wpc_v2_lazy_purge_enqueue')) {
-    // Coalesced variant-landed CDN purge. Each landed URL is enqueued; on shutdown the
-    // queue flushes as ONE deduped, chunked, BLOCKING wpc_customer_purge — replacing ~22
+    
+    
 
 
-    // $flush=true drains+fires; otherwise pass a URL to enqueue.
+    
     function wpc_v2_lazy_purge_enqueue($url = null, $flush = false)
     {
         static $queue  = [];
@@ -137,10 +147,10 @@ if (!function_exists('wpc_v2_lazy_purge_enqueue')) {
                 }
                 return;
             }
-            if (function_exists('set_time_limit')) { @set_time_limit(120); }
+            if (function_exists('set_time_limit')) { @wpc_host_call('set_time_limit', 120); }
             $chunks = array_chunk($urls, 200);
             if (count($chunks) > 8) {
-                error_log('[WPC LazyCDN] purge flush capped: ' . count($chunks) . ' chunks -> 8 (' . count($urls) . ' urls)');
+                wpc_trace_log('[WPC LazyCDN] purge flush capped: ' . count($chunks) . ' chunks -> 8 (' . count($urls) . ' urls)');
                 $chunks = array_slice($chunks, 0, 8);
             }
             foreach ($chunks as $chunk) {
@@ -154,8 +164,8 @@ if (!function_exists('wpc_v2_lazy_purge_enqueue')) {
         $queue[] = $url;
         if (!$hooked && function_exists('add_action')) {
             $hooked = true;
-            // Priority 9 so it runs before the late drain-stat/option writers; the drain has
-            // finished its disk work by shutdown anyway.
+            
+            
             add_action('shutdown', function () { wpc_v2_lazy_purge_enqueue(null, true); }, 9);
         }
     }
@@ -243,7 +253,7 @@ if (!function_exists('wpc_landed_purge_drain_on_shutdown')) {
             if (function_exists('wpc_finish_request') && empty($GLOBALS['wpc_response_released'])) {
                 wpc_finish_request();
             }
-            @ignore_user_abort(true);
+            @wpc_host_call('ignore_user_abort', true);
             $GLOBALS['wpc_signed_wake_request'] = true;
             wpc_landed_purge_drain();
             unset($GLOBALS['wpc_signed_wake_request']);
@@ -302,7 +312,7 @@ if (!function_exists('wpc_landed_purge_drain')) {
             delete_transient('wpc_landed_purge_draining88');
             return 0;
         }
-        if (function_exists('set_time_limit')) { @set_time_limit(120); }
+        if (function_exists('set_time_limit')) { @wpc_host_call('set_time_limit', 120); }
         $done = [];
         $urls = array_keys($spool);
         $sent = 0;
@@ -327,7 +337,7 @@ if (!function_exists('wpc_landed_purge_drain')) {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('landed-purge-deferred', '', '', ['urls' => count($chunk), 'http' => $http, 'spool' => count($spool)]);
             }
-            error_log('[WPC LazyCDN] landed purge deferred urls=' . count($chunk) . ' http=' . $http . ' spool=' . count($spool));
+            wpc_trace_log('[WPC LazyCDN] landed purge deferred urls=' . count($chunk) . ' http=' . $http . ' spool=' . count($spool));
             $failed = true;
             break;
         }
@@ -481,7 +491,7 @@ if (!function_exists('wpc_v2_landed_pages_purge')) {
 
 if (!function_exists('wpc_v2_landed_pages_budget')) {
 
-    /** The pages this request may still purge for landings (filter wpc_landed_pages_per_request, 120); a number passed in is spent from it first. */
+    
     function wpc_v2_landed_pages_budget($spend = 0)
     {
         static $spent = 0;
@@ -492,7 +502,7 @@ if (!function_exists('wpc_v2_landed_pages_budget')) {
 
 if (!function_exists('wpc_landed_pages_drain')) {
 
-    /** Purges the pages of the landings that waited (direct-entry lanes, over the per-request cap) up to this request's budget; the rest stays queued. Answers how many landings it took. */
+    
     function wpc_landed_pages_drain()
     {
         $held = get_option('wpc_landed_pages_pending', []);
@@ -545,20 +555,22 @@ if (!function_exists('wpc_v2_enqueue_landed_purge')) {
         $up = wp_get_upload_dir();
         if (empty($up['basedir']) || empty($up['baseurl']) || strpos((string) $abs_path, (string) $up['basedir']) !== 0) return;
         wpc_v2_landed_pages_purge((string) $abs_path);
-        $base_rel = function_exists('wp_make_link_relative')
-            ? wp_make_link_relative($up['baseurl'])
-            : (string) wp_parse_url($up['baseurl'], PHP_URL_PATH);
-        $rel = $base_rel . substr($abs_path, strlen($up['basedir']));
+        $public = wpc_uploads_public_paths(ltrim(substr((string) $abs_path, strlen($up['basedir'])), '/'));
+        $rel = $public !== [] ? $public[0] : '';
         if ($rel === '' || !preg_match('/\.(avif|webp|jpe?g|png)$/i', $rel)) return;
-        // The landed file + the next-gen format siblings of the same -WxH (the negotiated URL the
-        // browser hits). Same-ext jpg/png is unaffected by an avif/webp landing, so it's left alone.
-        $targets = [$rel];
-        foreach (['avif', 'webp'] as $ext) {
-            $sib = preg_replace('/\.(avif|webp|jpe?g|png)$/i', '.' . $ext, $rel);
-            if ($sib && $sib !== $rel) $targets[] = $sib;
+        
+        
+        
+        $targets = [];
+        foreach ($public as $form) {
+            $targets[] = $form;
+            foreach (['avif', 'webp'] as $ext) {
+                $sib = preg_replace('/\.(avif|webp|jpe?g|png)$/i', '.' . $ext, $form);
+                if ($sib && $sib !== $form) $targets[] = $sib;
+            }
         }
-        // The source beside the landed file, from its owner (png before jpg: a .jpg beside a .png
-        // is our twin, ticket 12231).
+        
+        
         $source = function_exists('wpc_v2_source_beside') ? wpc_v2_source_beside((string) $abs_path) : '';
         $source_ext = $source !== '' ? strtolower((string) pathinfo($source, PATHINFO_EXTENSION)) : '';
         $plain_on = function_exists('wpc_image_plain_on') && wpc_image_plain_on();
@@ -573,7 +585,9 @@ if (!function_exists('wpc_v2_enqueue_landed_purge')) {
             }
         }
         if ($plain_on && $source_ext !== '') {
-            $targets[] = preg_replace('/\.(avif|webp|jpe?g|png)$/i', '.' . $source_ext, $rel);
+            foreach ($public as $form) {
+                $targets[] = preg_replace('/\.(avif|webp|jpe?g|png)$/i', '.' . $source_ext, $form);
+            }
         }
         if ($source_ext !== '') {
             foreach ($targets as $target) {
@@ -598,14 +612,14 @@ if (!function_exists('wpc_v2_lazy_resolve_attachment')) {
         $use_memoized_lookup = class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_att_id');
         $id = $use_memoized_lookup ? (int) wps_rewriteLogic::wpc_att_id($clean) : wpc_v2_att($clean);
         if ($id > 0) return $id;
-        // -scaled counterpart (WP stores -scaled as the attached file when scaled at upload)
+        
         $scaled = preg_replace('/\.(jpe?g|png)$/i', '-scaled.$1', $clean);
         if ($scaled !== $clean) {
             $id = $use_memoized_lookup ? (int) wps_rewriteLogic::wpc_att_id($scaled) : wpc_v2_att($scaled);
             if ($id > 0) return $id;
         }
-        // Direct query on _wp_attached_file (the canonical stored relative path) — robust
-        // where url_to_postid's guid/cache path misses. Also try the -scaled relative.
+        
+        
         global $wpdb;
         if (isset($wpdb) && is_object($wpdb) && $relative !== '') {
             $rel_clean = preg_replace('/\?.*$/', '', $relative);
@@ -696,21 +710,21 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
             return ['ok' => false, 'reason' => 'no_upload_basedir'];
         }
 
-        // Parse origin_url → relative path under site
+        
         $parsed = wp_parse_url($origin_url);
         if (empty($parsed['path'])) {
             return ['ok' => false, 'reason' => 'unparsable_origin_url'];
         }
 
-        // Verify host belongs to this site OR the CDN zone (defends against a forged
-        // origin_url). The cdn-zone host is legitimate: rewriteLogic emits picture-source
+        
+        
 
 
         $site_host   = wp_parse_url(site_url(), PHP_URL_HOST);
         $origin_host = isset($parsed['host']) ? (string) $parsed['host'] : '';
         $wildcard_host = '';
         if ($origin_host !== '' && $site_host !== '' && strcasecmp($origin_host, $site_host) !== 0) {
-            // Accept ALL of this site's zone identities, not either-or: a custom cname can
+            
 
 
             $zone_ok = false;
@@ -744,38 +758,27 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
 
 
             $origin_url = preg_replace('#^https?://[^/]+#', rtrim(site_url(), '/'), $origin_url);
-            // Re-parse so $parsed reflects the swap (only $parsed['path'] is used below).
+            
             $parsed = wp_parse_url($origin_url);
             if (empty($parsed['path'])) {
                 return ['ok' => false, 'reason' => 'unparsable_origin_url_post_normalize'];
             }
         }
 
-        // Place the file under basedir, mirroring the URL path after baseurl's path.
-        $baseurl_path = (string) wp_parse_url($upload['baseurl'], PHP_URL_PATH);
-        $baseurl_path = trim($baseurl_path, '/');  // e.g. "wp-content/uploads"
-        $url_path     = trim((string) $parsed['path'], '/');  // e.g. "wp-content/uploads/2025/01/foo.jpg"
-
-
-        if ($baseurl_path !== '' && strpos($url_path, $baseurl_path) !== 0) {
+        
+        
+        $relative = wpc_uploads_rel((string) $parsed['path']);
+        if ($relative === '') {
             return ['ok' => false, 'reason' => 'origin_outside_uploads'];
         }
-        // Strip the baseurl prefix → "2025/01/foo.jpg"
-        $relative = $baseurl_path !== ''
-            ? ltrim(substr($url_path, strlen($baseurl_path)), '/')
-            : $url_path;
 
-        if ($relative === '') {
-            return ['ok' => false, 'reason' => 'empty_relative_path'];
-        }
-
-        // Reject path traversal (defense-in-depth; wp_parse_url should already normalize this)
-        if (strpos($relative, '..') !== false || strpos($relative, "\0") !== false) {
+        
+        if (strpos($relative, "\0") !== false || wpc_path_has_dot_segment($relative)) {
             return ['ok' => false, 'reason' => 'path_traversal_attempt'];
         }
 
-        // Split into dir + basename(no-ext)
-        $dir      = ltrim(dirname($relative), '/.');  // "" if no subdir
+        
+        $dir      = ltrim(dirname($relative), '/.');  
         $basename = basename($relative);
         $base_no_ext = preg_replace('/\.[^.]+$/', '', $basename);
         if ($base_no_ext === '' || $base_no_ext === null) {
@@ -800,7 +803,7 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
             if ($stem === $base_no_ext) {
                 $rem = '';
             } elseif ($base_no_ext !== '' && strpos($stem, $base_no_ext . '-') === 0) {
-                $rem = substr($stem, strlen($base_no_ext)); // e.g. "-1024x448"
+                $rem = substr($stem, strlen($base_no_ext)); 
             }
             if ($candidate !== ''
                 && strpos($candidate, '..') === false
@@ -819,7 +822,7 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
         $out_ext = ($format === 'jpeg') ? 'jpg' : $format;
 
 
-        // Rides the explicit-filename lane so the common compose + basedir checks still apply.
+        
         if ($explicit_filename === ''
             && preg_match('/-(\d{2,4})x(\d{2,4})$/', $base_no_ext, $szm)
             && is_string($size_label)
@@ -838,7 +841,7 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
         if ($explicit_filename !== '') {
             $filename = $explicit_filename;
         } else {
-            // Derive the dimensions suffix from sizeLabel (shapes documented on the function).
+            
             $suffix = '';
             $label_lc = is_string($size_label) ? strtolower(trim($size_label)) : '';
             if ($label_lc === '' || $label_lc === 'original') {
@@ -860,7 +863,7 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
                 }
                 $resolved = false;
                 if (is_array($meta)) {
-                    // Match against main file (scaled or original)
+                    
                     if (isset($meta['width'], $meta['height']) && (int) $meta['width'] === $w && (int) $meta['height'] === $h) {
                         $main_file = isset($meta['file']) ? basename((string) $meta['file']) : '';
                         if ($main_file && stripos($main_file, '-scaled.') !== false) {
@@ -869,7 +872,7 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
 
                         $resolved = true;
                     }
-                    // Match against sub-sizes
+                    
                     if (!$resolved && isset($meta['sizes']) && is_array($meta['sizes'])) {
                         foreach ($meta['sizes'] as $sz) {
                             if (!is_array($sz) || empty($sz['file']) || empty($sz['width']) || empty($sz['height'])) continue;
@@ -887,7 +890,7 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
                     }
 
 
-                    // WRITE == READ, not an unservable literal -{W}x{H} the READ path never derives.
+                    
                     if (!$resolved && isset($meta['width'], $meta['height'])
                         && (int) $meta['width'] > 0 && (int) $meta['height'] > 0
                         && ($w >= (int) $meta['width'] || $h >= (int) $meta['height'])) {
@@ -897,29 +900,29 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
                     }
                 }
                 if (!$resolved) {
-                    // Adaptive {W}x{H}: derive H from W via the shared helper (NOT the label's own
-                    // height), so it matches the READ side, which only ever has the width descriptor.
+                    
+                    
 
 
                     $meta = wpc_v2_lazy_ensure_dims($meta, $upload['basedir'] . '/' . $relative);
                     $suffix = wpc_v2_adaptive_variant_suffix($w, $meta);
                 }
             } elseif (preg_match('/^w(\d+)$/i', $size_label, $m) || preg_match('/^(\d+)w$/i', $size_label, $m)) {
-                // Width-only descriptor (browser srcset format). Accept both suffix-w (`1887w`)
+                
 
 
                 $width = (int) $m[1];
                 $attachment_id = wpc_v2_lazy_resolve_attachment($origin_url, $relative);
                 $meta = $attachment_id > 0 ? wp_get_attachment_metadata($attachment_id) : false;
-                // Disk-dims fallback (see {W}x{H} branch): un-resolvable attachment → populate
-                // dims so the main-width match names the full image naturally; sub-sizes → helper.
+                
+                
                 if (!is_array($meta)) {
                     $dd = wpc_v2_lazy_ensure_dims([], $upload['basedir'] . '/' . $relative);
                     $meta = !empty($dd['width']) ? $dd : false;
                 }
                 $resolved = false;
                 if (is_array($meta)) {
-                    // Match against the main file's width (scaled or original)
+                    
                     if (isset($meta['width']) && (int) $meta['width'] === $width) {
                         $main_file = isset($meta['file']) ? basename((string) $meta['file']) : '';
                         if ($main_file && stripos($main_file, '-scaled.') !== false) {
@@ -927,7 +930,7 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
                         }
                         $resolved = true;
                     }
-                    // Match against sub-sizes
+                    
                     if (!$resolved && isset($meta['sizes']) && is_array($meta['sizes'])) {
                         foreach ($meta['sizes'] as $sz) {
                             if (!is_array($sz) || empty($sz['file']) || empty($sz['width'])) continue;
@@ -960,7 +963,7 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
                     $suffix = wpc_v2_adaptive_variant_suffix($width, $meta);
                 }
             } elseif (preg_match('/^[a-z][a-z0-9_]*$/i', $size_label)) {
-                // WP sub-size name (medium, large, thumbnail, medium_large, 1536x1536-ish stripped)
+                
                 $attachment_id = 0;
                 if (function_exists('attachment_url_to_postid')) {
                     $attachment_id = wpc_v2_att(preg_replace('/\?.*$/', '', $origin_url));
@@ -979,7 +982,7 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
                     return ['ok' => false, 'reason' => 'unknown_sub_size_name'];
                 }
             } else {
-                // Truly unparsable — reject with diagnostic
+                
                 return ['ok' => false, 'reason' => 'unparsable_size_label', 'sizeLabel' => (string) $size_label];
             }
 
@@ -990,7 +993,7 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
             $filename = $base_no_ext . $suffix . '.' . $out_ext;
         }
 
-        // Degenerate-dimension write floor. A w:1 transform (the JS clamps sliders/logos/
+        
 
 
         if (preg_match('/-(\d+)x(\d+)\.[a-z0-9]+$/i', $filename, $degm)
@@ -998,11 +1001,11 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
             return ['ok' => false, 'reason' => 'degenerate_variant_dimensions', 'filename' => $filename];
         }
 
-        // Compose the final path with basedir as the root of trust.
+        
         $abs_path = rtrim($upload['basedir'], '/\\') . '/' . ($dir !== '' ? $dir . '/' : '') . $filename;
 
-        // Security boundary: the composed path must start with basedir's realpath. The dest
-        // file doesn't exist yet, so check the dir's realpath instead.
+        
+        
         $basedir_real = realpath($upload['basedir']);
         if ($basedir_real !== false) {
             $abs_real_prefix = rtrim($basedir_real, '/\\');
@@ -1017,11 +1020,11 @@ if (!function_exists('wpc_v2_lazy_cdn_derive_abs_path')) {
     }
 }
 
-/**
- * Multisite guard — single-site only for now (multisite path resolution for
- * /wp-content/uploads/sites/N/... isn't handled yet). Returns true on multisite
- * so the caller acks and drains the entry; retrying it would never help.
- */
+
+
+
+
+
 if (!function_exists('wpc_v2_lazy_cdn_should_skip_multisite')) {
     function wpc_v2_lazy_cdn_should_skip_multisite()
     {
@@ -1029,6 +1032,40 @@ if (!function_exists('wpc_v2_lazy_cdn_should_skip_multisite')) {
     }
 }
 
+
+if (!function_exists('wpc_v2_origin_known_url')) {
+    
+
+
+
+
+
+
+
+
+    function wpc_v2_origin_known_url($origin_url)
+    {
+        $clean = (string) preg_replace('/[?#].*$/', '', (string) $origin_url);
+        
+        $path = (string) parse_url($clean, PHP_URL_PATH);
+        $rel = $path !== '' && $path !== $clean ? wpc_uploads_rel($path) : '';
+        if ($rel === '') {
+            $rel = wpc_uploads_rel($clean);
+        }
+        if ($rel === '' && function_exists('site_url') && preg_match('#^https?://[^/]+#i', $clean)
+            && strcasecmp((string) wp_parse_url($clean, PHP_URL_HOST), (string) wp_parse_url(site_url(), PHP_URL_HOST)) !== 0) {
+            $wpcDerived = wpc_v2_lazy_cdn_derive_abs_path($clean, 'original', 'webp');
+            if (!empty($wpcDerived['ok'])) {
+                $rel = wpc_uploads_rel((string) preg_replace('#^https?://[^/]+#i', rtrim((string) site_url(), '/'), $clean));
+            }
+        }
+        $up = $rel !== '' && function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : [];
+        if (empty($up['baseurl'])) {
+            return $clean;
+        }
+        return rtrim((string) $up['baseurl'], '/') . '/' . $rel;
+    }
+}
 
 if (!function_exists('wpc_v2_lazy_cdn_write_postmeta')) {
     function wpc_v2_lazy_cdn_write_postmeta($origin_url, $abs_path, $size_bytes, $format, $attachment_id = 0, $sha256 = '')
@@ -1038,7 +1075,7 @@ if (!function_exists('wpc_v2_lazy_cdn_write_postmeta')) {
         }
         $attachment_id = (int) $attachment_id;
         if ($attachment_id <= 0 && function_exists('attachment_url_to_postid')) {
-            $clean_origin = preg_replace('/\?.*$/', '', (string) $origin_url);
+            $clean_origin = wpc_v2_origin_known_url($origin_url);
             $attachment_id = wpc_v2_att($clean_origin);
             if ($attachment_id <= 0) {
                 $scaled_origin = preg_replace('/\.(jpe?g|png)$/i', '-scaled.$1', $clean_origin);
@@ -1060,7 +1097,7 @@ if (!function_exists('wpc_v2_lazy_cdn_write_postmeta')) {
         $source_jpg_path = '';
 
         if (is_array($meta)) {
-            // (1) Match main file (scaled or un-scaled original)
+            
             if (!empty($meta['file'])) {
                 $main_no_ext = preg_replace('/\.[^.]+$/', '', basename((string) $meta['file']));
                 if ($main_no_ext === $saved_no_ext) {
@@ -1071,7 +1108,7 @@ if (!function_exists('wpc_v2_lazy_cdn_write_postmeta')) {
                         : '';
                 }
             }
-            // (2) Match a WP sub-size's basename
+            
             if ($resolved_label === '' && !empty($meta['sizes']) && is_array($meta['sizes'])) {
                 $upload_dir_meta = wp_get_upload_dir();
                 $main_dir = !empty($meta['file']) ? dirname((string) $meta['file']) : '';
@@ -1089,7 +1126,7 @@ if (!function_exists('wpc_v2_lazy_cdn_write_postmeta')) {
                 }
             }
         }
-        // (3) Adaptive-maximized fallback
+        
         if ($resolved_label === '' && $saved_no_ext !== '') {
             if (preg_match('/-(\d+)w$/', $saved_no_ext, $sm)) {
                 $resolved_label = $sm[1] . 'w';
@@ -1118,7 +1155,7 @@ if (!function_exists('wpc_v2_lazy_cdn_write_postmeta')) {
                 $best_file = '';
                 $largest_w = 0;
                 $largest_file = '';
-                // Iterate WP sub-sizes
+                
                 if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
                     foreach ($meta['sizes'] as $sz_data) {
                         if (empty($sz_data['file']) || empty($sz_data['width'])) continue;
@@ -1133,7 +1170,7 @@ if (!function_exists('wpc_v2_lazy_cdn_write_postmeta')) {
                         }
                     }
                 }
-                // Also consider main file (scaled or un-scaled) as candidate
+                
                 if (!empty($meta['file']) && !empty($meta['width'])) {
                     $sw = (int) $meta['width'];
                     $f  = basename((string) $meta['file']);
@@ -1146,7 +1183,7 @@ if (!function_exists('wpc_v2_lazy_cdn_write_postmeta')) {
                         $largest_file = $f;
                     }
                 }
-                // Prefer best (smallest ≥ target); fall back to largest available.
+                
                 $pick_file = $best_file !== '' ? $best_file : $largest_file;
                 if ($pick_file !== '') {
                     $sub_rel = ($main_dir !== '' && $main_dir !== '.')
@@ -1195,27 +1232,45 @@ if (!function_exists('wpc_v2_lazy_cdn_write_postmeta')) {
             }
         }
 
-        // The owner promotes the image (any landed variant counts on this lane).
+        
         wps_ic_image_variants::record($attachment_id, [$variant_key => $variant_entry], 'lazy-cdn', ['any_variant' => true]);
         if (function_exists('wpc_add_twin_bytes')) {
             wpc_add_twin_bytes((int) $size_bytes);
         }
 
-        return true;
+        return $variant_key;
     }
 }
 
 
-// Record the LAST ingest failure for the healthcheck debug block — shell-less sites
-// can't read error_log, so this surfaces the reason in the browser.
+if (!function_exists('wpc_v2_hourly_receipt')) {
+    function wpc_v2_hourly_receipt($event, $throttle_key, $layers = [])
+    {
+        if (function_exists('wpc_cache_first_log') && function_exists('wpc_v2_telemetry_throttle')
+            && wpc_v2_telemetry_throttle((string) $throttle_key, 3600)) {
+            if (wpc_cache_first_log((string) $event, '', '', $layers)) {
+                return true;
+            }
+            wpc_v2_telemetry_throttle((string) $throttle_key, 3600, true);
+        }
+        return false;
+    }
+}
+
+
+
 if (!function_exists('wpc_v2_lazy_fail_note')) {
     function wpc_v2_lazy_fail_note($reason, $detail = '')
     {
 
 
         $GLOBALS['wpc_v2_lif_mem'] = ['t' => time(), 'reason' => (string) $reason, 'detail' => substr((string) $detail, 0, 120)];
-        // DIAGNOSTIC copy for the healthcheck: OFF by default (this was 522 UPDATEs / 2min into the
-        // binlog on wpcompress.com's stuck drain — pure debug breadcrumb, nothing functional reads it).
+        
+        
+        
+        wpc_v2_hourly_receipt('variant-ingest-refused', 'ingest_refused_' . strtolower((string) $reason), $GLOBALS['wpc_v2_lif_mem']);
+        
+        
         if (function_exists('wpc_v2_ingest_diag_on') && wpc_v2_ingest_diag_on()
             && (!function_exists('wpc_v2_telemetry_throttle') || wpc_v2_telemetry_throttle('ingest_fail', 15))) {
             update_option('wpc_v2_last_ingest_fail', $GLOBALS['wpc_v2_lif_mem'], false);
@@ -1229,11 +1284,11 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
 
 
         if (function_exists('wpc_v2_get_lazy_enabled') && !wpc_v2_get_lazy_enabled()) {
-            // Consumer-aware decline. Under negotiated delivery (nd) the on-disk next-gen
-            // variants ARE the serving source, so an unconditional decline here silently
+            
+            
 
 
-            // "consumed"). So decline ONLY when no consumer exists (neither lazy_cdn nor nd).
+            
             $wpc_nd_consumes = class_exists('WPC_Negotiated_Delivery')
                 && method_exists('WPC_Negotiated_Delivery', 'is_active')
                 && WPC_Negotiated_Delivery::is_active();
@@ -1246,20 +1301,20 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
                 $wpc_pic_consumes = in_array($wpc_ceiling, ['webp', 'avif'], true);
             }
             if (!$wpc_nd_consumes && !$wpc_pic_consumes) {
-                error_log('[WPC LazyCDN] ingest declined: lazy_cdn off, no nd consumer (mode='
+                wpc_trace_log('[WPC LazyCDN] ingest declined: lazy_cdn off, no nd consumer (mode='
                     . (function_exists('wpc_get_optimization_mode') ? wpc_get_optimization_mode() : '?') . ')');
                 wpc_v2_lazy_outcome('ack_consumer_gate'); return true;
             }
         }
 
         if (wpc_v2_lazy_cdn_should_skip_multisite()) {
-            error_log('[WPC LazyCDN] skipped: multisite not supported in v7.05.0');
+            wpc_trace_log('[WPC LazyCDN] skipped: multisite not supported in v7.05.0');
             wpc_v2_lazy_outcome('ack_multisite'); return true;
         }
 
         $sha256 = isset($entry['sha256']) ? (string) $entry['sha256'] : '';
         if ($sha256 === '' || strlen($sha256) < 16) {
-            wpc_v2_lazy_fail_note('invalid_sha_field'); error_log('[WPC LazyCDN] reject: missing or invalid sha256');
+            wpc_v2_lazy_fail_note('invalid_sha_field'); wpc_trace_log('[WPC LazyCDN] reject: missing or invalid sha256');
             return false;
         }
 
@@ -1307,7 +1362,7 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
         $fetch_url  = isset($entry['fetchUrl'])  ? (string) $entry['fetchUrl']  : '';
 
         if ($origin_url === '' || $format === '' || $fetch_url === '') {
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC LazyCDN] reject: missing required fields. origin_url=%s format=%s fetchUrl=%s imageID=%s entry_keys=%s',
                 $origin_url === '' ? '(missing)' : 'set',
                 $format === '' ? '(missing)' : $format,
@@ -1315,21 +1370,21 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
                 isset($entry['imageID']) ? (string) $entry['imageID'] : '(missing)',
                 is_array($entry) ? implode(',', array_keys($entry)) : 'not-array'
             ));
-            // Name the failure so last_ingest_fail isn't silent (a drain can fail with no reason).
+            
             wpc_v2_lazy_fail_note('missing_required_fields', sprintf('origin=%s fmt=%s fetch=%s', $origin_url === '' ? 'missing' : 'set', $format === '' ? 'missing' : $format, $fetch_url === '' ? 'missing' : 'set'));
             return false;
         }
 
-        // Pass full $entry so the derive can prefer entry['filename'] over size_label parsing.
+        
         $derived = wpc_v2_lazy_cdn_derive_abs_path($origin_url, $size_label, $format, $entry);
         if (empty($derived['ok'])) {
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC LazyCDN] reject reason=%s origin_url=%s sizeLabel=%s format=%s',
                 isset($derived['reason']) ? $derived['reason'] : 'unknown',
                 $origin_url, $size_label, $format
             ));
-            // Surface the derive reason (host_mismatch / origin_outside_uploads / ...) into
-            // last_ingest_fail so a stuck drain is diagnosable from the healthcheck, not just log.
+            
+            
             wpc_v2_lazy_fail_note('derive_' . (isset($derived['reason']) ? $derived['reason'] : 'failed'), $origin_url);
             return false;
         }
@@ -1337,7 +1392,7 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
 
 
         if (function_exists('attachment_url_to_postid')) {
-            $rg_clean = preg_replace('/\?.*$/', '', (string) $origin_url);
+            $rg_clean = wpc_v2_origin_known_url($origin_url);
             $rg_base  = preg_replace('/-\d{2,4}x\d{2,4}(\.\w+)$/', '$1', $rg_clean);
             $rg_id    = wpc_v2_att($rg_clean);
             if ($rg_id <= 0 && $rg_base !== $rg_clean) $rg_id = wpc_v2_att($rg_base);
@@ -1357,7 +1412,7 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
                 $rg_orig = function_exists('wp_get_original_image_path') ? wp_get_original_image_path($rg_id) : '';
                 if ($rg_orig) $rg_protected[] = basename($rg_orig);
                 if (in_array($rg_target, $rg_protected, true)) {
-                    error_log('[WPC LazyCDN] restored_reject (parent overwrite) imageID=' . $rg_id . ' target=' . $rg_target);
+                    wpc_trace_log('[WPC LazyCDN] restored_reject (parent overwrite) imageID=' . $rg_id . ' target=' . $rg_target);
                     wpc_v2_lazy_outcome('ack_restored_reject'); return true;
                 }
             }
@@ -1371,11 +1426,14 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
         }
 
         $master_id = isset($rg_id) && $rg_id > 0 ? (int) $rg_id : $rg_entry_id;
+        if (function_exists('wpc_v2_variant_identity_grid_complete')) {
+            wpc_v2_variant_identity_grid_complete($master_id, wpc_v2_variant_claim($entry));
+        }
         if ($master_id > 0 && function_exists('wpc_v2_master_refusal')
             && wpc_v2_master_refusal('', $abs_path, ['id' => $master_id, 'size' => $size_label, 'fmt' => $format, 'src' => 'lazy-cdn']) !== null) {
             wpc_v2_lazy_outcome('refused_master_protected');
             wpc_v2_lazy_fail_note('refused_master_protected', basename($abs_path));
-            error_log('[WPC LazyCDN] refused_master_protected imageID=' . $master_id . ' dest_tail=' . substr($abs_path, -60));
+            wpc_trace_log('[WPC LazyCDN] refused_master_protected imageID=' . $master_id . ' dest_tail=' . substr($abs_path, -60));
             return true;
         }
 
@@ -1407,12 +1465,12 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
             }
         }
 
-        // Ensure the dest dir exists (a sub-size whose dir isn't created yet — rare, but
-        // possible on fresh uploads).
+        
+        
         $dest_dir = dirname($abs_path);
         if (!is_dir($dest_dir)) {
             if (!wp_mkdir_p($dest_dir)) {
-                wpc_v2_lazy_fail_note('mkdir_failed', $dest_dir); error_log('[WPC LazyCDN] reject: mkdir_failed dir=' . $dest_dir);
+                wpc_v2_lazy_fail_note('mkdir_failed', $dest_dir); wpc_trace_log('[WPC LazyCDN] reject: mkdir_failed dir=' . $dest_dir);
                 return false;
             }
         }
@@ -1421,7 +1479,7 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
         $wpc_out_ext = strtolower((string) pathinfo($abs_path, PATHINFO_EXTENSION));
         if (!in_array($wpc_out_ext, ['avif', 'webp'], true)) {
             wpc_v2_lazy_outcome('ack_non_nextgen');
-            error_log('[WPC LazyCDN] ack-skip: non-next-gen variant ext=' . $wpc_out_ext . ' (lazy writes avif/webp only) ' . substr($abs_path, -50));
+            wpc_trace_log('[WPC LazyCDN] ack-skip: non-next-gen variant ext=' . $wpc_out_ext . ' (lazy writes avif/webp only) ' . substr($abs_path, -50));
             return true;
         }
         if ($master_id > 0 && function_exists('wpc_v2_twin_collides') && wpc_v2_twin_collides($abs_path, $master_id)) {
@@ -1438,11 +1496,11 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
         if (!wpc_v2_pull_fetch_allowed($fetch_url)) {
             wpc_v2_lazy_outcome('refused_fetch_host');
             wpc_v2_lazy_fail_note('refused_fetch_host', (string) parse_url($fetch_url, PHP_URL_HOST));
-            error_log('[WPC LazyCDN] refused_fetch_host host=' . substr((string) parse_url($fetch_url, PHP_URL_HOST), 0, 80));
+            wpc_trace_log('[WPC LazyCDN] refused_fetch_host host=' . substr((string) parse_url($fetch_url, PHP_URL_HOST), 0, 80));
             return true;
         }
         $max_bytes = wpc_v2_pull_max_bytes();
-        // Fetch bytes from LS staging
+        
         $resp = wpc_v2_pull_remote_get($fetch_url, [
             'timeout'   => 30,
             'sslverify' => true,
@@ -1452,33 +1510,33 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
         if (is_wp_error($resp) && $resp->get_error_code() === 'wpc_pull_too_large') {
             wpc_v2_lazy_outcome('refused_too_large');
             wpc_v2_lazy_fail_note('refused_too_large', '>' . $max_bytes);
-            error_log('[WPC LazyCDN] refused_too_large cap=' . $max_bytes . ' url_tail=' . substr($fetch_url, -50));
+            wpc_trace_log('[WPC LazyCDN] refused_too_large cap=' . $max_bytes . ' url_tail=' . substr($fetch_url, -50));
             return true;
         }
         if (is_wp_error($resp) && in_array($resp->get_error_code(), ['wpc_pull_foreign_host', 'wpc_pull_redirect'], true)) {
             wpc_v2_lazy_outcome('refused_fetch_host');
             wpc_v2_lazy_fail_note('refused_fetch_host', $resp->get_error_code());
-            error_log('[WPC LazyCDN] refused_fetch_host ' . $resp->get_error_code() . ' url_tail=' . substr($fetch_url, -50));
+            wpc_trace_log('[WPC LazyCDN] refused_fetch_host ' . $resp->get_error_code() . ' url_tail=' . substr($fetch_url, -50));
             return true;
         }
         if (is_wp_error($resp)) {
-            wpc_v2_lazy_fail_note('bytes_fetch_error', $resp->get_error_message()); error_log('[WPC LazyCDN] fetch_error: ' . $resp->get_error_message());
+            wpc_v2_lazy_fail_note('bytes_fetch_error', $resp->get_error_message()); wpc_trace_log('[WPC LazyCDN] fetch_error: ' . $resp->get_error_message());
             return false;
         }
         $http_code = (int) wp_remote_retrieve_response_code($resp);
         if ($http_code !== 200) {
-            wpc_v2_lazy_fail_note('bytes_fetch_non_200', 'code=' . $http_code); error_log('[WPC LazyCDN] fetch_non_200 code=' . $http_code . ' url_tail=' . substr($fetch_url, -50));
+            wpc_v2_lazy_fail_note('bytes_fetch_non_200', 'code=' . $http_code); wpc_trace_log('[WPC LazyCDN] fetch_non_200 code=' . $http_code . ' url_tail=' . substr($fetch_url, -50));
             return false;
         }
         $bytes = wp_remote_retrieve_body($resp);
         if (is_string($bytes) && strlen($bytes) > $max_bytes) {
             wpc_v2_lazy_outcome('refused_too_large');
             wpc_v2_lazy_fail_note('refused_too_large', strlen($bytes) . '>' . $max_bytes);
-            error_log('[WPC LazyCDN] refused_too_large cap=' . $max_bytes . ' url_tail=' . substr($fetch_url, -50));
+            wpc_trace_log('[WPC LazyCDN] refused_too_large cap=' . $max_bytes . ' url_tail=' . substr($fetch_url, -50));
             return true;
         }
         if (!is_string($bytes) || $bytes === '') {
-            wpc_v2_lazy_fail_note('bytes_fetch_empty'); error_log('[WPC LazyCDN] fetch_empty_body url_tail=' . substr($fetch_url, -50));
+            wpc_v2_lazy_fail_note('bytes_fetch_empty'); wpc_trace_log('[WPC LazyCDN] fetch_empty_body url_tail=' . substr($fetch_url, -50));
             return false;
         }
 
@@ -1486,15 +1544,15 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
         $bytes_sha = hash('sha256', $bytes);
         if (!hash_equals($bytes_sha, $sha256)) {
             wpc_v2_lazy_fail_note('sha_mismatch', substr($sha256, 0, 12));
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC LazyCDN] sha256_mismatch expected=%s got=%s url_tail=%s',
                 substr($sha256, 0, 12), substr($bytes_sha, 0, 12), substr($fetch_url, -50)
             ));
             return false;
         }
 
-        // Atomic write: temp file + rename. Matches the pattern in
-        // v2-callback.php / v2-direct-entry.php so we get consistent disk
+        
+        
 
         $smaller_sibling = function_exists('wpc_v2_find_smaller_sibling') ? wpc_v2_find_smaller_sibling($abs_path, strlen($bytes)) : '';
         if ($smaller_sibling !== '') {
@@ -1523,9 +1581,13 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
             if (function_exists('wpc_v2_variant_identity_refuse')) {
                 wpc_v2_variant_identity_refuse($identity, $abs_path, 'lazy-cdn', $foreign_host !== '' ? ['host' => $foreign_host] : []);
             }
+            if (($identity['verdict'] ?? '') === 'mismatch' && function_exists('wpc_v2_variant_settle')) {
+                wpc_v2_variant_settle(['id' => $master_id, 'size' => $size_label, 'fmt' => $format],
+                    'identity_mismatch', (string) ($identity['reason'] ?? ''));
+            }
             wpc_v2_lazy_outcome('refused_identity');
             wpc_v2_lazy_fail_note('refused_identity', basename($abs_path) . ' ' . (string) $identity['verdict'] . ':' . (string) $identity['reason'] . ($foreign_host !== '' ? ' host=' . $foreign_host : ''));
-            error_log('[WPC LazyCDN] refused_identity verdict=' . (string) $identity['verdict'] . ' reason=' . (string) $identity['reason'] . ' dest_tail=' . substr($abs_path, -60) . ($foreign_host !== '' ? ' host=' . $foreign_host : ''));
+            wpc_trace_log('[WPC LazyCDN] refused_identity verdict=' . (string) $identity['verdict'] . ' reason=' . (string) $identity['reason'] . ' dest_tail=' . substr($abs_path, -60) . ($foreign_host !== '' ? ' host=' . $foreign_host : ''));
             return true;
         }
         $tmp = $abs_path . '.wpc_lazycdn_tmp_' . wp_generate_password(8, false);
@@ -1535,7 +1597,7 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
                 wpc_v2_landed_failure($landed_id, $size_label, $format, $abs_path, 'lazy_cdn', $landed_job, 'write_failed');
             }
             wpc_v2_lazy_fail_note('disk_write_failed', substr($abs_path, -60));
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC LazyCDN] write_failed bytes=%d dest_tail=%s msg=%s',
                 strlen($bytes), substr($abs_path, -60), $err['message'] ?? '-'
             ));
@@ -1547,7 +1609,7 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
                 wpc_v2_landed_failure($landed_id, $size_label, $format, $abs_path, 'lazy_cdn', $landed_job, 'rename_failed');
             }
             wpc_v2_lazy_fail_note('disk_rename_failed', substr($abs_path, -60));
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC LazyCDN] rename_failed dest_tail=%s msg=%s',
                 substr($abs_path, -60), $err['message'] ?? '-'
             ));
@@ -1556,7 +1618,7 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
         }
         if (!@chmod($abs_path, 0644)) {
             $err = error_get_last();
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC LazyCDN] chmod_failed dest_tail=%s msg=%s (may still be readable)',
                 substr($abs_path, -60), $err['message'] ?? '-'
             ));
@@ -1583,7 +1645,7 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
 
 
         $attachment_id = 0;
-        $clean_origin  = preg_replace('/\?.*$/', '', $origin_url);
+        $clean_origin  = wpc_v2_origin_known_url($origin_url);
 
 
         if (function_exists('attachment_url_to_postid')) {
@@ -1603,14 +1665,21 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
         }
 
 
-        if (function_exists('wpc_v2_lazy_cdn_write_postmeta')) {
-            wpc_v2_lazy_cdn_write_postmeta($origin_url, $abs_path, strlen($bytes), $format, $attachment_id, $sha256);
+        $recorded_key = function_exists('wpc_v2_lazy_cdn_write_postmeta')
+            ? wpc_v2_lazy_cdn_write_postmeta($origin_url, $abs_path, strlen($bytes), $format, $attachment_id, $sha256) : false;
+        if (class_exists('wps_ic_image_variants')) {
+            $key = in_array($format, ['jpeg', 'jpg'], true) ? $size_label : $size_label . '-' . $format;
+            $clear = [$key => ['path' => $abs_path, 'claim' => wpc_v2_variant_claim($entry)]];
+            if (is_string($recorded_key) && $recorded_key !== '') {
+                $clear[$recorded_key] = $clear[$key];
+            }
+            wps_ic_image_variants::clear_identity_mismatches($master_id, $clear);
         }
 
 
         if (function_exists('wpc_v2_enqueue_landed_purge') && function_exists('wpc_v2_get_apikey') && (string) wpc_v2_get_apikey() !== '') {
-            // Purges the landed file AND its -WxH format siblings (the negotiated URL the browser
-            // actually hits) so the on-disk variant serves on the NEXT request, not after the edge TTL.
+            
+            
             wpc_v2_enqueue_landed_purge($abs_path);
         }
 
@@ -1618,9 +1687,9 @@ if (!function_exists('wpc_v2_lazy_cdn_ingest')) {
         if ($attachment_id > 0 && function_exists('wpc_v2_purge_html_for_attachment')) {
             wpc_v2_purge_html_for_attachment($attachment_id, 'lazy-cdn-ingest');
         } elseif ($attachment_id <= 0) {
-            // No matching attachment — variant landed for an external image
-            // or URL outside the uploads dir. Skip purge (nothing to invalidate).
-            error_log('[WPC LazyCDN] purge_skip no_attachment_for_origin=' . substr($clean_origin, -80));
+            
+            
+            wpc_trace_log('[WPC LazyCDN] purge_skip no_attachment_for_origin=' . substr($clean_origin, -80));
         }
 
         return true;

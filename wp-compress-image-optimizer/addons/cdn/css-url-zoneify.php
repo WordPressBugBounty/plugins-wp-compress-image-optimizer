@@ -1,41 +1,49 @@
 <?php
 /**
- * Theme and plugin image url() refs in first-party CSS, moved onto the CDN zone (policy cohort
- * theme_bg_cdn, off unless the service sends it).
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cdn/css-url-zoneify.php
  *
- * Pure: no WordPress call, no I/O. The caller (wps_cdn_rewrite::wpc_theme_bg_zoneify) passes the
- * site, the zone, the gates and the exclude test. Rewrites ONLY:
- *   - url() inside background / background-image / border-image(-source) / list-style(-image)
- *     declarations (never mask, filter, cursor, src, or a custom property: mask-image needs CORS,
- *     a font src is the font lane's);
- *   - nothing inside @font-face or a comment;
- *   - refs that resolve to the site's own host (absolute, protocol-relative, root-relative, and
- *     relative when the caller gives the sheet's URL) under one of the allowed directories
- *     (default /wp-content/themes/ and /wp-content/plugins/; uploads belong to the existing lanes);
- *   - the extensions the caller allows (png, jpg, jpeg, webp, avif), never fonts, svg or gif;
- *   - in natural form only (the zone host, the same path): never a transform URL;
- *   - never data:, blob:, #fragment, a ref with escapes or whitespace, or one the exclude test names.
- * Relative refs with no base are left alone: in an inline <style> they resolve against the page,
- * and this pass never changes what a ref means.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 if (!class_exists('WPC_Css_Url_Zoneify')) {
     class WPC_Css_Url_Zoneify
     {
         const DEFAULT_DIRS = ['/wp-content/themes/', '/wp-content/plugins/'];
-        // The value runs to the declaration's end: quoted strings and (recursively) balanced parens are
-        // taken whole, so a ';' inside a data: URI or an image-set(url() type()) never ends it early.
+        
+        
         const DECL_RE = '/(?<![\w-])((?:-webkit-)?(?:background-image|background|border-image-source|border-image|list-style-image|list-style))(\s*:\s*)((?:[^;{}"\'()]|"[^"]*"|\'[^\']*\'|(?<paren>\((?:[^()"\']|"[^"]*"|\'[^\']*\'|(?&paren))*\)))*)/i';
         const URL_RE = '/url\(\s*(["\']?)([^"\')]*?)\1\s*\)/i';
 
-        /**
-         * @param string $css
-         * @param array  $o   site_host, zone (required); base_url ('' = relative refs untouched); site_path ('' or
-         *                    '/sub'); dirs; exts; excluded (callable(string $absUrl): bool). The zone form is always
-         *                    natural (zone host, same path): never a transform URL (hub ask 087, plain_paths).
-         * @param int    $count refs rewritten
-         * @return string
-         */
+        
+
+
+
+
+
+
+
         public static function rewrite($css, array $o, &$count = 0)
         {
             $count = 0;
@@ -51,7 +59,7 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
             if (function_exists('wpc_image_extra_extensions')) {
                 $exts = array_values(array_unique(array_merge($exts, wpc_image_extra_extensions())));
             }
-            // Never fonts, svg or gif, whatever the caller passes.
+            
             $exts = array_values(array_diff($exts, ['woff2', 'woff', 'ttf', 'otf', 'eot', 'svg', 'gif']));
             if ($exts === []) {
                 return $css;
@@ -76,7 +84,7 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
                 'excluded' => isset($o['excluded']) && is_callable($o['excluded']) ? $o['excluded'] : null,
             ];
 
-            // Park comments and @font-face blocks: nothing inside them is touched.
+            
             $parked = [];
             $masked = preg_replace_callback('#/\*.*?\*/|@font-face\s*\{[^}]*\}#is', function ($m) use (&$parked) {
                 $k = "\x01WPCTB" . count($parked) . "\x01";
@@ -112,7 +120,7 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
             return $n > 0 ? $out : $css;
         }
 
-        /** True when the sheet has at least one url() this pass could take (cheap pre-check). */
+        
         public static function has_candidate($css, array $exts = ['png', 'jpg', 'jpeg', 'webp', 'avif'])
         {
             if (!is_string($css) || stripos($css, 'url(') === false) {
@@ -125,7 +133,7 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
             return $alt !== '' && (bool) preg_match('#url\(\s*["\']?[^"\')]*\.(?:' . $alt . ')(?:[?\#][^"\')]*)?["\']?\s*\)#i', $css);
         }
 
-        /** The zone form of one ref, or null to leave it. */
+        
         public static function zone_url($ref, array $ctx)
         {
             $ref = trim((string) $ref);
@@ -186,7 +194,7 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
             return 'https://' . $ctx['zone'] . $path . $tail;
         }
 
-        /** A relative ref resolved against the sheet URL (RFC 3986 merge + dot removal), or null. */
+        
         public static function resolve($ref, $base)
         {
             if (!preg_match('#^(https?:)?//([^/?\#]+)([^?\#]*)#i', (string) $base, $b)) {
@@ -200,7 +208,7 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
             return $merged === null ? null : $scheme . '//' . $b[2] . $merged . $tail;
         }
 
-        /** Dot-segment removal; null when the path climbs above the root or is percent-encoded dots. */
+        
         public static function remove_dots($path)
         {
             if (preg_match('#%2e#i', $path)) {

@@ -1,17 +1,28 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cf-sdk/cf-sdk.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include __DIR__ . '/../cache/wpc-shim.php';
+}
 if (!function_exists('wpc_cf_permission_rows')) {
-    /**
-     * v7.10.504 — THE single source of truth for the CF token permission table. It previously lived as
-     * an inline array inside advanced_settings_v4.php, so the connect-result panel could not name a
-     * missing permission and fell back to "usually an API-token permission or a zone setting" — a guess
-     * printed over an answer the same handler had already stored in wpc_cf_privileges.
-     *
-     * tier:  'req'     -> blocks. Nothing CF-related works without it.
-     *        'risk'    -> proceed, but a SETTING can misbehave; say which.
-     *        'feature' -> proceed, a named feature is simply unavailable.
-     *
-     * Keys must match checkPrivileges()'s $permissionTests keys exactly.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     function wpc_cf_permission_rows()
     {
         $t = defined('WPS_IC_TEXTDOMAIN') ? WPS_IC_TEXTDOMAIN : 'default';
@@ -77,11 +88,11 @@ if (!function_exists('wpc_cf_permission_rows')) {
 }
 
 if (!function_exists('wpc_cf_permission_row_lines')) {
-    /**
-     * The two lines every permission row shows under its name, granted or missing: what the
-     * permission lets WP Compress do, and what fails without it. The panel's server render and
-     * the connect-error list in tabs.js both print these strings, so a row reads the same in both.
-     */
+    
+
+
+
+
     function wpc_cf_permission_row_lines($row)
     {
         $t = defined('WPS_IC_TEXTDOMAIN') ? WPS_IC_TEXTDOMAIN : 'default';
@@ -93,11 +104,11 @@ if (!function_exists('wpc_cf_permission_row_lines')) {
 }
 
 if (!function_exists('wpc_cf_store_privileges')) {
-    /**
-     * The one writer of wpc_cf_privileges: {t, privs, token}. token is the identity checkPrivileges()
-     * read ({id, status, t}), kept beside the permission result so the panel names the token it
-     * checked; it never holds the token value.
-     */
+    
+
+
+
+
     function wpc_cf_store_privileges($privs)
     {
         $token = (is_array($privs) && isset($privs['token']) && is_array($privs['token'])) ? $privs['token'] : null;
@@ -109,11 +120,11 @@ if (!function_exists('wpc_cf_store_privileges')) {
 }
 
 if (!function_exists('wpc_cf_permission_verdict')) {
-    /**
-     * Classify a stored $tests map against the row table. Returns
-     * ['checked'=>bool,'missing'=>[rows],'req_missing'=>[rows],'soft_missing'=>[rows],'unverified'=>[rows],'can_proceed'=>bool].
-     * can_proceed is TRUE when every 'req' row is granted — the rest are adaptable.
-     */
+    
+
+
+
+
     function wpc_cf_permission_verdict($tests)
     {
         $tests = is_array($tests) ? $tests : [];
@@ -141,18 +152,18 @@ if (!function_exists('wpc_cf_permission_verdict')) {
 
 
 
-// Rule identifiers for WP Compress plugin
+
 const WPC_BYPASS_RULE_REF = 'wpc-bypass-cache';
 const WPC_STATIC_RULE_REF = 'wpc-static-assets';
 const WPC_HOMEPAGE_RULE_REF = 'wpc-homepage-html';
 const WPC_FULLHTML_RULE_REF = 'wpc-full-html';
-const WPC_CONFIG_INJECT_RULE_REF = 'wpc-config-inject'; // CF Piece 2 (signed x-wpc-config), scaffold
+const WPC_CONFIG_INJECT_RULE_REF = 'wpc-config-inject'; 
 const WPC_ROBOTS_RULE_REF = 'wpc-robots-sitemap';
 
-// The rule definitions live in their owner; the SDK is loaded alone by cron and by several
-// admin paths, so it brings the owner with it.
-if (!class_exists('wps_ic_cf_rules') && defined('WPS_IC_DIR')) {
-    require_once WPS_IC_DIR . 'classes/cf_rules.class.php';
+
+
+if (!class_exists('wps_ic_cf_rules') && defined('WPS_IC_DIR') && function_exists('wpc_plugin_dependency_load')) {
+    wpc_plugin_dependency_load('classes/cf_rules.class.php', 'class', 'wps_ic_cf_rules');
 }
 
 
@@ -163,20 +174,22 @@ class WPC_CloudflareAPI
     const EXEMPT_DESCRIPTION   = 'Optimizer CDN Host Exempt [DO NOT EDIT]';
     const WHITELIST_NOTE       = 'WP Compress API Endpoint';
     const RETIRED_ACCESS_IPS   = ['109.224.229.192', '109.224.229.188', '109.224.229.186', '109.224.230.19', '109.224.230.12', '109.224.229.241'];
+    private const DEVICE_KEY_PROBE_REF = 'wpc-devkey-probe';
+    private const DEVICE_KEY_PROBE_EXPRESSION = '(http.host eq "wpc-devkey-probe.invalid")';
 
     private $apiToken;
     private $apiBase = 'https://api.cloudflare.com/client/v4/';
 
-    /**
-     * Constructor to initialize the API token
-     *
-     * @param string $apiToken Your Cloudflare API token
-     */
+    
+
+
+
+
     public function __construct($apiToken = '')
     {
 
         if (empty($apiToken)) {
-            // Nothing
+            
             return false;
         }
 
@@ -198,12 +211,12 @@ class WPC_CloudflareAPI
         $siteUrl = site_url();
         $zoneName = str_replace(array('http://', 'https://', '/'), '', $siteUrl);
 
-        // Rule: a refusal is not an answer. keys d9b24cde (hub ask 044) answers an empty token with
-        // {success:false, data:{code:'cf-token-missing', cfName}}; the old `!empty($body)` read
-        // that as the config answer. keys() returns data only on success and logs
-        // `keys-call-failed {action, why}` for every other outcome; both callers (the CF panel
-        // save and the upgrade pass) read only error fields of the result, so false keeps them as
-        // they were.
+        
+        
+        
+        
+        
+        
         $keys = $requests->keys('updateCFConfig', ['token' => $token, 'zone' => $zoneInput, 'zoneName' => $zoneName, 'siteUrl' => $siteUrl, 'apikey' => $apikey, 'time' => microtime(true), 'staticAssets' => $staticAssetsEnabled, 'htmlCache' => $htmlCacheMode], (int) apply_filters('wpc_cf_keys_timeout', 15));
 
         if ($keys['ok']) {
@@ -213,25 +226,28 @@ class WPC_CloudflareAPI
     }
 
 
-    /**
-     * Check Rocket Loader Status
-     *
-     * @return array|WP_Error List of zones or WP_Error
-     */
+    
+
+
+
+
     public function checkRocketLoader($zoneId)
     {
         $rlResp = $this->getRequest("zones/$zoneId/settings/rocket_loader");
 
         if (is_wp_error($rlResp)) {
-            // Store per-zone error but keep going for other zones
+            if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($rlResp)) {
+                return $rlResp;
+            }
+            
             $results[$zoneId] = new WP_Error('cloudflare_api_error', "Failed to fetch Rocket Loader " . $rlResp->get_error_message());
 
             return 'failed to fetch rocket loader';
         }
 
-        // Cloudflare returns: { result: { id, value, editable, modified_on, ... } }
+        
         if (!empty($rlResp['result']) && isset($rlResp['result']['value'])) {
-            $results[$zoneId] = ['value' => $rlResp['result']['value'],       // 'on' | 'off'
+            $results[$zoneId] = ['value' => $rlResp['result']['value'],       
                 'modified_on' => $rlResp['result']['modified_on'] ?? null, 'editable' => $rlResp['result']['editable'] ?? null,];
 
             return $results;
@@ -243,41 +259,56 @@ class WPC_CloudflareAPI
     }
 
 
-    private function getRequest($endpoint, $query = [])
+    private function getRequest($endpoint, $query = [], $requireHttpSuccess = false, $includeHttpError = false)
     {
         $url = add_query_arg($query, $this->apiBase . $endpoint);
 
         $response = wp_remote_get($url, ['headers' => $this->getHeaders(), 'timeout' => (int) apply_filters('wpc_cf_api_timeout', 8)]);
-
-
-        return $this->processResponse($response);
+        if (!$requireHttpSuccess || is_wp_error($response)) {
+            return $this->processResponse($response);
+        }
+        $status = (int) wp_remote_retrieve_response_code($response);
+        $success = $status >= 200 && $status < 300;
+        if ($includeHttpError && !$success) {
+            return new WP_Error('cloudflare_http_error', 'HTTP ' . $status, [
+                'status' => $status,
+                'body' => wp_remote_retrieve_body($response),
+            ]);
+        }
+        if ($status < 500) {
+            $result = $this->processResponse($response);
+            if (is_wp_error($result) || $success) {
+                return $result;
+            }
+        }
+        return new WP_Error('cloudflare_api_error', 'unsuccessful response (http ' . $status . ')');
     }
 
-    /**
-     * Get standard headers for the API requests
-     *
-     * @return array
-     */
+    
+
+
+
+
     private function getHeaders()
     {
         return ['Authorization' => 'Bearer ' . $this->apiToken, 'Content-Type' => 'application/json',];
     }
 
-    /**
-     * Process the API response
-     *
-     * @param array|WP_Error $response API response
-     * @return array|WP_Error Parsed response or WP_Error
-     */
+    
+
+
+
+
+
     private function processResponse($response)
     {
         if (is_wp_error($response)) {
             return $response;
         }
 
-        // v7.10.667 — check rate limiting FIRST, before the body parse / non-json guard: a 429 can
-        // arrive as an HTML challenge/edge page, which the non-json guard would otherwise mislabel as
-        // a generic api_error and defeat the .665 retry-guards.
+        
+        
+        
         if ((int) wp_remote_retrieve_response_code($response) === 429) {
             return new WP_Error('cloudflare_rate_limited', 'rate limited (http 429)', ['retry_after' => wp_remote_retrieve_header($response, 'retry-after')]);
         }
@@ -285,18 +316,18 @@ class WPC_CloudflareAPI
         $body = wp_remote_retrieve_body($response);
         $data = json_decode($body, true);
 
-        // Non-JSON body (challenge page / proxy 5xx) must surface as an error — callers
-        // treat an empty result as "rule missing" and would create duplicate rules
+        
+        
         if (!is_array($data)) {
             return new WP_Error('cloudflare_api_error', 'non-json response (http ' . (int) wp_remote_retrieve_response_code($response) . ')');
         }
 
         if (!empty($data['errors'])) {
             $error_messages = array_map(function ($error) {
-                return $error['message']; // Extract error messages
+                return $error['message']; 
             }, $data['errors']);
 
-            $error_message = implode(', ', $error_messages); // Combine multiple messages if needed
+            $error_message = implode(', ', $error_messages); 
 
             return new WP_Error('cloudflare_api_error', $error_message, $data['errors']);
         }
@@ -320,7 +351,7 @@ class WPC_CloudflareAPI
         if (is_wp_error($result)) {
             $code = (string) $result->get_error_code();
             $msg  = (string) $result->get_error_message();
-            // (1) transport-level: we NEVER heard back (timeout / DNS / connection refused).
+            
             if ($code === 'http_request_failed'
                 || stripos($msg, 'timed out') !== false || stripos($msg, 'timeout') !== false
                 || stripos($msg, 'could not resolve') !== false || stripos($msg, 'failed to connect') !== false
@@ -328,7 +359,7 @@ class WPC_CloudflareAPI
                 return ['ok' => false, 'mode' => 'unreachable',
                     'detail' => 'Could not reach Cloudflare (' . ($msg !== '' ? $msg : 'no response') . '). This is usually transient — try Reconnect again.'];
             }
-            // (2) CF answered with an error body: inspect the preserved CF error codes.
+            
             $data  = $result->get_error_data();
             $codes = [];
             if (is_array($data)) {
@@ -361,11 +392,11 @@ class WPC_CloudflareAPI
             'detail' => 'Could not complete — no Cloudflare response captured (likely a token or connection issue). Try Reconnect again.'];
     }
 
-    /**
-     * Retrieve the list of zones
-     *
-     * @return array|WP_Error List of zones or WP_Error
-     */
+    
+
+
+
+
     public function listZones($page = 1)
     {
         return $this->getRequest('zones', ['per_page' => 50, 'page' => $page]);
@@ -381,12 +412,18 @@ class WPC_CloudflareAPI
         return $name !== '' ? $name : new WP_Error('zone-name-missing', 'Cloudflare answered without a zone name.');
     }
 
-    /**
-     * Purge all cache for a specific zone
-     *
-     * @param string $zoneId Cloudflare Zone ID
-     * @return array|WP_Error The API response or WP_Error
-     */
+    public function getZonePlan($zoneId)
+    {
+        $answer = $this->getRequest('zones/' . rawurlencode((string) $zoneId));
+        return is_wp_error($answer) ? '' : (string) ($answer['result']['plan']['legacy_id'] ?? '');
+    }
+
+    
+
+
+
+
+
     public function purgeCache($zoneId)
     {
         $wpc_r = $this->postRequest("zones/$zoneId/purge_cache", ['purge_everything' => true,]);
@@ -395,24 +432,14 @@ class WPC_CloudflareAPI
     }
 
 
-    public function purgeCacheAsync($zoneId)
+    public function purgeSiteHosts($zoneId, $deferred = false)
     {
-        $url = $this->apiBase . "zones/$zoneId/purge_cache";
-        // v7.10.667 — BLOCKING by default (real API result → purge ledger, CF doctor and the
-        // escalation decision stay honest). The purge already runs post-response (shutdown +
-        // fastcgi_finish_request), so blocking does NOT slow the frontend/admin — it only holds the
-        // FPM worker for the bounded, coalesced round-trip. Opt into true fire-and-forget for extreme
-        // purge volumes via wpc_cf_purge_blocking=false (which trades observability for zero hold).
-        $wpc_blk = (bool) apply_filters('wpc_cf_purge_blocking', true);
-        $response = wp_remote_post($url, [
-            'headers'  => $this->getHeaders(),
-            'body'     => json_encode(['purge_everything' => true]),
-            'timeout'  => $wpc_blk ? (int) apply_filters('wpc_cf_async_purge_timeout', 3) : 1,
-            'blocking' => $wpc_blk,
-        ]);
-        $wpc_r = $wpc_blk ? $this->processResponse($response) : ['success' => true, 'fire_and_forget' => true];
-        $this->wpc_ledger('purge_everything', 'zone', 1, $wpc_r, '');
-        return $wpc_r;
+        $hosts = wps_ic_cf_rules::purge_hosts($zoneId);
+        if (!$deferred) {
+            return $this->purgeByHosts($zoneId, $hosts);
+        }
+        return $this->purgeByHosts($zoneId, $hosts, (bool) apply_filters('wpc_cf_purge_blocking', true),
+            (int) apply_filters('wpc_cf_async_purge_timeout', 3));
     }
 
 
@@ -421,9 +448,9 @@ class WPC_CloudflareAPI
         if (empty($files) || !is_array($files)) return null;
         $url = $this->apiBase . "zones/$zoneId/purge_cache";
 
-        // 30-slice here silently DROPPED entries 31-100 of every chunk — purges reported success
-        // while most of the list never reached CF.
-        $wpc_blk = (bool) apply_filters('wpc_cf_purge_blocking', true); // v7.10.667 — BLOCKING default (real result → ledger/doctor/escalation honest); fire-and-forget is opt-in
+        
+        
+        $wpc_blk = (bool) apply_filters('wpc_cf_purge_blocking', true); 
         $response = wp_remote_post($url, [
             'headers'  => $this->getHeaders(),
             'body'     => json_encode(['files' => array_values(array_slice($files, 0, 100))]),
@@ -442,11 +469,11 @@ class WPC_CloudflareAPI
         if (empty($tags)) return null;
         $response = wp_remote_post($this->apiBase . "zones/$zoneId/purge_cache", [
             'headers' => $this->getHeaders(),
-            'body'    => json_encode(['tags' => array_slice($tags, 0, 100)]), // v7.10.665 25->100 (CF max)
+            'body'    => json_encode(['tags' => array_slice($tags, 0, 100)]), 
             'timeout' => (int) apply_filters('wpc_cf_async_purge_timeout', 3),
         ]);
-        // Tag purge STAYS blocking: its success flag drives the host-escalation decision in
-        // purgeEdgeHtmlUrls / cfPurgeAllHtml. One ~3s call, post-response — bounded.
+        
+        
         $wpc_r = $this->processResponse($response);
         $this->wpc_ledger('tags', 'tag', count($tags), $wpc_r, implode(' ', array_slice($tags, 0, 3)));
         return $wpc_r;
@@ -457,10 +484,10 @@ class WPC_CloudflareAPI
     {
         $prefixes = array_values(array_unique(array_filter(array_map('strval', (array) $prefixes), 'strlen')));
         if (empty($prefixes)) return null;
-        $wpc_blk = (bool) apply_filters('wpc_cf_purge_blocking', true); // v7.10.667 — BLOCKING default (real result → ledger/doctor/escalation honest); fire-and-forget is opt-in
+        $wpc_blk = (bool) apply_filters('wpc_cf_purge_blocking', true); 
         $response = wp_remote_post($this->apiBase . "zones/$zoneId/purge_cache", [
             'headers'  => $this->getHeaders(),
-            'body'     => json_encode(['prefixes' => array_slice($prefixes, 0, 30)]), // v7.10.667 CF prefix cap = 30/request
+            'body'     => json_encode(['prefixes' => array_slice($prefixes, 0, 30)]), 
             'timeout'  => $wpc_blk ? (int) apply_filters('wpc_cf_async_purge_timeout', 3) : 1,
             'blocking' => $wpc_blk,
         ]);
@@ -470,18 +497,30 @@ class WPC_CloudflareAPI
     }
 
 
-    public function purgeByHosts($zoneId, $hosts)
+    public function purgeByHosts($zoneId, $hosts, $blocking = true, $timeout = null)
     {
         $hosts = array_values(array_unique(array_filter(array_map('strval', (array) $hosts), 'strlen')));
         if (empty($hosts)) return null;
-        $wpc_r = $this->postRequest("zones/$zoneId/purge_cache", ['hosts' => array_slice($hosts, 0, 25)]);
+        $endpoint = 'zones/' . rawurlencode((string) $zoneId) . '/purge_cache';
+        $body = ['hosts' => array_slice($hosts, 0, 25)];
+        if ($blocking) {
+            $wpc_r = $this->postRequest($endpoint, $body, $timeout);
+        } else {
+            $response = wp_remote_post($this->apiBase . $endpoint, [
+                'headers'  => $this->getHeaders(),
+                'body'     => json_encode($body),
+                'timeout'  => 1,
+                'blocking' => false,
+            ]);
+            $wpc_r = is_wp_error($response) ? $response : ['success' => true, 'fire_and_forget' => true];
+        }
         $this->wpc_ledger('hosts', 'host', count($hosts), $wpc_r, implode(' ', array_slice($hosts, 0, 3)));
         return $wpc_r;
     }
 
-    // Single recorder for all six. Sits in the SDK because that is the one point every
-    // purge must pass through — instrumenting call sites misses whichever one nobody
-    // remembers, which is exactly how the doubled purges went unseen locally.
+    
+    
+    
     public static function authRefusal($result)
     {
         if (!is_wp_error($result)) {
@@ -503,19 +542,19 @@ class WPC_CloudflareAPI
         if (!function_exists('wpc_purge_ledger_add')) {
             return;
         }
-        // v7.10.667 — a fire-and-forget dispatch (opt-in) never sees the real result; mark it ':async'
-        // so the ledger never records a CONFIRMED success it could not observe.
+        
+        
         if (is_array($response) && !empty($response['fire_and_forget'])) { $method .= ':async'; }
         $wpc_ok = !is_wp_error($response) && is_array($response) && !empty($response['success']);
         wpc_purge_ledger_add($method, $scope, $count, $wpc_ok, $sample);
     }
 
 
-    private function postRequest($endpoint, $body = [])
+    private function postRequest($endpoint, $body = [], $timeout = null)
     {
         $url = $this->apiBase . $endpoint;
 
-        $response = wp_remote_post($url, ['headers' => $this->getHeaders(), 'body' => json_encode($body), 'timeout' => (int) apply_filters('wpc_cf_api_timeout', 8)]);
+        $response = wp_remote_post($url, ['headers' => $this->getHeaders(), 'body' => json_encode($body), 'timeout' => $timeout ?? (int) apply_filters('wpc_cf_api_timeout', 8)]);
 
         return $this->noteWrite($endpoint, $body, $this->processResponse($response));
     }
@@ -532,16 +571,7 @@ class WPC_CloudflareAPI
     public function purgeScoped($zoneId, $hosts)
     {
         $hosts = array_values(array_filter(array_unique(array_map('strval', (array) $hosts)), 'strlen'));
-        if (!empty($hosts)) {
-            $res = $this->postRequest("zones/$zoneId/purge_cache", ['hosts' => $hosts]);
-            $this->wpc_ledger('hosts', 'host', count($hosts), $res, (string) reset($hosts));
-            if (!is_wp_error($res) && !empty($res['success'])) {
-                return ['scoped' => true, 'hosts' => $hosts, 'result' => $res];
-            }
-        }
-
-
-        return ['scoped' => false, 'hosts' => $hosts, 'result' => $this->purgeCache($zoneId)];
+        return ['scoped' => !empty($hosts), 'hosts' => $hosts, 'result' => $this->purgeByHosts($zoneId, $hosts)];
     }
 
 
@@ -551,13 +581,13 @@ class WPC_CloudflareAPI
         if ($cfCname === '' || !function_exists('wp_remote_get')) {
             return false;
         }
-        // Probe a stable uploads path + a cache-buster so a stale edge bucket can't mask resolution.
+        
         $probe = 'https://' . $cfCname . '/wp-content/uploads/wpc-cname-verify.png?cb=' . (function_exists('wp_rand') ? wp_rand() : 1);
-        // v7.21.14 — THE VERIFIER IS A BOT BY CF'S DEFINITION: a tokenless datacenter-IP
-        // fetch through the customer's own orange-clouded proxy is exactly what their bot
-        // detection challenges, so a site could be fully provisioned and still never verify
-        // (verified never flips -> cfwait suppresses every lane forever, green toggles lying).
-        // The probe now rides the sanctioned door: x-origin-auth, exempted by the skip rule.
+        
+        
+        
+        
+        
         $probeHeaders = [];
         $storedCname = (defined('WPS_IC_CF_CNAME') && function_exists('get_option')) ? strtolower(trim((string) get_option(WPS_IC_CF_CNAME, ''))) : '';
         $tokenHostOk = $storedCname !== '' && $storedCname === strtolower($cfCname);
@@ -573,12 +603,12 @@ class WPC_CloudflareAPI
         $challengeWitness = null;
         $probe_code = 0;
         $probe_why = '';
-        // The CDN (cdn-mc) sets X-Redirect-Reason on every response since 2026-09-28
-        // (shed_overloaded, never404_*, circuit_open_no_stale, ...), and it names why an answer was
-        // not the asset; before it the record held only code and content type.
+        
+        
+        
         $probe_rr = '';
         for ($i = 0; $i < max(1, (int) $tries); $i++) {
-            $r = wp_remote_get($probe, ['timeout' => max(2, (int) $timeout), 'sslverify' => true, 'redirection' => 0, 'headers' => $probeHeaders]);
+            $r = wpc_tls_request('wp_remote_get', $probe, ['timeout' => max(2, (int) $timeout), 'sslverify' => true, 'redirection' => 0, 'headers' => $probeHeaders]);
             if (is_wp_error($r)) {
                 $probe_why = preg_match('/ssl|certificate|tls/i', (string) $r->get_error_message()) ? 'tls' : 'unreachable';
             } else {
@@ -611,8 +641,8 @@ class WPC_CloudflareAPI
                 wpc_diag_sleep(2, 'cf-cname-verify');
             }
         }
-        // A challenged verification is a NAMED state, never a silent one — the admin notice
-        // reads this witness. Only written on definitive challenge evidence, cleared on success.
+        
+        
         if ($challengeWitness !== null && function_exists('update_option')) {
             update_option('wpc_cf_verify_challenged2114', $challengeWitness, false);
         }
@@ -622,31 +652,31 @@ class WPC_CloudflareAPI
         return false;
     }
 
-    /**
-     * Fetch the CDN bypass token from WPC API.
-     * Auto-generated server-side if it doesn't exist yet.
-     *
-     * @return string|false The 64-char hex token, or false on failure
-     */
+    
+
+
+
+
+
     public function getCdnBypassToken() {
         $data = $this->cdnBypassReply('getCdnBypassToken');
         if ($data === false) {
             return false;
         }
 
-        // v7.21.14 — cache so the cname reverify probe can ride the token without a keys
-        // round-trip on every attempt. Refreshed on every successful fetch and on rotate.
+        
+        
         if (function_exists('update_option')) {
             update_option('wpc_cf_bypass_tok2114', (string) $data['token'], false);
         }
         return $data['token'];
     }
 
-    /**
-     * What keys answers about this site's bypass token, without touching the stored copy:
-     * {token, rotate_due (true, false, or null when keys sends no such field), synced (the
-     * pods' copy matches, true / false / null)}. False when keys gave no token.
-     */
+    
+
+
+
+
     public function getCdnBypassState()
     {
         $data = $this->cdnBypassReply('getCdnBypassState');
@@ -659,7 +689,7 @@ class WPC_CloudflareAPI
         return ['token' => (string) $data['token'], 'rotate_due' => $flag('rotate_due'), 'synced' => array_key_exists('pods_synced', $data) && $data['pods_synced'] !== null ? $data['pods_synced'] === true : null];
     }
 
-    /** A token keys can put into a rule expression: no quote, backslash or space. */
+    
     public static function isBypassToken($token)
     {
         return is_string($token) && preg_match('/^[A-Za-z0-9_.\-]{8,128}$/', $token) === 1;
@@ -673,7 +703,7 @@ class WPC_CloudflareAPI
             return false;
         }
 
-        $response = wp_remote_get(
+        $response = wpc_tls_request('wp_remote_get',
             WPS_IC_KEYSURL . '?action=get_cf_bypass_token&apikey=' . $options['api_key'],
             ['timeout' => 15, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL)]
         );
@@ -686,6 +716,10 @@ class WPC_CloudflareAPI
         $body = json_decode(wp_remote_retrieve_body($response), true);
         if (empty($body['success']) || empty($body['data']['token'])) {
             error_log('[WPC] ' . $label . ': refused, status ' . (int) wp_remote_retrieve_response_code($response) . ', reason ' . (empty($body['success']) ? 'not-success' : 'no-token'));
+            return false;
+        }
+        if (!self::isBypassToken($body['data']['token'])) {
+            error_log('[WPC] ' . $label . ': refused, status ' . (int) wp_remote_retrieve_response_code($response) . ', reason token-shape');
             return false;
         }
         return (array) $body['data'];
@@ -729,7 +763,7 @@ class WPC_CloudflareAPI
         return $clean;
     }
 
-    /** '' when the zone holds our enabled bypass skip rule accepting the token this site presents, else why it does not. */
+    
     private function bypassRuleHeldReason($zoneId)
     {
         $presented = (string) get_option('wpc_cf_bypass_tok2114', '');
@@ -842,19 +876,19 @@ class WPC_CloudflareAPI
         return $packed === false ? $ip : (string) inet_ntop($packed);
     }
 
-    // v7.21.17 — NEVER CHALLENGE THE ASSET HOST. A challenge page can only be solved by a
-    // top-level navigation; fonts and CSS-referenced SVGs are fetched in CORS-anonymous mode
-    // (no cookies, so no cf_clearance rides along), so ANY challenge on the cdn.* cname is a
-    // guaranteed-broken asset for every visitor — 403 with no ACAO, the abasingbakes fonts.
-    // The host serves only pull-zone statics; exempting it from challenge phases is strictly
-    // correct. Same shape doctrine as the bypass rule: phases + ruleset:current + FIRST.
+    
+    
+    
+    
+    
+    
     public function addCdnHostExemptRule($zoneId) {
         if (!apply_filters('wpc_cf_cdn_host_exempt', true)) {
             return false;
         }
         $cdnHost = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
         if ($cdnHost === '' || strpos($cdnHost, '"') !== false) {
-            return false; // only CF-integration cnames sit behind the customer's Cloudflare
+            return false; 
         }
         $ruleDescription = self::EXEMPT_DESCRIPTION;
         $ruleExpression = 'http.host eq "' . $cdnHost . '"';
@@ -952,14 +986,14 @@ class WPC_CloudflareAPI
         return $result;
     }
 
-    /**
-     * Provisions the WAF skip rule through its owner, wps_ic_cf_rules::converge_skip(), which also
-     * runs the two companion rules (renderer ASN allow, CDN host exempt) first, as this method did.
-     * Kept for the callers that act on the skip rule alone (rotation's missing-rule path, the
-     * upgrade one-shot, the agency portal's Refresh). Answers true, the refused write's answer or
-     * WP_Error for classifyResult(), or false when the rule is missing and no bypass token could be
-     * fetched.
-     */
+    
+
+
+
+
+
+
+
     public function addCdnBypassRule($zoneId) {
         $skip = wps_ic_cf_rules::converge_skip($this, $zoneId);
         if (function_exists('wpc_cache_first_log')) {
@@ -971,13 +1005,13 @@ class WPC_CloudflareAPI
         return $skip['result'];
     }
 
-    // ── the WAF custom-rules phase, for the skip rule's owner (wps_ic_cf_rules) ──────────────────
+    
 
-    /**
-     * The zone's http_request_firewall_custom entrypoint as ['ruleset' => id, 'rules' => [...]].
-     * A zone that has no entrypoint yet answers ['ruleset' => '', 'rules' => []]; any other failure
-     * is the WP_Error, so a failed read is never taken for "rule missing" (the duplicate-rule class).
-     */
+    
+
+
+
+
     public function getFirewallCustomEntrypoint($zoneId)
     {
         $answer = $this->getRequest("zones/$zoneId/rulesets/phases/http_request_firewall_custom/entrypoint");
@@ -992,7 +1026,7 @@ class WPC_CloudflareAPI
             'rules' => isset($answer['result']['rules']) && is_array($answer['result']['rules']) ? $answer['result']['rules'] : []];
     }
 
-    /** POST one rule into the entrypoint; with no entrypoint yet, create it holding the rule. */
+    
     public function postFirewallCustomRule($zoneId, $rulesetId, array $rule)
     {
         if ($rulesetId === '') {
@@ -1011,7 +1045,7 @@ class WPC_CloudflareAPI
         return $this->deleteRequest("zones/$zoneId/rulesets/$rulesetId/rules/$ruleId");
     }
 
-    /** True when the skip rule exists under the deprecated firewall/rules API (never rewritten there). */
+    
     public function hasLegacyBypassRule($zoneId)
     {
         $legacy = $this->getRequest('zones/' . $zoneId . '/firewall/rules');
@@ -1063,18 +1097,18 @@ class WPC_CloudflareAPI
         return $found;
     }
 
-    /**
-     * Rotate the origin-auth bypass token and re-key the WAF Skip rule.
-     *
-     * The edge pods cache the token for up to 15 minutes, so a straight swap to the new value
-     * 403s every in-flight origin fetch until their cache turns over. The rule is therefore
-     * widened to old-OR-new first and tightened to new-only on a scheduled follow-up, which is
-     * scheduled only when keys reports the pods hold the new token (pods_synced); otherwise the
-     * union stays and the caller decides when to ask again.
-     *
-     * @param string $zoneId Cloudflare Zone ID
-     * @return array|string|false Status array, 'rate-limited', 'pods-refused', 'legacy-rule', or false
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     public function rotateCdnBypassToken($zoneId, $tighten = true)
     {
         $options = get_option(WPS_IC_OPTIONS);
@@ -1087,8 +1121,8 @@ class WPC_CloudflareAPI
             return false;
         }
 
-        // The DEPLOYED rule is the truth for what is currently accepted at the edge — a token
-        // stored on this site can have drifted from it (manual edit, restore, failed rotation).
+        
+        
         $deployedRule = $this->wpc_find_bypass_rule($zoneId);
         if ($deployedRule['rule'] === '') {
             if ($deployedRule['legacy']) {
@@ -1098,7 +1132,7 @@ class WPC_CloudflareAPI
             return $this->addCdnBypassRule($zoneId);
         }
 
-        $keysResponse = wp_remote_get(
+        $keysResponse = wpc_tls_request('wp_remote_get',
             WPS_IC_KEYSURL . '?action=rotate_cf_bypass_token&apikey=' . urlencode((string) $options['api_key']),
             ['timeout' => (int) apply_filters('wpc_cf_keys_timeout', 20), 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL)]
         );
@@ -1119,10 +1153,12 @@ class WPC_CloudflareAPI
             error_log('[WPC] rotateCdnBypassToken: refused, status ' . (int) wp_remote_retrieve_response_code($keysResponse) . ', reason ' . (empty($keysBody['success']) ? 'not-success' : 'no-token'));
             return false;
         }
+        if (!self::isBypassToken($keysBody['data']['token'])) {
+            error_log('[WPC] rotateCdnBypassToken: refused, status ' . (int) wp_remote_retrieve_response_code($keysResponse) . ', reason token-shape');
+            return false;
+        }
         $newToken  = (string) $keysBody['data']['token'];
-        $newExpression = !empty($keysBody['data']['expression'])
-            ? (string) $keysBody['data']['expression']
-            : $this->bypassExpression($newToken);
+        $newExpression = $this->bypassExpression($newToken);
 
         $unionExpression = $this->widenBypassRule($zoneId, $deployedRule, $newToken, $newExpression);
         if ($unionExpression === false) {
@@ -1138,13 +1174,13 @@ class WPC_CloudflareAPI
                 'pods_synced' => $synced];
     }
 
-    /**
-     * Brings a token keys already holds into the deployed rule the same way a rotation does: the
-     * rule is widened to old-or-new and never swapped. The tighten is scheduled only when the caller
-     * knows the pods hold the token ($synced); otherwise the union stays.
-     *
-     * @return string|false The expression now deployed, or false when the zone refused it
-     */
+    
+
+
+
+
+
+
     public function adoptCdnBypassToken($zoneId, $token, array $deployedRule, $synced = false)
     {
         $token = (string) $token;
@@ -1164,7 +1200,7 @@ class WPC_CloudflareAPI
         return 'any(http.request.headers["x-origin-auth"][*] == "' . $token . '")';
     }
 
-    /** The distinct tokens a skip-rule expression accepts. */
+    
     public static function bypassMembers($expression)
     {
         if (preg_match_all('/headers\["x-origin-auth"\]\[\*\]\s*==\s*"([^"]+)"/', (string) $expression, $found) < 1) {
@@ -1173,12 +1209,12 @@ class WPC_CloudflareAPI
         return array_values(array_unique($found[1]));
     }
 
-    /**
-     * Narrows a widened skip rule to the one token keys holds, through the same scheduled tighten a
-     * rotation uses (the edge pods cache the token for fifteen minutes, so the write is delayed, never
-     * immediate). Answers none (the rule accepts one token or none), absent (keys' token is not among
-     * those it accepts), pending (a tighten for that token is already scheduled) or scheduled.
-     */
+    
+
+
+
+
+
     public function scheduleBypassNarrow($zoneId, $token, $deployedExpression)
     {
         $members = self::bypassMembers($deployedExpression);
@@ -1196,7 +1232,7 @@ class WPC_CloudflareAPI
         return 'scheduled';
     }
 
-    /** Writes old-or-new into the deployed rule and, once the zone accepted it, stores the new token as the one this site presents. */
+    
     private function widenBypassRule($zoneId, array $deployedRule, $newToken, $newExpression)
     {
         $unionExpression = $newExpression;
@@ -1244,10 +1280,10 @@ class WPC_CloudflareAPI
         );
     }
 
-    /**
-     * Scheduled follow-up: drop the superseded token once the edge pods have turned over.
-     * Re-reads the deployed rule, so a rotation that happened in between is not clobbered.
-     */
+    
+
+
+
     public function tightenCdnBypassRule($zoneId, $expression)
     {
         $deployedRule = $this->wpc_find_bypass_rule($zoneId);
@@ -1261,18 +1297,18 @@ class WPC_CloudflareAPI
         return $this->wpc_write_bypass_expression($zoneId, $deployedRule, $expression);
     }
 
-    /**
-     * Remove the CDN bypass WAF rule on CF disconnect.
-     *
-     * @param string $zoneId Cloudflare Zone ID
-     * @return array|false Result from CF API or false on failure
-     */
+    
+
+
+
+
+
     public function removeCdnBypassRule($zoneId) {
         $out = $this->removeOwnedFirewallRules($zoneId, [self::BYPASS_DESCRIPTION]);
         return $out['removed'] > 0;
     }
 
-    /** Deletes the custom firewall rules whose description is exactly one of $descriptions. Answers {removed, failed, read_failed}. */
+    
     public function removeOwnedFirewallRules($zoneId, array $descriptions)
     {
         $out = ['removed' => 0, 'failed' => 0, 'read_failed' => false];
@@ -1314,7 +1350,7 @@ class WPC_CloudflareAPI
         return $out;
     }
 
-    /** The remote half of a Cloudflare disconnect: each step answers ok, failed or skipped; the CNAME record is reported in dns_kept, never removed, and the CDN host exemption stays with it (host_exempt_kept). */
+    
     public static function teardownOwned($token, $zoneId, $cnameHost = '')
     {
         $steps = [];
@@ -1323,12 +1359,14 @@ class WPC_CloudflareAPI
         $cnameHost = trim((string) $cnameHost);
         $exemptKept = $cnameHost !== '';
         if ($token === '' || $zoneId === '') {
-            foreach (['waf_rules', 'renderer_access', 'ip_whitelist'] as $step) {
+            foreach (['cache_rules', 'waf_rules', 'renderer_access', 'ip_whitelist'] as $step) {
                 $steps[$step] = ['status' => 'skipped', 'why' => 'no-credentials'];
             }
+            self::forgetOwnedCacheState();
             return ['steps' => $steps, 'dns_kept' => $cnameHost, 'host_exempt_kept' => $exemptKept];
         }
         $sdk = new self($token);
+        $steps['cache_rules'] = $sdk->removeOwnedCacheRules($zoneId);
         try {
             $owned = [self::BYPASS_DESCRIPTION, self::RENDERER_DESCRIPTION];
             if (!$exemptKept) {
@@ -1355,59 +1393,133 @@ class WPC_CloudflareAPI
         if ($steps['waf_rules']['status'] === 'ok' && $steps['renderer_access']['status'] === 'ok' && function_exists('delete_transient')) {
             delete_transient('wpc_cf_rr_gone_' . $zoneId);
         }
+        self::forgetOwnedCacheState();
         return ['steps' => $steps, 'dns_kept' => $cnameHost, 'host_exempt_kept' => $exemptKept];
     }
 
-
-    public function whitelistIPs($zoneId)
+    private static function forgetOwnedCacheState()
     {
-        if (!file_exists(WPC_API_WHITELIST)) {
-            error_log('[WPC] whitelistIPs: whitelist-ip.txt not found');
+        foreach ([wps_ic_cf_rules::OPTION_CONVERGED, 'wpc_cf_devkey_verified', wps_ic_cf_rules::AUDIT_OPTION, WPC_CF_VARY_IMAGES_OPTION] as $option) {
+            delete_option($option);
+        }
+        foreach ([wps_ic_cf_rules::WAIT_TRANSIENT, wps_ic_cf_rules::WAIT_SKIP_TRANSIENT, 'wpc_cf_selftest_gate'] as $transient) {
+            delete_transient($transient);
+        }
+        if (!function_exists('_get_cron_array') || !function_exists('wp_unschedule_event')) {
+            return;
+        }
+        $ownedHooks = [wps_ic_cf_rules::AUDIT_EVENT, 'wpc_cf_selftest', 'wpc_cf_rules_converge', 'wpc_cf_devkey_edge'];
+        foreach ((array) _get_cron_array() as $timestamp => $hooks) {
+            foreach ($ownedHooks as $hook) {
+                foreach ($hooks[$hook] ?? [] as $event) {
+                    wp_unschedule_event($timestamp, $hook, $event['args'] ?? []);
+                }
+            }
+        }
+    }
+
+
+    public function whitelistIPs($zoneId, ?array $list = null)
+    {
+        $list = $list !== null ? $list : wps_ic_cf_rules::egress_list(false);
+        $ipList = isset($list['ips']) && is_array($list['ips']) ? $list['ips'] : [];
+        if (empty($ipList)) {
+            error_log('[WPC] whitelistIPs: no egress addresses to allow');
             return false;
         }
-
-        $contents = file_get_contents(WPC_API_WHITELIST);
-        $ipList = array_filter(array_map('trim', explode("\n", $contents)));
+        $version = isset($list['version']) ? (string) $list['version'] : 'static';
         $retired = array_map([__CLASS__, 'normalizeIp'], self::RETIRED_ACCESS_IPS);
+        $this->ipAllowVerified = false;
 
         $existing = $this->listAccessRules($zoneId);
         if (is_wp_error($existing)) {
             return $existing;
         }
-        $present = [];
-        foreach ($existing as $rule) {
-            if (($rule['configuration']['target'] ?? '') === 'ip' && ($rule['mode'] ?? '') === 'whitelist') {
-                $present[self::normalizeIp($rule['configuration']['value'] ?? '')] = true;
-            }
-        }
+        $present = self::activeAllowIps($existing);
 
+        $wanted = [];
         $failed = [];
         $attempted = 0;
         foreach ($ipList as $ip) {
             $key = self::normalizeIp($ip);
-            if (isset($present[$key]) || in_array($key, $retired, true)) {
+            if (in_array($key, $retired, true)) {
+                continue;
+            }
+            $wanted[$key] = true;
+            if (isset($present[$key])) {
                 continue;
             }
             $attempted++;
-            $success = $this->addIpAccessRule($zoneId, $ip);
+            $success = $this->addIpAccessRule($zoneId, $ip, $version);
             if (is_wp_error($success) || $success === false) {
                 $failed[] = $ip;
             }
         }
 
-        $this->removeAccessRulesWhere($zoneId, function ($rule) use ($retired) {
-            return ($rule['notes'] ?? '') === WPC_CloudflareAPI::WHITELIST_NOTE
-                && ($rule['mode'] ?? '') === 'whitelist'
-                && ($rule['configuration']['target'] ?? '') === 'ip'
-                && in_array(WPC_CloudflareAPI::normalizeIp($rule['configuration']['value'] ?? ''), $retired, true);
-        }, $existing);
-
-        if (empty($failed)) {
-            return true;
+        $sweep = function ($rules, $verified) use ($zoneId, $wanted, $retired) {
+            $this->removeAccessRulesWhere($zoneId, function ($rule) use ($wanted, $retired, $verified) {
+                $note = (string) ($rule['notes'] ?? '');
+                $ip = self::normalizeIp($rule['configuration']['value'] ?? '');
+                if (($rule['mode'] ?? '') !== 'whitelist' || !in_array($rule['configuration']['target'] ?? '', ['ip', 'ip6'], true)) {
+                    return false;
+                }
+                if (in_array($ip, $retired, true)) {
+                    return self::isOurAccessNote($note);
+                }
+                return $verified && strpos($note, self::WHITELIST_NOTE . ' v:') === 0 && !isset($wanted[$ip]);
+            }, $rules);
+        };
+        if (!empty($failed)) {
+            $sweep($existing, false);
+            return new WP_Error('cloudflare_api_error',
+                'Unable to whitelist IPs: ' . count($failed) . ' of ' . $attempted
+                . ' failed (' . implode(', ', array_slice($failed, 0, 3)) . ')', $failed);
         }
-        return new WP_Error('cloudflare_api_error',
-            'Unable to whitelist IPs: ' . count($failed) . ' of ' . $attempted
-            . ' failed (' . implode(', ', array_slice($failed, 0, 3)) . ')', $failed);
+        $readBack = $existing;
+        if ($attempted > 0) {
+            $readBack = $this->listAccessRules($zoneId);
+        }
+        if (is_wp_error($readBack)) {
+            $sweep($existing, false);
+            return $readBack;
+        }
+        $this->ipAllowVerified = $wanted !== [] && !array_diff_key($wanted, self::activeAllowIps($readBack));
+        $sweep($readBack, $this->ipAllowVerified);
+        return true;
+    }
+
+    public $ipAllowVerified = false;
+
+    private static function activeAllowIps(array $rules)
+    {
+        $active = [];
+        foreach ($rules as $rule) {
+            if (in_array($rule['configuration']['target'] ?? '', ['ip', 'ip6'], true) && ($rule['mode'] ?? '') === 'whitelist') {
+                $active[self::normalizeIp($rule['configuration']['value'] ?? '')] = true;
+            }
+        }
+        return $active;
+    }
+
+    private static function isOurAccessRuleShape($rule, $note)
+    {
+        $targets = $note === self::WHITELIST_NOTE ? ['ip', 'ip6'] : ['asn'];
+        return ($rule['mode'] ?? '') === 'whitelist' && in_array($rule['configuration']['target'] ?? '', $targets, true);
+    }
+
+    public function whitelistOutcome($zoneId, ?array $list = null)
+    {
+        $result = $this->whitelistIPs($zoneId, $list);
+        if ($result === true && !$this->ipAllowVerified) {
+            return ['ok' => false, 'mode' => 'unknown', 'detail' => 'Cloudflare did not list every allow address after the write'];
+        }
+        return self::classifyResult($result);
+    }
+
+    public static function isOurAccessNote($note)
+    {
+        $note = (string) $note;
+        return $note === self::WHITELIST_NOTE || strpos($note, self::WHITELIST_NOTE . ' v:') === 0;
     }
 
 
@@ -1425,10 +1537,10 @@ class WPC_CloudflareAPI
         $url = 'zones/' . $zoneId . '/firewall/access_rules/rules';
         $allRules = [];
         $page = 1;
-        $perPage = 50; // Max allowed is 50
+        $perPage = 50; 
 
         do {
-            // Fetch the current page
+            
             $response = $this->getRequest($url . "?page=$page&per_page=$perPage");
 
             if (is_wp_error($response)) {
@@ -1440,11 +1552,11 @@ class WPC_CloudflareAPI
             }
 
             $page++;
-        } while (!empty($response['result'])); // Continue until no more results
+        } while (!empty($response['result'])); 
 
         if (!empty($allRules)) {
             foreach ($allRules as $rule) {
-                if (!empty($rule['notes']) && $rule['notes'] === $note) {
+                if (!empty($rule['notes']) && ($rule['notes'] === $note || ($note === self::WHITELIST_NOTE && self::isOurAccessNote($rule['notes']))) && self::isOurAccessRuleShape($rule, $note)) {
                     $r = $this->deleteRequest('zones/' . $zoneId . '/firewall/access_rules/rules/' . $rule['id']);
                     if (is_wp_error($r)) {
                         return $r->get_error_message();
@@ -1470,7 +1582,7 @@ class WPC_CloudflareAPI
     {
         $url = 'zones/' . $zoneId . '/firewall/rules';
 
-        // Fetch existing firewall rules
+        
         $response = $this->getRequest($url);
 
         if (is_wp_error($response)) {
@@ -1499,14 +1611,15 @@ class WPC_CloudflareAPI
         $response = $this->postRequest($url, $body);
     }
 
-    public function addIpAccessRule($zoneId, $ip)
+    public function addIpAccessRule($zoneId, $ip, $version = '')
     {
         $url = 'zones/' . $zoneId . "/firewall/access_rules/rules";
 
-        $body = ["mode" => 'whitelist', "configuration" => ["target" => "ip", "value" => $ip,], "notes" => 'WP Compress API Endpoint'];
+        $note = (string) $version === '' ? self::WHITELIST_NOTE : self::WHITELIST_NOTE . ' v:' . $version;
+        $body = ["mode" => 'whitelist', "configuration" => ["target" => filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? "ip6" : "ip", "value" => $ip,], "notes" => $note];
 
         $response = $this->postRequest($url, $body);
-        // Check if the request was successful
+        
         if (is_wp_error($response)) {
 
             if ($response->get_error_message() == 'firewallaccessrules.api.duplicate_of_existing') {
@@ -1524,7 +1637,7 @@ class WPC_CloudflareAPI
     {
         $url = 'zones/' . $zoneId . '/firewall/access_rules/rules';
 
-        // Fetch existing access rules
+        
         $response = $this->getRequest($url);
 
         if (is_wp_error($response)) {
@@ -1541,7 +1654,7 @@ class WPC_CloudflareAPI
 
                     $ruleId = $rule['id'];
                     $r = 'found ip ' . $ip . "\r\n";
-                    #$r = $this->deleteRequest('zones/' . $zoneId . '/firewall/access_rules/rules/' . $ruleId);
+                    
                     return $r;
                 }
             }
@@ -1550,16 +1663,16 @@ class WPC_CloudflareAPI
 
     public function expandIPv6($ip)
     {
-        // Split the IPv6 address into segments
+        
         $segments = explode(':', $ip);
 
-        // Handle the "::" shorthand
+        
         if (strpos($ip, '::') !== false) {
-            $missingSegments = 8 - count($segments) + 1; // Calculate missing segments
+            $missingSegments = 8 - count($segments) + 1; 
             $expandedSegments = [];
             foreach ($segments as $segment) {
                 if ($segment === '') {
-                    // Insert missing zero segments
+                    
                     for ($i = 0; $i < $missingSegments; $i++) {
                         $expandedSegments[] = '0000';
                     }
@@ -1570,12 +1683,12 @@ class WPC_CloudflareAPI
             $segments = $expandedSegments;
         }
 
-        // Pad each segment to ensure 4 digits
+        
         foreach ($segments as &$segment) {
             $segment = str_pad($segment, 4, '0', STR_PAD_LEFT);
         }
 
-        // Join the segments into the fully expanded IPv6 address
+        
         return implode(':', $segments);
     }
 
@@ -1605,14 +1718,14 @@ class WPC_CloudflareAPI
         $results = [];
         $results['debug'] = [];
 
-        // Log input parameters
+        
         $results['debug']['input'] = ['zoneId' => $zoneId, 'staticAssetsEnabled' => $staticAssetsEnabled, 'htmlCacheMode' => $htmlCacheMode];
 
-        // Determine if any caching is enabled
+        
         $anyCacheEnabled = $staticAssetsEnabled || ($htmlCacheMode !== 'off');
         $results['debug']['anyCacheEnabled'] = $anyCacheEnabled;
 
-        // BYPASS rule - add/update if any cache is enabled, remove current domain if all off
+        
         if ($anyCacheEnabled) {
             $results['debug']['bypass_action'] = 'ensuring current domain is in rule';
             $bypassResult = $this->addCacheRule($zoneId, $this->getBypassRule(), ['index' => 1]);
@@ -1625,7 +1738,7 @@ class WPC_CloudflareAPI
             $results['bypass'] = $this->deleteCacheRuleByRef($zoneId, WPC_BYPASS_RULE_REF);
         }
 
-        // STATIC ASSETS rule
+        
         if ($staticAssetsEnabled) {
             $results['debug']['static_action'] = 'ensuring current domain is in rule';
             $staticResult = $this->addCacheRule($zoneId, $this->getStaticAssetsRule());
@@ -1638,7 +1751,7 @@ class WPC_CloudflareAPI
             $results['static'] = $this->deleteCacheRuleByRef($zoneId, WPC_STATIC_RULE_REF);
         }
 
-        // HOMEPAGE HTML rule
+        
         if ($htmlCacheMode === 'home' || $htmlCacheMode === 'all') {
             $results['debug']['homepage_action'] = 'ensuring current domain is in rule';
             $homepageResult = $this->addCacheRule($zoneId, $this->getHomepageHTMLRule());
@@ -1653,7 +1766,7 @@ class WPC_CloudflareAPI
             $results['homepage'] = $this->deleteCacheRuleByRef($zoneId, WPC_HOMEPAGE_RULE_REF);
         }
 
-        // FULL HTML rule
+        
         if ($htmlCacheMode === 'all') {
             $results['debug']['fullhtml_action'] = 'ensuring current domain is in rule';
             $fullhtmlResult = $this->addCacheRule($zoneId, $this->getFullHTMLRule());
@@ -1680,7 +1793,7 @@ class WPC_CloudflareAPI
     {
         $ruleRef = $rule['ref'];
 
-        // Check if rule already exists
+        
         $existingRule = $this->findCacheRuleByRef($zoneId, $ruleRef);
 
         if ($existingRule) {
@@ -1689,30 +1802,30 @@ class WPC_CloudflareAPI
             return $this->addDomainsToRule($zoneId, $ruleRef, $currentDomains);
         }
 
-        // Rule doesn't exist - create it (original logic below)
+        
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
 
-        // If no ruleset exists, create one with this rule
+        
         if (is_wp_error($rulesetId)) {
-            return $this->postRequest("zones/$zoneId/rulesets", ['name' => 'Cache Rules', 'kind' => 'zone', 'phase' => 'http_request_cache_settings', 'rules' => [$rule]]);
+            return $this->writeCacheRule($zoneId, $ruleRef, 'postRequest', "zones/$zoneId/rulesets", ['name' => 'Cache Rules', 'kind' => 'zone', 'phase' => 'http_request_cache_settings', 'rules' => [$rule]]);
         }
 
-        // Add position to request body if specified
+        
         $body = $rule;
         if ($position !== null) {
             $body['position'] = $position;
         }
 
-        // Add rule to existing ruleset (SAFE - doesn't replace other rules)
-        return $this->postRequest("zones/$zoneId/rulesets/$rulesetId/rules", $body);
+        
+        return $this->writeCacheRule($zoneId, $ruleRef, 'postRequest', "zones/$zoneId/rulesets/$rulesetId/rules", $body);
     }
 
-    /** PATCH one deployed cache rule by id; the owner (wps_ic_cf_rules) is the only caller. */
+    
     public function patchCacheRule($zoneId, $ruleId, array $rule)
     {
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
         if (is_wp_error($rulesetId)) { return $rulesetId; }
-        return $this->patchRequest("zones/$zoneId/rulesets/$rulesetId/rules/$ruleId", $rule);
+        return $this->writeCacheRule($zoneId, $rule['ref'] ?? '', 'patchRequest', "zones/$zoneId/rulesets/$rulesetId/rules/$ruleId", $rule);
     }
 
 
@@ -1764,31 +1877,31 @@ class WPC_CloudflareAPI
         return $out;
     }
 
-    /**
-     * Can this zone key by device AT ALL, independent of what we currently deploy (v7.10.571)?
-     *
-     * htmlRuleKeyState() reads the LIVE rules, and combined mode deliberately strips cache_key —
-     * so it reports "no device key" on every combined site, the floor then keeps them combined,
-     * and the capability could never be observed. Circular: .568 made the toggle unreachable on
-     * every site rather than only unsafe ones.
-     *
-     * Break it with a probe that touches no traffic: add a rule that is DISABLED and whose
-     * expression cannot match anything, carrying cache_by_device_type. If Cloudflare accepts and
-     * echoes the field back, the zone supports it. Delete it either way — including on every
-     * failure path, so a rejected probe cannot leave litter in the customer's ruleset.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     public function probeDeviceKeySupport($zoneId)
     {
-        $ref = 'wpc-devkey-probe';
+        $ref = self::DEVICE_KEY_PROBE_REF;
         $out = ['supported' => false, 'detail' => ''];
         try {
-            // Never matches: a host that cannot exist. Disabled as well, belt and braces.
+            
             $rule = [
                 'ref'         => $ref,
                 'action'      => 'set_cache_settings',
                 'description' => '[DO NOT EDIT] WPC device-key capability probe (auto-removed)',
                 'enabled'     => false,
-                'expression'  => '(http.host eq "wpc-devkey-probe.invalid")',
+                'expression'  => self::DEVICE_KEY_PROBE_EXPRESSION,
                 'action_parameters' => [
                     'cache'     => true,
                     'edge_ttl'  => ['mode' => 'respect_origin'],
@@ -1820,19 +1933,19 @@ class WPC_CloudflareAPI
             $out['detail'] = 'threw: ' . substr($e->getMessage(), 0, 90);
             return $out;
         } finally {
-            // Always clean up, on every path above including the returns.
+            
             try { $this->deleteCacheRuleByRef($zoneId, $ref); } catch (\Throwable $e) {}
         }
     }
 
-    /**
-     * Is tiered caching actually ON right now (v7.10.570)?
-     *
-     * Read, never assume: the crown records whether an eviction was proven WITH tiers active, and
-     * that claim is only worth anything if the state is observed at the moment of the proof.
-     * Returns true only on an explicit 'on'; any error, absent field, or unreadable response
-     * returns false, so an unknown zone can never mint a '+tiered' crown it did not earn.
-     */
+    
+
+
+
+
+
+
+
     public function getTieredCacheState($zoneId)
     {
         try {
@@ -1847,113 +1960,259 @@ class WPC_CloudflareAPI
         }
     }
 
-    public function disableTieredCache($zoneId)
+    private const TIERED_CACHE_PATHS = [
+        'smart_topology' => 'cache/tiered_cache_smart_topology_enable',
+        'tiered_caching' => 'argo/tiered_caching',
+        'regional_tiered' => 'cache/regional_tiered_cache',
+    ];
+
+    private static function isRegionalTieredPlanUnavailable($answer)
     {
-        $out = [];
-        $r1 = $this->patchRequest("zones/$zoneId/cache/tiered_cache_smart_topology_enable", ['value' => 'off']);
-        $out['smart_topology_off'] = is_wp_error($r1) ? ('ERR: ' . $r1->get_error_message()) : (!empty($r1['success']) ? 'ok' : ($r1['errors'][0]['message'] ?? 'fail'));
-        $r2 = $this->patchRequest("zones/$zoneId/argo/tiered_caching", ['value' => 'off']);
-        $out['tiered_caching_off'] = is_wp_error($r2) ? ('ERR: ' . $r2->get_error_message()) : (!empty($r2['success']) ? 'ok' : ($r2['errors'][0]['message'] ?? 'fail'));
-        $r3 = $this->patchRequest("zones/$zoneId/cache/regional_tiered_cache", ['value' => 'off']);
-        $out['regional_tiered_off'] = is_wp_error($r3) ? ('ERR: ' . $r3->get_error_message()) : (!empty($r3['success']) ? 'ok' : ($r3['errors'][0]['message'] ?? 'fail'));
-        return $out;
+        if (!is_wp_error($answer) || $answer->get_error_code() !== 'cloudflare_http_error') {
+            return false;
+        }
+        $error = $answer->get_error_data();
+        if (!in_array($error['status'], [400, 403], true)) {
+            return false;
+        }
+        $body = json_decode($error['body'], true);
+        foreach ((array) ($body['errors'] ?? []) as $detail) {
+            $message = $detail['message'] ?? null;
+            if (is_string($message) && stripos($message, 'not available for your plan') !== false) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    /**
-     * Ground truth for whether THIS zone can key HTML per device (v7.10.568).
-     *
-     * cache_key.cache_by_device_type is an Enterprise-only Cache Rules feature. Without it the
-     * edge stores ONE copy of a URL for every device — which is fine while we emit
-     * device-universal HTML, and a correctness break the moment we do not: the first device to
-     * warm a URL decides what every other device sees. Read the deployed rules rather than
-     * assuming the patch we sent was accepted; CF silently keeps the old shape on a rejected
-     * field. Returns per-rule state plus a single `devkey` verdict for callers to gate on.
-     */
-    public function htmlRuleKeyState($zoneId, $deployedRules = null)
+    private function getTieredCacheValues($zoneId)
     {
-        // The caller may pass the ruleset it already holds (converge passes the readback or the
-        // ruleset its last write answered with); otherwise read it once for both refs.
-        if (!is_array($deployedRules)) {
-            $deployedRules = $this->listCacheRules($zoneId);
-            if (is_wp_error($deployedRules)) { $deployedRules = []; }
-        }
-        $out = ['rules' => [], 'devkey' => false, 'anykey' => false, 'found' => 0];
-        foreach ([WPC_HOMEPAGE_RULE_REF => 'homepage', WPC_FULLHTML_RULE_REF => 'fullhtml'] as $ref => $label) {
-            $rule = null;
-            foreach ($deployedRules as $deployedRule) {
-                if (isset($deployedRule['ref']) && $deployedRule['ref'] === $ref) { $rule = $deployedRule; break; }
-            }
-            if (!is_array($rule)) {
-                $out['rules'][$label] = ['present' => false];
+        $values = [];
+        foreach (self::TIERED_CACHE_PATHS as $setting => $path) {
+            $answer = $this->getRequest("zones/$zoneId/$path", [], true, true);
+            $values[$setting] = null;
+            if ($setting === 'regional_tiered' && self::isRegionalTieredPlanUnavailable($answer)) {
+                $values[$setting] = 'unavailable';
                 continue;
             }
-            $ap = (isset($rule['action_parameters']) && is_array($rule['action_parameters']))
-                ? $rule['action_parameters'] : [];
-            $dev = !empty($ap['cache_key']['cache_by_device_type']);
-            $out['rules'][$label] = [
-                'present'   => true,
-                'devkey'    => $dev,
-                'anykey'    => !empty($ap['cache_key']),
-                'edge_mode' => isset($ap['edge_ttl']['mode']) ? (string) $ap['edge_ttl']['mode'] : '',
-                'edge_def'  => isset($ap['edge_ttl']['default']) ? (int) $ap['edge_ttl']['default'] : 0,
-                'enabled'   => !isset($rule['enabled']) || !empty($rule['enabled']),
-            ];
-            $out['found']++;
-            if (!empty($ap['cache_key'])) { $out['anykey'] = true; }
-            if ($dev) { $out['devkey'] = true; }
-        }
-        // Every HTML rule we own must carry it — one device-blind rule is enough to break it.
-        if ($out['found'] > 0) {
-            $all = true;
-            foreach ($out['rules'] as $r) {
-                if (!empty($r['present']) && empty($r['devkey'])) { $all = false; break; }
+            if (!is_array($answer) || (array_key_exists('success', $answer) && !$answer['success'])) {
+                continue;
             }
-            $out['devkey'] = $all;
-        } else {
-            $out['devkey'] = false;
+            $value = $answer['result']['value'] ?? $answer['value'] ?? null;
+            if ($value === 'off' && ($answer['result']['editable'] ?? $answer['editable'] ?? null) === false) {
+                $values[$setting] = 'unavailable';
+            } elseif (in_array($value, ['on', 'off'], true)) {
+                $values[$setting] = $value;
+            }
+        }
+        return $values;
+    }
+
+    public function readTieredCacheSettings($zoneId)
+    {
+        $values = $this->getTieredCacheValues($zoneId);
+        return in_array(null, $values, true) ? null : $values;
+    }
+
+    public function disableTieredCache($zoneId, array $previousSettings = ['smart_topology' => 'off', 'tiered_caching' => 'off', 'regional_tiered' => 'off'])
+    {
+        $out = [];
+        foreach (self::TIERED_CACHE_PATHS as $setting => $path) {
+            if (($previousSettings[$setting] ?? null) !== 'off') {
+                continue;
+            }
+            $answer = $this->patchRequest("zones/$zoneId/$path", ['value' => 'off']);
+            $out[$setting . '_off'] = is_wp_error($answer) ? ('ERR: ' . $answer->get_error_message()) : (!empty($answer['success']) ? 'ok' : ($answer['errors'][0]['message'] ?? 'fail'));
         }
         return $out;
     }
 
-    /**
-     * Stamp what Cloudflare actually accepted for the HTML rules' cache key. cache_by_device_type
-     * is Enterprise-only: a zone without it answers success and keeps the old shape, so the render
-     * must read this stamp, never "we sent the patch" (v7.10.568). src='readback' is the evidence
-     * the v7.10.682 floor allowlists. $deployedRules: a ruleset Cloudflare answered after the last
-     * write (or the readback when nothing was written); null reads the zone.
-     */
-    public function recordHtmlKeyState($zoneId, $combined, $deployedRules = null)
+    private static function cacheRuleHostScope($expression)
     {
-        try {
-            $state = $this->htmlRuleKeyState($zoneId, $deployedRules);
-            update_option('wpc_cf_devkey_verified', ['t' => time(), 'devkey' => !empty($state['devkey']) ? 1 : 0, 'src' => 'readback',
-                'found' => (int) ($state['found'] ?? 0), 'want' => $combined ? 'combined' : 'split'], false);
-            if (function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('cf-devkey-readback', '', '', ['devkey' => !empty($state['devkey']) ? 1 : 0, 'found' => (int) ($state['found'] ?? 0), 'want' => $combined ? 'combined' : 'split']);
-            }
-            return $state;
-        } catch (\Throwable $e) {
-            return null;
+        $expression = trim((string) $expression);
+        if (strpos($expression, chr(92)) !== false || !preg_match(
+            '~^(?:\(\s*(http\.host\s+(?:in\s*\{[^}]+\}|(?:eq|==)\s*"[^"]+"))\s*\)|(http\.host\s+(?:in\s*\{[^}]+\}|(?:eq|==)\s*"[^"]+")))(?=\s*(?:and\b|&&|$))~i',
+            $expression, $m
+        )) {
+            return [];
         }
+        preg_match_all('~"[^"]*"|[()]|\bor\b|\|\||\bxor\b|\^\^~i', substr($expression, strlen($m[0])), $tokens);
+        $depth = 0;
+        foreach ($tokens[0] as $token) {
+            if ($token === '(') {
+                $depth++;
+            } elseif ($token === ')') {
+                $depth--;
+            } elseif ($depth <= 0 && in_array(strtolower($token), ['or', '||', 'xor', '^^'], true)) {
+                return [];
+            }
+        }
+        if (strpos($m[0], '{') !== false && !preg_match('/\{\s*(?:"[^"]+"\s*)+\}/', $m[0])) {
+            return [];
+        }
+        preg_match_all('/"([^"]+)"/', $m[0], $hosts);
+        return $hosts[1];
     }
 
-    /**
-     * Tiered caching is earned, never assumed: only a purge selftest that re-verified eviction
-     * with tiers active (method contains 'tiered', < 8 days old) keeps it on. Everyone else turns
-     * it off. Called after every converge and after every keys answer, because keys' refreshCF
-     * switches it on for the whole zone (perkzilla 2026-09-24: on after a Refresh that timed out).
-     */
-    /**
-     * Cloudflare's cache variants for the zone ("Vary for Images"): GET zones/{zone}/cache/variants.
-     * The value maps a requested file extension to the MIME types the origin may answer it with
-     * (developers.cloudflare.com/api/resources/cache/subresources/variants/methods/edit/).
-     */
-    public function getCacheVariants($zoneId)
+    public function htmlRuleKeyState($zoneId, $deployedRules = null)
     {
-        return $this->getRequest("zones/$zoneId/cache/variants");
+        if ($deployedRules === null) {
+            $deployedRules = $this->listCacheRules($zoneId);
+        }
+        $out = ['rules' => ['homepage' => ['present' => false], 'fullhtml' => ['present' => false]],
+            'devkey' => false, 'anykey' => false, 'supported' => false, 'overridden' => false, 'found' => 0,
+            'hosts' => [], 'rule_count' => is_array($deployedRules) ? count($deployedRules) : null,
+            'read' => is_array($deployedRules)];
+        if (!$out['read']) {
+            return $out;
+        }
+
+        $labels = [WPC_HOMEPAGE_RULE_REF => 'homepage', WPC_FULLHTML_RULE_REF => 'fullhtml'];
+        $legacy = ['[DO NOT EDIT] Homepage HTML cache' => 'homepage', '[DO NOT EDIT] Full HTML cache' => 'fullhtml'];
+        $host = strtolower((string) parse_url(home_url('/'), PHP_URL_HOST));
+        $witness = [];
+        $unkeyed = false;
+        foreach ($deployedRules as $rule) {
+            if (empty($rule['enabled']) && isset($rule['enabled'])) {
+                continue;
+            }
+            if (($rule['action'] ?? 'set_cache_settings') !== 'set_cache_settings') {
+                continue;
+            }
+            $expression = (string) ($rule['expression'] ?? '');
+            $hosts = array_map('strtolower', self::cacheRuleHostScope($expression));
+            if ($hosts !== [] && !in_array($host, $hosts, true)) {
+                continue;
+            }
+            $ap = (array) ($rule['action_parameters'] ?? []);
+            $hasKey = array_key_exists('cache_key', $ap);
+            $deviceKey = ($ap['cache_key']['cache_by_device_type'] ?? false) === true;
+            if ($out['supported'] && $hasKey && !$deviceKey) {
+                $out['overridden'] = true;
+                $out['override_rule'] = (string) ($rule['description'] ?? $rule['ref'] ?? '');
+            }
+            $ref = (string) ($rule['ref'] ?? '');
+            $label = $ref !== '' ? ($labels[$ref] ?? '') : ($legacy[$rule['description'] ?? ''] ?? '');
+            if ($label !== '' && $hosts !== [] && ($ap['cache'] ?? true) === true) {
+                $out['rules'][$label] = [
+                    'present' => true, 'devkey' => $deviceKey, 'anykey' => $hasKey, 'enabled' => true,
+                    'edge_mode' => (string) ($ap['edge_ttl']['mode'] ?? ''), 'edge_def' => (int) ($ap['edge_ttl']['default'] ?? 0),
+                ];
+                $out['hosts'] = array_values(array_unique(array_merge($out['hosts'], $hosts)));
+                $out['anykey'] = $out['anykey'] || $hasKey;
+                $out['supported'] = $out['supported'] || $deviceKey;
+                $unkeyed = $unkeyed || !$deviceKey;
+                $out['found']++;
+                $witness[] = [$ref, $expression, $ap];
+            } elseif ($out['supported'] && $hasKey) {
+                $witness[] = [$ref, $expression, $ap['cache_key']];
+            }
+        }
+        $out['devkey'] = $out['supported'] && !$unkeyed && !$out['overridden'];
+        $out['fingerprint'] = hash('sha256', (string) wp_json_encode($witness));
+        return $out;
     }
 
-    /** PATCH zones/{zone}/cache/variants with {"value": $value}; the answer carries the stored value. */
+    private $cacheRuleWriteId = null;
+
+    public function cacheRuleWriteId()
+    {
+        return $this->cacheRuleWriteId;
+    }
+
+    private function writeCacheRule($zoneId, $ref, $method, $endpoint, $body = [])
+    {
+        $rule = $body['rules'][0] ?? $body;
+        $disabledProbe = $ref === self::DEVICE_KEY_PROBE_REF && ($rule['enabled'] ?? null) === false
+            && ($rule['expression'] ?? '') === self::DEVICE_KEY_PROBE_EXPRESSION;
+        if (!$disabledProbe) {
+            $this->cacheRuleWriteId = $this->invalidateHtmlKeyState($zoneId);
+        }
+        $result = $method === 'deleteRequest' ? $this->deleteRequest($endpoint) : $this->$method($endpoint, $body);
+        if (in_array($ref, [WPC_HOMEPAGE_RULE_REF, WPC_FULLHTML_RULE_REF], true)
+            && !is_wp_error($result) && !empty($result['success'])) {
+            $this->invalidateHtmlKeyState($zoneId, $this->cacheRuleWriteId);
+        }
+        return $result;
+    }
+
+    private function invalidateHtmlKeyState($zoneId, $htmlWrite = null)
+    {
+        $cf = get_option(WPS_IC_CF, []);
+        if (($cf['zone'] ?? '') !== (string) $zoneId) {
+            return '';
+        }
+        if ($htmlWrite === null) {
+            $writeId = uniqid('', true);
+            update_option('wpc_cf_devkey_write_id', $writeId, false);
+        } else {
+            $writeId = $htmlWrite;
+            if ($writeId !== wpc_cf_devkey_current_write()) {
+                return $writeId;
+            }
+        }
+        $stamp = (array) get_option('wpc_cf_devkey_verified', []);
+        $stamp['src'] = 'write';
+        $stamp['devkey'] = 0;
+        if ($htmlWrite !== null) {
+            if (!empty($stamp['edge_t']) && function_exists('wpc_cf_devkey_purge_schedule')) {
+                wpc_cf_devkey_purge_schedule();
+            }
+            $stamp['probe_id'] = $writeId;
+            unset($stamp['edge_t'], $stamp['edge_zone'], $stamp['edge_host'], $stamp['edge']);
+        }
+        update_option('wpc_cf_devkey_verified', $stamp, false);
+        return $writeId;
+    }
+
+    public function recordHtmlKeyState($zoneId, $combined, $deployedRules = null, $readId = null)
+    {
+        $readId = $deployedRules === null || $readId === null ? wpc_cf_devkey_current_write() : $readId;
+        $state = $this->htmlRuleKeyState($zoneId, $deployedRules);
+        $cf = get_option(WPS_IC_CF, []);
+        if (!$state['read'] || (string) ($cf['zone'] ?? '') !== (string) $zoneId || wpc_cf_devkey_current_write() !== $readId) {
+            return $state;
+        }
+        if (function_exists('wp_cache_delete')) {
+            wp_cache_delete('wpc_cf_devkey_verified', 'options');
+        }
+        $previous = (array) get_option('wpc_cf_devkey_verified', []);
+        $sameZone = ($previous['zone'] ?? '') === (string) $zoneId;
+        $stamp = ['t' => time(), 'devkey' => (int) $state['devkey'], 'src' => 'readback', 'zone' => (string) $zoneId,
+            'hosts' => $state['hosts'], 'overridden' => $state['overridden'], 'found' => $state['found'],
+            'want' => $combined ? 'combined' : 'split', 'fingerprint' => $state['fingerprint'], 'write_id' => $readId];
+        if ($sameZone || ($previous['src'] ?? '') === 'write') {
+            $stamp += array_intersect_key($previous, ['probe_id' => true]);
+        }
+        $sameRule = $sameZone && ($previous['fingerprint'] ?? '') === $state['fingerprint'] && $state['devkey'];
+        if ($sameRule) {
+            $stamp += array_intersect_key($previous, array_flip(['edge', 'edge_t', 'edge_zone', 'edge_host', 'edge_id']));
+        }
+        update_option('wpc_cf_devkey_verified', $stamp, false);
+        if (function_exists('wpc_cf_devkey_edge_schedule')) {
+            wpc_cf_devkey_edge_schedule($stamp);
+        }
+        if (!$sameRule && !empty($previous['edge_t']) && function_exists('wpc_cf_devkey_purge_schedule')) {
+            wpc_cf_devkey_purge_schedule();
+        }
+        if (function_exists('wpc_cache_first_log')) {
+            wpc_cache_first_log('cf-devkey-readback', '', '', ['devkey' => $stamp['devkey'], 'found' => $stamp['found'],
+                'want' => $stamp['want'], 'overridden' => $stamp['overridden'] ? 1 : 0]);
+        }
+        return $state;
+    }
+
+    
+
+
+
+
+    public function getCacheVariants($zoneId, $requireHttpSuccess = false)
+    {
+        return $this->getRequest("zones/$zoneId/cache/variants", [], $requireHttpSuccess);
+    }
+
+    
     public function patchCacheVariants($zoneId, array $value)
     {
         return $this->patchRequest("zones/$zoneId/cache/variants", ['value' => $value]);
@@ -1965,16 +2224,19 @@ class WPC_CloudflareAPI
         $earned = is_array($verified) && strpos((string) ($verified['method'] ?? ''), 'tiered') !== false
             && !empty($verified['t']) && (time() - (int) $verified['t']) < 8 * DAY_IN_SECONDS;
         if ($earned) { return 'earned'; }
-        $answers = $this->disableTieredCache($zoneId);
-        // Rule: tiered caching stays off until a purge probe proves it is purged with the page.
-        // keys' setupCF/refreshCF switch it on, and this writes off without reading first, so every
-        // write is logged with Cloudflare's answer per setting.
-        if (function_exists('wpc_belt_receipt')) {
-            wpc_belt_receipt('cf-tiered-off', ['zone' => substr((string) $zoneId, 0, 12),
-                'smart' => substr((string) ($answers['smart_topology_off'] ?? ''), 0, 60), 'argo' => substr((string) ($answers['tiered_caching_off'] ?? ''), 0, 60),
-                'regional' => substr((string) ($answers['regional_tiered_off'] ?? ''), 0, 60)], false, '');
+        $values = $this->getTieredCacheValues($zoneId);
+        if (function_exists('wpc_cache_first_log')) {
+            wpc_cache_first_log('cf-tiered-read', '', '', [
+                'zone' => substr((string) $zoneId, 0, 12),
+                'smart' => $values['smart_topology'],
+                'argo' => $values['tiered_caching'],
+                'regional' => $values['regional_tiered'],
+            ]);
         }
-        return 'off';
+        if (in_array(null, $values, true)) {
+            return 'unread';
+        }
+        return in_array('on', $values, true) ? 'on' : 'off';
     }
 
     public function findCacheRuleByRef($zoneId, $ref)
@@ -2000,7 +2262,7 @@ class WPC_CloudflareAPI
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
 
         if (is_wp_error($rulesetId)) {
-            // If no ruleset exists yet, return empty array
+            
             if ($rulesetId->get_error_code() === 'no_ruleset') {
                 return [];
             }
@@ -2008,25 +2270,35 @@ class WPC_CloudflareAPI
             return $rulesetId;
         }
 
+        return $this->readCacheRules($zoneId, $rulesetId);
+    }
+
+    private function readCacheRules($zoneId, $rulesetId)
+    {
         $response = $this->getRequest("zones/$zoneId/rulesets/$rulesetId");
 
         if (is_wp_error($response)) {
             return $response;
         }
 
-        return $response['result']['rules'] ?? [];
+        $ruleset = $response['result'] ?? null;
+        if (empty($response['success']) || !is_array($ruleset)
+            || (array_key_exists('rules', $ruleset) && !is_array($ruleset['rules']))) {
+            return new WP_Error('cloudflare_api_error', 'Cache Rules readback returned no ruleset');
+        }
+        return $ruleset['rules'] ?? [];
     }
 
-    /**
-     * Get current site's domain variations (www and non-www)
-     *
-     * @return array Array of domain variations for current site
-     */
+    
+
+
+
+
     private function getCurrentDomainVariations()
     {
         $domain = $this->getDomain();
 
-        // Handle both www and non-www versions
+        
         if (strpos($domain, 'www.') === 0) {
             $base_domain = substr($domain, 4);
             return [$domain, $base_domain];
@@ -2041,7 +2313,7 @@ class WPC_CloudflareAPI
     {
         $current_host = parse_url(get_site_url(), PHP_URL_HOST);
 
-        // Remove www. if present
+        
         if (strpos($current_host, 'www.') === 0) {
             $current_host = substr($current_host, 4);
         }
@@ -2052,37 +2324,37 @@ class WPC_CloudflareAPI
 
     private function addDomainsToRule($zoneId, $ruleRef, $newDomains)
     {
-        // Get existing rule
+        
         $rule = $this->findCacheRuleByRef($zoneId, $ruleRef);
         if (!$rule) {
             return new WP_Error('rule_not_found', "Rule with ref '$ruleRef' not found");
         }
 
-        // Extract current domains
+        
         $currentDomains = $this->extractDomainsFromExpression($rule['expression']);
 
-        // Merge and deduplicate
+        
         $allDomains = array_unique(array_merge($currentDomains, $newDomains));
 
-        // Update expression
+        
         $rule['expression'] = $this->updateDomainsInExpression($rule['expression'], $allDomains);
 
-        // Update the rule
+        
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
         if (is_wp_error($rulesetId)) {
             return $rulesetId;
         }
 
-        return $this->patchRequest("zones/$zoneId/rulesets/$rulesetId/rules/{$rule['id']}", $rule);
+        return $this->writeCacheRule($zoneId, $ruleRef, 'patchRequest', "zones/$zoneId/rulesets/$rulesetId/rules/{$rule['id']}", $rule);
     }
 
 
     private function extractDomainsFromExpression($expression)
     {
-        // Match pattern: http.host in {"domain1" "domain2" ...}
+        
         if (preg_match('/http\.host in \{([^}]+)\}/', $expression, $matches)) {
             $domainString = $matches[1];
-            // Extract quoted strings
+            
             preg_match_all('/"([^"]+)"/', $domainString, $domainMatches);
             return $domainMatches[1];
         }
@@ -2090,16 +2362,16 @@ class WPC_CloudflareAPI
     }
 
 
-    private function updateDomainsInExpression($expression, $domains)
+    private function updateDomainsInExpression($expression, $domains, $limit = -1)
     {
-        // Build new domain list string
+        
         $domainList = array_map(function ($domain) {
             return '"' . $domain . '"';
         }, $domains);
         $domainString = implode(' ', $domainList);
 
-        // Replace the http.host in {...} part
-        return preg_replace('/http\.host in \{[^}]+\}/', 'http.host in {' . $domainString . '}', $expression);
+        
+        return preg_replace('/http\.host\s+in\s*\{[^}]+\}/i', 'http.host in {' . $domainString . '}', $expression, $limit);
     }
 
     private function getBypassRule()        { return wps_ic_cf_rules::bypass_rule(); }
@@ -2114,38 +2386,38 @@ class WPC_CloudflareAPI
 
     private function removeDomainsFromRule($zoneId, $ruleRef, $domainsToRemove)
     {
-        // Get existing rule
+        
         $rule = $this->findCacheRuleByRef($zoneId, $ruleRef);
         if (!$rule) {
-            // Rule doesn't exist, nothing to remove
+            
             return ['success' => true, 'message' => 'Rule not found, nothing to remove'];
         }
 
-        // Extract current domains
+        
         $currentDomains = $this->extractDomainsFromExpression($rule['expression']);
 
-        // Remove specified domains
+        
         $remainingDomains = array_diff($currentDomains, $domainsToRemove);
 
-        // If no domains left, delete the entire rule
+        
         if (empty($remainingDomains)) {
-            return $this->deleteCacheRule($zoneId, $rule['id']);
+            return $this->deleteCacheRule($zoneId, $rule['id'], $ruleRef, $rule);
         }
 
-        // Update expression with remaining domains
+        
         $rule['expression'] = $this->updateDomainsInExpression($rule['expression'], $remainingDomains);
 
-        // Update the rule
+        
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
         if (is_wp_error($rulesetId)) {
             return $rulesetId;
         }
 
-        return $this->patchRequest("zones/$zoneId/rulesets/$rulesetId/rules/{$rule['id']}", $rule);
+        return $this->writeCacheRule($zoneId, $ruleRef, 'patchRequest', "zones/$zoneId/rulesets/$rulesetId/rules/{$rule['id']}", $rule);
     }
 
 
-    public function deleteCacheRule($zoneId, $ruleId)
+    public function deleteCacheRule($zoneId, $ruleId, $ref = '', array $rule = [])
     {
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
 
@@ -2153,7 +2425,7 @@ class WPC_CloudflareAPI
             return $rulesetId;
         }
 
-        return $this->deleteRequest("zones/$zoneId/rulesets/$rulesetId/rules/$ruleId");
+        return $this->writeCacheRule($zoneId, $ref, 'deleteRequest', "zones/$zoneId/rulesets/$rulesetId/rules/$ruleId", $rule);
     }
 
 
@@ -2165,11 +2437,13 @@ class WPC_CloudflareAPI
             return $response;
         }
 
-        // Find the http_request_cache_settings phase ruleset
-        if (!empty($response['result'])) {
+        if (empty($response['success']) || !is_array($response['result'] ?? null)) {
+            return new WP_Error('cloudflare_api_error', 'Cache Rules ruleset list could not be read');
+        }
+        if ($response['result'] !== []) {
             foreach ($response['result'] as $ruleset) {
-                if ($ruleset['phase'] === 'http_request_cache_settings') {
-                    return $ruleset['id'];
+                if (($ruleset['phase'] ?? '') === 'http_request_cache_settings') {
+                    return !empty($ruleset['id']) ? $ruleset['id'] : new WP_Error('cloudflare_api_error', 'Cache Rules ruleset has no ID');
                 }
             }
         }
@@ -2192,44 +2466,76 @@ class WPC_CloudflareAPI
         return $this->patchRequest("zones/$zoneId/argo/tiered_caching", ['value' => $value]);
     }
 
-    /**
-     * Remove all WP Compress cache rules from a zone
-     *
-     * @param string $zoneId Cloudflare Zone ID
-     * @return array Results of the operation
-     */
     public function removeCacheRules($zoneId)
     {
-        $results = [];
+        try {
+            return $this->removeOwnedCacheRules($zoneId);
+        } finally {
+            self::forgetOwnedCacheState();
+        }
+    }
 
-        // Get current status of all rules
-        $status = $this->checkWPCCacheRulesStatus($zoneId);
-
-        if (is_wp_error($status)) {
-            return $status;
+    private function removeOwnedCacheRules($zoneId)
+    {
+        $out = ['status' => 'ok', 'removed' => 0, 'patched' => 0, 'rules' => []];
+        try {
+            $rulesetId = $this->getCacheRulesRulesetId($zoneId);
+            if (is_wp_error($rulesetId) && $rulesetId->get_error_code() === 'no_ruleset') {
+                return $out;
+            }
+            $rules = is_wp_error($rulesetId) ? $rulesetId : $this->readCacheRules($zoneId, $rulesetId);
+        } catch (\Throwable $e) {
+            $rules = new WP_Error('cloudflare_api_error');
+        }
+        if (is_wp_error($rules)) {
+            return array_replace($out, ['status' => 'failed', 'rules' => 'unanswered']);
         }
 
-        // Remove bypass rule if it exists
-        if ($status['bypass']) {
-            $results['bypass'] = $this->deleteCacheRuleByRef($zoneId, WPC_BYPASS_RULE_REF);
-        }
+        $definitions = wps_ic_cf_rules::owned_definitions();
+        $descriptions = array_flip(array_merge(...array_values($definitions)));
+        $siteHosts = array_map('strtolower', wps_ic_cf_rules::hosts());
+        foreach ($rules as $index => $rule) {
+            $ref = (string) ($rule['ref'] ?? '');
+            if ($ref !== '' ? !isset($definitions[$ref]) : !isset($descriptions[$rule['description'] ?? ''])) {
+                continue;
+            }
+            $id = (string) ($rule['id'] ?? '');
+            $expression = (string) ($rule['expression'] ?? '');
+            $hosts = self::cacheRuleHostScope($expression);
+            $remaining = array_filter($hosts, function ($host) use ($siteHosts) {
+                return !in_array(strtolower($host), $siteHosts, true);
+            });
+            if ($hosts !== [] && $remaining === $hosts) {
+                continue;
+            }
+            if ($id === '' || ($hosts === [] && stripos($expression, 'http.host') !== false)) {
+                $out['status'] = 'failed';
+                $out['rules'][$id !== '' ? $id : '#' . $index] = $id === '' ? 'missing-id' : 'unreadable-hosts';
+                continue;
+            }
 
-        // Remove static assets rule if it exists
-        if ($status['static']) {
-            $results['static'] = $this->deleteCacheRuleByRef($zoneId, WPC_STATIC_RULE_REF);
+            $endpoint = "zones/$zoneId/rulesets/$rulesetId/rules/$id";
+            $delete = $remaining === [];
+            try {
+                if ($delete) {
+                    $answer = $this->writeCacheRule($zoneId, $ref, 'deleteRequest', $endpoint);
+                } else {
+                    $body = array_intersect_key($rule, array_flip(['action', 'action_parameters', 'description', 'enabled', 'ref', 'logging']));
+                    $body['expression'] = $this->updateDomainsInExpression($expression, $remaining, 1);
+                    $answer = $this->writeCacheRule($zoneId, $ref, 'patchRequest', $endpoint, $body);
+                }
+            } catch (\Throwable $e) {
+                $answer = false;
+            }
+            if (is_wp_error($answer) || empty($answer['success'])) {
+                $out['status'] = 'failed';
+                $out['rules'][$id] = $delete ? 'delete-failed' : 'patch-failed';
+                continue;
+            }
+            $out[$delete ? 'removed' : 'patched']++;
+            $out['rules'][$id] = $delete ? 'deleted' : 'hosts-removed';
         }
-
-        // Remove homepage HTML rule if it exists
-        if ($status['homepage']) {
-            $results['homepage'] = $this->deleteCacheRuleByRef($zoneId, WPC_HOMEPAGE_RULE_REF);
-        }
-
-        // Remove full HTML rule if it exists
-        if ($status['fullhtml']) {
-            $results['fullhtml'] = $this->deleteCacheRuleByRef($zoneId, WPC_FULLHTML_RULE_REF);
-        }
-
-        return $results;
+        return $out;
     }
 
 
@@ -2255,7 +2561,7 @@ class WPC_CloudflareAPI
 
         $target = (string) apply_filters('wpc_cf_cname_target', 'cdn-mc.zapwp.net');
 
-        // Check if record already exists in CF
+        
         $existingRecord = $this->findDNSRecord($zoneId, $cdn_subdomain, 'CNAME');
 
         if ($existingRecord && strcasecmp(rtrim((string) ($existingRecord['content'] ?? ''), '.'), $target) !== 0) {
@@ -2263,23 +2569,23 @@ class WPC_CloudflareAPI
                 ['name' => $cdn_subdomain, 'content' => rtrim((string) ($existingRecord['content'] ?? ''), '.')]);
         }
 
-        // Check SSL/TLS setting first
+        
         $sslCheck = $this->checkAndSetSSL($zoneId);
         if (is_wp_error($sslCheck)) {
             return $sslCheck;
         }
 
         if ($existingRecord) {
-            // Update existing record
-            $result = $this->updateDNSRecord($zoneId, $existingRecord['id'], ['type' => 'CNAME', 'name' => $cdn_subdomain, 'content' => $target, 'ttl' => 1, // Automatic
+            
+            $result = $this->updateDNSRecord($zoneId, $existingRecord['id'], ['type' => 'CNAME', 'name' => $cdn_subdomain, 'content' => $target, 'ttl' => 1, 
                 'proxied' => true]);
         } else {
-            // Create new record
-            $result = $this->addDNSRecord($zoneId, ['type' => 'CNAME', 'name' => $cdn_subdomain, 'content' => $target, 'ttl' => 1, // Automatic
+            
+            $result = $this->addDNSRecord($zoneId, ['type' => 'CNAME', 'name' => $cdn_subdomain, 'content' => $target, 'ttl' => 1, 
                 'proxied' => true]);
         }
 
-        // If successful, save the CNAME to CF settings
+        
         if ($persist && !is_wp_error($result) && !empty($result['success'])) {
 			wpc_cf_cname_persist($cdn_subdomain, 'cf-dns-record');
         }
@@ -2292,7 +2598,7 @@ class WPC_CloudflareAPI
     {
 		$cfCname = get_option(WPS_IC_CF_CNAME);
 
-        // Return custom CNAME if set
+        
         if (!empty($cfCname)) {
             return $cfCname;
         }
@@ -2300,66 +2606,66 @@ class WPC_CloudflareAPI
         $current_host = $this->getDomain();
         $root_domain = $this->getRootDomain();
 
-        // Check if current host is a subdomain of the root domain
-        // e.g., staging.wpcompress.com is a subdomain of wpcompress.com
+        
+        
         if ($current_host !== $root_domain && strpos($current_host, '.' . $root_domain) !== false) {
-            // Extract subdomain part (everything before .rootdomain)
+            
             $subdomain = str_replace('.' . $root_domain, '', $current_host);
             $cdn_subdomain = 'cdn-' . $subdomain . '.' . $root_domain;
         } else {
-            // No subdomain (or host equals root domain), use cdn.domain.tld
+            
             $cdn_subdomain = 'cdn.' . $root_domain;
         }
 
         return $cdn_subdomain;
     }
 
-    /**
-     * Get the root domain from Cloudflare zone settings
-     *
-     * @return string Root domain from Cloudflare zone (e.g., 'example.com' or 'example.co.uk')
-     */
+    
+
+
+
+
     private function getRootDomain()
     {
         $cf = get_option(WPS_IC_CF);
-        return $cf['zoneName']; // Always set, always accurate
+        return $cf['zoneName']; 
     }
 
-    /**
-     * Check SSL/TLS mode and set to Full if needed
-     *
-     * @param string $zoneId Cloudflare Zone ID
-     * @return true|WP_Error True if SSL is correct or was successfully set, WP_Error on failure
-     */
+    
+
+
+
+
+
     private function checkAndSetSSL($zoneId)
     {
-        // Get current SSL/TLS setting
+        
         $response = $this->getRequest("zones/$zoneId/settings/ssl");
 
         if (is_wp_error($response)) {
             return new WP_Error('cloudflare_ssl_check_error', 'Failed to check SSL/TLS setting: ' . $response->get_error_message());
         }
 
-        // Check if we got a valid response
+        
         if (empty($response['result']) || !isset($response['result']['value'])) {
             return new WP_Error('cloudflare_ssl_check_error', 'Unexpected response while checking SSL/TLS setting');
         }
 
         $currentSslMode = $response['result']['value'];
 
-        // If already set to 'full' or 'strict', we're good
+        
         if (in_array($currentSslMode, ['full', 'strict'])) {
             return true;
         }
 
-        // Try to set to 'full'
+        
         $setResponse = $this->patchRequest("zones/$zoneId/settings/ssl", ['value' => 'full']);
 
         if (is_wp_error($setResponse)) {
             return new WP_Error('cloudflare_ssl_set_error', 'Failed to set SSL/TLS to Full: ' . $setResponse->get_error_message());
         }
 
-        // Verify it was set successfully
+        
         if (empty($setResponse['success'])) {
             return new WP_Error('cloudflare_ssl_set_error', 'Failed to set SSL/TLS to Full. Please set SSL/TLS encryption mode to "Full" in your Cloudflare dashboard under SSL/TLS settings.');
         }
@@ -2408,7 +2714,7 @@ class WPC_CloudflareAPI
 
     public function addDNSRecord($zoneId, $record)
     {
-        // Validate required fields
+        
         $required = ['type', 'name', 'content'];
         foreach ($required as $field) {
             if (empty($record[$field])) {
@@ -2416,14 +2722,14 @@ class WPC_CloudflareAPI
             }
         }
 
-        // Valid DNS record types
+        
         $validTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA', 'PTR'];
         if (!in_array(strtoupper($record['type']), $validTypes)) {
             return new WP_Error('invalid_type', 'Invalid DNS record type');
         }
 
-        // Set defaults
-        $defaults = ['ttl' => 1, // 1 = automatic
+        
+        $defaults = ['ttl' => 1, 
             'proxied' => false];
 
         $record = array_merge($defaults, $record);
@@ -2431,12 +2737,12 @@ class WPC_CloudflareAPI
         return $this->postRequest("zones/$zoneId/dns_records", $record);
     }
 
-    /**
-     * Remove CDN CNAME record
-     *
-     * @param string $zoneId Cloudflare Zone ID
-     * @return array|WP_Error|null The API response or WP_Error
-     */
+    
+
+
+
+
+
     public function removeCfCname($zoneId)
     {
         $cfCname = get_option(WPS_IC_CF_CNAME);
@@ -2448,37 +2754,37 @@ class WPC_CloudflareAPI
         }
 
 
-        return null; // Record doesn't exist, nothing to remove
+        return null; 
     }
 
 
     public function getZoneAnalytics($from, $to)
     {
-        // Get zone ID from settings
+        
         $cf = get_option(WPS_IC_CF);
         if (!$cf || empty($cf['zone'])) {
             return new WP_Error('missing_zone', 'Cloudflare zone ID not found in settings');
         }
         $zoneId = $cf['zone'];
 
-        // Get current hostname and CDN CNAME
+        
         $hostname = $this->getDomain();
         $cdnCname = $this->getCfCname();
 
-        // Generate array of dates to query
+        
         $fromDate = new DateTime($from, new DateTimeZone('UTC'));
         $toDate = new DateTime($to, new DateTimeZone('UTC'));
-        $toDate->setTime(23, 59, 59); // End of day
+        $toDate->setTime(23, 59, 59); 
 
         $combined = [];
 
-        // Query each day individually (API limit is 24 hours per query)
+        
         $currentDate = clone $fromDate;
         while ($currentDate <= $toDate) {
             $dayStart = $currentDate->format('Y-m-d') . 'T00:00:00Z';
             $dayEnd = $currentDate->format('Y-m-d') . 'T23:59:59Z';
 
-            // Fetch for non-www, www, and CDN CNAME
+            
             $nonWwwStats = $this->fetchHostnameStatsForDay($zoneId, $dayStart, $dayEnd, $hostname);
             $wwwStats = $this->fetchHostnameStatsForDay($zoneId, $dayStart, $dayEnd, 'www.' . $hostname);
             $cdnStats = $this->fetchHostnameStatsForDay($zoneId, $dayStart, $dayEnd, $cdnCname);
@@ -2496,11 +2802,11 @@ class WPC_CloudflareAPI
                 return $cdnStats;
             }
 
-            // Combine stats for this day
+            
             $date = $currentDate->format('Y-m-d');
             $combined[$date] = ['bytes' => 0, 'requests' => 0];
 
-            // Add non-www stats
+            
             if (!empty($nonWwwStats)) {
                 foreach ($nonWwwStats as $stat) {
                     $combined[$date]['bytes'] += $stat['sum']['edgeResponseBytes'] ?? 0;
@@ -2508,7 +2814,7 @@ class WPC_CloudflareAPI
                 }
             }
 
-            // Add www stats
+            
             if (!empty($wwwStats)) {
                 foreach ($wwwStats as $stat) {
                     $combined[$date]['bytes'] += $stat['sum']['edgeResponseBytes'] ?? 0;
@@ -2516,7 +2822,7 @@ class WPC_CloudflareAPI
                 }
             }
 
-            // Add CDN CNAME stats
+            
             if (!empty($cdnStats)) {
                 foreach ($cdnStats as $stat) {
                     $combined[$date]['bytes'] += $stat['sum']['edgeResponseBytes'] ?? 0;
@@ -2524,7 +2830,7 @@ class WPC_CloudflareAPI
                 }
             }
 
-            // Move to next day
+            
             $currentDate->modify('+1 day');
         }
 
@@ -2570,7 +2876,7 @@ GQL;
             return $response;
         }
 
-        // Check for GraphQL errors
+        
         if (isset($response['errors']) && !empty($response['errors'])) {
             $errorMessages = array_map(function ($error) {
                 return $error['message'] ?? 'Unknown GraphQL error';
@@ -2579,16 +2885,16 @@ GQL;
             return new WP_Error('cloudflare_graphql_error', implode(', ', $errorMessages), $response['errors']);
         }
 
-        // Extract the data
+        
         $series = $response['data']['viewer']['zones'][0]['httpRequestsAdaptiveGroups'] ?? [];
 
         return $series;
     }
 
 
-    // v7.21.19 — CF INSPECTOR: everything support needs to name a challenge source, read
-    // with the site's own stored token, rendered by the debug panel. Read-only by design.
-    // "Which layer 403'd this font?" stops requiring dashboard access anybody may lack.
+    
+    
+    
     public function wpc_cf_inspect_security_layers($zoneId, $cdnHost = '')
     {
         $out = ['rules' => null, 'bot' => null, 'seclevel' => null, 'events' => null, 'errors' => []];
@@ -2654,12 +2960,12 @@ GQL;
         return $this->processResponse($response);
     }
 
-    /**
-     * Check if API token has required privileges by testing actual API calls
-     *
-     * @param string $zoneId Cloudflare Zone ID to test permissions against
-     * @return true|WP_Error True if all privileges work, WP_Error with missing privileges if not
-     */
+    
+
+
+
+
+
     public static function wpc_log_cf_rule_error($lane, $err)
     {
         $msg = is_wp_error($err) ? (string) $err->get_error_message() : (string) $err;
@@ -2747,7 +3053,7 @@ GQL;
 
     public function checkPrivileges($zoneId = null)
     {
-        // If no zone ID provided, try to get from settings
+        
         if (!$zoneId) {
             $cf = get_option(WPS_IC_CF);
             $zoneId = $cf['zone'] ?? null;
@@ -2761,12 +3067,12 @@ GQL;
         $permissionTests = [];
 
 
-        // v7.10.503 — POSITIVE PROOF ONLY. Every row scored "granted" as !isPermissionError(): the
-        // ABSENCE of one of three codes [9109,10000,1095]. A deleted token returns 6003 with an
-        // error_chain of 6111, and a 401 challenge page hits processResponse()'s non-json branch,
-        // which builds a WP_Error with NO error data — so get_error_data() is null, is_array() fails,
-        // and the row scored GRANTED. Receipted: key deleted, panel showed 4x "Granted" while
-        // claiming "verified just now via live Cloudflare API checks".
+        
+        
+        
+        
+        
+        
         $cfOk = function ($response) {
             if (is_wp_error($response) || !is_array($response)) {
                 return false;
@@ -2774,7 +3080,7 @@ GQL;
             return !isset($response['success']) || $response['success'] === true;
         };
 
-        // An invalid/deleted token is not a permission problem — it makes every verdict unknowable.
+        
         $authFail = function ($response) {
             if (!is_wp_error($response)) {
                 return false;
@@ -2791,15 +3097,15 @@ GQL;
                     }
                 }
             }
-            // 9109 ("unauthorized to access requested resource") and 1095 are PERMISSION denials,
-            // deliberately excluded: a token merely missing one scope must read as that permission
-            // missing, never as an invalid token. Only genuine credential rejections belong here.
+            
+            
+            
             foreach ([6003, 6103, 6111, 9103, 9106, 10000] as $a) {
                 if (in_array($a, $codes, true)) {
                     return true;
                 }
             }
-            // The non-json branch carries no error data at all; a 401 challenge lands there.
+            
             return !$codes && strpos((string) $response->get_error_message(), 'non-json') !== false;
         };
 
@@ -2859,7 +3165,7 @@ GQL;
             return isset($writeSeen[$key]) ? ['verified', 'write'] : ['unknown', 'read-only'];
         };
 
-        // Test 1: Zone Read
+        
         $zonesResponse = $this->getRequest('zones', ['per_page' => 1]);
         if ($authFail($zonesResponse)) {
             return new WP_Error('cloudflare_invalid_token',
@@ -2871,7 +3177,7 @@ GQL;
             $missingPermissions[] = 'Zone - Zone - Read';
         }
 
-        // Test 2: Zone Settings Edit (a GET proves read only)
+        
         $settingsResponse = $this->getRequest("zones/{$zoneId}/settings/rocket_loader");
         list($state, $why) = $writeStateOf('Zone Settings Edit', $settingsResponse);
         $recordProbe('Zone Settings Edit', $state, $why);
@@ -2879,9 +3185,9 @@ GQL;
             $missingPermissions[] = 'Zone - Zone Settings - Edit';
         }
 
-        // Test 3: Cache Purge. The probe is malformed on purpose (files:[]), so success is not
-        // expected: a Cloudflare error that is not a permission or credential refusal proves the
-        // request passed authorization; no answer, a rate limit or an unreadable body proves nothing.
+        
+        
+        
         $cacheResponse = $this->postRequest("zones/{$zoneId}/purge_cache", ['files' => []]);
         if (!is_wp_error($cacheResponse) && is_array($cacheResponse)) {
             $state = 'verified'; $why = 'probe';
@@ -2909,7 +3215,7 @@ GQL;
             $missingPermissions[] = 'Zone - Cache Purge - Purge';
         }
 
-        // Test 4: Firewall Services Edit
+        
         $firewallResponse = $this->getRequest("zones/{$zoneId}/firewall/access_rules/rules", ['per_page' => 1]);
         list($state, $why) = $writeStateOf('Firewall Services Edit', $firewallResponse);
         $recordProbe('Firewall Services Edit', $state, $why);
@@ -2917,7 +3223,7 @@ GQL;
             $missingPermissions[] = 'Zone - Firewall Services - Edit';
         }
 
-        // Test 5: DNS Edit
+        
         $dnsResponse = $this->getRequest("zones/{$zoneId}/dns_records", ['per_page' => 1]);
         list($state, $why) = $writeStateOf('DNS Edit', $dnsResponse);
         $recordProbe('DNS Edit', $state, $why);
@@ -2925,7 +3231,7 @@ GQL;
             $missingPermissions[] = 'Zone - DNS - Edit';
         }
 
-        // Test 6: Analytics Read. Zone details prove zone read, not analytics; only a GraphQL read does.
+        
         $zoneDetailsResponse = $this->getRequest("zones/{$zoneId}");
         $analyticsResponse = $this->graphqlRequest(
             'query($zoneTag: String!, $d: Date!) { viewer { zones(filter: { zoneTag: $zoneTag }) { httpRequests1dGroups(limit: 1, filter: { date_geq: $d }) { sum { requests } } } } }',
@@ -2946,7 +3252,7 @@ GQL;
             $missingPermissions[] = 'Zone - Analytics - Read';
         }
 
-        // Test 7: Cache Rules (Rulesets)
+        
         $rulesetsResponse = $this->getRequest("zones/{$zoneId}/rulesets");
         list($state, $why) = $writeStateOf('Cache Rules Edit', $rulesetsResponse);
         $recordProbe('Cache Rules Edit', $state, $why);
@@ -2979,7 +3285,7 @@ GQL;
         $criticalRefs = ['Zone - Zone - Read', 'Zone - Cache Purge - Purge'];
 
 
-        // Permissions row = [Zone] [Group] [Access]).
+        
         $cfLabel = [
             'Zone - Zone - Read'              => 'Zone → Read',
             'Zone - Cache Purge - Purge'      => 'Cache Purge → Purge',
@@ -3009,9 +3315,9 @@ GQL;
             }
         }
 
-        // The token's identity is read here and nowhere else, so the panel can name the token it
-        // checked without a Cloudflare call on every page load. An account-owned token (cfat_)
-        // answers only on the account path, whose id the zone details carry.
+        
+        
+        
         $accountId = (is_array($zoneDetailsResponse) && !empty($zoneDetailsResponse['result']['account']['id']))
             ? (string) $zoneDetailsResponse['result']['account']['id'] : '';
 
@@ -3035,11 +3341,11 @@ GQL;
         ];
     }
 
-    /**
-     * The identity of the stored token: {id, status, t}. Only the id Cloudflare gives the token is
-     * kept or logged, never the token value. A token Cloudflare will not describe reads as
-     * status 'unverified' with an empty id, so the panel never shows an id it did not confirm.
-     */
+    
+
+
+
+
     public function verifyToken($accountId = '')
     {
         $paths = ['user/tokens/verify'];
@@ -3071,14 +3377,14 @@ GQL;
 
     public function getZoneAnalyticsUnfiltered($from, $to)
     {
-        // Get zone ID from settings
+        
         $cf = get_option(WPS_IC_CF);
         if (!$cf || empty($cf['zone'])) {
             return new WP_Error('missing_zone', 'Cloudflare zone ID not found in settings');
         }
         $zoneId = $cf['zone'];
 
-        // Format dates for GraphQL
+        
         $fromDate = new DateTime($from, new DateTimeZone('UTC'));
         $toDate = new DateTime($to, new DateTimeZone('UTC'));
 
@@ -3123,7 +3429,7 @@ GQL;
             return $response;
         }
 
-        // Check for GraphQL errors
+        
         if (isset($response['errors']) && !empty($response['errors'])) {
             $errorMessages = array_map(function ($error) {
                 return $error['message'] ?? 'Unknown GraphQL error';
@@ -3132,14 +3438,14 @@ GQL;
             return new WP_Error('cloudflare_graphql_error', implode(', ', $errorMessages), $response['errors']);
         }
 
-        // Extract and format the data
+        
         $series = $response['data']['viewer']['zones'][0]['httpRequests1dGroups'] ?? [];
 
         $formatted = [];
         foreach ($series as $dataPoint) {
             $date = $dataPoint['dimensions']['date'] ?? null;
             if ($date) {
-                // Extract INTEGER values directly, not arrays
+                
                 $formatted[$date] = ['bytes' => (int)($dataPoint['sum']['bytes'] ?? 0), 'requests' => (int)($dataPoint['sum']['requests'] ?? 0), 'cached_bytes' => (int)($dataPoint['sum']['cachedBytes'] ?? 0), 'cached_requests' => (int)($dataPoint['sum']['cachedRequests'] ?? 0),];
             }
         }
@@ -3171,7 +3477,7 @@ GQL;
         $error_code = null;
         $error_message = '';
 
-        // Extract error code and message
+        
         if (!empty($error_data[0]['code'])) {
             $error_code = $error_data[0]['code'];
         }
@@ -3179,7 +3485,7 @@ GQL;
             $error_message = $error_data[0]['message'];
         }
 
-        // Check if it's a permission/authentication error
+        
         $permission_codes = [9109, 10000, 1095, 9103];
         if (in_array($error_code, $permission_codes)) {
             $msg = $context ? "{$context}: API token is missing required permissions" : "API token is missing required permissions";
@@ -3189,7 +3495,7 @@ GQL;
             return $msg;
         }
 
-        // For other errors, return the original message or a fallback
+        
         if (empty($error_message)) {
             $error_message = $wp_error->get_error_message();
         }
@@ -3223,10 +3529,10 @@ GQL;
             ],
         ];
 
-        // Find-or-create the late_transform entrypoint ruleset, then update-or-add the rule by ref.
+        
         $rulesetId = $this->getTransformRulesRulesetId($zoneId);
         if (is_wp_error($rulesetId)) {
-            // No transform ruleset yet → create one carrying this single rule (SAFE — new ruleset).
+            
             return $this->postRequest("zones/$zoneId/rulesets", [
                 'name'  => 'WP Compress Transform Rules',
                 'kind'  => 'zone',
@@ -3235,7 +3541,7 @@ GQL;
             ]);
         }
 
-        // Ruleset exists — update our rule in place if present (no duplicates), else append it.
+        
         $existing = $this->findTransformRuleByRef($zoneId, $rulesetId, WPC_CONFIG_INJECT_RULE_REF);
         if ($existing && !empty($existing['id'])) {
             return $this->patchRequest("zones/$zoneId/rulesets/$rulesetId/rules/{$existing['id']}", $rule);

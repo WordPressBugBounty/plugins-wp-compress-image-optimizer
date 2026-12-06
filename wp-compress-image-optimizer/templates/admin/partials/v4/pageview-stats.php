@@ -1,5 +1,13 @@
 <?php
 
+
+
+
+
+
+
+
+
 global $wps_ic;
 
 $user_credits = self::$user_credits;
@@ -7,16 +15,16 @@ $stats_live = self::$stats_live;
 $stats_local = self::$stats_local;
 $stats_local_sum = self::$stats_local_sum;
 
-/**
- * Quick fix for PHP undefined notices
- */
+
+
+
 $wps_ic_active_settings['optimization']['lossless'] = '';
 $wps_ic_active_settings['optimization']['intelligent'] = '';
 $wps_ic_active_settings['optimization']['ultra'] = '';
 
-/**
- * Decides which setting is active
- */
+
+
+
 if (!empty($wps_ic::$settings['optimization'])) {
   if ($wps_ic::$settings['optimization'] == 'lossless') {
     $wps_ic_active_settings['optimization']['lossless'] = 'class="current"';
@@ -39,9 +47,9 @@ if (!empty($wps_ic::$settings['optimization'])) {
             <div class="pre-inner">
                 <div class="inner inner-flex">
                   <?php
-                  /**
-                   * Is Live OFF?
-                   */
+                  
+
+
                   if (empty($wps_ic::$settings['live-cdn']) || $wps_ic::$settings['live-cdn'] == '0') {
                     $donut_size = 1;
                     $savings = false;
@@ -77,15 +85,15 @@ if (!empty($wps_ic::$settings['optimization'])) {
                                   <?php
                                 } ?>
                               </div>
-                              <!-- -35s == 35% -->
+                              
                           </div>
 
                           <div class="youve-saved">
                             <?php
-                            /**
-                             * Live Stats Exist OR  Stats Local Exists
-                             */
-                            // Do we have any stats or we need to show sample stats?
+                            
+
+
+                            
                             if (!empty($stats_live) || !empty($stats_local)) {
 
                               if (isset ($stats_local_sum->bytes->compressed) && $stats_local_sum->bytes->compressed > 0 && isset ($stats_local_sum->bytes->original) && $stats_local_sum->bytes->original > 0) {
@@ -223,7 +231,7 @@ if (!empty($wps_ic::$settings['optimization'])) {
                                     echo $donut_text; ?>%</h5>
                                   <h4><?php esc_html_e('Savings', WPS_IC_TEXTDOMAIN); ?></h4>
                               </div>
-                              <!-- -35s == 35% -->
+                              
                           </div>
                           <div class="youve-saved">
                               <h3 style="margin: 0 0 10px 0;text-align: center;color:#3c434a;font-weight: 400;"><?php esc_html_e('Remaining', WPS_IC_TEXTDOMAIN); ?></h3>

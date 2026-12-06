@@ -4,7 +4,7 @@
  * Plugin URI: https://www.wpcompress.com
  * Author: WP Compress
  * Author URI: https://www.wpcompress.com
- * Version: 7.31.10
+ * Version: 7.31.22
  * Description: Automatically compress and optimize images to shrink image file size, improve  times and boost SEO ranks - all without lifting a finger after setup.
  * Text Domain: wp-compress-image-optimizer
  * Domain Path: /languages
@@ -12,7 +12,7 @@
 
 
 if (!defined('WPC_PLUGIN_VERSION')) {
-    define('WPC_PLUGIN_VERSION', '7.31.10');
+    define('WPC_PLUGIN_VERSION', '7.31.22');
 }
 
 
@@ -29,18 +29,18 @@ if (!function_exists('wpc_tier_override_from_request')) {
         if (function_exists('apply_filters') && !apply_filters('wpc_tier_override_enabled', true)) {
             return '';
         }
-        // v7.10.745 — current_user_can() delegates to wp_get_current_user(), which lives in
-        // pluggable.php and does NOT exist while plugin files are being included. Calling it at
-        // this scope is a FATAL, which is exactly what shipped: every valid ?wpc_tier= returned a
-        // 500 while an invalid one returned 200, because the invalid one bailed before this line.
-        // The key path needs no capability, so it still runs here at the earliest possible moment;
-        // the capability path is re-run on plugins_loaded, once pluggable exists.
+        
+        
+        
+        
+        
+        
         $authorised = ($allow_capability && function_exists('wp_get_current_user')
             && function_exists('current_user_can') && current_user_can('manage_options'));
         if (!$authorised && isset($_GET['wpc_key']) && is_string($_GET['wpc_key'])
             && class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'tierKey')) {
-            // Lookup mode: never mint on an unauthenticated request, or the first anonymous
-            // caller could bring the secret into existence by supplying it.
+            
+            
             $tier_key = wps_ic_url_key::tierKey(false);
             $authorised = ($tier_key !== '' && hash_equals($tier_key, $_GET['wpc_key']));
         }
@@ -52,8 +52,11 @@ if (!function_exists('wpc_tier_override_from_request')) {
         }
         $tier_cache_on = (class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'tierCacheOn'))
             ? wps_ic_url_key::tierCacheOn() : false;
-        if (!$tier_cache_on && !defined('DONOTCACHEPAGE')) {
-            define('DONOTCACHEPAGE', true);
+        if (!$tier_cache_on) {
+            $GLOBALS['wpc_render_unshared'] = $GLOBALS['wpc_render_unshared'] ?? 'tier-render';
+            if (!defined('DONOTCACHEPAGE')) {
+                define('DONOTCACHEPAGE', true);
+            }
         }
         if ($tier === 'control') {
             $_GET['disableWPC'] = 'true';
@@ -78,23 +81,23 @@ if (!function_exists('wpc_tier_override_from_request')) {
             }
             return $settings;
         }, PHP_INT_MAX);
-        // live-cdn=0 alone does not silence the zone: zone-keyed lanes (negotiated delivery,
-        // svg/raster zoneify, combine's serve flags) read their own gates, and cdn.* URLs leaked
-        // into the free/local arms. wps_ic_allow_live is the one lever every zone lane already
-        // honors (the suspension kill-chain), so the non-edge arms ride it for this request.
+        
+        
+        
+        
         if ($tier !== 'edge') {
-            // BOTH filters: option_{name} fires only when the row EXISTS; a site that never set
-            // allow_live resolves through default_option_{name} instead. Either alone is a hole.
+            
+            
             add_filter('option_wps_ic_allow_live', function () { return '0'; }, PHP_INT_MAX);
             add_filter('default_option_wps_ic_allow_live', function () { return '0'; }, PHP_INT_MAX);
         }
         return $tier;
     }
-    // Key path first, at file scope, so the override lands before anything reads settings.
-    // Only if that did NOT arm do we ask again once pluggable.php exists — no latch needed, and
-    // the option filter can never be registered twice. NOTE: wp-compress.php's own disableWPC
-    // check runs at file scope, so the CONTROL arm needs the key; an admin without one still
-    // gets free/local/edge.
+    
+    
+    
+    
+    
     if (wpc_tier_override_from_request(false) === '' && function_exists('add_action')) {
         add_action('plugins_loaded', 'wpc_tier_override_from_request', 0);
     }
@@ -102,7 +105,7 @@ if (!function_exists('wpc_tier_override_from_request')) {
 
 
 if (is_file(__DIR__ . '/addons/cache/wpc-shim.php')) {
-    include_once __DIR__ . '/addons/cache/wpc-shim.php';
+    include __DIR__ . '/addons/cache/wpc-shim.php';
 }
 if (function_exists('wpc_host_standins')) {
     wpc_host_standins();
@@ -114,10 +117,10 @@ if (isset($_SERVER['HTTP_X_WPC_CACHE_WARM']) && !function_exists('wpc_warm_reque
 }
 if (function_exists('wpc_warm_request') && wpc_warm_request()) {
     if (function_exists('ignore_user_abort')) {
-        @ignore_user_abort(true);
+        @wpc_host_call('ignore_user_abort', true);
     }
     if (function_exists('set_time_limit')) {
-        @set_time_limit(60);
+        @wpc_host_call('set_time_limit', 60);
     }
 }
 
@@ -182,9 +185,9 @@ if (!function_exists('wpc_heal_mixed_content')) {
                 $healed += (int) $n;
             }
         }
-        // An https page must not name its own host over http. When it does, the site's home/siteurl
-        // data (a TLS proxy WordPress does not know about) is the cause; sampled, because such a
-        // site hands every render the same urls.
+        
+        
+        
         if ($healed > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('mixed-content-healed', ['n' => $healed], true);
         }
@@ -193,26 +196,26 @@ if (!function_exists('wpc_heal_mixed_content')) {
 }
 
 if (!function_exists('wpc_plugin_tree_missing_files')) {
-    /**
-     * The plugin files missing from this install, as paths relative to the plugin folder; an
-     * empty list means the tree is complete enough to boot. The one owner of "is the tree
-     * loadable": the loader asks it once, before it includes or hooks anything but the
-     * behaviour-free cron interval, and nothing after that point re-checks a file or a class.
-     *
-     * The list is the closure of this file's includes: every file an include or require outside a
-     * function body names (on any lane: cron, CLI, admin, debug), and every class that a file of
-     * the closure names with new, ::, extends or implements, resolved to the file that declares it
-     * (the classes under integrations/ are optional by design and count only when named while a
-     * file loads). It is generated, never edited by hand: `php tests/tools/boot-files.php` prints
-     * it, and t1600 section F fails when the list and the tree's own includes disagree. A file only
-     * a template, an ajax action or a cron job includes inside a function is not checked.
-     * include_once of a missing file only warns and require_once of one is a fatal, so without this
-     * check the request ran on until the first `new` of an undeclared class or the first
-     * require_once of a file that is gone and answered the critical-error page:
-     * `Class "wps_local_compress" not found` from update-core.php with addons/legacy/compress.php
-     * absent (ticket 11945); cache.class.php absent mid-update (falknerei, v7.21.337). Checked
-     * before any include, so a torn tree registers no hook.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_plugin_tree_missing_files()
     {
         static $missing = null;
@@ -224,22 +227,32 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'addons/cache/advancedCache.php',
             'addons/cache/beacon.php',
             'addons/cache/cacheHtml.php',
+            'addons/cache/callbacks.php',
             'addons/cache/settings-save.php',
             'addons/cache/crit-leg-reopen.php',
+            'addons/cache/gen-executor.php',
+            'addons/cache/host-admission.php',
             'addons/cache/host-cache-purge.php',
+            'addons/cache/host-capabilities.php',
+            'addons/cache/host-io-capabilities.php',
             'addons/cache/html-br-land.php',
             'addons/cache/link-preset.php',
             'addons/cache/warm.php',
             'addons/cache/wpc-fs.php',
+            'addons/cache/wpc-keep.php',
             'addons/cache/wpc-shim.php',
+            'addons/cache/wpc-tls.php',
+            'addons/cache/wpc-trace.php',
             'addons/cdn/atf-wire-clear.php',
             'addons/cdn/cdn-rewrite.php',
             'addons/cdn/corp-guard.php',
+            'addons/cdn/csp-policy.php',
             'addons/cdn/css-url-zoneify.php',
             'addons/cdn/delivery-resolver.php',
             'addons/cdn/fast404-guard.php',
             'addons/cdn/img-lqip.php',
             'addons/cdn/modern-delivery.php',
+            'addons/cdn/missing-family-faces.php',
             'addons/cdn/negotiated-delivery.php',
             'addons/cdn/render-pipeline.php',
             'addons/cdn/rewriteLogic.php',
@@ -260,6 +273,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'addons/doctor/doctor.php',
             'addons/fonts/fonts.class.php',
             'addons/legacy/compress.php',
+            'addons/legacy/restore-plan.php',
             'addons/minify/html.php',
             'addons/offloading/offloading.class.php',
             'addons/rail/rail.php',
@@ -321,6 +335,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'classes/connect.class.php',
             'classes/controller.class.php',
             'classes/crit_corpus.class.php',
+            'classes/crit_snapshot.class.php',
             'classes/delay_v6_flags.php',
             'classes/delay_v7_atf.php',
             'classes/delay_v7_flags.php',
@@ -351,12 +366,27 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'classes/options.class.php',
             'classes/picture_wrap.class.php',
             'classes/plan.class.php',
+            'classes/plan/evidence.php',
+            'classes/plan/mask.php',
+            'classes/plan/verb_attr.php',
+            'classes/plan/verb_head.php',
+            'classes/plan/verb_loader.php',
+            'classes/plan/verb_u1.php',
+            'classes/plan/verb_u2.php',
+            'classes/plan/verb_u3.php',
+            'classes/plan/verb_u7.php',
+            'classes/plan/verb_u9.php',
+            'classes/plan/verb_when.php',
+            'classes/plan_dispatch.class.php',
+            'classes/plan_envelope.class.php',
             'classes/plan_rules.class.php',
+            'classes/plan_store.class.php',
             'classes/preload_warmup.class.php',
             'classes/queue.class.php',
             'classes/remote_restore.class.php',
             'classes/requests.class.php',
             'classes/script_graph.class.php',
+            'classes/self_update.class.php',
             'classes/speculation_rules.class.php',
             'classes/stats.class.php',
             'classes/templates.class.php',
@@ -366,6 +396,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'debug.php',
             'defines.php',
             'integrations/elementor.php',
+            'integrations/themes/theme.integrations.php',
             'traits/agency.php',
             'traits/excludes.php',
             'traits/url_key.php',
@@ -397,7 +428,7 @@ if (!function_exists('wpc_plugin_tree_incomplete_notice')) {
     }
 }
 if (!function_exists('wpc_plugin_tree_offer_repair')) {
-    /** Filter on site_transient_update_plugins while files are missing: the package wordpress.org listed as up to date becomes an offered update, unless WordPress already offers one or that package is older than this copy. */
+    
     function wpc_plugin_tree_offer_repair($updates)
     {
         if (!((function_exists('is_admin') && is_admin()) || (function_exists('wp_doing_cron') && wp_doing_cron()) || (defined('WP_CLI') && WP_CLI))) {
@@ -416,16 +447,16 @@ if (!function_exists('wpc_plugin_tree_offer_repair')) {
     }
 }
 if (!function_exists('wpc_plugin_tree_stand_down')) {
-    /**
-     * The plugin does not boot on a tree with missing files: one receipt per admin request, one
-     * notice in the site and network admin for users who can activate plugins, a Repair now link
-     * for those who can update them while WordPress holds a package to offer, and nothing else
-     * registered. A visitor
-     * request stands down without a receipt (it would be a write per page view). defines.php is
-     * not loaded at this point, so unless the page-cache drop-in defined WPS_IC_CACHE the receipt
-     * lands in the log's option fallback (wpc_cache_first_log, the last 40 events), which the
-     * Debug tool shows.
-     */
+    
+
+
+
+
+
+
+
+
+
     function wpc_plugin_tree_stand_down(array $missing)
     {
         if (!function_exists('wpcUninstall')) {
@@ -433,7 +464,7 @@ if (!function_exists('wpc_plugin_tree_stand_down')) {
             {
             }
         }
-        if (function_exists('is_admin') && is_admin()) {
+        if (!empty($GLOBALS['wpc_plugin_dependency_failure']) || (function_exists('is_admin') && is_admin())) {
             if (@is_readable(__DIR__ . '/addons/cache/wpc-fs.php')) {
                 include_once __DIR__ . '/addons/cache/wpc-fs.php';
             }
@@ -442,6 +473,7 @@ if (!function_exists('wpc_plugin_tree_stand_down')) {
             } else {
                 error_log('[WPC] plugin-tree-incomplete, missing ' . implode(', ', $missing));
             }
+            $GLOBALS['wpc_plugin_tree_journaled'] = true;
         }
         if (function_exists('add_action')) {
             $notice = function () use ($missing) {
@@ -467,12 +499,25 @@ if (!function_exists('wpc_plugin_tree_stand_down')) {
         }
     }
 }
+if (!function_exists('wpc_plugin_boot_files_ready')) {
+    function wpc_plugin_boot_files_ready()
+    {
+        foreach (['wp-compress-core.php', 'wp-compress-cron.php', 'wp-compress-cli.php', 'defines.php', 'debug.php', 'classes/branding.php', 'classes/cache-integrations.class.php', 'addons/v2/v2-bootstrap.php'] as $file) {
+            clearstatcache(true, __DIR__ . '/' . $file);
+            if (!is_readable(__DIR__ . '/' . $file)) {
+                return false;
+            }
+        }
+        return true;
+    }
+}
+
 if (!function_exists('wpc_plugin_boots_core')) {
-    /**
-     * Whether this request runs wp-compress-core.php: it is not bypassed (?disableWPC=..., the
-     * DISABLEWPC header) and is not the cron, WP-CLI or REST lane, which load wp-compress-cron.php or
-     * nothing instead. The one predicate the boot below and the early answer to a speed report share.
-     */
+    
+
+
+
+
     function wpc_plugin_boots_core()
     {
         return !isset($_SERVER['HTTP_DISABLEWPC']) && empty($_GET['disableWPC'])
@@ -480,21 +525,21 @@ if (!function_exists('wpc_plugin_boots_core')) {
     }
 }
 if (!function_exists('wpc_vitals_early_ready')) {
-    /**
-     * Whether this request is a visitor's speed report on the admin-ajax lane that can be recorded
-     * now, before the rest of WordPress loads: addons/vitals/v.php needs no WordPress, only its own
-     * config file and the file writer. False, and the request runs as it always did, for a request that
-     * is not a POST of the action (read as WordPress reads it: the body before the query), a report
-     * that says the direct address failed (fb=1, which the full door turns into a channel switch), any
-     * request or site on which the plugin stands down or boots differently (bypassed by ?disableWPC or
-     * the DISABLEWPC header, the cron, WP-CLI and REST lanes, a tree missing a file wpc_plugin_tree_missing_files()
-     * lists or v.php, the pause and delete options), a site that turned the early answer off (constant
-     * WPC_VITALS_EARLY_OFF, or the stored switch policy.off_vitals_early writes), and a site with a
-     * WP-Cron event due that no spawn is looking after: unless cron runs from the system, the request
-     * that finds an event due and the doing_cron lock absent or older than WP_CRON_LOCK_TIMEOUT (60 s
-     * where the constant is not yet defined) stays on the full path, which is the one spawn_cron()
-     * would start; a fresh lock means that spawn is under way and the report is answered.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_vitals_early_ready()
     {
         if (!defined('DOING_AJAX') || !DOING_AJAX || !isset($_SERVER['REQUEST_METHOD']) || $_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -544,7 +589,7 @@ if (!function_exists('wpc_vitals_early_ready')) {
     }
 }
 if (!function_exists('wpc_vitals_early_answer')) {
-    /** Records the speed report with addons/vitals/v.php and ends the request when wpc_vitals_early_ready() says it can be answered now. */
+    
     function wpc_vitals_early_answer()
     {
         if (wpc_vitals_early_ready()) {
@@ -554,7 +599,7 @@ if (!function_exists('wpc_vitals_early_answer')) {
     }
 }
 if (!function_exists('wpc_off_door_cache_headers')) {
-    /** The headers a request with the plugin switched off (the DISABLEWPC header or ?disableWPC) answers with so no page cache or CDN stores it; none for any other request. */
+    
     function wpc_off_door_cache_headers()
     {
         if (!isset($_SERVER['HTTP_DISABLEWPC']) && empty($_GET['disableWPC'])) {
@@ -567,13 +612,14 @@ if (!function_exists('wpc_off_door_cache_headers')) {
     }
 }
 if (!function_exists('wpc_off_door_no_store')) {
-    /** Sends wpc_off_door_cache_headers() and tells page-cache plugins (DONOTCACHEPAGE, LiteSpeed) not to store this response. */
+    
     function wpc_off_door_no_store()
     {
         $headers = wpc_off_door_cache_headers();
         if (!$headers) {
             return;
         }
+        $GLOBALS['wpc_render_unshared'] = $GLOBALS['wpc_render_unshared'] ?? 'plugin-off';
         if (!defined('DONOTCACHEPAGE')) {
             define('DONOTCACHEPAGE', true);
         }
@@ -588,14 +634,14 @@ if (!function_exists('wpc_off_door_no_store')) {
     }
 }
 
-// THE LOADING BOUNDARY OF THIS FILE. Everything above declares a function behind
-// function_exists() (or the version constant behind defined()) and has no other effect;
-// everything below is request-time work — constants read off the live request, the cron/CLI
-// includes, and the include of wp-compress-core.php, which boots the whole plugin. A loader
-// that wants only the helpers declared above — wpc_heal_mixed_content() and
-// wpc_request_is_https() are the two the render stage table calls unguarded, so a suite that
-// renders a page through the real table has to have them — stops here.
-// Rule: nothing may be added above this line that does anything but declare a function.
+
+
+
+
+
+
+
+
 if (defined('WPC_DECLARATIONS_ONLY') && WPC_DECLARATIONS_ONLY) {
     return;
 }
@@ -637,10 +683,10 @@ if (!empty($_POST['action']) && is_string($_POST['action'])) {
 
 wpc_vitals_early_answer();
 
-// Registered UNCONDITIONALLY (behavior-free filter): our recurring events
-// reference this interval, and any context where the conditional modules
-// don't load (older v2 gating, mid-load fatal, deactivation leftovers)
-// spams "invalid_schedule" reschedule errors every cron pass (evoque.io).
+
+
+
+
 if (function_exists('add_filter')) {
     add_filter('cron_schedules', function ($schedules) {
         if (is_array($schedules) && !isset($schedules['wpc_v2_5min'])) {
@@ -655,6 +701,14 @@ if ($wpc_missing_files = wpc_plugin_tree_missing_files()) {
     return;
 }
 
+if (!function_exists('wpc_plugin_dependencies_ready') || !wpc_plugin_dependencies_ready(__DIR__)) {
+    if (empty($GLOBALS['wpc_plugin_dependency_failure']) && function_exists('wpc_plugin_tree_stand_down')) {
+        $GLOBALS['wpc_plugin_dependency_failure'] = 'addons/cache/wpc-shim.php';
+        wpc_plugin_tree_stand_down(['addons/cache/wpc-shim.php']);
+    }
+    return;
+}
+
 if (isset($_GET['wpc_script_graph'])) {
     require_once __DIR__ . '/classes/script_graph.class.php';
     wps_ic_script_graph::arm();
@@ -665,25 +719,28 @@ if (function_exists('add_action')) {
 }
 
 if (!isset($_SERVER['HTTP_DISABLEWPC']) && empty($_GET['disableWPC'])){
+    if (!wpc_plugin_boot_files_ready()) { return; }
     include __DIR__ . '/classes/cache-integrations.class.php';
 }
 
-// REST_REQUEST is defined by WordPress at parse_request, after plugins have loaded, so for an
-// ordinary /wp-json/ request its clauses here and in the core include below are false: the cron
-// file is not included for it and wp-compress-core.php boots as on any other request. They only
-// hold when something defines REST_REQUEST before plugins load.
+
+
+
+
 if ((!isset($_SERVER['HTTP_DISABLEWPC']) && empty($_GET['disableWPC']) && ((defined('DOING_CRON') && DOING_CRON) || (defined('REST_REQUEST') && REST_REQUEST) || (defined('WP_CLI') && WP_CLI)))) {
-    // Required for Scheduled Posts
+    
+    if (!wpc_plugin_boot_files_ready()) { return; }
     include __DIR__ . '/wp-compress-cron.php';
 }
 
 
 if (defined('WP_CLI') && WP_CLI && !isset($_SERVER['HTTP_DISABLEWPC']) && empty($_GET['disableWPC'])) {
+    if (!wpc_plugin_boot_files_ready()) { return; }
     include __DIR__ . '/wp-compress-cli.php';
 }
 
 if (wpc_plugin_boots_core()) {
-    // CRON fix for WPvivid scheduled backups
+    
     if (get_option('pause_wpcompress_plugin')) {
         add_action('admin_init', 'pause_wpcompress_plugin_deactivate_delete');
         if (is_admin() && !wp_doing_ajax()) {
@@ -692,10 +749,12 @@ if (wpc_plugin_boots_core()) {
         }
     } else if (get_option('pause_wpcompress_plugin_full_delete')) {
         define('WPC_CC_PLUGIN_FILE', __FILE__);
+        if (!wpc_plugin_boot_files_ready()) { return; }
         include_once __DIR__ . '/wp-compress-core.php';
         add_action('admin_init', 'wpc_delete_and_remove_data');
     } else {
         define('WPC_CC_PLUGIN_FILE', __FILE__);
+        if (!wpc_plugin_boot_files_ready()) { return; }
         include_once __DIR__ . '/wp-compress-core.php';
     }
 
@@ -706,6 +765,7 @@ if (wpc_plugin_boots_core()) {
         }
 
         define('WPC_CC_PLUGIN_FILE', __FILE__);
+        if (!wpc_plugin_boot_files_ready()) { return; }
         include_once __DIR__ . '/wp-compress-core.php';
         deactivate_plugins('wp-compress-image-optimizer/wp-compress.php');
 

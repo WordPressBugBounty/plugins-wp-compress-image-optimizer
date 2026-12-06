@@ -1,4 +1,15 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/vitals/vitals.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include __DIR__ . '/../cache/wpc-shim.php';
+}
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -75,22 +86,22 @@ if (!function_exists('wpc_vitals_emit')) {
             if (function_exists('wpc_lever_test_active') && wpc_lever_test_active()) {
                 return;
             }
-            // v7.10.906 — logged-in views are the site owner and editors, never "your visitors":
-            // the auth cookie bypasses the page cache, several optimizations stand down for
-            // logged-in requests, and DevTools sessions disable caching entirely — so every
-            // such sample measures the slowest possible path and poisons the real-visitor
-            // lanes (the 7s p25=p50=p75 cohort). Bypass probes (?disableWPC) stay collectable:
-            // they land in the fenced baseline lanes and the silent baseline runner mints them
-            // from the logged-in admin browser on non-credentialless browsers by design.
+            
+            
+            
+            
+            
+            
+            
             if (function_exists('is_user_logged_in') && is_user_logged_in() && empty($_GET['disableWPC'])
                 && !(function_exists('apply_filters') && apply_filters('wpc_vitals_collect_logged_in', false))) {
                 return;
             }
-            // v7.10.701 — warm renders MUST carry the collector: the warmer is a JS-less fetch
-            // (it can never beacon), but the HTML it renders is exactly what gets stored and
-            // replayed to real visitors. Skipping emit here minted the majority copy class
-            // WITHOUT the collector — every visitor served a warm-minted copy was invisible
-            // to RUM, which is what pinned "served from cache" at 0%.
+            
+            
+            
+            
+            
             $cfg = wpc_vitals_config();
             if (!$cfg) {
                 return;
@@ -108,9 +119,9 @@ if (!function_exists('wpc_vitals_emit')) {
             if ($js === '' || stripos($js, '</script') !== false) {
                 return;
             }
-            // dirname(__DIR__) is the ADDONS dir, not the plugin root, so plugins_url() resolved
-            // against addons/ and appended addons/vitals/v.php again -> addons/addons/... 404.
-            // WPS_IC_URI is the URL partner of the WPS_IC_DIR used for $src above.
+            
+            
+            
             $endpoint = defined('WPS_IC_URI')
                 ? WPS_IC_URI . 'addons/vitals/v.php'
                 : plugins_url('addons/vitals/v.php', dirname(__DIR__, 2) . '/wp-compress.php');
@@ -119,15 +130,15 @@ if (!function_exists('wpc_vitals_emit')) {
                 $endpoint = admin_url('admin-ajax.php') . '?action=wpc_v';
             }
             $token    = sha1($cfg['salt']);
-            // m = mint epoch, frozen into the stored copy beside the collector itself. WebKit
-            // never shipped PerformanceServerTiming, so every iOS view is blind to the
-            // wpc-cache/wpc-mint headers — the copy's own age is the one cache signal every
-            // browser can read. A replay >300s after mint is a cache serve by definition.
+            
+            
+            
+            
             $bypass_flag = !empty($_GET['disableWPC']) ? ',b:1' : '';
-            // v7.10.926 — the loopback probe can lie (hdavid-law: server-side POST passes the
-            // host's deny rule, every BROWSER POST 403s — verdict stayed 'direct' forever).
-            // The browser is the only honest prober: ship the ajax fallback beside the direct
-            // endpoint so the collector can observe the failure and switch itself.
+            
+            
+            
+            
             $ajax_fallback = '';
             if (function_exists('admin_url') && strpos($endpoint, 'admin-ajax.php') === false) {
                 $ajax_fallback = ',a:' . wp_json_encode(admin_url('admin-ajax.php') . '?action=wpc_v');
@@ -154,25 +165,25 @@ if (!function_exists('wpc_vitals_emit')) {
     add_action('wp_footer', 'wpc_vitals_emit', 99);
 }
 
-// ─── beacon channel: direct v.php POST is the default (zero WP boot per view), but hardened
-// hosts (nginx deny on wp-content/*.php — hdavid-law + dalton-roofing, 403 on every beacon)
-// never let v.php execute. A 12h-cached self-probe decides the channel. The probe is
-// POST-SHAPED with an invalid token — it exercises the exact method+path+body a real beacon
-// uses (a WAF can pass GET yet block POST, so a GET probe proves nothing) and v.php's token
-// gate turns it into a guaranteed no-write: 204 (or 410 disabled) proves execution -> direct;
-// 403/404/5xx/unreachable -> admin-ajax fallback. Probes run EAGERLY on admin_init (verdict
-// exists before real traffic embeds an endpoint) and lazily at frontend shutdown as backstop;
-// unknown verdict stays direct (fail-open to the cheap channel). ───────────────────────────
+
+
+
+
+
+
+
+
+
 if (!function_exists('wpc_vitals_channel_probe')) {
     function wpc_vitals_channel_probe($endpoint)
     {
         if (!function_exists('wp_remote_post') || !function_exists('set_transient')) {
             return;
         }
-        $r = wp_remote_post($endpoint, [
+        $r = wpc_tls_request('wp_remote_post', $endpoint, [
             'timeout'     => 5,
             'redirection' => 1,
-            'sslverify'   => false,
+            'sslverify'   => wpc_tls_loopback_sslverify($endpoint),
             'headers'     => ['Content-Type' => 'application/x-www-form-urlencoded'],
             'body'        => 'v=1&t=0000000000000000000000000000000000000000&d=m&e=c&h=0&lcp=1000',
         ]);
@@ -230,7 +241,7 @@ if (!function_exists('wpc_vitals_channel')) {
     }
 }
 if (!function_exists('wpc_vitals_disabled')) {
-    /** Whether v.php answers 410 now: the switch is off (the option, the constant, the filter) or the config file it reads says disabled. */
+    
     function wpc_vitals_disabled()
     {
         if (!wpc_vitals_enabled()) {
@@ -245,7 +256,7 @@ if (!function_exists('wpc_vitals_disabled')) {
     }
 }
 if (!function_exists('wpc_vitals_early_off_sync')) {
-    /** Makes the autoloaded switch the admin-ajax early answer reads (wpc_vitals_early_ready) say what policy.off_vitals_early says. */
+    
     function wpc_vitals_early_off_sync($on)
     {
         $have = get_option('wpc_vitals_early_off', '') === '1';
@@ -257,7 +268,7 @@ if (!function_exists('wpc_vitals_early_off_sync')) {
     }
 }
 if (!function_exists('wpc_vitals_ajax_ingest')) {
-    /** Whether a report carries the token this site's pages embed (the one v.php checks): in $post, or in the first 1024 bytes of a form or text/plain body. */
+    
     function wpc_vitals_report_token_valid($raw_body, array $post)
     {
         $salt = get_option('wpc_vitals_salt');
@@ -276,17 +287,42 @@ if (!function_exists('wpc_vitals_ajax_ingest')) {
         return $sent !== '' && hash_equals(sha1($salt), $sent);
     }
 
-    /**
-     * A beacon carrying fb=1 and this site's token arrived here because a real browser watched the
-     * direct v.php POST fail. That observation outranks the loopback probe's verdict: the server channel
-     * flips to admin-ajax so freshly minted HTML embeds it. A report without the token flips nothing
-     * (v.php drops it the same way), and a site whose vitals are switched off is not a failed channel:
-     * v.php answers 410 there by design, and nothing flips.
-     */
+    function wpc_vitals_browser_failure_quorum()
+    {
+        $address = $_SERVER['REMOTE_ADDR'] ?? '';
+        $packed = is_string($address) && filter_var($address, FILTER_VALIDATE_IP) ? inet_pton($address) : false;
+        $dir = wpc_vitals_stats_dir();
+        if ($packed === false || $dir === '' || !function_exists('wpc_fs_update')) {
+            return false;
+        }
+        if (strlen($packed) === 16) {
+            $packed = substr($packed, 0, 12) === str_repeat("\0", 10) . "\xff\xff"
+                ? substr($packed, 12) : substr($packed, 0, 8);
+        }
+        $source = hash_hmac('sha256', $packed, get_option('wpc_vitals_salt'));
+        $now = current_time('timestamp', true);
+        [$saved, $quorum] = wpc_fs_update($dir . 'browser-failures.json', static function ($raw) use ($source, $now) {
+            $reports = json_decode($raw, true);
+            $reports = is_array($reports) ? array_filter($reports, static function ($reported) use ($now) {
+                return is_int($reported) && $reported <= $now && $reported > $now - 600;
+            }) : [];
+            if (isset($reports[$source])) {
+                return [null, false];
+            }
+            $reports[$source] = $now;
+            return count($reports) >= 3 ? ['', true] : [wp_json_encode($reports), false];
+        }, true);
+        return $saved && $quorum;
+    }
+
     function wpc_vitals_channel_flip_from_browser()
     {
-        $raw_body = (string) @file_get_contents('php://input');
-        if (strpos($raw_body, 'fb=1') === false && !(isset($_POST['fb']) && $_POST['fb'] === '1')) {
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !function_exists('wpc_request_body_head')) {
+            return false;
+        }
+        $raw_body = wpc_request_body_head(1024);
+        parse_str($raw_body, $parsed);
+        if (($_POST['fb'] ?? $parsed['fb'] ?? '') !== '1') {
             return false;
         }
         if (!wpc_vitals_report_token_valid($raw_body, $_POST)) {
@@ -295,10 +331,13 @@ if (!function_exists('wpc_vitals_ajax_ingest')) {
         if (wpc_vitals_disabled()) {
             return false;
         }
-        if (!function_exists('get_transient') || get_transient('wpc_vitals_ch916') === 'ajax') {
+        if (!function_exists('get_transient') || !function_exists('set_transient')
+            || get_transient('wpc_vitals_ch916') === 'ajax' || !wpc_vitals_browser_failure_quorum()) {
             return false;
         }
-        set_transient('wpc_vitals_ch916', 'ajax', 12 * 3600);
+        if (!set_transient('wpc_vitals_ch916', 'ajax', 12 * 3600)) {
+            return false;
+        }
         if (function_exists('update_option')) {
             update_option('wpc_vitals_fb_at03', time(), false);
         }
@@ -323,7 +362,7 @@ if (!function_exists('wpc_vitals_ajax_ingest')) {
     }
 }
 
-// ─── shared aggregator: one day-file's raw 8-byte records → the bucketed day aggregate ─────
+
 if (!function_exists('wpc_vitals_agg_bytes')) {
     function wpc_vitals_agg_bytes($bytes)
     {
@@ -336,18 +375,18 @@ if (!function_exists('wpc_vitals_agg_bytes')) {
             'd'  => ['lcp' => [], 'cls' => [], 'inp' => [], 'inp_s' => [], 'ttfb' => [], 'fcp' => []],
             's'  => max(1, (int) get_option('wpc_vitals_sample', 1)),
         ];
-        // v7.10.831 — view pings (0xA6, sent at load) are the view/hit/mob truth when
-        // present: the metrics record (0xA7, flushed at tab-hide) undercounts views by
-        // every session that never hides. On a ping-day, 0xA7 contributes metrics only;
-        // on a legacy day (cached copies still carrying the old collector) 0xA7 counts
-        // views exactly as before — the two rules converge as the page cache re-dresses.
+        
+        
+        
+        
+        
         $pings = ['v' => 0, 'hit' => 0, 'mob' => 0, 'r' => []];
         $agg['bm'] = ['lcp' => []];
         $agg['bd'] = ['lcp' => []];
-        // v7.10.845 — cache-hit LCP cohort (the "fully optimized visit" number) and
-        // coarse-region lanes. Byte 8 = region enum minted at receive time (1 NA · 2 EU
-        // · 3 APAC · 4 LATAM · 5 MEA, 0 unknown); 'rv' = views per region, 'r{n}' =
-        // device-merged LCP buckets per region.
+        
+        
+        
+        
         $agg['hm'] = ['lcp' => [], 'ttfb' => []];
         $agg['hd'] = ['lcp' => [], 'ttfb' => []];
         $agg['rv'] = [];
@@ -355,7 +394,7 @@ if (!function_exists('wpc_vitals_agg_bytes')) {
         for ($i = 0; $i < $n; $i++) {
             $r = array_values(unpack('C8', substr($bytes, $i * 8, 8)));
             if ($r[0] === 0xA6) {
-                if ($r[1] & 0x10) { continue; } // bypass ping: baseline cohort, never a counted view
+                if ($r[1] & 0x10) { continue; } 
                 $pings['v']++;
                 if ($r[1] & 0x01) { $pings['mob']++; }
                 if ($r[1] & 0x02) { $pings['hit']++; }
@@ -368,9 +407,9 @@ if (!function_exists('wpc_vitals_agg_bytes')) {
                 continue;
             }
             if ($r[1] & 0x10) {
-                // v7.10.833 — LIVE BASELINE COHORT: a ?disableWPC=true visit. Its LCP
-                // feeds the without-plugin lanes only — never the optimized p75, never
-                // the view counts.
+                
+                
+                
                 if ($r[2] !== 255) {
                     $baseline_lane = ($r[1] & 0x01) ? 'bm' : 'bd';
                     $agg[$baseline_lane]['lcp'][(int) $r[2]] = ($agg[$baseline_lane]['lcp'][(int) $r[2]] ?? 0) + 1;
@@ -422,9 +461,9 @@ if (!function_exists('wpc_vitals_agg_bytes')) {
     }
 }
 
-// ─── v7.10.863 — SAME-DAY PARTIAL: today's day-file parsed read-only (the rollup only folds
-//     FINISHED days, which left every fresh install staring at an empty panel for 1–2 days).
-//     The file stays on disk untouched; the daily rollup remains the only writer.
+
+
+
 if (!function_exists('wpc_vitals_today_partial')) {
     function wpc_vitals_today_partial()
     {
@@ -467,7 +506,7 @@ if (!function_exists('wpc_vitals_today_partial')) {
     }
 }
 
-// ─── daily rollup: day-files → bucketed aggregates in ONE autoload=false option ────────────
+
 if (!function_exists('wpc_vitals_rollup')) {
     function wpc_vitals_epoch_guard()
     {
@@ -566,11 +605,11 @@ if (!function_exists('wpc_vitals_rollup')) {
             }
             update_option('wpc_vitals_daily', $kept, false);
 
-            // FIELD BASELINE — first full week's site-wide mobile p75 LCP, captured once: the
-            // "improved X% since optimization" banner compares field-to-field, never lab-to-field.
-            // v7.21.96 — key-scoped guard + merge write: the live-baseline ratchet (vitalsPanel)
-            // stores its own keys in this option, so option-existence would suppress this
-            // capture forever and a replace-write would clobber the ratchet's keys.
+            
+            
+            
+            
+            
             $baseline = get_option('wpc_vitals_baseline');
             $baseline = is_array($baseline) ? $baseline : [];
             if (empty($baseline['lcp_m_p75']) && count($kept) >= 7 && function_exists('wpc_vitals_p75')) {
@@ -583,9 +622,9 @@ if (!function_exists('wpc_vitals_rollup')) {
                     update_option('wpc_vitals_baseline', $baseline, false);
                 }
             }
-            // v7.10.832 — desktop parity backfill: sites baselined before .832 hold only the
-            // mobile number; fill the desktop leg ONCE from the oldest kept window so the
-            // desktop view gets its band and its since-activation delta too.
+            
+            
+            
             $stored_baseline = get_option('wpc_vitals_baseline');
             if (is_array($stored_baseline) && empty($stored_baseline['lcp_d_p75']) && count($kept) >= 7 && function_exists('wpc_vitals_p75')) {
                 $desktop_lcp_baseline = (int) wpc_vitals_p75(array_slice($kept, -7, null, true), 'd', 'lcp');
@@ -595,7 +634,7 @@ if (!function_exists('wpc_vitals_rollup')) {
                 }
             }
 
-            // AUTO-SAMPLING — yesterday's volume tunes tomorrow's client-side sample denominator.
+            
             $yv = isset($daily[gmdate('Ymd', time() - 86400)]['v']) ? (int) $daily[gmdate('Ymd', time() - 86400)]['v'] * max(1, (int) get_option('wpc_vitals_sample', 1)) : 0;
             $new = $yv > 250000 ? 25 : ($yv > 50000 ? 10 : 1);
             if ($new !== (int) get_option('wpc_vitals_sample', 1)) {
@@ -788,7 +827,7 @@ if (!function_exists('wpc_vitals_rollup')) {
 
 
 if (!function_exists('wpc_vitals_p75')) {
-    /** Upper edge of the bucket where the 75th percentile falls; ms metrics only unless $cls. */
+    
     function wpc_vitals_bucket_edges($cls = false)
     {
         return $cls
@@ -796,7 +835,7 @@ if (!function_exists('wpc_vitals_p75')) {
             : [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2250, 2500, 2750, 3000, 3500, 4000, 4500, 5000, 6000, 7000, 8500, 10000, 15000, 25000, 40000];
     }
 
-    /** generalized percentile over the same bucket walk — q in (0,1); p75 keeps its own fn */
+    
     function wpc_vitals_pct($days, $device, $metric, $q)
     {
         $buckets = [];
@@ -826,7 +865,7 @@ if (!function_exists('wpc_vitals_p75')) {
         return end($edges);
     }
 
-    /** share of samples at or below $ms (bucket-edge resolution): [share 0..1, samples] */
+    
     function wpc_vitals_share_below($days, $device, $metric, $ms)
     {
         $edges = wpc_vitals_bucket_edges($metric === 'cls');
@@ -922,11 +961,11 @@ if (!function_exists('wpc_vitals_export')) {
     }
 
 
-    // v7.21.27 — the Initial Speed Check lived ONLY in the measuring admin's
-    // localStorage (wpcVpSC): a second admin on another browser/machine — or any
-    // Safari/Firefox admin, where credentialless iframes don't exist so the check
-    // can never run — saw an empty panel on the same site. The result is now also
-    // persisted server-side and exported to every viewer.
+    
+    
+    
+    
+    
     function wpc_vitals_sc_sane($r)
     {
         if (!is_array($r)) {
@@ -1000,8 +1039,8 @@ if (!function_exists('wpc_vitals_export')) {
             wp_send_json_error('bad');
         }
         $prev = get_option('wpc_vitals_sc');
-        // Keep the freshest complete record: never let an m-only save clobber a
-        // stored m+d pair from the same day unless the new one is newer AND fuller.
+        
+        
         if (is_array($prev) && isset($prev['t']) && (float) $prev['t'] >= $sane['t']
             && isset($prev['d']) && !isset($sane['d'])) {
             wp_send_json_success('kept');
@@ -1191,29 +1230,29 @@ if (!function_exists('wpc_vitals_base_p75')) {
 }
 
 
-// ─── the plugin's body scripts as one external file (policy.body_js_ext) ──────────────────────────
-// Late-faces flip, font runtime intercept, vitals collector and RUM census beacon: one deferred file
-// (wpc-body-<hash>.js under uploads/wpc-assets), and per page one JSON block for each (wpc-cfg-lf, -rt,
-// -rum; the vitals config stays window.wpcVitals) and one tag. The embed gate and the quiet wire's restore stay inline.
+
+
+
+
 if (!function_exists('wpc_body_js_cfg')) {
-    /** One section's page values, as an inert JSON block the file reads by id. */
+    
     function wpc_body_js_cfg($section, array $data)
     {
         $json = wp_json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP);
         return '<script type="application/json" id="wpc-cfg-' . preg_replace('/[^a-z]/', '', strtolower((string) $section)) . '">' . (is_string($json) ? $json : '{}') . '</script>';
     }
 
-    /** Whether a new body timing cohort owns an instrument split on this render. */
+    
     function wpc_body_js_split_on()
     {
         return function_exists('wpc_policy_cohort') && (wpc_policy_cohort('own_scripts_after_load') === 1
             || wpc_policy_cohort('own_assets_after_hero') === 1
-            || (wpc_policy_cohort('body_js_after_hero') === 1 && ((function_exists('wpc_after_hero_on') && wpc_after_hero_on())
-                || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on()) || wpc_policy_cohort('starter_hero_painted') === 1)));
+            || (class_exists('wps_ic_js_delay_v3') && wps_ic_js_delay_v3::wpc_body_chain_owns_loader())
+            || (wpc_policy_cohort('body_js_after_hero') === 1 && wpc_policy_cohort('starter_hero_painted') === 1));
     }
 
-    /** Body source: all sections, early instruments, or late-face work. The collector exports its library and sender on window. */
-    function wpc_body_js_source($section = 'all')
+    
+    function wpc_body_js_source($section = 'all', $shareFontLoads = false)
     {
         static $memos = [];
         $afterHero = function_exists('wpc_faces_after_lcp_on') && wpc_faces_after_lcp_on();
@@ -1222,13 +1261,13 @@ if (!function_exists('wpc_body_js_cfg')) {
         $rumRuntime = function_exists('wpc_rum_runtime_on') && wpc_rum_runtime_on();
         $plan = $section !== 'late' && class_exists('wps_ic_atf_observation') && wps_ic_atf_observation::planRulesSeen();
         $icons = class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_flip_icons') ? wps_cdn_rewrite::wpc_flip_icons() : true;
-        $memoKey = $section . ($icons === null ? 'g' : '') . (int) $afterHero . (int) (function_exists('wpc_faces_after_lcp_all_on') && wpc_faces_after_lcp_all_on()) . (int) $instruments . (int) $own . (int) $rumRuntime . (int) $plan;
+        $memoKey = $section . ($icons === null ? 'g' : '') . ($shareFontLoads ? 'f' : '') . (int) $afterHero . (int) (function_exists('wpc_faces_after_lcp_all_on') && wpc_faces_after_lcp_all_on()) . (int) $instruments . (int) $own . (int) $rumRuntime . (int) $plan;
         if (isset($memos[$memoKey])) {
             return $memos[$memoKey];
         }
         $parts = [];
         if (($section !== 'early' || $own) && function_exists('wpc_late_faces_flip_js')) {
-            $flip = wpc_late_faces_flip_js(null, true, false, $afterHero, null, $own && $section !== 'all' ? $section : '', $icons);
+            $flip = wpc_late_faces_flip_js(null, true, false, $afterHero, null, $own && $section !== 'all' ? $section : '', $icons, $shareFontLoads);
             if (is_string($flip) && $flip !== '') {
                 $parts[] = $icons === null
                     ? 'try{var cl=cfg("lf");if(cl){(function(ag,hh,iw){' . $flip . '})(cl.ag,cl.h,cl.ic)}}catch(x){}'
@@ -1264,10 +1303,10 @@ if (!function_exists('wpc_body_js_cfg')) {
         return $memos[$memoKey];
     }
 
-    /** Content-addressed body section or supplied starter source: ['name', 'url'], or null when it cannot be written. */
-    function wpc_body_js_file($section = 'all', $source = null)
+    
+    function wpc_body_js_file($section = 'all', $source = null, $shareFontLoads = false)
     {
-        $source = $source === null ? wpc_body_js_source($section) : $source;
+        $source = $source === null ? wpc_body_js_source($section, $shareFontLoads) : $source;
         if ($source === '' || !function_exists('wp_upload_dir')) {
             return null;
         }
@@ -1304,19 +1343,32 @@ if (!function_exists('wpc_body_js_cfg')) {
         }
     }
 
-    /** Whether this render takes the body scripts from the file: the cohort switch is on and the file can be had. */
-    function wpc_body_js_on()
+    
+    function wpc_body_js_on($shareFontLoads = false)
     {
-        return function_exists('wpc_policy_cohort') && wpc_policy_cohort('body_js_ext') && wpc_body_js_file() !== null;
+        return function_exists('wpc_policy_cohort') && wpc_policy_cohort('body_js_ext') && wpc_body_js_file('all', null, $shareFontLoads) !== null;
     }
 
-    /** The file's tag; on a load error it releases #wpc-late-faces. */
-    function wpc_body_js_tag()
+    
+    function wpc_body_js_tag($shareFontLoads = false)
     {
-        $file = wpc_body_js_file();
+        $file = wpc_body_js_file('all', null, $shareFontLoads);
         if ($file === null) {
             return '';
         }
         return '<script id="wpc-body-js" defer data-nodefer="1" src="' . esc_url($file['url']) . '" onerror="var l=document.getElementById(\'wpc-late-faces\');if(l){l.setAttribute(\'type\',\'text/css\');l.media=\'all\'}"></script>';
+    }
+
+    function wpc_body_js_font_tag($html)
+    {
+        $file = wpc_body_js_file('all', null, true);
+        if ($file === null) {
+            return $html;
+        }
+        return preg_replace_callback('~<script\b(?=[^>]*\bid="wpc-body-js")' . WPC_CSS_TAG_ATTRIBUTES . '>~i', static function ($tag) use ($file) {
+            return preg_replace_callback('~(\s(?:' . wps_ic_js_delay_v3::LATE_ADDRESS_ATTRS . ')=")[^"]+"~i', static function ($src) use ($file) {
+                return $src[1] . esc_url($file['url']) . '"';
+            }, $tag[0], 1) ?? $tag[0];
+        }, $html, 1) ?? $html;
     }
 }

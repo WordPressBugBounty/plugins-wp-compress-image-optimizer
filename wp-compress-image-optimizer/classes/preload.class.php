@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/preload.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 class wps_ic_preload
 {
@@ -10,16 +18,16 @@ class wps_ic_preload
 
         if (!is_admin()) {
             $this->apikey = get_option(WPS_IC_OPTIONS)['api_key'];
-            if (!wpc_site_key_matches(wpc_get_string('apikey'))) {
+            if (!wpc_front_key_matches(wpc_front_key())) {
                 die ('Failed authentication.');
             }
         }
 
     }
 
-    /**
-     * Finds all CSS and JS files in plugins and theme folder, saves to options, returns json response (true/false)
-     */
+    
+
+
     public function find_files()
     {
 
@@ -74,7 +82,7 @@ class wps_ic_preload
 
         }
 
-        //ALL scripts
+        
         update_option('wps_ic_found_scripts', ['files' => $scripts, 'size' => $js_size, 'count' => count($scripts)]);
         update_option('wps_ic_found_styles', ['files' => $styles, 'size' => $css_size, 'count' => count($styles)]);
 
@@ -83,9 +91,9 @@ class wps_ic_preload
 
     }
 
-    /**
-     * Get all registered scripts for the homepage (all pages probably)
-     */
+    
+
+
     public function get_registered()
     {
 
@@ -96,12 +104,12 @@ class wps_ic_preload
             foreach ($wp_scripts->registered as $script) {
                 $src = (string) $script->src;
 
-                // Absolute URL?
+                
                 if (filter_var($src, FILTER_VALIDATE_URL)) {
                     $url = $src;
                     $path = '';
                 } else {
-                    // Local / relative path
+                    
                     $url = trailingslashit(get_home_url()) . ltrim($src, '/');
                     $path = $src;
                 }
@@ -125,12 +133,12 @@ class wps_ic_preload
             foreach ($wp_styles->registered as $style) {
                 $src = (string) $style->src;
 
-                // Absolute URL?
+                
                 if (filter_var($src, FILTER_VALIDATE_URL)) {
                     $url = $src;
                     $path = '';
                 } else {
-                    // Local / relative path
+                    
                     $url = trailingslashit(get_home_url()) . ltrim($src, '/');
                     $path = $src;
                 }
@@ -148,9 +156,9 @@ class wps_ic_preload
         }, PHP_INT_MAX);
     }
 
-    /**
-     * Get enqueued scripts for the homepage head
-     */
+    
+
+
     public function get_enqueued()
     {
 

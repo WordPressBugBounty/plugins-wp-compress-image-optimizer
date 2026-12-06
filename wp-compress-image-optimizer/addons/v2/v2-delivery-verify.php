@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-delivery-verify.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 if (!defined('ABSPATH')) {
     exit;
@@ -301,12 +309,15 @@ if (!function_exists('wpc_dv_triggers')) {
             return false;
         }
         $url = preg_match('#/u:(https?://[^\s"\']+)#i', (string) $originUrl, $inner) ? $inner[1] : (string) $originUrl;
-        $path = (string) parse_url($url, PHP_URL_PATH);
-        $base = (string) parse_url((string) $upload['baseurl'], PHP_URL_PATH);
-        if ($base === '' || strpos($path, $base) !== 0 || strpos($path, '..') !== false) {
+        $relative = wpc_uploads_rel((string) parse_url($url, PHP_URL_PATH));
+        if ($relative === '') {
             return false;
         }
-        $relative = rawurldecode(substr($path, strlen($base)));
+        $decoded = rawurldecode($relative);
+        if ($decoded === '' || strpos($decoded, "\0") !== false || wpc_path_has_dot_segment($decoded)) {
+            return false;
+        }
+        $relative = '/' . $decoded;
         $stem = (string) preg_replace('/\.[A-Za-z0-9]+$/', '', $relative);
         foreach (['.avif', '.webp'] as $suffix) {
             if (@file_exists(rtrim((string) $upload['basedir'], '/') . $stem . $suffix)) {

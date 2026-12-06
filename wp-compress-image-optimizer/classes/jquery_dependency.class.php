@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/jquery_dependency.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 class wps_ic_jquery_dependency
 {
@@ -58,7 +66,7 @@ class wps_ic_jquery_dependency
     const PARSE_GUARD = '(?:typeof\s*\(?\s*(?:window\s*\.\s*)?(?:jQuery|\$)(?![\w$.\[(])\s*\)?(?:\s*[!=]==?\s*"[a-z]*")?|(?<![\w$.])(?:window\s*\.\s*)?jQuery(?![\w$]|\s*[.(\[=])|(?<![\w$.])jqueryParams(?:\s*\.\s*length)?)';
     const PARSE_USE = '(?<![\w$.])(?:(?:window|top|self|parent|globalThis)\s*\??\.\s*)?(?:jQuery(?![\w$])|\$\s*[.(])';
 
-    /** False when the code runs no jQuery call at parse; else ['calls' => method names it calls beside jQuery]. Strings, comments, ready callbacks and a guard that wraps the call do not count; a timer, animation-frame or idle callback does (it can fire before a deferred jQuery lands); a DOMContentLoaded, load or pageshow callback counts only with $events (jQuery delayed past DOMContentLoaded). Code that defines jQuery is not a consumer. */
+    
     public static function parse_time_use($code, $events = false)
     {
         $code = (string) $code;
@@ -684,7 +692,7 @@ class wps_ic_jquery_dependency
             }
             return self::from_body(substr($body, 0, self::BODY_CAP), strlen($body) > self::BODY_CAP, 'local');
         }
-        if (self::unsafe_url($url) || (function_exists('wp_http_validate_url') && !wp_http_validate_url($url))) {
+        if (self::unsafe_url($url) || wpc_asset_fetch_url($url) === '') {
             return array('v' => self::REFUSED, 'cause' => 'unsafe', 'withheld' => false);
         }
         if (!function_exists('wp_safe_remote_get')) {
@@ -693,7 +701,10 @@ class wps_ic_jquery_dependency
         if ($budgeted && self::$fetches >= self::FETCH_BUDGET) {
             return array('v' => null, 'cause' => 'budget', 'withheld' => true, 'queued' => false);
         }
-        $response = wp_safe_remote_get($url, array('timeout' => 3, 'redirection' => 0, 'sslverify' => true, 'limit_response_size' => self::BODY_CAP));
+        $response = wpc_asset_fetch_get($url, ['timeout' => 3, 'limit_response_size' => self::BODY_CAP]);
+        if (is_wp_error($response) && $response->get_error_code() === 'wpc_asset_fetch_refused') {
+            return array('v' => self::REFUSED, 'cause' => 'unsafe', 'withheld' => false);
+        }
         if ($queueKey !== null && function_exists('wpc_net_defer_on_render_guard')) {
             $queued = null;
             if (wpc_net_defer_on_render_guard($response, 'jqdep:' . $queueKey, function () use ($url) { wps_ic_jquery_dependency::settle($url); }, $queued)) {

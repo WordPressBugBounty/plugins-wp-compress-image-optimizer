@@ -1,16 +1,24 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-signed-header.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_v2_cf_header_injection_enabled')) {
-    /**
-     * Master flag for the whole feature. Default OFF (scaffold). Option is the primary control;
-     * the filter lets ops/QA force it without a DB write.
-     *
-     * @return bool
-     */
+    
+
+
+
+
+
     function wpc_v2_cf_header_injection_enabled()
     {
         $opt = get_option('wpc_v2_cf_header_injection', false);
@@ -33,9 +41,13 @@ if (!function_exists('wpc_v2_fetch_signed_header')) {
         if ($apikey === '' || $orch === '' || $zone_id === '') {
             return false;
         }
-        // The header configures the zone's edge: asked only once a fresh credits answer
-        // registers this address (a copied database carries the live zone id, ticket 12238).
+        
+        
         if (!wpc_site_address_confirmed('signed-header')) {
+            $creditsOpen = function_exists('wpc_net_breaker_until') ? (int) wpc_net_breaker_until('https://apiv3.wpcompress.com/api/site/credits') : 0;
+            if ($creditsOpen > time()) {
+                return ['refused' => max(1, $creditsOpen - time())];
+            }
             return false;
         }
 
@@ -50,7 +62,8 @@ if (!function_exists('wpc_v2_fetch_signed_header')) {
         $ts  = (string) time();
         $sig = hash_hmac('sha256', $ts . '.' . hash('sha256', $body), $apikey);
 
-        $resp = wp_remote_post(rtrim($orch, '/') . '/v2/signed-header', [
+        $url  = rtrim($orch, '/') . '/v2/signed-header';
+        $resp = wp_remote_post($url, [
             'timeout' => 15,
             'headers' => [
                 'Content-Type' => 'application/json',
@@ -59,6 +72,9 @@ if (!function_exists('wpc_v2_fetch_signed_header')) {
             'body'    => $body,
         ]);
         if (is_wp_error($resp)) {
+            if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($resp)) {
+                return ['refused' => max(1, (int) wpc_net_breaker_until($url) - time())];
+            }
             return false;
         }
         if ((int) wp_remote_retrieve_response_code($resp) !== 200) {
@@ -88,7 +104,7 @@ if (!function_exists('wpc_v2_apply_signed_header')) {
             return false;
         }
 
-        // Need a connected CF zone + token (same option the cache integration uses) and the SDK class.
+        
         $cf = get_option(WPS_IC_CF);
         if (empty($cf['zone']) || empty($cf['token']) || !class_exists('WPC_CloudflareAPI')) {
             return false;
@@ -100,22 +116,32 @@ if (!function_exists('wpc_v2_apply_signed_header')) {
             return true;
         }
 
-        // A failed refresh backs off for 15 minutes: without this every admin_init on a site whose
-        // orchestrator or CF API is down re-paid a 15s blocking fetch on every backend page view.
+        
+        
         if (!$force && get_transient('wpc_v2_signed_header_bk50')) {
             return false;
         }
 
         $fetched = wpc_v2_fetch_signed_header();
+        if (is_array($fetched) && isset($fetched['refused'])) {
+            set_transient('wpc_v2_signed_header_bk50', 1, (int) $fetched['refused']);
+            return false;
+        }
         if (!$fetched) {
             set_transient('wpc_v2_signed_header_bk50', 1, 15 * MINUTE_IN_SECONDS);
             return false;
         }
 
+        $cfUrl  = 'https://api.cloudflare.com/client/v4/';
+        $cfOpen = function_exists('wpc_net_breaker_until') ? (int) wpc_net_breaker_until($cfUrl) : 0;
         $api = new WPC_CloudflareAPI($cf['token']);
         $res = $api->ensureWpcConfigInjection($cf['zone'], $fetched['value']);
         if (is_wp_error($res)) {
             error_log('[WPC CFInject] ensureWpcConfigInjection failed: ' . $res->get_error_message());
+            if ($cfOpen > time() && function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($res)) {
+                set_transient('wpc_v2_signed_header_bk50', 1, max(1, $cfOpen - time()));
+                return false;
+            }
             set_transient('wpc_v2_signed_header_bk50', 1, 15 * MINUTE_IN_SECONDS);
             return false;
         }
@@ -128,9 +154,9 @@ if (!function_exists('wpc_v2_apply_signed_header')) {
 }
 
 if (!function_exists('wpc_v2_signed_header_cron')) {
-    /**
-     * Daily refresh — force a re-fetch ahead of signature rotation. Self-disarms when the flag is off.
-     */
+    
+
+
     function wpc_v2_signed_header_cron()
     {
         if (!wpc_v2_cf_header_injection_enabled()) {
@@ -142,11 +168,11 @@ if (!function_exists('wpc_v2_signed_header_cron')) {
 add_action('wpc_v2_signed_header_refresh', 'wpc_v2_signed_header_cron');
 
 if (!function_exists('wpc_v2_signed_header_boot')) {
-    /**
-     * Arm/disarm the feature on admin load. Flag OFF → ensure the cron is unscheduled and stop (no
-     * network, no CF calls). Flag ON → ensure the daily cron exists and opportunistically top up
-     * (rate-limited by the expiry gate inside wpc_v2_apply_signed_header()).
-     */
+    
+
+
+
+
     function wpc_v2_signed_header_boot()
     {
         $scheduled = wp_next_scheduled('wpc_v2_signed_header_refresh');

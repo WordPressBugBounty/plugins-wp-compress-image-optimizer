@@ -1,17 +1,28 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cdn/fast404-guard.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include __DIR__ . '/../cache/wpc-shim.php';
+}
 if (!defined('ABSPATH')) {
     exit;
 }
 
-/**
- * v7.20.18 — uploads fast-404. A request for a missing image under uploads costs a full WP
- * boot before the PHP-level 404 guards answer it; on Apache/LiteSpeed a marker-fenced rule in
- * uploads/.htaccess answers at the server instead. The -WxH rung shape is carved out so those
- * requests still reach WP for wpc_v2_rung_intercept (nearest-rung serve + regen queue). The
- * write is verified by probing a known-missing URL: a 404 WITHOUT the X-WPC-Fast-404 header
- * proves the server answered before PHP; the header present means the rule is ineffective
- * (nginx and friends) — journaled, never retried hot.
- */
+
+
+
+
+
+
+
+
+
 
 if (!function_exists('wpc_fast404_guard_active')) {
     function wpc_fast404_guard_active()
@@ -44,16 +55,16 @@ if (!function_exists('wpc_fast404_guard_rules')) {
 }
 
 if (!function_exists('wpc_fast404_bundle_rules')) {
-    /**
-     * The combined parked-CSS bundles (critical/combined/cmb-<md5>.css) are written only by a page
-     * render, never on request, so a request for a name that is not on disk is a stale link and
-     * can be answered by the server. Observed failure (ticket 12239, lifetimeglassmirror.com,
-     * 2026-10-12 12:10 UTC): LiteSpeed kept serving pages that linked bundles our hard purge had
-     * deleted, and every one of those links booted WordPress for 4-5 s (slow-render receipts) and
-     * was logged by Hide My WP as a probe. RewriteEngine On in this directory means the root
-     * rules of WordPress do not reach it: a name on disk is served as a file, a missing one is a
-     * server 404. Apache and LiteSpeed only (OpenLiteSpeed reads .htaccess at restart).
-     */
+    
+
+
+
+
+
+
+
+
+
     function wpc_fast404_bundle_rules()
     {
         return [
@@ -67,11 +78,11 @@ if (!function_exists('wpc_fast404_bundle_rules')) {
 }
 
 if (!function_exists('wpc_fast404_bundle_rules_write')) {
-    /**
-     * Writes the block into critical/combined/.htaccess under the fast-404 marker. Returns true
-     * when written, false when the directory is missing or not writable, null when there is
-     * nothing to do (guard off, another server class, or the block is already there).
-     */
+    
+
+
+
+
     function wpc_fast404_bundle_rules_write()
     {
         if (!function_exists('wpc_fast404_guard_active') || !wpc_fast404_guard_active()) { return null; }
@@ -380,7 +391,7 @@ if (!function_exists('wpc_fast404_remove_all')) {
 }
 
 if (!function_exists('wpc_fast404_guard_probe')) {
-    /** 404 without our PHP header = the server answered pre-WP. Returns 'static'|'php'|'other'. */
+    
     function wpc_fast404_guard_probe()
     {
         if (!function_exists('wp_remote_get')) { return 'other'; }
@@ -388,7 +399,7 @@ if (!function_exists('wpc_fast404_guard_probe')) {
         $base = (is_array($up) && !empty($up['baseurl'])) ? (string) $up['baseurl'] : '';
         if ($base === '') { return 'other'; }
         $probe = rtrim($base, '/') . '/wpc-f404-' . substr(md5((string) microtime(true)), 0, 10) . '.png';
-        $resp = wp_remote_get($probe, ['timeout' => 5, 'redirection' => 0, 'sslverify' => false, 'limit_response_size' => 2048]);
+        $resp = wpc_tls_request('wp_remote_get', $probe, ['timeout' => 5, 'redirection' => 0, 'sslverify' => wpc_tls_loopback_sslverify($probe), 'limit_response_size' => 2048]);
         if (function_exists('is_wp_error') && is_wp_error($resp)) { return 'other'; }
         if ((int) wp_remote_retrieve_response_code($resp) !== 404) { return 'other'; }
         $hdr = (string) wp_remote_retrieve_header($resp, 'x-wpc-fast-404');
@@ -405,9 +416,9 @@ if (!function_exists('wpc_fast404_guard_tick')) {
                 $was = get_option('wpc_fast404_state', []);
                 wpc_fast404_root_block_write(true);
                 if (is_array($was) && isset($was['at'])) { wpc_fast404_uploads_folder_restore(); }
-                // The bundle directory's own rule, independent of the uploads block below: it is
-                // written once and survives until a hard purge removes the directory, after which
-                // the render that recreates the directory writes it again.
+                
+                
+                
                 if (function_exists('wpc_fast404_bundle_rules_write')) { wpc_fast404_bundle_rules_write(); }
             }
             if (!wpc_fast404_guard_active()) {
@@ -424,7 +435,7 @@ if (!function_exists('wpc_fast404_guard_tick')) {
             set_transient('wpc_fast404_tick', 1, 6 * HOUR_IN_SECONDS);
 
             $prev = (is_array($st) && isset($st['state'])) ? (string) $st['state'] : '';
-            // .273 — rules are versioned: an armed block from an older ruleset re-writes once.
+            
             $rules_version = $scoped ? $place['v'] : md5(implode("\n", wpc_fast404_guard_rules()));
             $note = $scoped ? ['at' => $place['at']] : ['unscoped' => (class_exists('wps_ic_htaccess') ? wps_ic_htaccess::hostScopeBlocked() : '') ?: 'kill'];
             $same_rules = (is_array($st) && isset($st['rules_v']) && $st['rules_v'] === $rules_version);

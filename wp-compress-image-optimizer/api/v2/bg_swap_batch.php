@@ -1,18 +1,34 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: api/v2/bg_swap_batch.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 
 define('WPC_V2_DIRECT_ENTRY', true);
 require __DIR__ . '/_shared.php';
+if (is_file(__DIR__ . '/../../addons/cache/wpc-trace.php')) {
+    require_once __DIR__ . '/../../addons/cache/wpc-trace.php';
+}
+if (!function_exists('wpc_trace_log')) {
+    function wpc_trace_log($line)
+    {
+    }
+}
 
 $entry_t  = microtime(true);
-$body_raw = file_get_contents('php://input');
+$body_raw = wpc_v2_direct_body(wpc_v2_inbound_max_bytes());
 if (!is_string($body_raw) || $body_raw === '') {
     wpc_v2_direct_respond(400, ['error' => 'empty_body']);
 }
 
 
 $sig_header = isset($_SERVER['HTTP_X_WPC_SIG']) ? (string) $_SERVER['HTTP_X_WPC_SIG'] : '';
-// The inbound verifier the REST callbacks use: size, signature (cb_secret first), fetch host, inline bytes.
+
 $hmac = wpc_v2_inbound_verify('direct_bg_swap_batch', $sig_header, $body_raw, ['scope' => 'write', 'auth_status' => 401]);
 if (!$hmac['ok']) {
     wpc_v2_direct_respond($hmac['status'], ['error' => $hmac['status'] === 401 ? 'auth' : $hmac['reason'], 'reason' => $hmac['detail']]);
@@ -43,14 +59,14 @@ $serverTime = isset($body['serverTime']) ? (int) $body['serverTime'] : 0;
 $clockSkewMs = $serverTime > 0 ? (int) round(($entry_t * 1000) - $serverTime) : null;
 $flushReason = isset($body['flush_reason']) ? preg_replace('/[^a-z_]/', '', (string) $body['flush_reason']) : '';
 
-// Wrapper-level fallback fields (JW pod batch shape)
+
 $wrap_size   = isset($body['sizeLabel']) ? preg_replace('/[^a-z0-9_\-]/i', '', (string) $body['sizeLabel']) : '';
 $wrap_orig   = isset($body['originalSize']) ? (int) $body['originalSize'] : 0;
 $wrap_fname  = isset($body['filename']) ? $body['filename'] : null;
 
 
 if (wpc_v2_direct_callbacks_blocked($imageID)) {
-    error_log(sprintf(
+    wpc_trace_log(sprintf(
         '[wpc_v2_direct_batch restored_reject] imageID=%d variants=%d job=%s',
         $imageID, $variant_n, $jobId !== '' ? substr($jobId, 0, 8) : '-'
     ));
@@ -63,7 +79,7 @@ if ($jobId !== '') {
         ? get_transient('wpc_v2_pending_' . $imageID)
         : null;
     if (is_array($pending) && !empty($pending['jobId']) && (string) $pending['jobId'] !== $jobId) {
-        error_log(sprintf(
+        wpc_trace_log(sprintf(
             '[wpc_v2_direct_batch stale_job] imageID=%d batch_job=%s pending_job=%s variants=%d',
             $imageID, substr($jobId, 0, 8), substr((string) $pending['jobId'], 0, 8), $variant_n
         ));
@@ -102,7 +118,7 @@ foreach ($variants as $idx => $v) {
     }
     if ($fmt === 'jpg') $fmt = 'jpeg';
 
-    // No-improvement: record without bytes write.
+    
     if (!empty($v['noImprovement']) || (isset($v['bumped']) && (string) $v['bumped'] === 'source_already_optimal')) {
         $reason = !empty($v['noImprovement'])
             ? (isset($v['reason']) ? (string) $v['reason'] : 'no_improvement')
@@ -112,14 +128,15 @@ foreach ($variants as $idx => $v) {
             'sizeLabel'  => $sz,
             'format'     => $fmt,
             'reason'     => $reason,
+            'identity_mismatch_reason' => (string) ($v['identity_mismatch_reason'] ?? ''),
             'baselineKb' => isset($v['baselineKb']) ? (float) $v['baselineKb'] : 0.0,
-        ];
+        ] + wpc_v2_variant_claim_wire($v) + wpc_v2_variant_claim_wire($body);
         $results[] = ['ok' => true, 'kind' => $reason === 'source_already_optimal' ? 'source_already_optimal' : 'no_improvement', 'sizeLabel' => $sz, 'format' => $fmt];
         $persisted_count++;
         continue;
     }
 
-    // Filename resolution
+    
 
 
     $filename = '';
@@ -146,7 +163,7 @@ foreach ($variants as $idx => $v) {
         }
     }
 
-    // Bytes
+    
     $b64       = isset($v['bytesB64']) ? (string) $v['bytesB64'] : '';
     $fetch_url = isset($v['fetchUrl']) ? (string) $v['fetchUrl'] : '';
     $raw = null;
@@ -185,11 +202,11 @@ foreach ($variants as $idx => $v) {
         wpc_v2_direct_respond(503, ['error' => 'journal_unavailable', 'retry_via' => 'rest']);
     }
 
-    // Atomic disk write
+    
     $persist = wpc_v2_direct_persist_bytes($imageID, $filename, $raw, $sz, $fmt, 'direct_bg_swap_batch', wpc_v2_variant_claim($v), $jobId);
     if (($persist['refused'] ?? '') !== '') {
-        // Refused by the store (no smaller than the file WordPress serves at this size, or a picture of another file): settled as no improvement, not written.
-        $journal_entries[] = ['type' => 'no_improvement', 'sizeLabel' => $sz, 'format' => $fmt, 'reason' => (string) $persist['refused'], 'baselineKb' => 0.0];
+        
+        $journal_entries[] = ['type' => 'no_improvement', 'sizeLabel' => $sz, 'format' => $fmt, 'reason' => (string) $persist['refused'], 'identity_mismatch_reason' => (string) ($persist['identity_mismatch_reason'] ?? ''), 'baselineKb' => 0.0] + wpc_v2_variant_claim_wire($v) + wpc_v2_variant_claim_wire($body);
         $results[] = ['ok' => true, 'kind' => 'no_improvement', 'reason' => (string) $persist['refused'], 'sizeLabel' => $sz, 'format' => $fmt];
         $persisted_count++;
         continue;
@@ -204,13 +221,13 @@ foreach ($variants as $idx => $v) {
             'type'      => 'idempotent_noop',
             'sizeLabel' => $sz,
             'format'    => $fmt,
-        ];
+        ] + wpc_v2_variant_claim_wire($v) + wpc_v2_variant_claim_wire($body);
         $results[] = ['ok' => true, 'kind' => 'idempotent_noop', 'sizeLabel' => $sz, 'format' => $fmt];
         $duplicate_count++;
         continue;
     }
 
-    // Build the journal entry (drain merges into ic_local_variants)
+    
     $orig_size = isset($v['originalSize']) ? (int) $v['originalSize']
                 : (isset($v['orig_size']) ? (int) $v['orig_size'] : $wrap_orig);
     $kb        = isset($v['kb']) ? (float) $v['kb'] : 0.0;
@@ -228,14 +245,14 @@ foreach ($variants as $idx => $v) {
         'q'            => isset($v['q']) ? (int) $v['q'] : 0,
         'bumped'       => isset($v['bumped']) ? (string) $v['bumped'] : '',
         'ms'           => isset($v['ms']) ? (int) $v['ms'] : 0,
-    ];
+    ] + wpc_v2_variant_claim_wire($v) + wpc_v2_variant_claim_wire($body);
     $results[] = ['ok' => true, 'kind' => 'persisted', 'sizeLabel' => $sz, 'format' => $fmt, 'bytes' => $persist['bytes_size']];
     $persisted_count++;
 }
 
 $t_after_loop = microtime(true);
 
-// ─── Write journal entries (one file per batch) ───────────────────────────
+
 $journal_file = null;
 if (!empty($journal_entries)) {
     $journal_file = wpc_v2_journal_write($imageID, $jobId, [
@@ -256,11 +273,11 @@ if (!empty($journal_entries)) {
 
 $t_handler_end = microtime(true);
 
-// ─── Timing log (matches REST handler's format for grep correlation) ──────
-//
 
 
-error_log(sprintf(
+
+
+wpc_trace_log(sprintf(
     '[wpc_v2_bg_swap_batch_timing] direct_entry=yes imageID=%d jobId=%s variant_count=%d persisted=%d rejected=%d duplicates=%d flush_reason=%s clock_skew_ms=%s validate_ms=%.1f loop_ms=%.1f journal_file=%s total_handler_ms=%.1f',
     $imageID,
     $jobId !== '' ? substr($jobId, 0, 8) : '-',

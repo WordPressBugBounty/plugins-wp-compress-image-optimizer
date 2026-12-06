@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: traits/excludes.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 class wps_ic_excludes extends wps_ic
 {
@@ -22,7 +30,7 @@ class wps_ic_excludes extends wps_ic
     private static $userDeferScript;
 
 
-    // New
+    
     private static $excludesCriticalCSSOption;
     private static $excludesOption;
 
@@ -47,8 +55,8 @@ class wps_ic_excludes extends wps_ic
         if (!empty($id)) {
             self::$pageExcludesFiles = !empty(self::$excludesOption['page_excludes_files'][$id]) ? self::$excludesOption['page_excludes_files'][$id] : [];
             self::$excludesDelayJSOption = !empty(self::$excludesOption['delay_js']) ? self::$excludesOption['delay_js'] : [];
-            // The one Delay JS exclude list. Read through the fold so a request that runs before
-            // the stored fold (wpc_delay_excludes_migrate, init:4) already serves the one list.
+            
+            
             $delayExcludes = function_exists('wpc_delay_excludes_fold') ? wpc_delay_excludes_fold(self::$excludesOption) : self::$excludesOption;
             self::$excludesDelayJSOptionV3 = !empty($delayExcludes['delay_js_v3']) ? $delayExcludes['delay_js_v3'] : [];
             self::$excludesCombineJSOption = !empty(self::$excludesOption['combine_js']) ? self::$excludesOption['combine_js'] : [];
@@ -82,7 +90,7 @@ class wps_ic_excludes extends wps_ic
 
         self::$defaultCombineJSExcludes = ['visitor_mode.min.js', 'jquery.min.js', 'jquery.js', 'jquery-migrate', 'lazy.min.js', 'wp-i18', 'wp.i18', 'dashicon', 'i18', 'hooks', 'lazy', 'all', 'optimizer', 'delay-js', 'application/ld+json'];
 
-        self::$defaultCombineCSSExcludes = [#'responsive', //responsive stuff
+        self::$defaultCombineCSSExcludes = [
             'dashicons', 'wps-inline',
             'wpc-critical-css',
             'wpc-critical-css-mobile',
@@ -92,7 +100,7 @@ class wps_ic_excludes extends wps_ic
         ];
 
 
-        // 94 → 83 bracketed to the install (FCP +750ms, LCP +1.4s, reproduced ×3) — the crit-styled
+        
 
 
         self::$defaultCriticalCSSExcludes = ['frontend-layer', 'xlink=css'
@@ -103,7 +111,7 @@ class wps_ic_excludes extends wps_ic
             self::$defaultCriticalCSSExcludes = ['xlink=css'];
         }
 
-        //Check if default excludes are disabled
+        
         if (!empty(self::$excludesOption['delay_js_default_excludes_disabled']) && self::$excludesOption['delay_js_default_excludes_disabled'] == '1') {
             self::$defaultDelayJSExcludes = [];
         }
@@ -358,18 +366,18 @@ class wps_ic_excludes extends wps_ic
         $site_url = str_replace(['https://', 'http://'], '', $site_url);
 
         if (strpos($url, '/') === 0 && strpos($url, '//') === false) {
-            // Image on site
+            
             return false;
         } else if ((strpos($url, $site_url) === false || strpos($url, '//') === 0) || (strpos($url, $site_url) !== false && strpos($url, $site_url) >= strpos($url, '?'))) {
-            // Image not on site
+            
             return true;
         } else {
-            // Image on site
+            
             return false;
         }
     }
 
-    // The legacy v2 engine (selected only when delay-js-v3 is '0') reads the same one list.
+    
     public function excludedFromDelayV2($tag)
     {
         return $this->strInArray($tag, $this->delayJSExcludesV3());
@@ -380,11 +388,11 @@ class wps_ic_excludes extends wps_ic
         return $this->strInArray($tag, $this->delayJSExcludesV3());
     }
 
-    // THE ONE READER of the Delay JS exclude list: the global list (`delay_js_v3`, see
-    // wpc_delay_excludes_fold in defines.php) plus this page's exclude files under either key.
-    // It no longer unions a stored `delay_js_v2`: that union is what made a removal made in one
-    // box come back from the other (acrystalglass.com, ticket 12056). Per-page files are still
-    // read under both keys, since the per-page editor has written both.
+    
+    
+    
+    
+    
     public function delayJSExcludesV3()
     {
         self::$defaultDelayJSExcludesV3 = array_merge(

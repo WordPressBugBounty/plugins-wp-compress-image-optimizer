@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/connect.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 
 class wps_ic_connect extends wps_ic
@@ -63,14 +71,14 @@ class wps_ic_connect extends wps_ic
             }
         }
 
-        // API Key
+        
         $siteurl = urlencode(site_url());
         delete_option('wpsShowAdvanced');
 
-        // Required for DEBUG?
+        
         $uri = WPS_IC_KEYSURL . '?action=connectLite&domain=' . $siteurl . '&plugin_version=' . self::$version . '&hash=' . md5(time()) . '&time_hash=' . time();
 
-        // Verify API Key is our database and user has is confirmed getresponse
+        
         $call = false;
         $proof = '';
         try {
@@ -118,7 +126,7 @@ class wps_ic_connect extends wps_ic
                 delete_option('wps_ic_allow_live');
 
 
-                // Non-destructive (existing keys win); lever 4 gated on no foreign page cache.
+                
                 if (function_exists('wpc_apply_link_preset')) {
                     wpc_apply_link_preset('connect-lite');
                 }
@@ -134,7 +142,7 @@ class wps_ic_connect extends wps_ic
                 }
 
             } else {
-                // Call Failed
+                
                 $refusal = self::refusal($call);
                 if ($refusal !== null && self::refusal_copy($refusal) !== '') {
                     if ($return) {
@@ -172,13 +180,13 @@ class wps_ic_connect extends wps_ic
         wp_send_json(['proof' => $proof['value']]);
     }
 
-    /**
-     * Shared connect routine used by the standard AJAX connect and the
-     * MainWP force-connect endpoint. Runs the connectV6 handshake and the
-     * full post-connect site setup. Callers handle auth and the JSON reply.
-     *
-     * @return array ['success' => bool, 'code' => string, 'url' => string, 'data' => object|null]
-     */
+    
+
+
+
+
+
+
     public function connectWithKey($apikey)
     {
         if (!is_string($apikey) || trim($apikey) === '') {
@@ -186,18 +194,15 @@ class wps_ic_connect extends wps_ic
         }
 
         $siteurl = urlencode(site_url());
-        // The site's Lite key rides along so a connect token can keep it (and its history).
+        
         $wpc_prev = get_option(WPS_IC_OPTIONS);
         $wpc_lite_apikey = (is_array($wpc_prev) && !empty($wpc_prev['api_key']) && isset($wpc_prev['version']) && $wpc_prev['version'] === 'lite') ? (string) $wpc_prev['api_key'] : '';
         $wpc_prev_features = class_exists('wps_ic_plan') ? wps_ic_plan::settled_features() : null;
 
-        // Remove showAdvanced
-        delete_option('wpsShowAdvanced');
-
-        // Required for DEBUG?
+        
         $uri = WPS_IC_KEYSURL . '?action=connectV6&apikey=' . $apikey . '&domain=' . $siteurl . '&plugin_version=' . self::$version . '&hash=' . md5(time()) . '&time_hash=' . time();
 
-        // Verify API Key is our database and user has is confirmed getresponse
+        
         $call = self::$Requests->GET(WPS_IC_KEYSURL, ['action' => 'connectV6', 'apikey' => $apikey, 'lite_apikey' => $wpc_lite_apikey, 'domain' => $siteurl, 'plugin_version' => self::$version, 'hash' => md5(time()), 'time_hash' => time()], ['timeout' => 60]);
 
         if (empty($call)) {
@@ -206,7 +211,7 @@ class wps_ic_connect extends wps_ic
 
         if (!empty($call->data->code)) {
             if ($call->data->code == 'site-user-different' || $call->data->code == 'site-already-connected') {
-                // Popup Site Already Connected
+                
                 return ['success' => false, 'code' => 'site-already-connected', 'url' => $uri, 'data' => $call->data];
             } elseif ($call->data->code == 'apikey-in-use') {
                 return ['success' => false, 'code' => 'apikey-in-use', 'url' => $uri, 'data' => $call->data];
@@ -218,9 +223,11 @@ class wps_ic_connect extends wps_ic
             return ['success' => false, 'code' => 'site-address-refused', 'url' => $uri, 'data' => $call->data, 'msg' => self::refusal_copy($refusal)];
         }
 
-        if ($call->success && $call->data->apikey !== '' && $call->data->response_key !== '') {
-            // The zone comes from this key (the answer below or /v2/zone), never from what the
-            // database held before: it may be a copy of another site's (ticket 12238).
+        if (!empty($call->success)
+            && is_string($call->data->apikey ?? null) && $call->data->apikey !== ''
+            && is_string($call->data->response_key ?? null) && $call->data->response_key !== '') {
+            
+            
             wpc_v2_identity_clear();
 
             $options = new wps_ic_options();
@@ -232,7 +239,7 @@ class wps_ic_connect extends wps_ic
             update_option('wpsShowAdvanced', 'true');
 
 
-            $zone_name = $call->data->zone_name;
+            $zone_name = $call->data->zone_name ?? '';
 
             if (!empty($zone_name)) {
                 update_option('ic_cdn_zone_name', $zone_name);
@@ -245,18 +252,18 @@ class wps_ic_connect extends wps_ic
 
             $settings = get_option(WPS_IC_SETTINGS);
 
-            // Onboarding defaults (aggressive preset + live-cdn on) apply ONLY to a genuinely
-            // fresh connect. A RECONNECT (the site is already configured) must preserve the user's
-            // choices — never re-apply the preset or force-enable the CDN. The old
-            // `count($settings) >= 3` ran on every configured site, so a reconnect reset settings
-            // + re-activated the CDN (the mass-reconnect after the apiv3 event exposed it).
-            //
-            // "Configured" is tested on the settings this code writes, not on the row being empty:
-            // the row is already non-empty before the user ever connects, because the fresh-install
-            // default writes wpc_optimization_mode into it on the first admin load. An empty-row
-            // test therefore skipped the whole block on every fresh install, leaving js,
-            // background-sizing, css, fonts, serve.*, retina, adaptive, webp and live-cdn all unset
-            // — a connected site running on nothing, while the dropdown claimed Aggressive Mode.
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             $settings = is_array($settings) ? $settings : [];
             $alreadyConfigured = isset($settings['live-cdn']) || isset($settings['serve']);
 
@@ -273,26 +280,26 @@ class wps_ic_connect extends wps_ic
                 if (function_exists('wpc_drop_preset_advanced_cache_if_foreign')) {
                     $default_Settings = wpc_drop_preset_advanced_cache_if_foreign($default_Settings);
                 }
-                // Existing keys win, so the fresh-install strategy (and anything else already in
-                // the row) survives the preset it is merged with.
+                
+                
                 $settings = array_merge($default_Settings, $settings);
 
                 $settings['live-cdn'] = '1';
                 update_option(WPS_IC_SETTINGS, $settings);
 
-                // The site now IS on this preset, so say so. Without this the dropdown had no
-                // stored value to read and invented one, which is how a site could be labelled
-                // with a preset nothing had applied.
+                
+                
+                
                 update_option(WPS_IC_PRESET, 'aggressive');
             }
 
 
-            // Non-destructive (existing keys win); lever 4 gated on no foreign page cache.
+            
             if (function_exists('wpc_apply_link_preset')) {
                 wpc_apply_link_preset('connect');
             }
 
-            // TODO: Setup the Cache Options, if cache is active
+            
 
             $cache = new wps_ic_cache_integrations();
             $cache::purgeAll();
@@ -323,14 +330,14 @@ class wps_ic_connect extends wps_ic
             wp_send_json_error('Forbidden.');
         }
 
-        // API Key
+        
         $apikey = sanitize_text_field($_POST['apikey']);
         $siteurl = urlencode(site_url());
 
-        // Required for DEBUG?
+        
         $uri = WPS_IC_KEYSURL . '?action=connectV6&apikey=' . $apikey . '&domain=' . $siteurl . '&plugin_version=' . self::$version . '&hash=' . md5(time()) . '&time_hash=' . time();
 
-        // Simulations of failure?
+        
         if (!empty($apikey)) {
             if ($apikey == '1') {
                 wp_send_json_error(['msg' => 'api-issue', 'code' => 'call-empty', 'url' => $uri]);

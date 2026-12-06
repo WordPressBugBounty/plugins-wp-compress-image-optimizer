@@ -1,12 +1,20 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: integrations/litespeed.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (!defined('ABSPATH')) {
-    exit; // Exit if accessed directly
+    exit; 
 }
 
 class wps_ic_litespeed extends wps_ic_integrations {
 
 	public function is_active() {
-		// Detect LiteSpeed plugin OR LiteSpeed server
+		
 		if (!function_exists('is_plugin_active')) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
@@ -15,13 +23,13 @@ class wps_ic_litespeed extends wps_ic_integrations {
 			return true;
 		}
 
-		// Native detection: LiteSpeed server without plugin
+		
 		return self::is_litespeed_server();
 	}
 
-	/**
-	 * Detect LiteSpeed web server via SERVER_SOFTWARE or LSWS environment.
-	 */
+	
+
+
 	public static function is_litespeed_server() {
 		$software = isset($_SERVER['SERVER_SOFTWARE']) ? $_SERVER['SERVER_SOFTWARE'] : '';
 		if (!empty($software) && strpos(strtolower($software), 'litespeed') !== false) {
@@ -34,19 +42,19 @@ class wps_ic_litespeed extends wps_ic_integrations {
 	}
 
 	public function do_checks() {
-		// Only configure JS excludes if the LiteSpeed plugin is active
+		
 		if (!defined('LSCWP_V')) {
 			return;
 		}
 
-		//JS Excludes
-		//this should be the format in db: ["jquery.js","jquery.min.js","wp-compress-image-optimizer"]
+		
+		
 		$ls_js_excludes_option = 'litespeed.conf.optm-js_exc';
 		$ls_js_excludes_string = get_option($ls_js_excludes_option);
 		if (is_string($ls_js_excludes_string)) {
 			$ls_js_excludes = json_decode( $ls_js_excludes_string, true );
 		}
-		// If decoding fails or isn't an array, initialize as an empty array
+		
 		if (!is_array($ls_js_excludes)) {
 			$ls_js_excludes = [];
 		}
@@ -57,13 +65,13 @@ class wps_ic_litespeed extends wps_ic_integrations {
 		}
 
 
-		//JS Deferred/Delayed Excludes
+		
 		$ls_js_delay_option = 'litespeed.conf.optm-js_defer_exc';
 		$ls_js_delay_excludes_string = get_option($ls_js_delay_option);
 		if (is_string($ls_js_delay_excludes_string)) {
 			$ls_js_delay_excludes = json_decode( $ls_js_delay_excludes_string, true );
 		}
-		// If decoding fails or isn't an array, initialize as an empty array
+		
 		if (!is_array($ls_js_delay_excludes)) {
 			$ls_js_delay_excludes = [];
 		}
@@ -90,14 +98,14 @@ class wps_ic_litespeed extends wps_ic_integrations {
 	}
 
 	public function purge_cache($url_key = false) {
-		// The LiteSpeed Cache plugin owns the purge when it is there (its own header or queue).
+		
 		if (defined('LSCWP_V')) {
 			do_action('litespeed_purge_all');
 			return;
 		}
-		// LiteSpeed server without the plugin: the server reads purge directives from the
-		// RESPONSE headers of this request; the same directive sent as a request header on a
-		// loopback GET purges nothing. Nothing to send once headers are out.
+		
+		
+		
 		if (self::is_litespeed_server() && !headers_sent()) {
 			header('X-LiteSpeed-Purge: *', false);
 		}

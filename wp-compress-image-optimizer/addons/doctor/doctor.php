@@ -1,40 +1,67 @@
 <?php
-/*
- * THE DOCTOR: one read-only core, compartments per ticket type, thin surfaces over it.
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/doctor/doctor.php
  *
- * From a ticket (a site, optionally a URL) to the cause: every compartment reads what its part of
- * the plugin decided and why, from state the plugin already keeps and receipts it already writes.
- * Nothing is guessed and nothing is written: no option, transient, file, folder, cron event,
- * purge or dispatch, and no network call unless the person running it asks for the probes. A run
- * writes no receipt of its own.
- *
- *   wpc_doctor_run($names, $url, $opts)  the report, redacted once at the end
- *   wpc_doctor_bundle($url, $opts)       every compartment plus the journal window: a ticket bundle
- *   wpc_doctor_redact($value)            the one redactor
- *   wpc_doctor_table_lines($report)      the report as the CLI prints it
- *   wpc_doctor_ajax()                    admin-ajax wpc_doctor (manage_wpc_settings + nonce; forwarded
- *                                        to the client site in the agency portal)
- *   wpc_doctor_comms($form)              the agency relay, comms_action=doctor (wps_ic_comms::doctor)
- *   wpc_doctor_cli($args, $assoc)        wp wpcompress doctor
- *
- * Loaded in the admin (admin-ajax included), on a comms request and by the CLI command; never on
- * a visitor render.
- * The checks that hold every compartment to these rules are tests/suites/t1620.php.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
-require_once __DIR__ . '/compartment.php';
-require_once __DIR__ . '/context.php';
-require_once __DIR__ . '/compartments/cache.php';
-require_once __DIR__ . '/compartments/crit.php';
-require_once __DIR__ . '/compartments/render.php';
-require_once __DIR__ . '/compartments/assets.php';
-require_once __DIR__ . '/compartments/site.php';
-require_once __DIR__ . '/compartments/logs.php';
+
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include __DIR__ . '/../cache/wpc-shim.php';
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/doctor/compartment.php', 'class', 'wps_ic_doctor_compartment')) {
+    return;
+}
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/doctor/context.php', 'class', 'wps_ic_doctor_context')) {
+    return;
+}
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/doctor/compartments/cache.php', 'class', 'wps_ic_doctor_cache')) {
+    return;
+}
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/doctor/compartments/crit.php', 'class', 'wps_ic_doctor_crit')) {
+    return;
+}
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/doctor/compartments/render.php', 'class', 'wps_ic_doctor_render')) {
+    return;
+}
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/doctor/compartments/assets.php', 'class', 'wps_ic_doctor_assets')) {
+    return;
+}
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/doctor/compartments/site.php', 'class', 'wps_ic_doctor_site')) {
+    return;
+}
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/doctor/compartments/logs.php', 'class', 'wps_ic_doctor_logs')) {
+    return;
+}
 
 if (!function_exists('wpc_doctor_registry')) {
-    /** The report schema; a reader of an older bundle checks it. */
+    
     define('WPC_DOCTOR_SCHEMA', 1);
 
-    /** Every compartment, name => class, in report order. The list is the plugin's: no filter. */
+    
     function wpc_doctor_registry()
     {
         return [
@@ -47,12 +74,12 @@ if (!function_exists('wpc_doctor_registry')) {
         ];
     }
 
-    /**
-     * The URL a run is about: '' is the homepage, a path is this site's page, an absolute URL must
-     * be on this site's host. Anything else answers '' and the run says so: the probes fetch the
-     * URL, and a door that fetched any URL it was handed would be a way to make the site request
-     * someone else's.
-     */
+    
+
+
+
+
+
     function wpc_doctor_url($url)
     {
         $url = trim((string) $url);
@@ -69,12 +96,12 @@ if (!function_exists('wpc_doctor_registry')) {
         return ($host !== '' && $host === $homeHost && in_array($scheme, ['http', 'https'], true)) ? $url : '';
     }
 
-    /**
-     * What this site runs: the active plugins, the active theme and the server, as getSettings()
-     * answers them to the agency portal (the portal reads these three keys, so their shape is a
-     * contract), and as the site compartment and a ticket bundle report them. $withVersions adds
-     * each plugin's and the theme's version, which the portal's shape does not carry.
-     */
+    
+
+
+
+
+
     function wpc_site_facts($withVersions = false)
     {
         if (!function_exists('get_plugins') && defined('ABSPATH') && is_file(ABSPATH . 'wp-admin/includes/plugin.php')) {
@@ -113,7 +140,7 @@ if (!function_exists('wpc_doctor_registry')) {
         ];
     }
 
-    /** Whether $event starts with one of $prefixes. */
+    
     function wpc_doctor_event_claimed($event, array $prefixes)
     {
         foreach ($prefixes as $prefix) {
@@ -124,14 +151,14 @@ if (!function_exists('wpc_doctor_registry')) {
         return false;
     }
 
-    /**
-     * The journal split by compartment. An entry belongs to a compartment when its event starts
-     * with one of the compartment's prefixes AND it is about this page (its key, or site-wide); an
-     * event two compartments claim shows in both. An event no registered compartment claims, for
-     * any page, is counted under 'unclaimed' by name, so a prefix table that falls behind shows
-     * in every report instead of silently dropping lines; this page's unclaimed entries go to the
-     * card that takes them (UNCLAIMED, the logs card).
-     */
+    
+
+
+
+
+
+
+
     function wpc_doctor_group_receipts(wps_ic_doctor_context $ctx, array $registry)
     {
         $claimed = [];
@@ -162,12 +189,12 @@ if (!function_exists('wpc_doctor_registry')) {
         return ['claimed' => $claimed, 'unclaimed' => $unclaimed];
     }
 
-    /**
-     * Run the named compartments ([] = all) for $url ('' = the homepage). $opts: probe (bool),
-     * hours (the journal window, default 24), lines (its line limit), device ('desktop' or
-     * 'mobile'), now (the clock), bundle (also return every journal entry of the window, as
-     * 'journal'). Returns ['meta', 'compartments', ('journal',) 'unclaimed'], redacted.
-     */
+    
+
+
+
+
+
     function wpc_doctor_run(array $names = [], $url = '', array $opts = [])
     {
         $started = microtime(true);
@@ -253,31 +280,31 @@ if (!function_exists('wpc_doctor_registry')) {
             $result['journal'] = $ctx->journal;
         }
         $result = wpc_doctor_redact($result);
-        // Event names and counts only; added after the redaction so an event named after what it
-        // is about ('keys-call-failed') keeps its count.
+        
+        
         $result['unclaimed'] = $grouped['unclaimed'];
         return $result;
     }
 
-    /**
-     * A ticket bundle: every compartment for $url, plus every journal entry of the window (the
-     * cards carry only their last 30 each), redacted like any report. Its meta names the build,
-     * the URL, the key and what the window actually holds, so the file stands on its own. JSON
-     * only: a gzip of it is all a zip would add. $opts as wpc_doctor_run() (hours, lines, device,
-     * probe).
-     */
+    
+
+
+
+
+
+
     function wpc_doctor_bundle($url = '', array $opts = [])
     {
         return wpc_doctor_run([], $url, ['bundle' => true] + $opts);
     }
 
-    /**
-     * Whether an array key names a secret. The generic words match on a word boundary, so 'auth'
-     * catches 'x-origin-auth' without 'author'; the glued spellings are listed; inside a
-     * Cloudflare node an account email, id or zone is a credential too. 'key' alone, and a
-     * url key, are the page's url key everywhere in the plugin and in the log: the join key
-     * between a report, the journal and the crit service's logs, so it stays.
-     */
+    
+
+
+
+
+
+
     function wpc_doctor_is_secret_key($name, $parent = '')
     {
         $name = strtolower((string) $name);
@@ -297,13 +324,13 @@ if (!function_exists('wpc_doctor_registry')) {
         return $cloudflare && preg_match('/(email|id|zone|account)/', $name) === 1;
     }
 
-    /**
-     * The secret values this site holds, as literal strings to strike from any report: every
-     * secret-named value in the plugin's options row and its Cloudflare row (the API key, the
-     * response key, the CF token and the bypass token among them), the callback secret and the
-     * diagnostic token (read, never minted). Shorter than eight characters is not a secret worth
-     * matching and would strike ordinary words.
-     */
+    
+
+
+
+
+
+
     function wpc_doctor_secret_values()
     {
         $values = [];
@@ -331,28 +358,28 @@ if (!function_exists('wpc_doctor_registry')) {
             }
         }
         $values = array_keys($values);
-        // Longest first, so a secret that contains another is struck whole.
+        
         usort($values, function ($a, $b) {
             return strlen($b) - strlen($a);
         });
         return $values;
     }
 
-    /**
-     * The one redactor, applied once to a whole report by wpc_doctor_run(), never by a
-     * compartment: secret-named keys become "[redacted]" whatever their value; every known
-     * secret value is struck from every string; e-mail addresses keep their first letter and
-     * domain; then the plugin log's own mask (API keys in URLs, IPv4 addresses) runs over all
-     * of it. Crit uuids and url keys stay: they are the join keys.
-     */
+    
+
+
+
+
+
+
     function wpc_doctor_redact($value, $name = '', $parent = '', $secrets = null)
     {
         $top = $secrets === null;
         if ($top) {
             $secrets = wpc_doctor_secret_values();
         }
-        // A count or a flag under a secret-sounding name (preload-set's dropped.same-key) is not
-        // a secret, and striking it hid the number support reads.
+        
+        
         if ($name !== '' && !is_int($name) && !is_int($value) && !is_float($value) && !is_bool($value) && wpc_doctor_is_secret_key($name, $parent)) {
             $value = '[redacted]';
         } elseif (is_array($value)) {
@@ -367,8 +394,8 @@ if (!function_exists('wpc_doctor_registry')) {
             }
             if (strpos($value, '@') !== false && preg_match_all('/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/', $value, $found)) {
                 foreach (array_unique($found[0]) as $email) {
-                    // A receipt's source reads "function@file.php" (purge-local-all's src): a
-                    // code file, not an address; masking it hid which code purged.
+                    
+                    
                     if (preg_match('/\.(php|js|css|json|html?|txt|log)$/i', $email)) {
                         continue;
                     }
@@ -383,7 +410,7 @@ if (!function_exists('wpc_doctor_registry')) {
         return $value;
     }
 
-    /** A value as one table cell: scalars as they are, arrays as compact JSON. */
+    
     function wpc_doctor_cell($value)
     {
         if (is_bool($value)) {
@@ -399,10 +426,10 @@ if (!function_exists('wpc_doctor_registry')) {
         return is_string($json) ? $json : '?';
     }
 
-    /**
-     * The report as the CLI table prints it: per compartment its verdict, then each fact as
-     * "label: value (source)", then its receipts as "HH:MM:SSZ event key {layers}".
-     */
+    
+
+
+
     function wpc_doctor_table_lines(array $report)
     {
         $meta = isset($report['meta']) && is_array($report['meta']) ? $report['meta'] : [];
@@ -447,12 +474,12 @@ if (!function_exists('wpc_doctor_registry')) {
         return $lines;
     }
 
-    /**
-     * One request to the doctor from any door, as [names, url, opts]: compartments (a list, or a
-     * comma-separated string; empty = all), url, probe, bundle, hours, device. A bundle over the
-     * agency relay ($relay) carries at most 5000 journal entries: the answer travels back through
-     * the portal's GET.
-     */
+    
+
+
+
+
+
     function wpc_doctor_request(array $input, $relay = false)
     {
         $names = isset($input['compartments']) ? $input['compartments'] : [];
@@ -471,21 +498,21 @@ if (!function_exists('wpc_doctor_registry')) {
         return [$opts['bundle'] ? [] : array_map('strval', $names), isset($input['url']) ? (string) $input['url'] : '', $opts];
     }
 
-    /** The report or the bundle a request asks for. */
+    
     function wpc_doctor_answer(array $input, $relay = false)
     {
         list($names, $url, $opts) = wpc_doctor_request($input, $relay);
         return $opts['bundle'] ? wpc_doctor_bundle($url, $opts) : wpc_doctor_run($names, $url, $opts);
     }
 
-    /**
-     * admin-ajax wpc_doctor: compartments=crit,cache&url=...&probe=0&bundle=0&hours=24&device=
-     * &wps_ic_nonce=... (GET or POST). The capability and nonce check is wpc_cflog_tail's. The
-     * answer is the report (or the bundle) as JSON. In the agency portal the report is the client
-     * site's: the request is forwarded to it as comms_action=doctor through the portal's generic
-     * relay, for the site the page was opened for (the POSTed apikey); a site on an older plugin
-     * answers "update the plugin there".
-     */
+    
+
+
+
+
+
+
+
     function wpc_doctor_ajax()
     {
         $nonce = isset($_REQUEST['wps_ic_nonce']) ? (string) $_REQUEST['wps_ic_nonce'] : '';
@@ -516,16 +543,16 @@ if (!function_exists('wpc_doctor_registry')) {
         add_action('wp_ajax_wpc_doctor', 'wpc_doctor_ajax');
     }
 
-    /**
-     * The body of comms_action=doctor (wps_ic_comms::doctor): the agency portal's relay, behind
-     * start_comms()'s key check. $form is the JSON form the portal's callSiteAction() sends.
-     */
+    
+
+
+
     function wpc_doctor_comms($form)
     {
         return wpc_doctor_answer(is_array($form) ? $form : [], true);
     }
 
-    /** The body of `wp wpcompress doctor`; the command in wp-compress-cli.php only loads this file. */
+    
     function wpc_doctor_cli(array $args, array $assoc)
     {
         $input = ['compartments' => $args, 'url' => isset($assoc['url']) ? (string) $assoc['url'] : ''];

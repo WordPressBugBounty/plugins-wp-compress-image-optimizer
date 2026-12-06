@@ -1,9 +1,9 @@
-/*
- * The doctor's card in the Debug tab (templates/admin/partials/doctor.php). Nothing is asked for
- * until a button is pressed: the Debug tab renders on every settings page, and a report on every
- * page load would be a request nobody made. Every value is written with textContent, never as
- * HTML: a report carries URLs, receipts and option values from the site.
- */
+
+
+
+
+
+
 (function () {
     'use strict';
 

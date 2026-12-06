@@ -1,13 +1,23 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/rail/rail.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+
 if (!defined('ABSPATH')) {
     exit;
 }
 
-/**
- * WPC Job Rail — single queue, single consumer, off-pool where the host allows.
- * All background work enters through wpc_rail_enqueue(); exactly one consumer per
- * site executes time-boxed slices. Flag-gated: dormant unless wpc_rail_enabled=1.
- */
+
+
+
+
+
 
 if (!function_exists('wpc_rail_on')) {
     function wpc_rail_on()
@@ -48,7 +58,7 @@ if (!function_exists('wpc_rail_on')) {
         update_option('wpc_rail_schema_v', '1', false);
     }
 
-    // Priorities: lower = sooner. Crit beats warm beats fonts beats housekeeping.
+    
     function wpc_rail_priority($hook)
     {
         $map = ['wpc_lcp_repull' => 10, 'wpc_land_finalize' => 15, 'wpc_url_warm' => 30,
@@ -73,10 +83,13 @@ if (!function_exists('wpc_rail_on')) {
             'created_at'   => time(),
             'max_attempts' => isset($opts['max_attempts']) ? (int) $opts['max_attempts'] : 3,
         ];
-        // INSERT IGNORE: the dedupe unique key coalesces duplicate pending work for free
+        $values = "INTO {$t} (hook, args, dedupe, priority, available_at, created_at, max_attempts)
+                   VALUES (%s, %s, %s, %d, %d, %d, %d)";
+        $sql = $hook === 'wpc_plan_store_run'
+            ? "INSERT {$values} ON DUPLICATE KEY UPDATE available_at = LEAST(available_at, VALUES(available_at))"
+            : "INSERT IGNORE {$values}";
         $wpdb->query($wpdb->prepare(
-            "INSERT IGNORE INTO {$t} (hook, args, dedupe, priority, available_at, created_at, max_attempts)
-             VALUES (%s, %s, %s, %d, %d, %d, %d)",
+            $sql,
             $row['hook'], $row['args'], $row['dedupe'], $row['priority'], $row['available_at'], $row['created_at'], $row['max_attempts']
         ));
         wpc_rail_nudge();
@@ -100,11 +113,11 @@ if (!function_exists('wpc_rail_on')) {
         return (int) $wpdb->get_var("SELECT COUNT(*) FROM {$t}");
     }
 
-    /**
-     * Claim exactly one due job. UPDATE-with-ORDER-BY is atomic per row in MySQL, so
-     * concurrent consumers cannot double-claim; claims older than 120s are dead and
-     * reclaimable (a killed worker never wedges the queue).
-     */
+    
+
+
+
+
     function wpc_rail_claim($claim_id)
     {
         global $wpdb;
@@ -141,7 +154,7 @@ if (!function_exists('wpc_rail_on')) {
             update_option('wpc_rail_parked28', (int) get_option('wpc_rail_parked28', 0) + 1, false);
             return;
         }
-        // Release + widening backoff; restore a dedupe key so future duplicates coalesce
+        
         $wpdb->update($t, [
             'attempts'     => $attempts,
             'claimed_at'   => 0,
@@ -150,10 +163,10 @@ if (!function_exists('wpc_rail_on')) {
         ], ['id' => (int) $job['id']]);
     }
 
-    /**
-     * One consumer slice: pressure-gated, time-boxed, core-aware. This is the ONLY
-     * place rail work executes — concurrency-of-one by construction.
-     */
+    
+
+
+
     function wpc_rail_is_warm_hook($hook)
     {
         foreach (['wpc_url_warm', 'wpc_lcp_repull', 'wpc_land_', 'wpc_combine_fonts', 'wpc_crit_', 'wpc_presc', 'wpc_autopurge'] as $p) {
@@ -192,14 +205,14 @@ if (!function_exists('wpc_rail_on')) {
             }
             return 0;
         }
-        // v7.10.473 — Safe Mode stops DRAINING as well as scheduling. Gating admission alone
-        // leaves whatever is already queued to run, which is precisely the half-measure the warm
-        // pause documents ("Disabling the scheduler alone leaves the queue to drain"). Jobs stay
-        // in the table and resume on &safe=off — stood down, not discarded.
+        
+        
+        
+        
         if (function_exists('wpc_safe_mode') && wpc_safe_mode()) {
             return 0;
         }
-        // Single consumer: same-second option-write mutex (parallel nudges collapse)
+        
         $lk = (int) get_option('wpc_rail_consuming');
         if (time() - $lk < 30) {
             return 0;
@@ -233,17 +246,17 @@ if (!function_exists('wpc_rail_on')) {
         if ($done > 0 && function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('rail-slice', '', '', ['jobs' => $done, 'ms' => (int) round((microtime(true) - $t0) * 1000), 'engine' => (string) get_option('wpc_rail_engine', 'loopback')]);
         }
-        // More work pending → keep the chain alive via the engine
+        
         if ($done >= $max && wpc_rail_depth() > 0) {
             wpc_rail_nudge(true);
         }
         return $done;
     }
 
-    /**
-     * Engine detection (deferred, once per version): loopback by default. System cron is
-     * OBSERVED, not configured — if runner pings arrive, the engine upgrades itself.
-     */
+    
+
+
+
     function wpc_rail_detect_engine()
     {
         $engine = 'loopback';
@@ -255,7 +268,7 @@ if (!function_exists('wpc_rail_on')) {
         return $engine;
     }
 
-    /** Fire a consumer via the best engine — detached, never blocking the caller. */
+    
     function wpc_rail_nudge($chain = false)
     {
         static $nudged = false;
@@ -263,14 +276,16 @@ if (!function_exists('wpc_rail_on')) {
             return;
         }
         $nudged = true;
-        // Loopback: fire-and-forget socket (house pattern), consumer runs in
-        // a fresh worker with the 30s mutex preventing pileups
-        if (class_exists('wps_ic_ajax') && method_exists('wps_ic_ajax', 'wpc_loopback_open_socket')) {
+        
+        
+        $secret = get_option('wpc_rail_key', '');
+        if (is_string($secret) && $secret !== ''
+            && class_exists('wps_ic_ajax') && method_exists('wps_ic_ajax', 'wpc_loopback_open_socket')) {
             $p = wp_parse_url(admin_url('admin-ajax.php'));
             if (!empty($p['host'])) {
                 $https = (!empty($p['scheme']) && $p['scheme'] === 'https');
                 $port = !empty($p['port']) ? (int) $p['port'] : ($https ? 443 : 80);
-                $path = (!empty($p['path']) ? $p['path'] : '/') . '?action=wpc_rail_run&k=' . substr(md5('wpc-rail:' . (string) get_option('wpc_rail_key')), 0, 20);
+                $path = (!empty($p['path']) ? $p['path'] : '/') . '?action=wpc_rail_run&k=' . wpc_link_hmac('wpc-rail-run', $secret);
                 $req = "GET {$path} HTTP/1.1\r\nHost: {$p['host']}\r\nConnection: close\r\nUser-Agent: WPCRail/1.0\r\n\r\n";
                 $fp = wps_ic_ajax::wpc_loopback_open_socket($p['host'], $port, $https, 0.2);
                 if ($fp) {
@@ -281,28 +296,30 @@ if (!function_exists('wpc_rail_on')) {
                 }
             }
         }
-        // Last resort: single-event backstop (ONE cron entry, ever)
+        
         if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')
             && !wp_next_scheduled('wpc_rail_tick')) {
             wp_schedule_single_event(time() + 30, 'wpc_rail_tick');
         }
     }
 
-    // Consumer entry points: keyed nopriv ajax (loopback/system-cron runner) + cron backstop
+    
     add_action('wp_ajax_wpc_rail_run', 'wpc_rail_run_endpoint');
     add_action('wp_ajax_nopriv_wpc_rail_run', 'wpc_rail_run_endpoint');
     function wpc_rail_run_endpoint()
     {
-        $k = isset($_GET['k']) ? (string) $_GET['k'] : '';
-        $secret = (string) get_option('wpc_rail_key', '');
-        if ($secret === '' || !hash_equals(substr(md5('wpc-rail:' . $secret), 0, 20), $k)) {
+        $k = $_GET['k'] ?? '';
+        $secret = get_option('wpc_rail_key', '');
+        if (!is_string($k) || !is_string($secret) || $secret === ''
+            || !(hash_equals(wpc_link_hmac('wpc-rail-run', $secret), $k)
+                || hash_equals(substr(md5('wpc-rail:' . $secret), 0, 20), $k))) {
             wp_die('', '', ['response' => 403]);
         }
-        // System-cron observation: external runner pings upgrade the engine label
+        
         if (!empty($_SERVER['HTTP_X_WPC_SYSCRON'])) {
             update_option('wpc_rail_engine', 'syscron', false);
         }
-        ignore_user_abort(true);
+        wpc_host_call('ignore_user_abort', true);
         if (!headers_sent()) {
             http_response_code(200);
         }
@@ -314,7 +331,7 @@ if (!function_exists('wpc_rail_on')) {
     }
     add_action('wpc_rail_tick', 'wpc_rail_consume');
 
-    // Backstop while queue non-empty: piggyback tick (same trick wp-cron uses), bounded
+    
     add_action('shutdown', function () {
         if (!wpc_rail_on() || wp_doing_ajax() || (defined('DOING_CRON') && DOING_CRON)) {
             return;
@@ -329,7 +346,7 @@ if (!function_exists('wpc_rail_on')) {
         }
     }, 99);
 
-    // Install + engine detection ride the deferred post-update lane, never a request
+    
     add_action('wpc_v2_postupdate_purge', function () {
         try {
             if (!get_option('wpc_rail_key')) {

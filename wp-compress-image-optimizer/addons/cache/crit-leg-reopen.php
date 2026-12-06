@@ -1,17 +1,25 @@
 <?php
 /**
- * An announce reopens the /v2/latest leg (cohort crit_leg_reopen, default off).
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cache/crit-leg-reopen.php
  *
- * (a) Every announce clears the leg's memory for its url_key (latest_404.txt, the wpc_v2l_ throttle,
- *     the retry ladder); one that did not land the crit pair also marks repull_due.txt and schedules one
- *     wpc_lcp_repull 5 s out, which lands the crit_uuid /v2/latest names through pullDerivedArtifacts.
- * (b) A remembered /v2/latest 404 expires after 30 min, doubling per consecutive 404 of the same page
- *     state (30, 60, 120, 240, 480 min), each expiry with its repull; after the fifth it stays remembered
- *     and is reported final.
- * (c) crit_leg_closed / crit_fetch_fail ride the /v2/config echo and the health body.
- * Off (cohort absent, WPC_CRIT_LEG_REOPEN_KILL, or filter wpc_crit_leg_reopen false): every entry point
- * returns before it reads or writes anything.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 if (!defined('WPC_CRIT_LEG_OPTION')) {
     define('WPC_CRIT_LEG_OPTION', 'wpc_crit_leg');
@@ -26,7 +34,7 @@ if (!function_exists('wpc_crit_leg_on')) {
         if (function_exists('wpc_policy_cohort')) {
             $on = (int) wpc_policy_cohort('crit_leg_reopen') === 1;
         } else {
-            // The cron lane (where the repull runs) does not load v2-policy.php.
+            
             $on = function_exists('wpc_policy_cohort_stored') && wpc_policy_cohort_stored('crit_leg_reopen');
         }
         if (!$on) {
@@ -74,7 +82,7 @@ if (!function_exists('wpc_crit_leg_dir')) {
 }
 
 if (!function_exists('wpc_crit_leg_ladder')) {
-    /** The retry ladder: [base seconds, max retries]. */
+    
     function wpc_crit_leg_ladder()
     {
         $base = max(60, (int) apply_filters('wpc_crit_leg_404_ttl_s', 1800));
@@ -82,7 +90,7 @@ if (!function_exists('wpc_crit_leg_ladder')) {
         return [$base, $max];
     }
 
-    /** The ladder for the page as it is now: n consecutive 404s of this page state, the last at t. */
+    
     function wpc_crit_leg_retry_read($dir)
     {
         $state = function_exists('wpc_latest_miss_state') ? wpc_latest_miss_state($dir) : '';
@@ -93,7 +101,7 @@ if (!function_exists('wpc_crit_leg_ladder')) {
         return ['n' => (int) $parts[0], 't' => (int) $parts[1], 'state' => $state];
     }
 
-    /** The seconds the n-th consecutive 404 is remembered: base * 2^(n-1). */
+    
     function wpc_crit_leg_ttl($n)
     {
         list($base) = wpc_crit_leg_ladder();
@@ -102,7 +110,7 @@ if (!function_exists('wpc_crit_leg_ladder')) {
 }
 
 if (!function_exists('wpc_crit_leg_miss_expired')) {
-    /** (b) Whether the remembered 404 on $dir has outlived its rung (false when off, or once the ladder is spent). */
+    
     function wpc_crit_leg_miss_expired($dir)
     {
         if (!wpc_crit_leg_on()) {
@@ -111,8 +119,8 @@ if (!function_exists('wpc_crit_leg_miss_expired')) {
         $r = wpc_crit_leg_retry_read($dir);
         list(, $max) = wpc_crit_leg_ladder();
         if ($r['n'] <= 0) {
-            // A 404 remembered before the cohort was on (or by a build without the ladder): its
-            // age is the file's.
+            
+            
             $at = (int) @filemtime($dir . 'latest_404.txt');
             return $at > 0 && (time() - $at) >= wpc_crit_leg_ttl(1);
         }
@@ -124,7 +132,7 @@ if (!function_exists('wpc_crit_leg_miss_expired')) {
 }
 
 if (!function_exists('wpc_crit_leg_note')) {
-    /** (c) One url_key's leg record; $field 'closed' or 'fail', $reason '' clears that field. */
+    
     function wpc_crit_leg_note($urlKey, $field, $reason, array $extra = [])
     {
         $urlKey = ltrim((string) $urlKey, '/');
@@ -156,7 +164,7 @@ if (!function_exists('wpc_crit_leg_note')) {
         if ($row === $old && isset($all[$urlKey])) {
             return;
         }
-        // Bounded: a week of history, thirty pages.
+        
         foreach ($all as $k => $r) {
             $last = max((int) ($r['closed_at'] ?? 0), (int) ($r['fail_at'] ?? 0));
             if ($now - $last > 7 * 86400) {
@@ -184,10 +192,10 @@ if (!function_exists('wpc_crit_leg_note')) {
 }
 
 if (!function_exists('wpc_crit_leg_on_announce')) {
-    /**
-     * (a) An announce for $urlKey arrived ($via 'manifest' | 'callback'); $landed whether the
-     * device pair it names is now on disk; $why the consume's failure. Returns what it did.
-     */
+    
+
+
+
     function wpc_crit_leg_on_announce($urlKey, $via, $landed, $why = '')
     {
         try {
@@ -208,7 +216,7 @@ if (!function_exists('wpc_crit_leg_on_announce')) {
                 delete_transient('wpc_v2l_' . md5((string) $urlKey));
             }
             $missing = wpc_crit_leg_pair_missing($dir);
-            // An announce of a generation older than the one on disk is spent, not failed.
+            
             if (!$landed && !$missing && ((string) $why === 'superseded' || strpos((string) $why, 'manifest-stale-gen') === 0)) {
                 $landed = true;
             }
@@ -235,7 +243,7 @@ if (!function_exists('wpc_crit_leg_on_announce')) {
 }
 
 if (!function_exists('wpc_crit_leg_owed')) {
-    /** The leg's extra opening condition: the pair is missing on a page this site dispatched. */
+    
     function wpc_crit_leg_owed($dir)
     {
         return wpc_crit_leg_on() && @is_readable($dir . 'dispatch_ts.txt') && wpc_crit_leg_pair_missing($dir);
@@ -243,7 +251,7 @@ if (!function_exists('wpc_crit_leg_owed')) {
 }
 
 if (!function_exists('wpc_crit_leg_gate_note')) {
-    /** Called where the repull decides on the /v2/latest leg: records why a page owed crit is not asking. */
+    
     function wpc_crit_leg_gate_note($urlKey, $dir)
     {
         if (!wpc_crit_leg_on()) {
@@ -259,8 +267,8 @@ if (!function_exists('wpc_crit_leg_gate_note')) {
             $final = $r['n'] > $max;
             $next = $final ? 0 : ($r['n'] > 0 ? $r['t'] + wpc_crit_leg_ttl($r['n']) : (int) @filemtime($dir . 'latest_404.txt') + wpc_crit_leg_ttl(1));
             wpc_crit_leg_note($urlKey, 'closed', $final ? 'latest-404-final' : 'latest-404', ['n' => $r['n'], 'next' => $next]);
-            // The rung's own repull: WP cron unschedules the running event first, so this is the
-            // one pending [key, 1] unless the chain already holds an earlier one.
+            
+            
             if (!$final) {
                 wpc_crit_leg_sched(max(time() + 5, $next + 5), $urlKey, 1);
             }
@@ -269,10 +277,10 @@ if (!function_exists('wpc_crit_leg_gate_note')) {
 }
 
 if (!function_exists('wpc_crit_leg_latest_answer')) {
-    /**
-     * After the repull's /v2/latest GET. 200: while the pair is missing, land the crit_uuid it
-     * names. Anything else: one more rung of the ladder (bounded), its repull scheduled.
-     */
+    
+
+
+
     function wpc_crit_leg_latest_answer($urlKey, $dir, $code, $json = null)
     {
         try {
@@ -309,7 +317,7 @@ if (!function_exists('wpc_crit_leg_latest_answer')) {
                     return 'landed';
                 }
                 wpc_crit_leg_note($urlKey, 'fail', 'latest-pull-failed', ['uuid' => substr($uuid, 0, 8)]);
-                // fall through: the pull failing is a rung like any other miss
+                
             }
             $r = wpc_crit_leg_retry_read($dir);
             list(, $max) = wpc_crit_leg_ladder();
@@ -335,7 +343,7 @@ if (!function_exists('wpc_crit_leg_latest_answer')) {
 }
 
 if (!function_exists('wpc_crit_leg_mutex_skipped')) {
-    /** A repull the mutex ate while an announce's re-check is open (repull_due ≤ 1 h) is put back once, 60 s on. */
+    
     function wpc_crit_leg_mutex_skipped($urlKey, $attempt)
     {
         if (!wpc_crit_leg_on()) {
@@ -351,7 +359,7 @@ if (!function_exists('wpc_crit_leg_mutex_skipped')) {
 }
 
 if (!function_exists('wpc_crit_leg_echo')) {
-    /** (c) crit_leg_closed / crit_fetch_fail for the echo and health body; [] when off. */
+    
     function wpc_crit_leg_echo()
     {
         if (!wpc_crit_leg_on()) {

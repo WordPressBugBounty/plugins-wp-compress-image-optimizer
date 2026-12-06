@@ -1,4 +1,14 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/upgrader.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../addons/cache/wpc-shim.php';
+
 
 
 class wps_ic_upgrader extends wps_ic
@@ -10,7 +20,7 @@ class wps_ic_upgrader extends wps_ic
         if (!$this->is_latest() || !empty($_GET['force_update'])) {
 
 
-            // Skipped when ?force_update is set (manual override).
+            
             if (empty($_GET['force_update'])) {
                 if (get_transient('wpc_legacy_upgrade_lock')) {
                     return;
@@ -20,9 +30,9 @@ class wps_ic_upgrader extends wps_ic
                 $wpc_tries_key = 'wpc_legacy_upgrade_tries_' . md5((string) parent::$version);
                 $wpc_tries = (int) get_option($wpc_tries_key, 0);
                 if ($wpc_tries >= 3) {
-                    // Giving up on the work must not leave the edge serving HTML rendered by the
-                    // old version until its TTL: the edge purge still runs, first-party like
-                    // the work itself.
+                    
+                    
+                    
                     $edge_purge = function () {
                         if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'cfPurgeAllHtml')) {
                             wps_ic_cache::cfPurgeAllHtml(true, true);
@@ -40,30 +50,30 @@ class wps_ic_upgrader extends wps_ic
                 update_option($wpc_tries_key, $wpc_tries + 1, false);
             }
 
-            // Operator-only: anonymous ?force_update ran purge fan-out + opcache_reset
-            // per request — an unauthenticated pool-wide DoS lever. Unauthorized
-            // force_update RETURNS (it skipped the lock/tries above, so falling
-            // through would run the deferred work untracked — the same DoS detached).
+            
+            
+            
+            
             if (!empty($_GET['force_update'])) {
                 if ((function_exists('current_user_can') && current_user_can('manage_options')
                         && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST'
                         && wpc_admin_nonce_ok($_POST))
                     || (defined('WPC_PERF_DEBUG_TOKEN') && (string) WPC_PERF_DEBUG_TOKEN !== '' && isset($_GET['t'])
                         && hash_equals((string) WPC_PERF_DEBUG_TOKEN, (string) $_GET['t']))) {
-                    $this->run_upgrade_work(); // explicit manual run stays synchronous
+                    $this->run_upgrade_work(); 
                 }
                 return;
             }
-            // The update purge fan-out (CF + Varnish + integrations + store walk) taxed
-            // the TRIGGERING request 15-60s — and that request is usually a visitor's.
-            // With a detach available the work runs post-response on this worker; WITHOUT
-            // one (mod_php — staging receipt: shutdown ran inline, client waited 20-60s)
-            // it rides an immediate cron event instead. Lock/tries above are already set
-            // inline, so concurrent requests during the deferral never re-enter.
+            
+            
+            
+            
+            
+            
             if ((function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) {
                 register_shutdown_function(function () {
                     wpc_finish_request();
-                    @set_time_limit(180);
+                    @wpc_host_call('set_time_limit', 180);
                     try {
                         $this->run_upgrade_work();
                     } catch (\Throwable $e) {
@@ -83,11 +93,11 @@ class wps_ic_upgrader extends wps_ic
 
     public function run_upgrade_work()
     {
-        // A version change invalidates every cached page as our own fact; the request that
-        // carries the deferred work is only the messenger, so the work runs first-party
-        // (wpc_purge_first_party). Seen on the .716 install: the work tripped on a
-        // PixelYourSite ajax request, the request gate refused cfPurgeAllHtml, and the edge
-        // served pages from the old version until a manual purge.
+        
+        
+        
+        
+        
         $work = function () {
             $this->run_upgrade_work_inner();
         };
@@ -115,9 +125,9 @@ class wps_ic_upgrader extends wps_ic
 
     public function run_upgrade_work_inner()
     {
-        // New plugin files are already on disk when the version delta trips — without this,
-        // hosts with lazy opcache serve MIXED old/new bytecode until FPM restarts (liam:
-        // three installs invisible). Shimmed no-op when opcache is absent (wp-compress.php:28).
+        
+        
+        
         wpc_opcache_refresh('upgrade');
 
         $this->refresh_after_update();
@@ -145,13 +155,13 @@ class wps_ic_upgrader extends wps_ic
             }
         }
 
-        // Purge CDN
+        
         $this->purge_cdn();
 
-        // Upgrade CDN
+        
         $this->update_to_latest();
 
-        // Notify API
+        
         $this->api_notify();
 
 
@@ -173,11 +183,17 @@ class wps_ic_upgrader extends wps_ic
         $zone_name = get_option('ic_cdn_zone_name');
         $site_type = is_multisite() ? 'multisite' : 'single';
 
-        // Setup URI
-        $uri = WPS_IC_KEYSURL . '?action=upgrade_notify&apikey=' . $apikey . '&site_type=' . $site_type . '&domain=' . $siteurl . '&zone_name=' . $zone_name . '&plugin_version=' . self::$version . '&hash=' . md5(time()) . '&time_hash=' . time();
+        
+        $uri = WPS_IC_KEYSURL . '?action=upgrade_notify&apikey=' . $apikey . '&site_type=' . $site_type . '&domain=' . $siteurl . '&zone_name=' . $zone_name
+            . '&plugin_version=' . self::$version . '&hash=' . md5(time()) . '&time_hash=' . time();
 
 
-        $get = wp_remote_get($uri, ['timeout' => 3, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
+        $get = wpc_tls_request('wp_remote_get', $uri, ['timeout' => 3, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
+
+        if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($get)) {
+            delete_transient('wpc_api_notify_done');
+            return;
+        }
 
         if (wp_remote_retrieve_response_code($get) == 200) {
             $body = wp_remote_retrieve_body($get);
@@ -186,7 +202,7 @@ class wps_ic_upgrader extends wps_ic
 
             if ($body->success) {
                 if (!empty($zonename) && $zonename != '') {
-                    #update_option('ic_cdn_zone_name', $zonename);
+                    
                 }
             }
         }
@@ -247,23 +263,23 @@ class wps_ic_upgrader extends wps_ic
 
         update_option(WPS_IC_OPTIONS, $options);
 
-        // The one purge this code runs for its own version change. It is what covers a change
-        // the upgrader hook never saw: files copied into place by a host deploy or SFTP, and
-        // every update from a release older than wpc_upgrader_purge, whose code is the one in
-        // memory while the dashboard updates it. After a dashboard update from a newer release,
-        // wpc_upgrader_purge purged hard seconds earlier and the 90 s coalescer turns this one
-        // into a stale mark (purge-local-all-coalesced).
+        
+        
+        
+        
+        
+        
         if (class_exists('wps_ic_cache_integrations')) {
             wps_ic_cache_integrations::purgeAll(false, true, false, true, true, true);
         }
 
-        // v7.10.503 — purgeAll() contains NO Cloudflare purge (67 lines, zero cf* calls), so the one
-        // event that GUARANTEES every cached page is stale — a plugin version change — was the only
-        // one that left the CF edge untouched. The site then runs new code while CF serves HTML
-        // rendered by the old version until TTL. Receipted on wpcompress.com: the page emitted
-        // delay-v3-loader-7.10.253.min.js while the plugin was current, and the filename is built
-        // from WPC_PLUGIN_VERSION at render time, so it can only have come from .253-rendered HTML.
-        // One wpc-html tag purge covers every cached page; same idiom as the other 8 call sites.
+        
+        
+        
+        
+        
+        
+        
         if (apply_filters('wpc_purge_cf_on_upgrade', true)
             && class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'cfPurgeAllHtml')) {
             try {
@@ -295,7 +311,7 @@ class wps_ic_upgrader extends wps_ic
         $plugin_version = get_option('wpc_version');
 
         if (empty($plugin_version) || version_compare($plugin_version, $running, '<')) {
-            // Must Upgrade
+            
             return false;
         } else {
             return true;
@@ -305,24 +321,24 @@ class wps_ic_upgrader extends wps_ic
 
     public function purge_cdn()
     {
-        // The foreign page caches only. Our own page cache is purged once, by the purgeAll() in
-        // update_to_latest(): this lane used to delete cache/wp-cio wholesale here as well, which
-        // took the receipt journal with it on every update (rig, 2026-09-24: an update's
-        // receipts were gone by the time anyone looked).
+        
+        
+        
+        
         self::purgeBreeze();
 
 
-        // Clear cache.
+        
         if (function_exists('rocket_clean_domain')) {
             rocket_clean_domain();
         }
 
-        // Lite Speed
+        
         if (defined('LSCWP_V')) {
             do_action('litespeed_purge_all');
         }
 
-        // HummingBird
+        
         if (defined('WPHB_VERSION')) {
             do_action('wphb_clear_page_cache');
         }
@@ -345,9 +361,8 @@ class wps_ic_upgrader extends wps_ic
     {
         $url = 'https://keys.wpmediacompress.com/?action=updateCDN&apikey=' . self::$options['api_key'] . '&site=' . site_url();
 
-        $call = wp_remote_get($url, [
+        $call = wpc_tls_request('wp_remote_get', $url, [
             'timeout' => 10,
-            'sslverify' => 'false',
             'user-agent' => WPS_IC_API_USERAGENT
         ]);
     }
@@ -355,17 +370,17 @@ class wps_ic_upgrader extends wps_ic
 
 }
 
-// Cron lane for no-detach hosts: the constructor's lock transient makes the re-entered
-// constructor a no-op, then the work runs here on a cron worker — never a visitor's.
+
+
 add_action('wpc_legacy_upgrade_lane', function () {
     try {
-        @set_time_limit(180);
+        @wpc_host_call('set_time_limit', 180);
         if (!class_exists('wps_ic_upgrader')) {
             return;
         }
         $upgrader = new wps_ic_upgrader();
         if ($upgrader->is_latest() && empty($_GET['force_update'])) {
-            return; // a previous lane run already completed the work
+            return; 
         }
         $upgrader->run_upgrade_work();
     } catch (\Throwable $e) {

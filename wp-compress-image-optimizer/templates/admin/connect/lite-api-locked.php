@@ -1,4 +1,12 @@
 <?php
+
+
+
+
+
+
+
+
 global $wps_ic;
 ?>
 <div class="wps-ic-lite-locked-form" style="display: none;">
@@ -10,7 +18,7 @@ global $wps_ic;
             <div class="wps-lite-connect-outter">
                 <div class="wps-lite-connect-inner">
 
-                    <!-- Left Column: SVG Illustration -->
+                    
                     <div class="wps-lite-connect-left">
                         <div class="wpc-connect-mesh-1"></div>
                         <div class="wpc-connect-mesh-2"></div>
@@ -37,7 +45,7 @@ global $wps_ic;
                         </div>
                     </div>
 
-                    <!-- Right Column: Form -->
+                    
                     <div class="wps-lite-connect-right">
 
                         <div class="wps-ic-msg-container">

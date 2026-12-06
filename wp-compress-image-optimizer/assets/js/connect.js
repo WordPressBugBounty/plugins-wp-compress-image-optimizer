@@ -38,7 +38,7 @@ jQuery(document).ready(function ($) {
                 saveMode(modes_popup);
             },
             onClose: function () {
-                //openConfigurePopup(popup_modal);
+                
             }
         });
     }
@@ -68,7 +68,12 @@ jQuery(document).ready(function ($) {
                 activation: true
             }, function () {
                 window.location.reload();
-            }, function () {
+            }, function (result) {
+                
+                if (result && result.saved) {
+                    window.location.reload();
+                    return;
+                }
                 saving = false;
                 loading.hide();
                 content.show();
@@ -81,9 +86,9 @@ jQuery(document).ready(function ($) {
     }
 
 
-    /**
-     * Single Checkbox
-     */
+    
+
+
     function hookCheckbox() {
         $('label', '.swal2-content').on('click', function () {
             var parent = $(this).parent();
@@ -96,11 +101,11 @@ jQuery(document).ready(function ($) {
             var beforeValue = $(checkbox).attr('checked');
 
             if (beforeValue == 'checked') {
-                // It was already active, remove checked
+                
                 $(this).removeAttr('checked').prop('checked', false);
                 $(parent).removeClass('active');
             } else {
-                // It's not active, activate
+                
                 $(this).attr('checked', 'checked').prop('checked', true);
                 $(parent).addClass('active');
             }
@@ -126,7 +131,7 @@ jQuery(document).ready(function ($) {
             var checked = $('.form-check-input', '.wpc-popup-option-checkbox').is(':checked');
 
             if (modeSelect == 'safe') {
-                // Safe mode - turn off CDN
+                
                 $('.form-check-input', '.wpc-popup-option-checkbox').removeAttr('checked').prop('checked', false);
             } else {
                 if (!checked) {
@@ -170,10 +175,10 @@ jQuery(document).ready(function ($) {
                 jQuery('.wps-ic-connect-retry').on('click', function (e) {
                     e.preventDefault();
                     var swal = jQuery('.swal2-container');
-                    // Hide ALL error + loading states
+                    
                     var allStates = jQuery('.wps-ic-site-already-connected, .wps-ic-invalid-apikey, .wps-ic-apikey-in-use, .wps-ic-unable-to-communicate, .wps-ic-loading-container', swal);
                     var form = jQuery('.wps-lite-form-container', swal);
-                    // Hide everything first, then show form once
+                    
                     allStates.hide();
                     form.css('display', 'none').fadeIn(250, function() {
                         jQuery('input[name="apikey"]', swal).val('').focus();
@@ -254,7 +259,7 @@ jQuery(document).ready(function ($) {
                     }).done(function (response) {
                         wpcConnT0 = 0;
                         if (response && response.success) {
-                            // Connect
+                            
                             wpcConnT0 = Date.now() - 16000;
                             $('.wps-ic-connect-inner').addClass('padded');
                             WPCSwal.close();
@@ -283,8 +288,8 @@ jQuery(document).ready(function ($) {
                 });
 
 
-                // The one field: an email claims the site (wpc_claim); anything else is a key or a
-                // connect token and takes the keyed connect below.
+                
+                
                 var wpcClaimState = $('.wps-ic-lite-claim-state', swal_container);
                 var wpcClaimSubmit = function (value, nonce) {
                     wpcClaimState.hide();
@@ -314,7 +319,7 @@ jQuery(document).ready(function ($) {
 
                     if (apikey == '' || typeof apikey == "undefined") {
                         $('.wps-ic-lite-input-container', swal_container).addClass('wpc-error');
-                        //$('.wps-ic-lite-input-field-error', swal_container).show();
+                        
                         return false;
                     }
                     if (apikey.indexOf('@') > -1) {
@@ -355,7 +360,7 @@ jQuery(document).ready(function ($) {
                         var wpcMsg = (response && response.data && response.data.msg) ? response.data.msg : '';
                         if (response && response.success) {
                             wpcConnT0 = Date.now() - 16000;
-                            // Inject full-page overlay so Lite dashboard never shows during reload
+                            
                             $('body').append(
                                 '<div id="wpc-activation-overlay" style="position:fixed;inset:0;z-index:999999;background:#fff;display:flex;align-items:center;justify-content:center;text-align:center;">' +
                                 '<div>' +
@@ -369,7 +374,7 @@ jQuery(document).ready(function ($) {
                             window.location.reload();
                         } else {
 
-                            // Hide loading + form, keep left illustration visible
+                            
                             $(loader).hide();
                             $(loaderLite).hide();
                             $(form_container).hide();
@@ -389,7 +394,7 @@ jQuery(document).ready(function ($) {
                                 $(error_message_text).show();
                             }
 
-                            // $('.wps-ic-connect-retry', swal_container).bind('click');
+                            
 
                         }
                     }).fail(function () {

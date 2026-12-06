@@ -1,6 +1,20 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cache/cacheHtml.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (is_file(__DIR__ . '/wpc-shim.php')) {
-    include_once __DIR__ . '/wpc-shim.php';
+    include __DIR__ . '/wpc-shim.php';
+}
+if (is_file(__DIR__ . '/wpc-fs.php')) {
+    include_once __DIR__ . '/wpc-fs.php';
+}
+if (!function_exists('wpc_crit_keep_stores') && is_file(__DIR__ . '/wpc-keep.php')) {
+    include_once __DIR__ . '/wpc-keep.php';
 }
 
 if (!function_exists('wpc_copy_render_inputs')) {
@@ -116,26 +130,26 @@ WPC_TAG;
 }
 
 if (!function_exists('wpc_response_cache_guard')) {
-    // Responses are uncacheable until the finished body proves healthy; the ob tail
-    // upgrades the header. A response that dies early can then never be edge-cached.
+    
+    
     function wpc_response_cache_guard()
     {
         try {
             if (!empty($GLOBALS['wpc_cc_guarded']) || isset($GLOBALS['wpc_cc_skip'])) {
                 return;
             }
-            // Each skip records why, so an "unguarded" response downstream can name its root.
+            
             if (is_admin()) { $GLOBALS['wpc_cc_skip'] = 'admin'; return; }
             if (function_exists('wpc_request_excluded_from_plugin') && wpc_request_excluded_from_plugin() !== false) { $GLOBALS['wpc_cc_skip'] = 'plugin-exclude'; return; }
             if (function_exists('is_user_logged_in') && is_user_logged_in()) { $GLOBALS['wpc_cc_skip'] = 'logged-in'; return; }
             if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] !== 'GET') { $GLOBALS['wpc_cc_skip'] = 'method'; return; }
             if (function_exists('wp_doing_ajax') && wp_doing_ajax()) { $GLOBALS['wpc_cc_skip'] = 'ajax'; return; }
             if (defined('REST_REQUEST') && REST_REQUEST) { $GLOBALS['wpc_cc_skip'] = 'rest'; return; }
-            // v7.22.64 — a personalised render is uncacheable in EVERY layer, whatever our own
-            // cache setting: aliiadventureshack activated LiteSpeed Cache (LSCWP) after .63, and
-            // LSCWP's own X-LiteSpeed-Cache-Control (public, max-age=604800) replaced the header
-            // .63 sent — a cookie render served for a week. LSCWP exposes a control hook; the
-            // same personal-cookie decision fires it here, on every front-end request.
+            
+            
+            
+            
+            
             if (class_exists('wps_cacheHtml') && method_exists('wps_cacheHtml', 'wpc_matched_personal_cookie')
                 && wps_cacheHtml::wpc_matched_personal_cookie() !== '') {
                 if (function_exists('do_action')) { do_action('litespeed_control_set_nocache', 'wpc: personal-cookie render'); }
@@ -148,9 +162,9 @@ if (!function_exists('wpc_response_cache_guard')) {
                 $GLOBALS['wpc_cc_skip'] = 'personal-cookie-64';
                 return;
             }
-            // No writer, no pin: saveCache's tail is the only upgrader of this header — with
-            // the page-cache pipeline off it never runs and the pin freezes the whole site
-            // no-store, overriding the host's own cache layers (receipt: kalika/LiteSpeed).
+            
+            
+            
             $wpc_cc_set = (defined('WPS_IC_SETTINGS') && function_exists('get_option')) ? get_option(WPS_IC_SETTINGS) : false;
             if (!is_array($wpc_cc_set) || empty($wpc_cc_set['cache']['advanced']) || $wpc_cc_set['cache']['advanced'] == '0') {
                 $GLOBALS['wpc_cc_skip'] = 'cache-off';
@@ -160,28 +174,28 @@ if (!function_exists('wpc_response_cache_guard')) {
                 $GLOBALS['wpc_cc_skip'] = 'headers-sent@' . basename((string) $wpc_hsf) . ':' . (int) $wpc_hsl;
                 return;
             }
-            // Developer Mode writes `define('DONOTCACHEPAGE', true); return;` into the
-            // advanced-cache drop-in, so no copy is served or stored and the store verdict that
-            // names every other refusal never runs: totaltrailers.com.au (ticket 12190) answered
-            // no-store on every page with no reason anywhere, and its crit could not regenerate
-            // for want of a saved copy. The header names it; the no-store below stays.
+            
+            
+            
+            
+            
             if (!empty($wpc_cc_set['developer_mode']) && $wpc_cc_set['developer_mode'] == '1') {
                 header('X-WPC-CC: no-store-developer-mode');
             }
             if (!apply_filters('wpc_response_cache_guard', true)) { $GLOBALS['wpc_cc_skip'] = 'filter'; return; }
             header('Cache-Control: no-store, max-age=0');
-            // v7.21.346 — set Expires ourselves or mod_expires does: our Browser Cache
-            // htaccess rules make Apache fill a missing Expires and APPEND its own bare
-            // "Cache-Control: max-age=0" — the doubled header on every degraded response
-            // (falknerei receipts; armed responses set Expires and were never doubled).
+            
+            
+            
+            
             header('Expires: ' . gmdate('D, d M Y H:i:s') . ' GMT');
             $GLOBALS['wpc_cc_guarded'] = true;
         } catch (\Throwable $e) {
         }
     }
-    // The ob call-site provably doesn't run on every render lane (receipt: rebuild renders
-    // shipped PHP-session no-cache headers with X-WPC-CC: unguarded-never-ran). send_headers
-    // fires on every frontend request after auth — the guard arms there unconditionally.
+    
+    
+    
     add_action('send_headers', 'wpc_response_cache_guard', 1);
     add_action('send_headers', function () {
         if (function_exists('wpc_miss_send')) {
@@ -191,13 +205,13 @@ if (!function_exists('wpc_response_cache_guard')) {
 }
 
 if (!function_exists('wpc_edge_smaxage')) {
-    // v7.10.670 — SIMPLE + ANTI-FRAGILE. A long edge TTL is safe iff a stale object is
-    // CORRECTABLE, and the wpc-html purge is device-clearing BY CONSTRUCTION (purgeEdgeHtmlUrls
-    // always prefix+tag purges — both evict device variants AND the tagless static mirror on every
-    // CF plan). So the ONLY condition is: is Cloudflare connected. No crit-mode / device-key /
-    // purge-crown gate — those proxy conditions are exactly what silently collapsed the edge TTL
-    // when device-split turned on (wpcompress 99->88). Worst case if a purge ever fails is bounded
-    // staleness (<= this TTL), then the object self-corrects via stale-while-revalidate.
+    
+    
+    
+    
+    
+    
+    
     function wpc_edge_smaxage()
     {
         try {
@@ -216,16 +230,16 @@ if (!function_exists('wpc_edge_smaxage')) {
 }
 
 if (!function_exists('wpc_edge_swr')) {
-    // Independent of the purge crown BY DESIGN: s-maxage is an unbounded hold that needs a
-    // verified purge to correct, stale-while-revalidate is bounded and self-corrects inside one
-    // revalidation cycle. Bundling them handed must-revalidate — a BLOCKING revalidate — to the
-    // origin-serving sites least able to absorb one. Filter to 0 to restore must-revalidate.
+    
+    
+    
+    
     function wpc_edge_swr()
     {
         try {
-            // v7.21.92 — SWR let browsers replay day-old copies AFTER a site was fixed
-            // (falknerei: every purge was invisible to browser caches for 86400s). A fixed
-            // site must become universally fixed within max-age. Filterable back up.
+            
+            
+            
             return max(0, (int) apply_filters('wpc_html_swr', 0));
         } catch (\Throwable $e) {
             return 0;
@@ -234,8 +248,8 @@ if (!function_exists('wpc_edge_swr')) {
 }
 
 if (!function_exists('wpc_cc_freshness')) {
-    // Single formatter for both HTML writers (PHP render + mirror serve) so the two can never
-    // drift apart again.
+    
+    
     function wpc_cc_freshness($maxAge, $sMaxAge, $swr)
     {
         $cc = 'public, max-age=' . (int) $maxAge;
@@ -311,6 +325,9 @@ if (!function_exists('wpc_stale_serve_plan')) {
 
     function wpc_stale_assets_ok($dir, $prefix = '')
     {
+        if (!wpc_forced_dncp_copy_ok(rtrim((string) $dir, '/') . '/' . $prefix . 'stale.html_gzip')) {
+            return false;
+        }
         if (!function_exists('wpc_cache_p1_flag') || !wpc_cache_p1_flag()) {
             return true;
         }
@@ -332,12 +349,12 @@ if (!function_exists('wpc_stale_serve_plan')) {
 }
 
 if (!function_exists('wpc_copy_links_registry_sources')) {
-    /**
-     * The script URLs of the delay registry a document carries (`var wpcScriptRegistry=[…]` in the
-     * delay engine's inline script, v2 and v3): the scripts the engine took out of the document
-     * are named only there, their `src` base64-encoded when the entry says `encoded`. The bodies
-     * of the inline scripts ride the registry sidecar file, which names no script URL.
-     */
+    
+
+
+
+
+
     function wpc_copy_links_registry_sources($html)
     {
         $sources = [];
@@ -372,30 +389,30 @@ if (!function_exists('wpc_copy_links_registry_sources')) {
 }
 
 if (!function_exists('wpc_copy_links_scan')) {
-    /**
-     * The files of this site that a page document links, as the tokens a stored copy keeps beside
-     * itself: `c:<path under the content folder>` or `i:<path under wp-includes>`. One token per
-     * stylesheet or script URL in an href or src attribute, parked ones included, or in the delay
-     * registry's src list, that names this site, its CDN zone or its custom host, in the site's
-     * own form or as the zone's transform of it (`<zone>/m:0/a:<site url>`), and that is a file on
-     * disk now. A link to a file that is
-     * already missing is never recorded, and neither are the files the plugin generates: their
-     * owners keep them as long as the copies that link them (the sheet copies under cache/wpc-bgset,
-     * cache/wpc-hostfix and cache/wpc-fontsheet are recorded as c: tokens: their prune keeps the
-     * newest three of a stem, not the ones a page links). The generated files the record
-     * names are the delay registry sidecar, as `s:<file name>` (first, so the cap never drops it):
-     * its owner (wps_ic_js_delay_v3::wpc_registry_sidecar_trim) keeps every sidecar a stored copy
-     * names; the files of the content-addressed stores, as `w:<css|js>/<file name>` (`w:*` when the
-     * page links more than 200 or a name this record cannot hold): their owner
-     * (wpc_processed_copy_gc) keeps every file a stored copy names; and the combined and bundled
-     * sheets, as `k:combine/<path>` and `k:critical/combined/<file name>`, and the used-css and
-     * sidecar sheets, as `k:critical/used-css/<file name>` (the rest sheet named only by a
-     * data-wpc-rest attribute included) and `k:critical/sidecar/<file name>`, which a stale copy is
-     * served only while they exist (wpc_copy_assets_missing). The missing-asset audit reads none of
-     * these. The body scripts' file
-     * (wpc-body-<hash>.js, policy.body_js_ext) is named the same way, as `b:<file name>` (the record's own `b:<bytes>` line is
-     * all digits), and kept by wpc_processed_copy_gc while a stored copy names it.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_copy_links_scan($html)
     {
         $found = [];
@@ -523,7 +540,7 @@ if (!function_exists('wpc_copy_links_scan')) {
         return array_merge(array_keys($found), array_keys($stores), array_keys($kept));
     }
 
-    /** The file a link token names, or '' when the token does not name one this site can resolve. */
+    
     function wpc_copy_links_file($token)
     {
         $token = (string) $token;
@@ -540,7 +557,7 @@ if (!function_exists('wpc_copy_links_scan')) {
         return '';
     }
 
-    /** Whether the file a link token names is gone. A token that resolves to no file is not missing. */
+    
     function wpc_copy_links_missing($token, array &$known = [])
     {
         $token = (string) $token;
@@ -551,21 +568,21 @@ if (!function_exists('wpc_copy_links_scan')) {
         return $known[$token];
     }
 
-    /**
-     * Writes the links a copy carries beside it ($file, the 'links' name of wpc_copy_names): `v:2`
-     * first, which says the writer listed every generated file the page links, `b:<bytes>`, the size
-     * of the document (the shrink check of the next store reads it), then one token per line, in one
-     * rename. A page that links nothing keeps the record with the marker alone, so a
-     * copy with no record is a copy whose writer did not record (wpc_stored_copies_survey holds
-     * every file for it). No file at all when the write fails: a record of the copy before it is
-     * never left beside the copy that replaced it. Returns how many tokens it wrote besides the
-     * marker.
-     */
+    
+
+
+
+
+
+
+
+
+
     function wpc_copy_links_record($file, $html)
     {
         try {
             $tokens = wpc_copy_links_scan($html);
-            $tmp = $file . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
+            $tmp = $file . '.tmp.' . wpc_host_call('getmypid') . '.' . substr(md5(uniqid('', true)), 0, 8);
             if (wpc_fs_put($tmp, implode("\n", array_merge(['v:2', 'b:' . strlen((string) $html)], $tokens)) . "\n") === false || !@rename($tmp, $file)) {
                 @unlink($tmp);
                 @unlink($file);
@@ -587,13 +604,13 @@ if (!function_exists('wpc_copy_links_scan')) {
 }
 
 if (!function_exists('wpc_br_prestore')) {
-    /**
-     * Queues the Brotli copy of a page just stored: after the response is released, quality 11, the
-     * `_br` sibling of the gzip copy is written once, and only while the md5 sidecar still names this
-     * document (the sibling is always the current copy's pair: saveGzCache removes it before every
-     * write). The server needs no Brotli: the drop-in sends the bytes itself, as it does for the
-     * copies crit's land writes. Needs ext-brotli; a page larger than 1.5 MB is left to gzip.
-     */
+    
+
+
+
+
+
+
     function wpc_br_prestore($brFile, $md5File, $document)
     {
         if (!function_exists('brotli_compress') || !is_string($document) || strlen($document) > (int) apply_filters('wpc_br_prestore_max_bytes', 1500000)
@@ -607,7 +624,7 @@ if (!function_exists('wpc_br_prestore')) {
         return true;
     }
 
-    /** Writes the queued Brotli copies (see wpc_br_prestore); answers how many it wrote. */
+    
     function wpc_br_prestore_run()
     {
         $written = 0;
@@ -621,7 +638,7 @@ if (!function_exists('wpc_br_prestore')) {
                 wpc_finish_request();
             }
             if (function_exists('ignore_user_abort')) {
-                @ignore_user_abort(true);
+                @wpc_host_call('ignore_user_abort', true);
             }
             foreach ($queue as $target => $job) {
                 if (strtolower(trim((string) @file_get_contents($job[0]))) !== md5($job[1])) {
@@ -637,7 +654,7 @@ if (!function_exists('wpc_br_prestore')) {
                 if (!$publish) {
                     continue;
                 }
-                $tmp = $target . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
+                $tmp = $target . '.tmp.' . wpc_host_call('getmypid') . '.' . substr(md5(uniqid('', true)), 0, 8);
                 if (wpc_fs_put($tmp, $packed) === false) {
                     @unlink($tmp);
                     fclose($publish);
@@ -669,13 +686,13 @@ if (!function_exists('wpc_br_prestore')) {
 }
 
 if (!function_exists('wpc_served_head_matcher')) {
-    /**
-     * The one list of what the plugin puts in a page's head, as three patterns: 'crit' tests an
-     * element's opening tag for the critical CSS and the inline faces, 'tag' tests it for any mark
-     * of the plugin (an id or class of ours, a data-wpc attribute, a wpc- type, rel or meta name, a
-     * file of ours, a hint link to the CDN host), and 'body' tests the first bytes of an inline
-     * style or script that carries none of those. An element matching none is the theme's.
-     */
+    
+
+
+
+
+
+
     function wpc_served_head_matcher()
     {
         $zone = '[^"\'\s\/>:]*\.zapwp\.(?:com|net)';
@@ -702,13 +719,13 @@ if (!function_exists('wpc_served_head_matcher')) {
         ];
     }
 
-    /**
-     * The head of a document, <head> to </head>, split by whose elements they are, in document
-     * order: ['head' => the whole head, 'crit' => the critical CSS and the inline faces, 'wpc' =>
-     * every other element the plugin put there, 'other' => the rest: the theme's elements, the text
-     * between elements, the comments and the head's own tags]. Each byte of the head is in exactly
-     * one slice. Null when the document has no head that closes before its body.
-     */
+    
+
+
+
+
+
+
     function wpc_served_head_slices($html)
     {
         if (!is_string($html) || $html === '' || preg_match('~<head(?=[\s>/])~i', $html, $opening, PREG_OFFSET_CAPTURE) !== 1) {
@@ -815,11 +832,11 @@ if (!function_exists('wpc_served_head_matcher')) {
         return null;
     }
 
-    /**
-     * The byte sizes of a document's head: raw and gzip level 6 for the whole head and for each
-     * slice of wpc_served_head_slices() alone (a slice with no bytes is 0, so the gzip sizes of the
-     * slices do not add up to the head's). Null when the head cannot be measured.
-     */
+    
+
+
+
+
     function wpc_served_head_measure($html, $device)
     {
         if (!function_exists('gzencode')) {
@@ -846,13 +863,13 @@ if (!function_exists('wpc_served_head_matcher')) {
         ];
     }
 
-    /**
-     * Writes the head record of a copy beside it ($file, the 'head' name of wpc_copy_names), once,
-     * when the copy is stored: the sizes of $html's head for the device $prefix names, with the
-     * copy's modification time as stored_at. One rename; no record at all when the head cannot be
-     * measured or the write fails, so a record of the copy before is never left beside the copy
-     * that replaced it. Returns whether a record was written.
-     */
+    
+
+
+
+
+
+
     function wpc_served_head_record($file, $html, $prefix, $copyFile)
     {
         try {
@@ -865,7 +882,7 @@ if (!function_exists('wpc_served_head_matcher')) {
                 @unlink($file);
                 return false;
             }
-            $tmp = $file . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
+            $tmp = $file . '.tmp.' . wpc_host_call('getmypid') . '.' . substr(md5(uniqid('', true)), 0, 8);
             if (wpc_fs_put($tmp, json_encode($head)) === false || !@rename($tmp, $file)) {
                 @unlink($tmp);
                 @unlink($file);
@@ -888,6 +905,7 @@ class wps_cacheHtml
     private $host;
     private $cachePath;
     private $pageIdentity = '';
+    private $requestAddress = '';
     private $userFolder = '';
     private $options;
     private $url_key_class;
@@ -897,26 +915,33 @@ class wps_cacheHtml
 
         $this->options = get_option(WPS_IC_SETTINGS);
 
-        // Two requests can both see the directory missing and both create it; the loser's
-        // mkdir() warned "File exists" (toulouse.catholique.fr, 2026-10-01, from a purge during
-        // renders). Suppressed, and the directory is checked again after the attempt.
-        if (!is_dir(WPS_IC_CACHE) && !@mkdir(rtrim(WPS_IC_CACHE, '/'), 0755, true) && !is_dir(WPS_IC_CACHE)) {
+        $this->url_key_class = new wps_ic_url_key();
+        if (!method_exists($this->url_key_class, 'requestCacheHost')) {
+            return;
+        }
+        $this->urlKey = $this->url_key_class->setup();
+        if ($this->urlKey === '' && !wps_ic_url_key::requestCacheHost()) {
             return;
         }
 
-        $this->url_key_class = new wps_ic_url_key();
-        $this->urlKey = $this->url_key_class->setup();
+        
+        
+        
+        if (!is_dir(WPS_IC_CACHE) && !@mkdir(rtrim(WPS_IC_CACHE, '/'), 0755, true) && !is_dir(WPS_IC_CACHE)) {
+            return;
+        }
 
         $this->userFolder = wps_ic_url_key::userFolder();
 
         $this->cachePath = WPS_IC_CACHE . $this->userFolder . $this->urlKey . wps_ic_url_key::cookieSuffix() . '/';
         $this->pageIdentity = wps_ic_url_key::pageIdentity();
+        $this->requestAddress = wps_ic_url_key::sanitizeSameHostUrl(wps_ic_url_key::requestHostPath());
     }
 
-    /**
-     * FrontEnd Editors Detection for various page builders
-     * @return bool
-     */
+    
+
+
+
     public static function isPageBuilderFE()
     {
         if (class_exists('BT_BB_Root')) {
@@ -933,7 +958,7 @@ class wps_cacheHtml
         return '';
     }
 
-    public function cacheEnabled()
+    public function cacheEnabled($buffer = false)
     {
 
         if (!empty($_GET['test_cache'])) {
@@ -945,7 +970,9 @@ class wps_cacheHtml
         }
 
 
-        if (defined('DONOTCACHEPAGE') && DONOTCACHEPAGE) {
+        if (wpc_render_store_refused()
+            && !($buffer && wpc_render_dncp_foreign() && wpc_render_unshared_why() === ''
+                && wpc_render_cache_only_why() === '' && wpc_force_dncp_allowed())) {
             return false;
         }
 
@@ -987,7 +1014,7 @@ class wps_cacheHtml
             return true;
         }
 
-        // Hours into minutes into seconds
+        
         $expireInterval = $this->options['cache']['expire'] * 60 * 60;
         $fileModifiedTime = filemtime($cacheFile);
 
@@ -1003,7 +1030,7 @@ class wps_cacheHtml
     public function cacheExists($prefix = '')
     {
         $this->cacheCopy = null;
-        if (!empty($_GET['disable_cache']) || self::wpc_matched_personal_cookie() !== '') {
+        if ($this->cachePath === null || wpc_crit_mode_pending() || !empty($_GET['disable_cache']) || self::wpc_matched_personal_cookie() !== '') {
             return false;
         }
         if (self::wpc_load_url_key() && method_exists('wps_ic_url_key', 'serveRefusal') && wps_ic_url_key::serveRefusal(function_exists('is_user_logged_in') ? (bool) is_user_logged_in() : null) !== '') {
@@ -1016,15 +1043,15 @@ class wps_cacheHtml
 
         if (wpc_warm_request()) {
             if (function_exists('ignore_user_abort')) {
-                @ignore_user_abort(true);
+                @wpc_host_call('ignore_user_abort', true);
             }
             return false;
         }
         if (function_exists('wpc_identity_foreign') && wpc_identity_foreign($this->cachePath, $this->pageIdentity)) {
             return false;
         }
-        // The copy family is part of the file prefix from here on: every name below is the
-        // device's local-only copy when that family is on disk.
+        
+        
         $family = wpc_copy_family_on_disk($this->cachePath, $prefix);
         $stale = wpc_stale_serve_plan($this->cachePath, $prefix . $family);
         if ($stale === 'miss') {
@@ -1041,10 +1068,20 @@ class wps_cacheHtml
             return false;
         }
         $this->cacheCopy = wpc_admit_cached_page($this->cachePath, $prefix, $family, $stale === 'stale');
+        if ($this->cacheCopy !== null && did_action('wp_loaded') && class_exists('wps_rewriteLogic')) {
+            $stored = get_option('wpc_crit_mode_stored');
+            if ($stored === 'combined' || $stored === 'split') {
+                $combined = wps_rewriteLogic::wpc_combined_crit_on((array) get_option(WPS_IC_SETTINGS));
+                if ($stored !== ($combined ? 'combined' : 'split')) {
+                    wpc_crit_mode_schedule();
+                    $this->cacheCopy = null;
+                }
+            }
+        }
         return $this->cacheCopy !== null;
     }
 
-    /** Whether the site's own exclusions (the Cache Exclusions list, a page's Advanced Cache set to off) name this request's page. */
+    
     private function pageIsExcluded()
     {
         if (!function_exists('get_option') || !class_exists('wps_ic_url_key') || (class_exists('wps_ic_cache_integrations') && wps_ic_cache_integrations::excludeRetireOff())) {
@@ -1063,16 +1100,16 @@ class wps_cacheHtml
     }
 
 
-    // The LCP is often a CSS background whose URL already sits in the inlined crit —
-    // discoverable but queued at low priority (perkzilla receipt: 1,790ms resource
-    // delay, 110ms load). Preload the first ATF background image found in crit with
-    // fetchpriority=high; crit regenerates with the page, so the URL is always live.
-    /**
-     * Proposes the first background url() of the inlined crit as the page's preload
-     * (wpc-crit-bg-preload, below every measured candidate in the set's rank). A UI sprite
-     * first is passed over only for a later url() that is the rendition of the picture the
-     * service measured as the LCP of a device the render serves.
-     */
+    
+    
+    
+    
+    
+
+
+
+
+
     public static function critBgPreload($buffer, $imagePreloads = null)
     {
         if (!$imagePreloads instanceof wps_ic_image_preload_set) {
@@ -1095,20 +1132,20 @@ class wps_cacheHtml
             }
             return $buffer;
         }
-        // A MEASURED PAGE GETS NO GUESSED PRELOAD FOR A LEG THE SERVICE COULD NOT MEASURE. This
-        // fallback is for pages the service never measured (perkzilla, 2025). On a page with its
-        // own lcp.json the LCP lane fills the legs that were measured, and a null leg means "could
-        // not measure" (crit-push 3.198.346 contract: a challenged or timed-out leg), not "no
-        // image", so the crit's first background is a guess about a page we have facts for:
-        // hartwood.biz (ticket 12072, 2026-10-20), desktop measured as `::before` and mobile null
-        // (Turnstile blocks the pod on phones), got the full-size origin cover-2026.webp (379 KB)
-        // preloaded at high priority under the phone media query for a pseudo-element the crit
-        // sets to display:none on phones. Same file resolution as wps_ic_atf_observation's
-        // page-only document: the page's own lcp.json, never the home page's.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_page_lcp_json_file')
             && (string) wps_rewriteLogic::wpc_page_lcp_json_file() !== '') {
-            // The page keeps its observation until it regenerates, so the line is sampled once an
-            // hour per page.
+            
+            
             if (function_exists('wpc_belt_receipt')) {
                 wpc_belt_receipt('crit-bg-preload-skipped', ['why' => 'observation-present', 'src' => substr((string) $wpc_pick['url'], -120)], true);
             }
@@ -1174,6 +1211,12 @@ class wps_cacheHtml
                 $wpc_ph = $aligned_match[1];
             }
         }
+        $wpc_inlined = ['mobile' => wpc_lcp_bg_inlined($buffer, 'mobile'), 'desktop' => wpc_lcp_bg_inlined($buffer, 'desktop')];
+        if ($wpc_preload_device !== 'both' ? $wpc_inlined[$wpc_preload_device]
+            : (wpc_lcp_both_blobs($buffer) ? ($wpc_inlined['mobile'] && $wpc_inlined['desktop']) : ($wpc_inlined['mobile'] || $wpc_inlined['desktop']))) {
+            $imagePreloads->declined('inline-bg');
+            return $buffer;
+        }
         $wpc_type = '';
         $wpc_painted = self::critBgPainted($wpc_set);
         if ($wpc_painted !== null) {
@@ -1186,12 +1229,12 @@ class wps_cacheHtml
         return $buffer;
     }
 
-    /**
-     * The first background url() of a crit block that is not UI chrome (a sprite, skin or icon passed over for a later url() that
-     * is the rendition of the picture the service measured, critBgPastChrome): ['text' => the declaration, 'url' => the address as
-     * written, 'matched' => the devices that url() was matched to or null, 'veto' => the ui-chrome receipt fields or null]. 'url' is ''
-     * when only chrome was found, null is returned when the block holds no background url() at all.
-     */
+    
+
+
+
+
+
     public static function critBgPick($crit)
     {
         $wpc_rx = '/background(?:-image)?\s*:\s*[^;{}]*url\(\s*([\'"]?)((?:https?:)?\/[^)\'"]{8,500}\.(?:jpe?g|png|webp|avif|svg)(?:\?[^)\'"]{0,120})?)\1/i';
@@ -1221,11 +1264,11 @@ class wps_cacheHtml
         return preg_match(self::CRIT_BG_CHROME, (string) $url) === 1;
     }
 
-    /**
-     * The first background url() of the crit after offset $from that is not UI chrome and names the rendition of the picture the service
-     * measured as the LCP of a device this render serves, as [matched text, url, the devices it is the LCP of], or null. Only the page's own
-     * lcp.json measures; nothing is looked for when no served device has a measured background LCP, or under policy.off_bg_preload_scan.
-     */
+    
+
+
+
+
     private static function critBgPastChrome($css, $from, $rx)
     {
         if (!class_exists('wps_ic_atf_observation') || !class_exists('wps_rewriteLogic') || wps_rewriteLogic::bg_preload_scan_off()) {
@@ -1259,10 +1302,10 @@ class wps_cacheHtml
         return null;
     }
 
-    /**
-     * The image-set() the browser takes for the crit rule that holds the offset: the last standard declaration of the rule, else the last prefixed one. As ['url' => its first
-     * candidate, 'type' => that candidate's mime type or '', 'args' => the text between the function's parentheses, null when the rule never closes them], or null.
-     */
+    
+
+
+
     private static function critBgSet($css, $offset)
     {
         $open = strrpos(substr((string) $css, 0, $offset), '{');
@@ -1303,7 +1346,7 @@ class wps_cacheHtml
         return null;
     }
 
-    /** True when a candidate of the set carries a density descriptor (1x, 2x, 1.5x, 96dpi, dppx, dpcm): a screen at 2x paints another file than the first candidate. */
+    
     private static function critBgDense(array $set)
     {
         if ($set['args'] === null) {
@@ -1313,7 +1356,7 @@ class wps_cacheHtml
         return is_string($bare) && preg_match('/(?<![\w.-])(?:\d+\.?\d*|\.\d+)(?:x|dpi|dppx|dpcm)(?![\w-])/i', $bare) === 1;
     }
 
-    /** The file a browser paints for the set, as [url, mime type or ''], or null: no set, a set the rule never closes, or a url the UI-chrome veto holds back. */
+    
     private static function critBgPainted($set)
     {
         if (!is_array($set) || $set['args'] === null || self::critBgChrome($set['url'])) {
@@ -1322,11 +1365,11 @@ class wps_cacheHtml
         return [$set['url'], $set['type']];
     }
 
-    // Bricks marks bg-image elements .bricks-lazy-hidden (background-image:none!important)
-    // and only its JS — which the delay holds — removes the class: ATF backgrounds paint
-    // white until the timer. Re-assert every crit background rule at higher specificity
-    // WITH the class, so ATF paints at first frame; the JS class-removal lands the same
-    // value (no flicker) and below-fold elements stay lazy (their rules aren't in crit).
+    
+    
+    
+    
+    
     public static function bricksAtfUnveil($buffer)
     {
         if (!is_string($buffer) || strpos($buffer, 'bricks-lazy-hidden') === false
@@ -1334,16 +1377,16 @@ class wps_cacheHtml
             return $buffer;
         }
         if (!preg_match('/<style[^>]*id="wpc-critical-css"[^>]*>(.*?)<\/style>/s', $buffer, $wpc_bm)) {
-            // Critless recovery render: sheets are render-blocking (undefer invariant) and
-            // only the class suppresses backgrounds — no crit to source re-asserts from.
-            // Strip it in markup; the delayed JS class-removal becomes a no-op.
+            
+            
+            
             $strippedTags = 0;
             $wpc_st = preg_replace_callback('/<[a-z][a-z0-9-]*\b[^>]*\bclass=["\'][^"\']*bricks-lazy-hidden[^"\']*["\'][^>]*>/i', function ($m) {
                 return preg_replace('/\s*\bbricks-lazy-hidden\b/', '', $m[0]);
             }, $buffer, -1, $strippedTags);
-            // Rule: a background the delay holds behind Bricks' lazy JS paints at first frame. On
-            // every crit-less render of a Bricks page that JS is held, so the line is sampled once
-            // an hour per page.
+            
+            
+            
             if (is_string($wpc_st) && $strippedTags > 0 && function_exists('wpc_belt_receipt')) {
                 wpc_belt_receipt('bricks-unveil', ['how' => 'class-stripped', 'n' => $strippedTags], true);
             }
@@ -1365,8 +1408,8 @@ class wps_cacheHtml
                     if ($wpc_s === '' || $wpc_s[0] === '@') {
                         continue;
                     }
-                    // Tripled class: theme suppressors are compound (.brxe-section.bricks-lazy-hidden
-                    // !important = 0,2,0) and land LATER — a tie loses. 0,4,0 is untieable.
+                    
+                    
                     $wpc_lz = '.bricks-lazy-hidden.bricks-lazy-hidden.bricks-lazy-hidden';
                     if (preg_match('/^(.*?)((?:::?[a-zA-Z-]+(?:\([^()]*\))?)+)$/', $wpc_s, $wpc_pm) && $wpc_pm[1] !== '') {
                         $wpc_sels[] = $wpc_pm[1] . $wpc_lz . $wpc_pm[2];
@@ -1383,11 +1426,11 @@ class wps_cacheHtml
                     if ($wpc_v === '' || stripos($wpc_v, 'none') === 0) {
                         continue;
                     }
-                    // v7.22.61 — re-assert ONLY declarations that carry an image. Bricks' class
-                    // suppresses background-image alone; re-asserting a colour-only `background`
-                    // (.card{background:var(--bg-surface)}) at 0,4,0 !important inverted the cascade
-                    // over the element's own #id background-color, and two ridgeway sections painted
-                    // the theme fallback instead of their teal/black until the class came off.
+                    
+                    
+                    
+                    
+                    
                     if (!preg_match('/\burl\(|\bimage-set\(|-gradient\(/i', $wpc_v)) {
                         continue;
                     }
@@ -1400,12 +1443,12 @@ class wps_cacheHtml
             }
         }
         if ($wpc_out !== '') {
-            // @layer: the theme suppressor is layered (!important-in-layer beats any unlayered
-            // !important at any specificity); earliest-declared layer wins among importants,
-            // and this style parses before the theme sheet ever applies.
+            
+            
+            
             $buffer = str_replace($wpc_bm[0], $wpc_bm[0] . '<style id="wpc-bricks-unveil">@layer wpc-unveil{' . $wpc_out . '}</style>', $buffer);
-            // Same rule as the crit-less branch: every render of a Bricks page with crit acts
-            // here by design, so the line is sampled once an hour per page.
+            
+            
             if (function_exists('wpc_belt_receipt')) {
                 wpc_belt_receipt('bricks-unveil', ['how' => 'rules-reasserted', 'n' => $unveiledRules], true);
             }
@@ -1414,21 +1457,21 @@ class wps_cacheHtml
     }
 
 
-    // v7.21.88 — CSS PASSTHROUGH: the site-level simple answer. One option, one seam
-    // (saveCache, which every stored copy passes through): every parked rel restored
-    // regardless of which seam parked it; the page's own CSS serves blocking, correct by
-    // construction, until the service generators carry typography and the operator flips it
-    // back. A delivery choice the operator makes, not a belt on a pass that went wrong.
-    // v7.21.92/.101 — TOTAL-LIVE EXTRAS: when every sheet must be live, NO wpc-managed CSS may
-    // activate after parse. late-faces goes live (plugin-off ships those faces in blocking CSS),
-    // hrefless flip links become real links, and the used-css rest link loads AT PARSE — the page
-    // can DEPEND on its folded-inline rules, and its post-parse flip IS the white flash
-    // (falknerei customer receipt, twice: .92 waterfall and the .101 forfeit-mode repaint).
-    // v7.24.11 — two ways a page is total-live: the operator's passthrough option below, and the
-    // park verdict when it refuses (a drifted or knowingly-degraded crit). It must reach
-    // the second: the late-faces block and the flip links are armed by the crit lane whether or
-    // not anything parked, so refusing to park does not by itself disarm them, and their
-    // post-parse flip is the receipt above. wpc_css_total_live() answers for both.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_make_managed_css_live($buffer)
     {
         $lateFaces = 0;
@@ -1439,7 +1482,8 @@ class wps_cacheHtml
                 return $m[0];
             }
             $tag = preg_replace('/(<style\b[^>]*id=["\']wpc-late-faces["\'][^>]*?)\s*media=["\']not all["\']/i', '$1', $m[0], 1, $changed);
-            $lateFaces += $changed;
+            $tag = preg_replace('/\s+type=["\']wpc\/late-faces["\']/i', '', (string) ($tag ?? $m[0]), 1, $typed);
+            $lateFaces += $changed + $typed;
             return $tag ?? $m[0];
         }, $buffer);
         $buffer = (string) preg_replace_callback('~<link\b(?=[^>]*data-wpc-lf-href=["\']([^"\']+)["\'])' . WPC_CSS_TAG_ATTRIBUTES . '>~i', function ($lf) use (&$flipLinks) {
@@ -1456,10 +1500,10 @@ class wps_cacheHtml
             }
             return $ur[0];
         }, $buffer);
-        // Rule: on a total-live page nothing wpc-managed activates after parse. The late-faces
-        // writer and the flip-link mint arm after the crit stage disarmed them, so this seam
-        // disarms again. That happens on every render of a total-live page by design, so the
-        // line is sampled once an hour per page.
+        
+        
+        
+        
         if (($lateFaces + $flipLinks + $restLinks) > 0 && function_exists('wpc_belt_receipt')) {
             wpc_belt_receipt('css-total-live-disarmed', [
                 'why' => !empty($GLOBALS['wpc_crit_park_refused']) ? 'park-refused' : 'passthrough',
@@ -1469,13 +1513,13 @@ class wps_cacheHtml
         return $buffer;
     }
 
-    /**
-     * Is every wpc-managed stylesheet on this page meant to be live at parse?
-     *
-     * True on the operator's site-level passthrough option, and on a render whose park verdict
-     * refused — the crit is drifted or knowingly degraded, so nothing was parked behind
-     * it and nothing wpc-managed may activate after parse either.
-     */
+    
+
+
+
+
+
+
     public static function wpc_css_total_live()
     {
         if (!empty($GLOBALS['wpc_crit_park_refused'])) {
@@ -1486,38 +1530,38 @@ class wps_cacheHtml
             && apply_filters('wpc_css_passthrough', true);
     }
 
-    // v7.21.356 — ATF ASPECT CONTAINERS NEED A DEFINITE WIDTH (rosariospadaro CLS 0.300,
-    // the single culprit in two PSI reports and reproduced locally with Lighthouse). The
-    // hero image sits in a container the theme sizes with `aspect-ratio:4/3`. During the
-    // streaming layout that container has no definite width, so the ratio resolves to a
-    // 0x0 box: first paint happens with the image area collapsed, then layout lands it at
-    // 372x279 and everything below jumps (the hero's `top:10%` ::before was merely the
-    // element painted at that moment, which is why the report blamed a decorative glow).
-    // Supplying the missing partner — a width the ratio can resolve against — fixes it at
-    // the first layout: measured with real Lighthouse, CLS 0.300 -> 0 and 63 -> 78, with
-    // no other change. Scoped hard: only classes that (a) sit on an ancestor of the ATF
-    // image in the markup and (b) carry an aspect-ratio WITHOUT a width in the critical
-    // CSS itself; emitted through :where() so it has zero specificity and any real author
-    // width still wins. Kill with the wpc_atf_aspect_width filter.
-    // v7.21.357 — BIG PARKED CSS RIDES A SIDECAR FILE, NOT THE DOCUMENT (rosariospadaro:
-    // 400KB of HTML, 254KB of it inline <style>, of which 112KB is theme/Elementor CSS we
-    // park inert and restore later — the browser still downloads and tokenizes every byte
-    // before it reaches the markup, and on an emulated mid-range phone that is what makes
-    // FCP 3.0s with a 135ms document). A parked block above the threshold is written once
-    // to a content-addressed file and the placeholder becomes a parked LINK at the very
-    // same position, so the existing restore path carries it: same selector, same atomic
-    // barrier, same cascade order — no loader change at all.
-    //
-    // Guardrails, because losing a stylesheet is worse than shipping its bytes: the file
-    // is written atomically and re-verified (exists + exact length) BEFORE the buffer is
-    // touched — a failed write leaves the CSS inline; names are md5 of the content, so a
-    // stale file is never wrong and identical blocks across pages collapse onto one file;
-    // the store lives beside used-css in the preserve list, so a crit wipe cannot orphan
-    // HTML that is already cached at an edge. Kill with wpc_css_sidecar.
-    // v7.21.358 — one-time, per-site proof that the sidecar store is publicly fetchable.
-    // Verdict is cached: 'ok' for 30 days, 'down' for 6 hours (a host fix re-probes on its
-    // own). Never blocks a render — the probe is short, runs at most once per window, and
-    // any failure simply leaves the CSS inline. Kill with wpc_css_sidecar_probe.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_is_sidecar_reachable($url, $expect_len, $force_probe = false)
     {
         static $verdict = null;
@@ -1533,7 +1577,7 @@ class wps_cacheHtml
             return false;
         }
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
-            // no verdict recorded — a loaded box must not decide this site's answer
+            
             $verdict = 'down';
             return false;
         }
@@ -1555,8 +1599,8 @@ class wps_cacheHtml
                 $carried_age = $probe_age;
             }
         }
-        $response = wp_remote_get($url, ['timeout' => 2, 'sslverify' => false, 'redirection' => 0,
-            'headers' => ['Cache-Control' => 'no-cache']]);
+        $response = wpc_tls_request('wp_remote_get', $url, ['timeout' => 2, 'redirection' => 0,
+            'sslverify' => wpc_tls_loopback_sslverify($url), 'headers' => ['Cache-Control' => 'no-cache']]);
         $probe_queued = false;
         if (function_exists('wpc_net_defer_on_render_guard') && wpc_net_defer_on_render_guard($response, 'sidecar358', function () use ($url, $expect_len) { wps_cacheHtml::wpc_is_sidecar_reachable($url, $expect_len, true); }, $probe_queued, true)) {
             $carried_ok = $carried_ok && $probe_queued === true;
@@ -1600,16 +1644,16 @@ class wps_cacheHtml
             $optOutParents = wpc_css_opt_out_parents($buffer);
             $sidecar_dir = rtrim(WPS_IC_CRITICAL, '/') . '/sidecar/';
             if (!@is_dir($sidecar_dir)) {
-                // v7.21.359 — NAME THE BAIL. rosariospadaro shipped .358 with the store
-                // never created and no receipt to say so: the belt looked identical to
-                // "nothing to do". Every refusal now writes why, with the evidence that
-                // decides it (parent present/writable, the perms actually attempted).
+                
+                
+                
+                
                 $parent_dir = rtrim(WPS_IC_CRITICAL, '/');
                 @mkdir($sidecar_dir, 0755, true);
                 clearstatcache(true, $sidecar_dir);
                 if (!@is_dir($sidecar_dir)) {
-                    // some hosts refuse 0755 under a group-writable parent; try the
-                    // parent's own mode once before giving up
+                    
+                    
                     $parent_perms = @fileperms($parent_dir);
                     if ($parent_perms !== false) {
                         @mkdir($sidecar_dir, $parent_perms & 0777, true);
@@ -1642,7 +1686,7 @@ class wps_cacheHtml
                 if ($css_len < $min_bytes) {
                     continue;
                 }
-                // never a block that carries markup (a <style> whose text closes a tag)
+                
                 if (strpos($css, '</') !== false) {
                     continue;
                 }
@@ -1650,8 +1694,8 @@ class wps_cacheHtml
                 if (preg_match('/\bid=["\']([^"\']{1,80})["\']/i', $style_match[1], $id_match)) {
                     $style_id = (string) $id_match[1];
                 }
-                // never sidecar OUR OWN injected machinery (the parked type always reads
-                // wpc-*, so the id is what actually distinguishes ours from the theme's)
+                
+                
                 if ($style_id !== '' && stripos($style_id, 'wpc-') === 0) {
                     continue;
                 }
@@ -1674,16 +1718,16 @@ class wps_cacheHtml
                     }
                 }
                 clearstatcache(true, $sidecar_file);
-                // re-verify the bytes landed before anything leaves the document
+                
                 if (!@is_file($sidecar_file) || (int) @filesize($sidecar_file) !== $css_len) {
                     continue;
                 }
-                // v7.21.358 — WRITTEN IS NOT SERVED. The store is only useful if the browser
-                // can actually fetch it: a host that blocks or rewrites wp-content/cache would
-                // turn a sidecar into a 404 and an unstyled page after the restore. Prove it
-                // once per site against a real written file, cache the verdict, and keep the
-                // CSS inline until the answer is yes — a site that can never serve the store
-                // simply never sidecars. Only a definitive 2xx with matching bytes admits it.
+                
+                
+                
+                
+                
+                
                 $sidecar_url = rtrim(WPS_IC_CRITICAL_URL, '/') . '/sidecar/' . $css_hash . '.css';
                 if (!self::wpc_is_sidecar_reachable($sidecar_url, $css_len)) {
                     continue;
@@ -1712,16 +1756,16 @@ class wps_cacheHtml
         }
     }
 
-    /**
-     * Assert-only for one release, then deleted. This wrote `:where(.a,.b){width:100%}` after the
-     * critical CSS for a crit rule that sizes a media wrapper by aspect-ratio and states no
-     * width, guessing 100%; it ran on the stored copy only, outside the stage table, so neither
-     * `?wpc_stages=1` nor the goldens ever saw it. The image-sizing owner now decides every
-     * <img>'s width, height and pin inside the table. When the old condition still holds, the
-     * render logs `sizing-drift {what: atf-aspect-width, sel}` and the page is left as the table
-     * made it; a site that shows this receipt with a collapsed media box is the case to bring
-     * back into the owner.
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function wpc_atf_aspect_width($buffer)
     {
         try {
@@ -1777,15 +1821,15 @@ class wps_cacheHtml
         }
         $passthroughOn = get_option('wpc_css_passthrough') === '1'
             && apply_filters('wpc_css_passthrough', true);
-        // v7.24.09 — a sheet is only ever parked into a buffer that already carries the crit
-        // tag, so "parked links and no first-frame carrier" is not a state a render can reach
-        // and needs no restore here. What is left is the option this function is named for.
+        
+        
+        
         if (!$passthroughOn) {
             return $buffer;
         }
-        // v7.21.93 — the .92 extras hid behind a parked-links gate and skipped on renders
-        // with quarantined-but-unparked carriers (live receipt: late-faces still media="not
-        // all" on a parked:0 render). Rel-restore stays conditional; the extras always run.
+        
+        
+        
         $parkedLinks = (int) preg_match_all('/<link\b[^>]*(?:rel|type)=["\']wpc-(?:late-|mobile-)?stylesheet["\']/i', $buffer);
         $parkedStyles = (int) preg_match_all('/<style\b[^>]*type=["\']wpc-stylesheet["\']/i', $buffer);
         $buffer = self::wpc_restore_parked_styles($buffer);
@@ -1810,12 +1854,12 @@ class wps_cacheHtml
         }, $buffer);
         $buffer = self::wpc_restore_parked_styles($buffer);
         }
-        // The total-live extras belong at saveCache's terminal seam, below the face-splitter's
-        // flip-link mint: taken at this seam they are undone a few hundred lines later, on the
-        // very renders they exist for.
-        // Rule: with the passthrough option on, every sheet is live at parse. The parkers do not
-        // read the option, so they park and this seam restores what they parked. It acts on every
-        // stored render of such a site by design, so it is sampled once an hour per page.
+        
+        
+        
+        
+        
+        
         if (($parkedLinks + $parkedStyles) > 0 && function_exists('wpc_belt_receipt')) {
             wpc_belt_receipt('css-passthrough', ['links' => $parkedLinks, 'styles' => $parkedStyles], true);
         }
@@ -1824,13 +1868,13 @@ class wps_cacheHtml
     }
 
 
-    // v7.21.154 — ROSARIOSPADARO: whatever restores parked LINKS must restore parked STYLE
-    // blocks. cssStyleLazy parks inline <style> as type="wpc-stylesheet" for the loader's
-    // rest-css flip — but the restore lane rewrote only <link> tags, and on a total-live render
-    // the .101 extras disarm the flip, so a parked style
-    // (Elementor's own frontend-inline widget CSS) stayed inert FOREVER: unstyled page in
-    // exactly the mode whose whole point is full styling. Scoped to <style OPEN TAGS only —
-    // the loader JS carries the marker as a selector string and must never be rewritten.
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_restore_parked_styles($buffer)
     {
         if (!is_string($buffer) || stripos($buffer, 'wpc-stylesheet') === false) {
@@ -1850,8 +1894,8 @@ class wps_cacheHtml
         return is_string($out) ? $out : $buffer;
     }
 
-    // The personal-cookie list and its matcher live in wps_ic_url_key, which the advanced-cache
-    // drop-in loads before WordPress, so the drop-in and every reader here ask the same owner.
+    
+    
     public static function wpc_personal_cookie_names()
     {
         return self::wpc_load_url_key() ? wps_ic_url_key::personalCookieNames() : [];
@@ -1870,11 +1914,11 @@ class wps_cacheHtml
         return class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'personalCookieMatch');
     }
 
-    /**
-     * A render refused before the store verdict (a query the key does not strip, ?disable_cache,
-     * a truncated body, the admission contract) names its reason in the same header the verdict
-     * uses, while the guard's no-store is still the response's Cache-Control.
-     */
+    
+
+
+
+
     private static function wpc_name_early_refusal($reason)
     {
         if (function_exists('wpc_miss_note')) {
@@ -1893,14 +1937,14 @@ class wps_cacheHtml
         }
     }
 
-    /**
-     * The store verdict of a visitor render, receipted once per key and reason per 120 s: a
-     * refused render writes no file, so without this line nothing on disk says why a page is not
-     * cached. The sample is per reason because a per-key one let an `armed` line hide every
-     * refusal of that page for two minutes (dbmwebdesign.de, 2026-09-28: `/referenzen/` hard
-     * reloads refused `server-control` with no line in the journal). Warm renders already
-     * receipt every gate they hit (warm-drop-*).
-     */
+    
+
+
+
+
+
+
+
     private static function wpc_log_store_verdict(array $verdict, $urlKey)
     {
         if (wpc_warm_request() || !function_exists('wpc_cache_first_log')
@@ -1916,13 +1960,13 @@ class wps_cacheHtml
             'local' => !empty($verdict['local']) ? 1 : 0,
             'edge' => !empty($verdict['edge']) ? 1 : 0,
             'reason' => (string) $verdict['reason'],
-        ]);
+        ] + (in_array($verdict['reason'], ['forced-dncp', 'donotcachepage'], true) && function_exists('wpc_dncp_fields') ? wpc_dncp_fields(false, $verdict['reason'] === 'forced-dncp') : []));
     }
 
-    /**
-     * The size of the document the copy this render would replace was made from (the `b:` line of
-     * its links record), 0 when there is none or the checks are off.
-     */
+    
+
+
+
     private function storedCopyBytes()
     {
         if (!function_exists('wpc_cache_p1_on') || !wpc_cache_p1_on()) {
@@ -1946,12 +1990,40 @@ class wps_cacheHtml
         return wpc_finish_dated_render($html, $ages, $private);
     }
 
+    private function renderStoreVerdict($buffer, $prefix, $admission = '')
+    {
+        $verdict = function_exists('wpc_store_verdict') ? wpc_store_verdict($buffer, [
+            'url_key' => (string) $this->urlKey,
+            'cache_logged_in' => $this->cacheLoggedIn(),
+            'user_keyed' => $this->userFolder !== '',
+            'old_bytes' => $admission === '' ? $this->storedCopyBytes() : 0,
+            'ignore_server_control' => !empty($this->options['cache']['ignore-server-control'])
+                && $this->options['cache']['ignore-server-control'] != '0',
+            'admission' => $admission, 'request_url' => $this->requestAddress,
+            'page_identity' => $this->pageIdentity, 'variant' => (string) $prefix,
+        ]) : ['local' => false, 'edge' => false, 'reason' => 'no-verdict'];
+        if (isset($verdict['warm'])) {
+            wpc_warm_shed_enqueue($verdict['warm']);
+        }
+        return $verdict;
+    }
+
     private function storeRender($buffer, $prefix, &$wpc_dated_ages, &$wpc_dated_private)
     {
+        if (!method_exists('wps_ic_url_key', 'requestCacheHost') || !wps_ic_url_key::requestCacheHost()) {
+            wpc_send_header('Cache-Control: private, no-store, max-age=0', true);
+            self::wpc_name_early_refusal('foreign-host');
+            return $buffer;
+        }
+
+        if ($this->refuseExcludedStore()) {
+            return $buffer;
+        }
         if (function_exists('wpc_page_cache_blocked') && wpc_page_cache_blocked()) {
             self::wpc_name_store_refusal('nostore-page-cache-blocked');
             return $buffer;
         }
+        $wpc_pressure_buffer = ($GLOBALS['wpc_rewrite_was_shed'] ?? false) === 'pressure' ? $buffer : null;
         if (function_exists('wpc_requote_crit_urls')) {
             $buffer = wpc_requote_crit_urls($buffer);
         }
@@ -1962,13 +2034,13 @@ class wps_cacheHtml
             self::wpc_name_early_refusal('lever-test');
             return $buffer;
         }
-        // Mint gate: never create cache/crit state for query URLs beyond marketing params.
-        // v7.10.598 — one predicate, shared with the READ gate in advancedCache::getCache() and
-        // derived from the same list url_key strips, so the two can no longer disagree. They did:
-        // the key stripped 61 params while both gates named utm_* plus 11, so `?gbraid=…` shared
-        // the clean page's artifacts and was still refused a cache entry — a full origin render
-        // on every paid click. Zero extra inodes, because a stripped param collapses onto the
-        // clean URL's key. Falls back to the old inline test if the class is somehow absent.
+        
+        
+        
+        
+        
+        
+        
         $wpc_query_string = isset($_SERVER['QUERY_STRING']) ? (string) $_SERVER['QUERY_STRING'] : '';
         if ($wpc_query_string !== '') {
             if (class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'queryIsCacheable')) {
@@ -1990,8 +2062,8 @@ class wps_cacheHtml
         }
 
 
-        // Live showed warm-rx (arrival) without variants materializing; every exit below now
-        // says WHICH gate dropped a warm render, and the write itself logs. Warm-only, bounded.
+        
+        
         $isWarmRender = wpc_warm_request() && function_exists('wpc_cache_first_log');
         $wpc_wgate = function ($g, $x = []) use ($isWarmRender, $prefix) {
 
@@ -2012,7 +2084,7 @@ class wps_cacheHtml
         };
         if ($isWarmRender) {
             wpc_cache_first_log('warm-rx', (string) $this->urlKey, '', ['variant' => (string) $prefix]);
-            // The warm run reads this to tell a page it rendered from one it never reached.
+            
             if (function_exists('set_transient') && (string) $this->urlKey !== '') {
                 set_transient('wpc_warm_rx_seen_' . md5((string) $this->urlKey), function_exists('wpc_warm_now') ? wpc_warm_now() : time(), HOUR_IN_SECONDS);
             }
@@ -2023,15 +2095,15 @@ class wps_cacheHtml
             self::wpc_name_early_refusal('disable-param');
             return $buffer;
         }
-        // v7.22.55 — belt for a lost or unlanded announce: the service told us a uuid, the page is
-        // rendering, and what landed is not it → re-poll /v2/latest for this key (once per 5 min).
+        
+        
         try {
             $wpc_announce_key = 'wpc_land_announced55_' . md5((string) $this->urlKey);
             $wpc_announced_uuid = function_exists('get_transient') ? (string) get_transient($wpc_announce_key) : '';
             if ($wpc_announced_uuid !== '' && defined('WPS_IC_CRITICAL') && !get_transient('wpc_land_repoll55_' . md5((string) $this->urlKey))) {
                 $wpc_landed_uuid = preg_replace('/[^A-Za-z0-9-]/', '', (string) @file_get_contents(rtrim(WPS_IC_CRITICAL, '/') . '/' . $this->urlKey . '/land_uuid.txt'));
-                // An announce older than the land on disk is spent: re-polling it landed the older
-                // generation over the newer one on two test sites.
+                
+                
                 if ($wpc_landed_uuid === $wpc_announced_uuid
                     || (function_exists('wpc_gen_dispatched_before') && wpc_gen_dispatched_before((string) $this->urlKey, $wpc_announced_uuid, $wpc_landed_uuid))) {
                     delete_transient($wpc_announce_key);
@@ -2050,58 +2122,62 @@ class wps_cacheHtml
         } catch (\Throwable $e) {
         }
 
-        // An empty or truncated document is refused by the store verdict below (body-floor),
-        // which judges the final buffer; this was the same test run first on the raw one.
+        
+        
         if (!is_string($buffer)) {
             return $buffer;
         }
 
-        // v7.10.700 — VERIFIED COPY CONTRACT, Law A: a degraded render serves once and
-        // evaporates. Refusal covers all three memoizers from this one choke point: the
-        // store and mirror (early return) and the CF edge (no-store beats the full-HTML
-        // rule's respect_origin). The visitor still gets the page. It is judged here, on the
-        // buffer before the belts below touch it, and is the one refusal the store verdict
-        // does not repeat.
+        
+        
+        
+        
+        
+        
         if (function_exists('wpc_copy_admissible')) {
             $wpc_admission_refusal = wpc_copy_admissible($buffer, (string) $this->urlKey, (string) $prefix);
             if ($wpc_admission_refusal !== '') {
+                if ($wpc_pressure_buffer !== null && ($wpc_publish = wpc_page_copy_guard())) {
+                    $this->renderStoreVerdict($wpc_pressure_buffer, $prefix, $wpc_admission_refusal);
+                    fclose($wpc_publish);
+                }
                 if (!headers_sent()) {
                     wpc_send_header('Cache-Control: private, no-store, max-age=0', true);
                 }
                 self::wpc_name_early_refusal('admission-' . $wpc_admission_refusal);
                 $wpc_wgate('admission-' . $wpc_admission_refusal);
-                return $buffer;
+                return $wpc_pressure_buffer ?? $buffer;
             }
         }
 
-        // v7.10.613 — observe only. Exits on the first line of a visitor render; never reads or
-        // writes $buffer beyond a bounded scan on a warm/cron request, at most once a day.
+        
+        
         if (function_exists('wpc_lane_detect_split')) {
             wpc_lane_detect_split($buffer);
         }
 
-        // v7.24.10 — the site-level CSS passthrough option is a delivery choice, not a belt,
-        // and saveCache owns it because it must hold on every path that reaches a stored copy.
-        // No first-frame guard runs alongside it: a crit that landed is the fold, whatever its
-        // size, and the park verdict is taken before anything is parked.
+        
+        
+        
+        
         $buffer = self::wpc_css_passthrough_restore($buffer);
         $buffer = self::wpc_atf_aspect_width($buffer);
 
-        // Crit-full pages only; sibling files are mtime-cached.
-        // v7.21.328 — FACE-COLLISION GATE (service receipt, falknerei: gesture restore
-        // re-declared Manrope on top of wpc-live-faces — 16 face entries, newest never bind,
-        // 56/64 text nodes render the fitted fallback after interaction; invisible to
-        // computed-style checks, caught by their rendered-width sweep). When the page
-        // carries wpc-live-faces, a restored sheet re-declaring those families is a proven
-        // collision: run the splitter regardless of subsets_seen, and let VISITOR renders
-        // build the .nofaces/.faces twins inline (bounded: 8 links, mtime-keyed, LOCK_EX)
-        // instead of serving the colliding original until a warm happens by.
-        // v7.21.331 — ATF FAMILIES ARE FIRST-FRAME STATE (felderwaterwell: crit styles
-        // Teko 59x, the only real Teko faces sat behind an hrefless data-wpc-lf-href flip
-        // -> headline rendered the fitted fallback until the late flip, then snapped;
-        // condensed faces have no width-close fallback, so the triple-phase FOUT is
-        // structural). A family the CRIT references may never have its faces quarantined
-        // behind the flip: such sheets keep their faces at parse.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         $wpc_crit_families = [];
         if (is_string($buffer) && preg_match('/<style[^>]*id=["\']wpc-critical-css["\'][^>]*>(.*?)<\/style>/s', $buffer, $wpc_crit_style_match)
             && preg_match_all('/font-family\s*:\s*["\']?([^;,"\'}<]+)/i', $wpc_crit_style_match[1], $wpc_crit_family_matches)) {
@@ -2131,11 +2207,11 @@ class wps_cacheHtml
                 || (($wpc_subsets_seen_at = (int) get_option('wpc_subsets_seen', 0)) && (time() - $wpc_subsets_seen_at) < 7 * DAY_IN_SECONDS))) {
             $wpc_late_face_links = '';
             $wpc_split_count = 0;
-            // Only families with a metric-pinned fallback (or inline subset) may leave their
-            // sheet — an unpinned family's swap reflows whatever it styles.
+            
+            
             $wpc_pinned_families = [];
-            // v7.10.731 — the pin is a DECLARED fallback face, not a stack reference: an
-            // undeclared "<family> Fallback" name in a stack is skipped by the browser.
+            
+            
             if (preg_match_all('/@font-face\s*\{[^{}]*font-family\s*:\s*[\'"]?([^;\'"}]+?) Fallback[\'"]?\s*[;}]/i', $buffer, $wpc_fallback_face_matches)) {
                 foreach ($wpc_fallback_face_matches[1] as $wpc_fallback_family) {
                     $wpc_pinned_families[strtolower(trim($wpc_fallback_family))] = 1;
@@ -2166,9 +2242,9 @@ class wps_cacheHtml
                     if (strpos($rel, '..') !== false || substr($rel, -12) === '.nofaces.css') {
                         return $lm[0];
                     }
-                    // v7.21.82: .nofaces/.faces siblings written into et-cache were adopted by
-                    // Divi's own newest-file glob in place of its real file. Never split a
-                    // foreign-cache source.
+                    
+                    
+                    
                     if (strpos($rel, '/et-cache/') !== false) {
                         return $lm[0];
                     }
@@ -2189,8 +2265,8 @@ class wps_cacheHtml
                     if (!@is_readable($sib) || (int) @filemtime($sib) < $mt
                         || ($fontCopySuffix !== '' && (!@is_readable($fsib) || (int) @filemtime($fsib) < $mt))
                         || strpos((string) @file_get_contents($sib, false, null, 0, 24), $wpc_pin_hash) === false) {
-                        // Sibling (re)builds are background-lane work; visitor renders serve the
-                        // original link untouched until a warm builds it.
+                        
+                        
                         if (!$wpc_has_live_faces
                             && !((function_exists('wp_doing_ajax') && wp_doing_ajax())
                             || (defined('DOING_CRON') && DOING_CRON)
@@ -2202,7 +2278,7 @@ class wps_cacheHtml
                             return $lm[0];
                         }
                         if ($fontCopySuffix !== '') {
-                            $css = wps_cdn_rewrite::rewrite_fontface_css($css, $href, $fontDelivery);
+                            $css = wps_cdn_rewrite::rewrite_fontface_css($css, wps_cdn_rewrite::font_source_sheet($href, $path), $fontDelivery);
                         }
                         $faces = '';
                         $stripped = preg_replace_callback('/@font-face\s*\{[^{}]*\}/is', function ($fm) use (&$faces, $wpc_pinned_families) {
@@ -2257,8 +2333,8 @@ class wps_cacheHtml
                             $wpc_face_families[strtolower(trim($wpc_face_family))] = 1;
                         }
                     }
-                    // v7.21.331 — crit-referenced family in this sheet's faces: keep the sheet
-                    // WHOLE (faces load at parse), never quarantine behind the flip.
+                    
+                    
                     if (array_intersect_key($wpc_crit_families, $wpc_face_families) !== []) {
                         return $lm[0];
                     }
@@ -2270,12 +2346,12 @@ class wps_cacheHtml
                     $stem = $base . substr($rel, 0, -4) . $fontCopySuffix;
                     $newHref = $stem . '.nofaces.css?nf=' . $mt;
                     $faceHref = $stem . '.faces.css?nf=' . $mt;
-                    // v7.10.714 — hrefless until the late-CSS flip: even media="not all"
-                    // stylesheets download at low priority, and those fetches sit inside the
-                    // paint-mark windows. The loader attaches the href at flip time.
-                    // v7.21.328 — if wpc-live-faces already declares EVERY family this .faces.css
-                    // would re-declare, the flip-time re-declaration IS the never-binds collision:
-                    // the sheet goes .nofaces and the faces ride the live block alone.
+                    
+                    
+                    
+                    
+                    
+                    
                     $wpc_skip_face_link = $wpc_has_live_faces && !empty($wpc_live_face_families) && $wpc_face_families !== []
                         && array_diff_key($wpc_face_families, $wpc_live_face_families) === [];
                     if (!$wpc_skip_face_link) {
@@ -2288,62 +2364,60 @@ class wps_cacheHtml
             );
             if ($wpc_late_face_links !== '') {
                 $buffer = str_ireplace('</head>', $wpc_late_face_links . '</head>', $buffer);
+                if (strpos($buffer, 'id="wpc-delay-v3-loader"') !== false) {
+                    $buffer = wps_ic_js_delay_v3::wpc_font_loader_tag($buffer);
+                }
             }
         }
 
-        // v7.24.11 — TOTAL-LIVE EXTRAS, TERMINAL SEAM. This is the last pass that touches
-        // wpc-managed CSS, and it has to be: the three face-gate stages re-emit #wpc-late-faces
-        // with media="not all" after the crit stage disarmed it, and the splitter directly above
-        // mints hrefless data-wpc-lf-href flip links later still. Taken any earlier, the disarm
-        // is undone downstream and the page ships the post-parse flip the .101 white-flash
-        // receipt names. The crit stage also disarms mid-pipeline, for the renders that bail out
-        // of saveCache above and never reach this seam.
-        if (self::wpc_css_total_live()) {
+        
+        
+        
+        
+        
+        
+        
+        if (self::wpc_css_total_live() || (class_exists('wps_cdn_rewrite') && wps_cdn_rewrite::wpc_csp_engine_stands_down($buffer))) {
             $buffer = self::wpc_make_managed_css_live($buffer);
         }
 
-        // THE STORE VERDICT, then the header that carries it. One decision on the final buffer
-        // answers both questions — is this render stored, and may a cache in front of the origin
-        // hold it — before any Cache-Control upgrade, so a render refused a copy never reaches
-        // the edge as `public`. The guard (wpc_response_cache_guard) sent no-store at
-        // send_headers; this block is the single place that changes it, and every response it
-        // does not upgrade names its reason in X-WPC-CC.
+        
+        
+        
+        
+        
+        
         $wpc_publish = wpc_page_copy_guard();
         if (!$wpc_publish) {
             wpc_page_copy_no_store();
             self::wpc_name_store_refusal('nostore-save-generation');
-            return $buffer;
+            return $wpc_pressure_buffer ?? $buffer;
         }
-        $wpc_verdict = function_exists('wpc_store_verdict')
-            ? wpc_store_verdict($buffer, [
-                'url_key' => (string) $this->urlKey,
-                'cache_logged_in' => $this->cacheLoggedIn(),
-                'user_keyed' => $this->userFolder !== '',
-                'old_bytes' => $this->storedCopyBytes(),
-                'ignore_server_control' => !empty($this->options['cache']['ignore-server-control'])
-                    && $this->options['cache']['ignore-server-control'] != '0',
-            ])
-            : ['local' => false, 'edge' => false, 'reason' => 'no-verdict'];
+        $wpc_verdict = $this->renderStoreVerdict($wpc_pressure_buffer ?? $buffer, $prefix);
         $wpc_reason = (string) $wpc_verdict['reason'];
+
         self::wpc_log_store_verdict($wpc_verdict, (string) $this->urlKey);
         $wpc_preload_until = wpc_copy_preload_until($buffer);
         if ($wpc_preload_until !== 0 && !headers_sent()) {
             wpc_drop_cache_control_overrides();
-            header_remove('Expires');
+            wpc_remove_header('Expires');
             if (empty($GLOBALS['wpc_cc_guarded'])) {
                 wpc_send_header('Cache-Control: ' . WPC_CC_NO_STORE);
             }
         }
 
-        // A render personalised by a cookie tells every upstream cache so from the send_headers
-        // guard above (wpc_response_cache_guard: no-store, X-LiteSpeed-Cache-Control, X-WPC-CC),
-        // which decides it with the same wps_cacheHtml::wpc_matched_personal_cookie() the verdict
-        // uses, on every front-end GET whatever the cache setting. The verdict refuses the copy;
-        // it no longer sends those headers a second time.
+        
+        
+        
+        
+        
         $wpc_cohort_stamp = function_exists('wpc_cohort_stamp_now') ? wpc_cohort_stamp_now() : '';
         if (empty($GLOBALS['wpc_cc_guarded'])) {
             if ($wpc_reason !== 'personal-cookie' && !headers_sent() && !is_admin()
                 && !(function_exists('is_user_logged_in') && is_user_logged_in())) {
+                if ($wpc_pressure_buffer !== null) {
+                    wpc_send_header('Cache-Control: ' . WPC_CC_NO_STORE);
+                }
                 wpc_send_header('X-WPC-CC: unguarded-' . (isset($GLOBALS['wpc_cc_skip']) ? (string) $GLOBALS['wpc_cc_skip'] : 'never-ran'));
                 if (function_exists('wpc_miss_note')) {
                     wpc_miss_note('nostore-unguarded-' . (isset($GLOBALS['wpc_cc_skip']) ? (string) $GLOBALS['wpc_cc_skip'] : 'never-ran'));
@@ -2366,8 +2440,8 @@ class wps_cacheHtml
             }
             unset($GLOBALS['wpc_cc_guarded']);
         } elseif (empty($wpc_verdict['edge'])) {
-            // Stored for this origin only: private, no s-maxage, no Cache-Tag, so no shared cache
-            // holds it and a browser revalidates on every view.
+            
+            
             wpc_send_header('Cache-Control: ' . WPC_CC_LOCAL_ONLY);
             $wpc_dated_private = true;
             wpc_send_header('X-WPC-CC: local-only-' . $wpc_reason);
@@ -2377,13 +2451,13 @@ class wps_cacheHtml
             }
             unset($GLOBALS['wpc_cc_guarded']);
         } elseif (function_exists('wpc_update_window_active') && wpc_update_window_active()) {
-            // Rule: a render made inside the update window is never handed to a cache in front of
-            // the origin; the copy stored here is kept as the verdict decided (armed = stored),
-            // only this response goes out private. The update purged every edge at the start of
-            // the window and nothing purges it at the end, so a public answer here is what the
-            // edge keeps for a day. Observed failure (wpcompress.com and acrystalglass.com,
-            // 2026-09-28): Cloudflare and LiteSpeed served the window render, still carrying
-            // X-WPC-Update-Window: 1, as a HIT with s-maxage=86400 long after the window closed.
+            
+            
+            
+            
+            
+            
+            
             wpc_send_header('Cache-Control: ' . WPC_CC_LOCAL_ONLY);
             $wpc_dated_private = true;
             wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s') . ' GMT');
@@ -2394,20 +2468,20 @@ class wps_cacheHtml
             }
             unset($GLOBALS['wpc_cc_guarded']);
         } else {
-            // A Set-Cookie on a publicly-cacheable page makes CDNs refuse to store it
-            // (cf-cache-status: BYPASS regardless of Cache-Control) — a plugin-started
-            // PHPSESSID on anonymous renders kept the whole site edge-uncacheable. The
-            // guard already limits this lane to anonymous GETs, where a session cookie
-            // is cache-poison by definition.
+            
+            
+            
+            
+            
             self::wpc_log_session_headers_stripped('render', (bool) apply_filters('wpc_strip_setcookie_on_public', true));
             if (function_exists('header_remove') && apply_filters('wpc_strip_setcookie_on_public', true)) {
                 @header_remove('Set-Cookie');
             }
             $wpc_html_max_age_s = max(0, (int) apply_filters('wpc_html_max_age', 300));
             $wpc_edge_smaxage_s  = function_exists('wpc_edge_smaxage') ? wpc_edge_smaxage() : 0;
-            // PHP's session engine auto-sends Pragma: no-cache + a 1981 Expires on any
-            // request where a plugin started a session — both override-purge here or the
-            // edge honors them over our Cache-Control.
+            
+            
+            
             if (function_exists('header_remove')) {
                 @header_remove('Pragma');
             }
@@ -2419,13 +2493,13 @@ class wps_cacheHtml
             } else {
                 $wpc_dated_ages = [$wpc_html_max_age_s, $wpc_edge_smaxage_s];
             }
-            // v7.10.683 — RUM cache-layer truth for EDGE hits. A shared cache (CF, host proxy)
-            // stores this render WITH its headers and replays them on every HIT — so a copy
-            // minted by a fresh render carried no wpc-cache marker and every edge HIT counted
-            // as "rendered" forever (the 0%-served-from-cache panel on a CF site whose views
-            // were overwhelmingly edge HITs). Stamp the mint epoch into the frozen headers:
-            // the collector reads it same-origin via the navigation entry and classifies a
-            // replay older than its threshold as cache-served. Fresh renders read as now.
+            
+            
+            
+            
+            
+            
+            
             wpc_send_header('Server-Timing: wpc-mint;desc=' . time(), false);
             if (function_exists('wpc_miss_note')) {
                 wpc_miss_note('cold');
@@ -2438,9 +2512,9 @@ class wps_cacheHtml
                 wpc_link_headers_send($buffer);
             }
             if (function_exists('wpc_views_24h_bump')) { wpc_views_24h_bump((string) $this->urlKey); }
-            // Natural-assets verdict for THIS render, riding the same frozen-header channel:
-            // 'natural' when on, else the first refusing gate. One DevTools look answers
-            // "why is this site still on transform URLs" for any site, forever.
+            
+            
+            
             if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_natural_assets_reason')) {
                 wpc_send_header('Server-Timing: wpc-nat;desc=' . wps_rewriteLogic::wpc_natural_assets_reason(), false);
             }
@@ -2448,8 +2522,8 @@ class wps_cacheHtml
         }
 
         if (empty($wpc_verdict['local'])) {
-            // The debug gate keeps the names the tarlo diagnosis recipe reads: the checks that
-            // used to live in the armed test all answer "unarmed".
+            
+            
             $wpc_gate_names = ['personal-cookie' => 'personal-cookie-62'];
             foreach (['empty-buffer', 'combine-param', 'cdn-suppressed', 'crit-missing-parked-sheets', 'collecting', 'exception', 'no-verdict'] as $wpc_unarmed_reason) {
                 $wpc_gate_names[$wpc_unarmed_reason] = 'unarmed';
@@ -2463,7 +2537,18 @@ class wps_cacheHtml
                 }
             }
             self::wpc_name_store_refusal($wpc_reason === 'personal-cookie' ? 'cookie' : ($wpc_reason === 'query' ? 'query' : 'nostore-' . $wpc_reason));
-            return $buffer;
+            return $wpc_pressure_buffer ?? $buffer;
+        }
+        if ($wpc_reason === 'forced-dncp') {
+            wpc_drop_cache_control_overrides(true);
+            wpc_send_header('Cache-Control: ' . WPC_CC_LOCAL_ONLY);
+            wpc_remove_header('Cache-Tag');
+            wpc_remove_header('Pragma');
+            wpc_send_header('X-WPC-CC: forced-dncp');
+            wpc_send_header('X-LiteSpeed-Cache-Control: no-cache');
+            if (empty($wpc_verdict['edge'])) {
+                wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s') . ' GMT');
+            }
         }
         $wpc_copy_family = function_exists('wpc_copy_family') ? wpc_copy_family($wpc_verdict) : '';
 
@@ -2498,15 +2583,15 @@ class wps_cacheHtml
         }
 
 
-        // v7.10.522 — the webp dimension is dead weight. It only ever built this filename:
-        // is_webp_request() has exactly one caller and it is a prefix builder, and NOTHING
-        // swaps an image URL on the request's Accept (format selection lives in <picture>,
-        // htaccess RewriteCond and CDN edge negotiation — all URL-identical). The proof is
-        // downstream: the htaccess mirror at :1175 ALREADY collapses it
-        // ($htPrefix = strpos($prefix,'mobile') ? 'mobile_' : ''), so zero-PHP static serve
-        // has been handing one file to webp and non-webp clients in production all along.
-        // Splitting it in the PHP cache therefore doubled the cache footprint AND the warm
-        // fan-out (4 renders instead of 2) to store byte-identical copies.
+        
+        
+        
+        
+        
+        
+        
+        
+        
         $wpc_req_webp = (isset($_SERVER['HTTP_ACCEPT']) && strpos($_SERVER['HTTP_ACCEPT'], 'image/webp') !== false)
             && apply_filters('wpc_webp_cache_variant', false);
         $prefix = $this->is_mobile() ? ($wpc_req_webp ? 'mobile-webp' : 'mobile') : ($wpc_req_webp ? 'webp' : '');
@@ -2515,7 +2600,7 @@ class wps_cacheHtml
             $prefix = $prefix . '_';
         }
 
-        // Same race as the constructor's: a concurrent writer may have created it first.
+        
         if (!is_dir($this->cachePath) && !@mkdir(rtrim($this->cachePath, '/'), 0777, true) && !is_dir($this->cachePath)) {
             self::wpc_name_store_refusal('nostore-mkdir-failed');
             return $buffer;
@@ -2536,21 +2621,21 @@ class wps_cacheHtml
             }
         }
 
-        // The template key is refreshed here only for a page that already has a critical folder,
-        // one that holds or is getting crit; the folder and the first tpl.txt come from the
-        // dispatch (wpc_gen_dispatch). Creating the folder on every cached render minted one per
-        // crawled URL that never got crit: eleven-ecu.de held 400k folders of Filter Everything
-        // URLs, each with only tpl.txt (ticket 12006).
+        
+        
+        
+        
+        
         if ($this->urlKey && function_exists('wpc_tpl_key_refresh') && class_exists('wps_ic_url_key') && defined('WPS_IC_CRITICAL')
             && is_dir(rtrim(WPS_IC_CRITICAL, '/') . '/' . $this->urlKey . '/')) {
             wpc_tpl_key_refresh($this->urlKey, $this->userFolder === '' && $this->cachePath === WPS_IC_CACHE . $this->urlKey . '/');
         }
 
         if (!empty($this->options['cache']['headers']) && $this->options['cache']['headers'] == '1') {
-            wpc_fs_put($this->cachePath . 'headers.json', json_encode(self::storedHeaderSet(headers_list())));
+            wpc_fs_put($this->cachePath . 'headers.json', json_encode(self::storedHeaderSet(wpc_header_lines())));
         }
 
-        // Last transform before the write: every belt above still sees the inline CSS.
+        
         $buffer = self::wpc_css_sidecar($buffer);
 
         if (function_exists('gzencode')) {
@@ -2577,6 +2662,12 @@ class wps_cacheHtml
             if (count($parts) == 2 && strcasecmp(trim($parts[0]), 'Link') === 0 && in_array(trim($parts[1]), $ours, true)) {
                 continue;
             }
+            if (count($parts) == 2 && strcasecmp(trim($parts[0]), 'Server-Timing') === 0 && stripos(ltrim($parts[1]), 'wpc-cache') === 0) {
+                continue;
+            }
+            if (count($parts) == 2 && strcasecmp(trim($parts[0]), 'X-WPC-Plan') === 0) {
+                continue;
+            }
             if (count($parts) == 2 && strcasecmp(trim($parts[0]), 'X-WPC-CC') !== 0 && strcasecmp(trim($parts[0]), 'X-WPC-Cache') !== 0 && strcasecmp(trim($parts[0]), 'Set-Cookie') !== 0) {
                 $headers[trim($parts[0])] = trim($parts[1]);
             }
@@ -2601,17 +2692,17 @@ class wps_cacheHtml
             return false;
         }
 
-        // Primary WordPress recent posts widget identifiers
+        
         $primary_markers = ['widget_recent_entries', 'wp-block-latest-posts', 'class="recent-posts'];
 
-        // Check for definitive recent posts markers first
+        
         foreach ($primary_markers as $marker) {
             if (strpos($buffer, $marker) !== false) {
                 return true;
             }
         }
 
-        // Check for specific shortcodes that display recent posts
+        
         if (strpos($buffer, '[recent_posts') !== false || strpos($buffer, '[display-posts') !== false) {
             return true;
         }
@@ -2621,8 +2712,8 @@ class wps_cacheHtml
 
     public function is_mobile()
     {
-        // v7.10.671 — single shared detector so the cache bucket can never disagree with the
-        // crit device (wps_rewriteLogic::isMobile). Existing broad set kept as fail-open fallback.
+        
+        
         if (function_exists('wpc_ua_is_mobile')) {
             return wpc_ua_is_mobile();
         }
@@ -2645,17 +2736,20 @@ class wps_cacheHtml
         return false;
     }
 
-    /**
-     * Write one copy. $family is '' for the public family or the local-only prefix (see
-     * wpc_copy_names). The copy lands in one atomic rename; after it, the other family's copy of
-     * the same device is removed, so a reader never finds a page that is both. $reason is the
-     * store verdict's reason; a local-only copy keeps it beside itself for the serve header
-     * (wpc_copy_reason_label()). $cohort is the render cohort stamp (wpc_cohort_stamp_now()); a public
-     * copy outside a signed-in visitor's folder keeps it beside itself (wpc_copy_cohort_stamp()), and
-     * any other copy has none. Left at null it is read now.
-     */
-    public function saveGzCache($buffer, $prefix, $family = '', $reason = '', $cohort = null)
+    
+
+
+
+
+
+
+
+
+    public function saveGzCache($buffer, $prefix, $family = '', $reason = '', $cohort = null, $plan = null)
     {
+        if ($this->refuseExcludedStore()) {
+            return $buffer;
+        }
         if (function_exists('wpc_page_cache_blocked') && wpc_page_cache_blocked()) {
             return $buffer;
         }
@@ -2672,13 +2766,13 @@ class wps_cacheHtml
             return $buffer;
         }
         $family = (string) $family;
-        // v7.10.660 (B3) — fold-split wrap at cache-write, behind wpc_fold_split (default false).
-        // The CACHED document is the one that gets split; the §4 stamper restores it in-viewport.
-        // buildTemplateDocument is a byte-verbatim port of the service planner (t660 differential
-        // parity vs the shipped fold-split.js), so the plugin reproduces exactly what the service
-        // render-verified before it published the artifact. Inert by default; fail-open on all.
+        
+        
+        
+        
+        
         if (!function_exists('wpc_fs_maybe_wrap_below_fold')) {
-            @include_once __DIR__ . '/fold-split.php';
+            @(include_once __DIR__ . '/fold-split.php');
         }
         if (function_exists('wpc_fs_maybe_wrap_below_fold')) {
             $buffer = wpc_fs_maybe_wrap_below_fold($buffer);
@@ -2699,14 +2793,14 @@ class wps_cacheHtml
         $wpc_names = wpc_copy_names($this->cachePath, (string) $prefix, $family);
         $final = $wpc_names['gzip'];
         if (function_exists('wpc_identity_claim')) {
-            wpc_identity_claim($this->cachePath, $this->pageIdentity);
+            wpc_identity_claim($this->cachePath, $this->pageIdentity, $this->requestAddress);
         }
-        // v7.10.647 — Brotli pairing invariant (R1): the _br sibling dies BEFORE any
-        // html write; it may only be recreated by the land handler against the md5
-        // sidecar written below. br present => paired, structurally.
+        
+        
+        
         @unlink($wpc_names['br']);
         @unlink($wpc_names['br'] . 'tail');
-        $tmp   = $final . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
+        $tmp   = $final . '.tmp.' . wpc_host_call('getmypid') . '.' . substr(md5(uniqid('', true)), 0, 8);
         $fp = @fopen($tmp, 'w+');
         if ($fp === false) {
             if (wpc_warm_request() && function_exists('wpc_cache_first_log')) {
@@ -2717,7 +2811,7 @@ class wps_cacheHtml
         }
         $bytes = wpc_gzip_copy_bytes($tmp, $buffer, $preloadUntil);
         $complete = is_string($bytes) && fwrite($fp, $bytes) === strlen($bytes);
-        if (!fclose($fp) || !$complete || !@rename($tmp, $final)) {
+        if (!fclose($fp) || !$complete || !wpc_copy_prepare_forced($this->cachePath, (string) $prefix, $family, $reason) || !@rename($tmp, $final)) {
             @unlink($tmp);
             if (wpc_warm_request() && function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('warm-drop-rename', '', '', ['variant' => (string) $prefix, 'path' => substr($final, -60)]);
@@ -2736,20 +2830,29 @@ class wps_cacheHtml
             } elseif ($cohort === null) {
                 $cohort = function_exists('wpc_cohort_stamp_now') ? wpc_cohort_stamp_now() : '';
             }
-            wpc_copy_settle($this->cachePath, (string) $prefix, $family, $reason, $this->userFolder === '' ? (string) $cohort : '',
-                $this->userFolder === '' && wpc_copy_link_header_stored($buffer));
+            if (wpc_copy_settle($this->cachePath, (string) $prefix, $family, $reason, $this->userFolder === '' ? (string) $cohort : '',
+                $this->userFolder === '' && wpc_copy_link_header_stored($buffer), $plan === null ? wpc_plan_line_sent() : (string) $plan) === false) {
+                self::wpc_name_store_refusal('nostore-write-failed', 'reason');
+                return $buffer;
+            }
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('copy-written', (string) $this->urlKey, '', [
                     'family' => $family === '' ? 'public' : 'localonly',
                     'device' => (string) $prefix === '' ? 'desktop' : rtrim((string) $prefix, '_'),
                 ]);
             }
-            if (wpc_warm_request() && function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('warm-wrote', '', '', ['variant' => (string) $prefix, 'bytes' => strlen($bytes)]);
+            if (wpc_warm_request()) {
+                if (function_exists('wpc_cache_first_log')) {
+                    wpc_cache_first_log('warm-wrote', '', '', ['variant' => (string) $prefix, 'bytes' => strlen($bytes)]);
+                }
+                if ($this->userFolder === '' && $this->cachePath === WPS_IC_CACHE . $this->urlKey . '/'
+                    && function_exists('wpc_update_window_home_warm_landed')) {
+                    wpc_update_window_home_warm_landed((string) $this->urlKey);
+                }
             }
-            // v7.21.288 — WRITE RECEIPT, every successful write (warm or visitor): the one
-            // fact that splits "writes never happen" from "writes happen, reads miss"
-            // (staging: no X-Cache-By all day, cause invisible). Cheap no-autoload option.
+            
+            
+            
             if (function_exists('update_option')) {
                 update_option('wpc_cache_lastwrite288', [
                     't' => time(), 'key' => (string) $this->urlKey, 'variant' => (string) $prefix,
@@ -2761,12 +2864,12 @@ class wps_cacheHtml
 
         $mirrorUri = $this->mirrorUri();
         if ($mirrorUri !== null) {
-            if ($family === '' && $preloadUntil === 0) {
+            if ($family === '' && $preloadUntil === 0 && $reason !== 'forced-dncp') {
                 $this->writeStaticMirror($buffer, $prefix, $mirrorUri);
             } else {
-                // The mirror is served by the web server with the mirror's own public headers, so a
-                // local-only page has none, and an older public one for this URL must go.
-                $this->unlinkStaticMirrorCopy($prefix, $mirrorUri, $family === '' ? 'preload-expiry' : 'localonly');
+                
+                
+                $this->unlinkStaticMirrorCopy($prefix, $mirrorUri, $reason === 'forced-dncp' ? 'forced-dncp' : ($family === '' ? 'preload-expiry' : 'localonly'));
             }
         }
 
@@ -2785,19 +2888,41 @@ class wps_cacheHtml
         return $buffer;
     }
 
-    /**
-     * The path the web server hands the static mirror for, or null when this render's copy is not
-     * the one every anonymous visitor is served. The server serves <host>/<path>/index.html_gzip to
-     * any cookieless request for <path> with no query string, so a render writes or retires it only
-     * when it is that page and no other: the bare page key (no signed-in folder, no cookie
-     * segments), no signed-in visitor, and a key that is the key of the request's path alone, so a
-     * query string that varies the page (its own key) never reaches the mirror while a tracking
-     * parameter, which collapses onto the clean key, does. The path comes from the URL the key was
-     * made from (wps_ic_url_key::requestUrl(), locked in before a translation plugin rewrites
-     * REQUEST_URI), never from the live REQUEST_URI. '' is the home page. The server hands the
-     * folder of the site's own host to a request for any Host, so only a render whose Host header
-     * is a plain host name that is the site's own (hostIsSite) writes or retires it.
-     */
+    public static function urlIsCacheExcluded($url = null)
+    {
+        $cache = get_option('wpc-excludes');
+        $plugin = get_option('wpc-url-excludes');
+        return (is_array($cache) && !empty($cache['cache'])
+                && wps_ic_url_key::requestCacheExcludedBy($cache['cache'], $url) !== false)
+            || (is_array($plugin) && !empty($plugin['exclude-url-from-all'])
+                && wps_ic_url_key::excludedBy($plugin['exclude-url-from-all'], wps_ic_url_key::requestHostPath($url)) !== false);
+    }
+
+    private function refuseExcludedStore()
+    {
+        if (!self::urlIsCacheExcluded()) {
+            return false;
+        }
+        $uri = $this->mirrorUri();
+        if ($uri !== null) {
+            self::retireStaticMirrorCopies('https://' . self::staticMirrorHost() . $uri . '/', true, true);
+        }
+        self::wpc_name_store_refusal('nostore-cache-exclude');
+        return true;
+    }
+
+    
+
+
+
+
+
+
+
+
+
+
+
     private function mirrorUri()
     {
         if ($this->cachePath !== WPS_IC_CACHE . $this->urlKey . '/') {
@@ -2807,7 +2932,8 @@ class wps_cacheHtml
             return null;
         }
         $hostHeader = isset($_SERVER['HTTP_HOST']) ? (string) $_SERVER['HTTP_HOST'] : '';
-        if (preg_match('/^[A-Za-z0-9._-]+(?::[0-9]{1,5})?\z/', $hostHeader) !== 1 || !self::hostIsSite($hostHeader)) {
+        $mirrorHosts = wpc_cache_host_config(false, [function_exists('home_url') ? home_url('/') : '', function_exists('site_url') ? site_url('/') : '']);
+        if (wpc_cache_host_origin($hostHeader, $mirrorHosts) === '') {
             return null;
         }
         $request = wps_ic_url_key::requestHostPath();
@@ -2825,60 +2951,17 @@ class wps_cacheHtml
         return $uri;
     }
 
-    /**
-     * Whether a Host header names the site: the home host or the WordPress host, compared with
-     * wpc_canon_is_same_host (www- and case-insensitive), and the punycode form of either where intl
-     * is present. A port is admitted only when it is that of the address the host matched, or the
-     * scheme's default (80 for http, 443 for https) when that address names none. Nothing else is the
-     * site: not a subdomain, an internal name or an address, and X-Forwarded-Host is not read.
-     */
-    private static function hostIsSite($hostHeader)
-    {
-        if (!function_exists('wpc_canon_is_same_host') || !function_exists('home_url')) {
-            return false;
-        }
-        $port = preg_match('/:([0-9]+)\z/', $hostHeader, $found) === 1 ? $found[1] : '';
-        $owned = [(string) home_url()];
-        if (function_exists('site_url')) {
-            $owned[] = (string) site_url();
-        }
-        foreach ($owned as $ownUrl) {
-            $ownHost = (string) wp_parse_url($ownUrl, PHP_URL_HOST);
-            $ownPort = wp_parse_url($ownUrl, PHP_URL_PORT);
-            if (!$ownPort) {
-                $ownPort = strtolower((string) wp_parse_url($ownUrl, PHP_URL_SCHEME)) === 'http' ? 80 : 443;
-            }
-            if ($port !== '' && $port !== (string) $ownPort) {
-                continue;
-            }
-            $names = [$ownHost];
-            if ($ownHost !== '' && function_exists('idn_to_ascii') && defined('INTL_IDNA_VARIANT_UTS46')) {
-                $ascii = idn_to_ascii($ownHost, 0, INTL_IDNA_VARIANT_UTS46);
-                if (is_string($ascii) && $ascii !== '') {
-                    $names[] = $ascii;
-                }
-            }
-            foreach ($names as $name) {
-                if ($name !== '' && wpc_canon_is_same_host('https://' . $hostHeader . '/', 'https://' . $name . '/')) {
-                    return true;
-                }
-            }
-        }
+    
 
-        return false;
-    }
 
-    /**
-     * The host folder of the static mirror: the site's own host, which the server's rule reads for a
-     * request that carries any Host. The writer, every retirer, the folder's header file and the
-     * Static Serve self-test name the folder through here. '' when it cannot be named.
-     */
+
+
     public static function staticMirrorHost()
     {
         return self::mirrorFolderName(function_exists('home_url') ? (string) wp_parse_url(home_url(), PHP_URL_HOST) : '');
     }
 
-    /** The host as a folder name under the cache root, or '' when it is not one: empty, longer than a DNS name (253), a path segment (a leading dot), or holding a slash, a backslash, a space or a control character. */
+    
     private static function mirrorFolderName($host)
     {
         $host = (string) $host;
@@ -2886,7 +2969,7 @@ class wps_cacheHtml
         return ($host === '' || strlen($host) > 253 || $host[0] === '.' || preg_match('/[\\\\\/\x00-\x20\x7f]/', $host) === 1) ? '' : $host;
     }
 
-    /** Remove the static-mirror copy of the page $uri (mirrorUri()) for one device. */
+    
     private function unlinkStaticMirrorCopy($prefix, $uri, $reason = 'localonly')
     {
         if (!defined('WPS_IC_CACHE')) {
@@ -2922,9 +3005,9 @@ class wps_cacheHtml
         if (!$publish) {
             return;
         }
-        // nginx ignores the .htaccess that governs mirror responses, so a mirror file there
-        // serves with NO headers (CF default-caches it ~2h — the white-screen pin vector) and
-        // our PHP read floors never see it. Stand down AND retire any files already written.
+        
+        
+        
         if (stripos((string) ($_SERVER['SERVER_SOFTWARE'] ?? ''), 'nginx') !== false
             && !apply_filters('wpc_mirror_on_nginx', false)) {
             $mirrorHost = self::staticMirrorHost();
@@ -2940,18 +3023,18 @@ class wps_cacheHtml
             }
             return;
         }
-        // Canonical host (matches the htaccess $http_host = home_url host AND the dual-purge below). Using
-        // the request HTTP_HOST would mis-key alias/www hits vs the fixed htaccess rule.
+        
+        
         $host = self::staticMirrorHost();
         if ($host === '') {
             return;
         }
-        // Security: never let a crafted URI escape the cache dir. A '..' or NUL → skip the mirror
-        // (the request still serves fine via the PHP drop-in). Normal WP paths are unaffected.
+        
+        
         if (strpos($uri, '..') !== false || strpos($uri, "\0") !== false) {
             return;
         }
-        // Map our variant prefix ('mobile-webp_' | 'mobile_' | 'webp_' | '') → the htaccess variant.
+        
         $htPrefix = (strpos((string) $prefix, 'mobile') !== false) ? 'mobile_' : '';
         $dir = WPS_IC_CACHE . $host . $uri . '/';
         if (!file_exists($dir)) {
@@ -2967,7 +3050,7 @@ class wps_cacheHtml
             }
             return;
         }
-        $tmp   = $final . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
+        $tmp   = $final . '.tmp.' . wpc_host_call('getmypid') . '.' . substr(md5(uniqid('', true)), 0, 8);
         $fp = @fopen($tmp, 'w+');
         if ($fp === false) {
             return;
@@ -2979,18 +3062,18 @@ class wps_cacheHtml
         } else {
             wpc_copy_links_record($dir . $htPrefix . 'links.txt', $buffer);
         }
-        // Each mirror dir gets its OWN .htaccess carrying THIS page's per-URL tag, so a per-URL purge
-        // evicts exactly this page and a homepage purge does not over-evict subpages. $uri is
-        // '' for the homepage (host-root dir), '/path' otherwise; the tag ignores the scheme.
+        
+        
+        
         self::ensureStaticMirrorHeaderHtaccess($dir, 'https://' . $host . ($uri === '' ? '/' : $uri . '/'));
     }
 
 
     public static function wpc_mirror_url_tag($url)
     {
-        // MUST equal wpc_cf_url_tag() (the purge side) byte-for-byte, or the crit-land tag purge
-        // misses this mirror-served copy. Delegate to it when loaded (single source of truth); the
-        // fallback replicates its host/path normalization exactly for load-order safety.
+        
+        
+        
         if (function_exists('wpc_cf_url_tag')) {
             return wpc_cf_url_tag($url);
         }
@@ -3013,9 +3096,9 @@ class wps_cacheHtml
         if ($host === '') {
             return false;
         }
-        // v7.10.673 — this .htaccess governs ONE mirror dir (the page it was written for), so it
-        // carries THAT page's per-URL tag. Default (no args) = host root = homepage. Each mirror
-        // subdir gets its own .htaccess (see writeStaticMirror), overriding the inherited homepage tag.
+        
+        
+        
         $mirrorUrl = ($urlOverride !== null && $urlOverride !== '') ? (string) $urlOverride : home_url('/');
         $dir  = ($dirOverride !== null && $dirOverride !== '')
             ? rtrim((string) $dirOverride, '/') . '/'
@@ -3023,25 +3106,25 @@ class wps_cacheHtml
         $file = $dir . '.htaccess';
         $urlTag = self::wpc_mirror_url_tag($mirrorUrl);
 
-        // Cache-Control pin, so existing mirrors must be REWRITTEN once. Marker bump = one more
-        // rewrite pass, self-healing via the same every-mirror-write ensure.
+        
+        
 
 
-        // REVALIDATED on every hit — where max-age=60 pages served HIT at ~20ms). 60s keeps the
-        // original protection (explicit header still beats a host's blanket month-long expiry;
+        
+        
 
 
-        // v7.10.569 — THE CROWN GOES IN THE MARKER, so the existing write-once ensure becomes the
-        // expiry mechanism. .559 baked s-maxage=0 here on the reasoning that a static file cannot
-        // re-evaluate the purge crown. True, but the file does not have to: fold the crown-derived
-        // value into the marker and a change of crown state no longer matches, which triggers the
-        // same rewrite path that already exists. Crown lapses -> next mirror write emits s-maxage=0.
+        
+        
+        
+        
+        
         $edgeMaxAge = function_exists('wpc_edge_smaxage') ? (int) wpc_edge_smaxage() : 0;
-        // v8 + the per-URL tag in the marker → existing v7 (constant-tag) mirrors rewrite once, and a
-        // dir that somehow held a different URL's tag self-heals on the next write.
-        // v9 (v7.10.683): + Server-Timing wpc-cache;desc=hit — mirror serves are cache serves and
-        // must say so to the RUM collector (zero-PHP path emitted no marker => counted "rendered").
-        $wpc_marker = '# wpc-mirror-headers-v9-s' . $edgeMaxAge . '-' . $urlTag;
+        
+        
+        
+        
+        $wpc_marker = '# wpc-mirror-headers-v10-s' . $edgeMaxAge . '-' . $urlTag;
         if (@file_exists($file) && strpos((string) @file_get_contents($file), $wpc_marker) !== false) {
             return true;
         }
@@ -3053,30 +3136,31 @@ class wps_cacheHtml
 
 
         $wpc_hma = max(0, (int) apply_filters('wpc_html_max_age', 300));
-        // Same formatter and the same crown the PHP writer uses, so the two serve paths can no
-        // longer hand the edge different TTLs for the same page. Measured on the flagship: a
-        // CF object cached from the PHP path carried s-maxage=86400 and was still HIT at age
-        // 13,239 s, while one cached from this path would have expired at 300 s — and a MISS
-        // costs 1.587 s TTFB against 0.096 s on HIT. Which path warmed the edge was a coin flip.
-        // wpc_edge_smaxage() is class_exists-guarded and try/catch'd; absent => 0 => .559 behaviour.
+        
+        
+        
+        
+        
+        
         $wpc_swr = function_exists('wpc_edge_swr') ? (int) wpc_edge_swr() : 0;
         $wpc_cc  = function_exists('wpc_cc_freshness')
             ? wpc_cc_freshness($wpc_hma, $edgeMaxAge, $wpc_swr)
             : 'public, max-age=' . $wpc_hma
                 . ($edgeMaxAge > 0 ? ', s-maxage=' . $edgeMaxAge . ', stale-while-revalidate=86400'
                     : ($wpc_swr > 0 ? ', stale-while-revalidate=' . $wpc_swr : ', must-revalidate'));
-        // v7.10.673 — THE MIRROR CARRIES ITS OWN PER-URL TAG. .574 tagged the mirror with only the
-        // CONSTANT wpc-html, reasoning "a per-URL tag needs an md5 no .htaccess can compute" — but it
-        // doesn't: PHP computes wpc_cf_url_tag() at write time and bakes it in as a literal. So a
-        // per-URL crit-land purge now evicts this mirror-served copy directly (the homepage — no path,
-        // so no prefix purge — depended entirely on this), no host-wide widening. It is the SAME tag
-        // the PHP serve path already emits, so every serve path is now purge-identical.
+        
+        
+        
+        
+        
+        
         $c = $wpc_marker . ' — marks + governs responses served straight from this static mirror (zero PHP).' . PHP_EOL
            . '<IfModule mod_headers.c>' . PHP_EOL
            . 'Header set X-Cache-By "Advanced Cache - Static"' . PHP_EOL
            . 'Header set Cache-Tag "wpc-html,' . $urlTag . '"' . PHP_EOL
            . 'Header set Cache-Control "' . $wpc_cc . '"' . PHP_EOL
            . 'Header set Server-Timing "wpc-cache;desc=hit"' . PHP_EOL
+           . 'Header set ' . wpc_cache_verdict::HEADER . ' "' . wpc_cache_verdict::HIT . ';r=' . wpc_cache_verdict::HIT_MIRROR . '"' . PHP_EOL
            . '</IfModule>' . PHP_EOL;
         return (bool) wpc_fs_put($file, $c);
     }
@@ -3084,7 +3168,7 @@ class wps_cacheHtml
     public function getCache($prefix = '')
     {
         $copy = $this->cacheCopy;
-        if ($copy === null) {
+        if ($copy === null || !wpc_forced_dncp_copy_ok($copy['path'])) {
             return false;
         }
         wpc_serve_cache_copy($copy + ['public' => $this->userFolder === ''], function () use ($copy) {
@@ -3100,13 +3184,13 @@ class wps_cacheHtml
         return false;
     }
 
-    /**
-     * session-headers-stripped {via, set_cookie, pragma}: a public page is served without the
-     * Set-Cookie / Pragma another plugin's session start put on the response, because a shared
-     * cache refuses or distrusts a copy that carries them. Only this reader and the render strip
-     * them (the drop-in serves before any plugin can start a session). Another plugin sends them
-     * on every request of such a site, so the line is sampled once an hour per page.
-     */
+    
+
+
+
+
+
+
     public static function wpc_log_session_headers_stripped($via, $withCookies = true)
     {
         if (!function_exists('headers_list') || !function_exists('wpc_belt_receipt')) {
@@ -3127,22 +3211,23 @@ class wps_cacheHtml
         }
     }
 
-    /**
-     * Headers for a copy served from the file. $family is the copy family the reader found: a
-     * local-only copy goes out private, with no s-maxage and no Cache-Tag, so no shared cache
-     * holds it on the second request either — the file carries the verdict the render made.
-     * A copy kept in a signed-in visitor's folder goes out the same way, whatever its family.
-     */
+    
+
+
+
+
+
     public function setupCacheHeaders($cache_filepath, $family = '', array $copy = [])
     {
+        if (!wpc_forced_dncp_copy_ok($cache_filepath)) { return null; }
         $wpc_signed_in_copy = $this->userFolder !== '';
         $deadline = $copy['until'] ?? 0;
         if ($deadline !== 0) {
             wpc_drop_cache_control_overrides();
         }
-        // A session cookie (started by any plugin at boot) rides every PHP response and
-        // makes CDNs refuse to store it — cached-file serves are anonymous by definition.
-        // Same for the session engine's auto-sent Pragma: no-cache.
+        
+        
+        
         if (function_exists('header_remove') && apply_filters('wpc_strip_setcookie_on_public', true)) {
             self::wpc_log_session_headers_stripped('reader');
             @header_remove('Set-Cookie');
@@ -3150,14 +3235,26 @@ class wps_cacheHtml
         }
         wpc_send_header('Last-Modified: ' . gmdate('D, d M Y H:i:s', $copy['mtime'] ?? filemtime($cache_filepath)) . ' GMT');
 
-        if ((string) $family !== '' || $wpc_signed_in_copy) {
+        $wpc_forced_dncp = !$wpc_signed_in_copy && wpc_copy_reason_label($cache_filepath) === 'forced-dncp';
+        if ($wpc_forced_dncp) {
+            wpc_drop_cache_control_overrides(true);
+            wpc_remove_header('Cache-Tag');
+            wpc_remove_header('Pragma');
+            wpc_send_header('X-WPC-CC: forced-dncp');
+            wpc_send_header('X-LiteSpeed-Cache-Control: no-cache');
+        }
+
+        if ($wpc_forced_dncp || (string) $family !== '' || $wpc_signed_in_copy) {
             wpc_send_header('Cache-Control: ' . WPC_CC_LOCAL_ONLY);
             wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s') . ' GMT');
             if (!wpc_off_flag('off_wire_gzip')) {
                 wpc_send_header('Vary: Accept-Encoding', false);
             }
-            wpc_send_header('X-WPC-CC: local-only-' . ($wpc_signed_in_copy ? 'signed-in' : wpc_copy_reason_label($cache_filepath)));
-            wpc_send_header('Server-Timing: wpc-cache;desc=hit', false);
+            wpc_send_header('X-WPC-CC: ' . ($wpc_forced_dncp ? 'forced-dncp' : 'local-only-' . ($wpc_signed_in_copy ? 'signed-in' : wpc_copy_reason_label($cache_filepath))));
+            wpc_cache_reason_set('hit', wpc_cache_verdict::HIT_LOCAL_ONLY);
+            if (function_exists('wpc_plan_header_send_copy')) {
+                wpc_plan_header_send_copy($cache_filepath);
+            }
             wpc_send_header('X-Cache-By: Advanced Cache - Gzip');
             return;
         }
@@ -3183,14 +3280,17 @@ class wps_cacheHtml
         }
 
 
-        // (stored headers), readable same-origin via the navigation entry's serverTiming.
-        wpc_send_header('Server-Timing: wpc-cache;desc=hit', false);
+        
+        wpc_cache_reason_set('hit', wpc_cache_verdict::HIT_STORED);
         $wpc_cohort_stamp = function_exists('wpc_copy_cohort_stamp') ? wpc_copy_cohort_stamp($cache_filepath) : '';
         if ($wpc_cohort_stamp !== '') {
             wpc_send_header('Server-Timing: wpc-coh;desc=' . $wpc_cohort_stamp, false);
         }
         if ($deadline === 0 && function_exists('wpc_link_headers_send_copy')) {
             wpc_link_headers_send_copy($cache_filepath, null, $copy);
+        }
+        if (function_exists('wpc_plan_header_send_copy')) {
+            wpc_plan_header_send_copy($cache_filepath);
         }
 
         wpc_send_header('X-Cache-By: Advanced Cache - Gzip');
@@ -3199,15 +3299,15 @@ class wps_cacheHtml
         }
     }
 
-    /**
-     * A render the plugin started to rewarm a page found the page gone (it answered 404 or 410): the
-     * page leaves every layer, as any hard purge of one address does (wps_ic_cache_integrations::
-     * purgeUrlHtml: the page folder with its variants and stale copies, the static mirror, Varnish,
-     * the edge by URL), so the next request is answered by WordPress and not by a copy of a page that
-     * no longer exists. Without this a stale copy of a taken-down page is served until its window
-     * ends (WPC_STALE_SERVE_MAX), and a rewarm that answers 404 never replaces it. Answers whether
-     * there was anything to remove.
-     */
+    
+
+
+
+
+
+
+
+
     public function dropCopiesOfGonePage()
     {
         $held = false;
@@ -3232,7 +3332,7 @@ class wps_cacheHtml
         return true;
     }
 
-    /** Whether this page's own folders, or the static-mirror folder of $url ('' when the page does not own one), hold a copy that would be served. */
+    
     public function holdsServableCopy($url)
     {
         $folders = [rtrim((string) $this->cachePath, '/')];
@@ -3255,7 +3355,7 @@ class wps_cacheHtml
         return false;
     }
 
-    /** The render refused to store this page for a reason that belongs to the page: its own copies leave, once, with nothing sent from the visitor's request. */
+    
     public function dropCopiesOfExcludedPage()
     {
         if (!class_exists('wps_ic_cache_integrations') || wps_ic_cache_integrations::excludeRetireOff()) {
@@ -3291,7 +3391,7 @@ class wps_cacheHtml
                 wpc_mark_site_stale();
                 self::wpc_stale_walk_after_response();
             } else {
-                $keep = array_merge(['css', 'js', 'wpc-cflog.php'], wpc_flag_entries());
+                $keep = wpc_cache_root_keep();
                 $root = rtrim(WPS_IC_CACHE, '/');
                 $retired = ($saving || apply_filters('wpc_purge_rename_first', true))
                     && wpc_cache_retire_entries($root, $keep, true);
@@ -3384,12 +3484,12 @@ class wps_cacheHtml
         return $ok;
     }
 
-    /**
-     * Stale-marks one page: the copies of its folder (wpc_stale_mark_page_dir) and the static
-     * mirror's copies of its address (retireStaticMirrorCopies), which the web server answers from
-     * before PHP runs. $url is the page's address, or '' to read it from the key. Answers how many
-     * files each layer gave up: ['renamed', 'mirror'].
-     */
+    
+
+
+
+
+
     public static function wpc_stale_mark_page($urlKey, $url = '')
     {
         $renamed = self::wpc_stale_mark_page_dir(WPS_IC_CACHE . $urlKey);
@@ -3422,24 +3522,24 @@ class wps_cacheHtml
         return false;
     }
 
-    /**
-     * Stale-marks one page folder's stored copies (index.html* renamed to stale.html*, the md5
-     * sidecar removed). A folder reached through a symbolic link below the cache root is left
-     * alone. Answers how many copies were renamed.
-     */
-    public static function wpc_stale_mark_page_dir($dir)
+    
+
+
+
+
+    public static function wpc_stale_mark_page_dir($dir, $retire = false)
     {
         $dir = rtrim((string) $dir, '/');
         $n = 0;
         if ($dir === '' || !@is_dir($dir) || (defined('WPS_IC_CACHE') && wpc_fs_link_below(WPS_IC_CACHE, $dir))) {
             return 0;
         }
-        $publish = wpc_page_copy_guard();
+        $publish = $retire ? true : wpc_page_copy_guard();
         if (!$publish) {
             return 0;
         }
-        // Both devices, both copy families: a local-only copy is stale-marked like any other and
-        // keeps its family ('localonly_stale.html_gzip'), so the stale serve stays private.
+        
+        
         foreach (['', 'mobile_', WPC_COPY_FAMILY_LOCALONLY, 'mobile_' . WPC_COPY_FAMILY_LOCALONLY] as $copy_prefix) {
             $rendered = 0;
             foreach (['index.html_br', 'index.html_gzip', 'index.html'] as $copy_file) {
@@ -3522,22 +3622,22 @@ class wps_cacheHtml
                 wpc_finish_request();
             }
             if (function_exists('ignore_user_abort')) {
-                @ignore_user_abort(true);
+                @wpc_host_call('ignore_user_abort', true);
             }
-            @set_time_limit(60);
+            @wpc_host_call('set_time_limit', 60);
             self::wpc_stale_walk_cache_tree($epoch);
         }, 97);
         return true;
     }
 
 
-    /**
-     * The mirror folder of a page address, or '' when the address names none this site keeps: the
-     * host is not a folder name, the path is not a plain path, or the folder is
-     * reached through a link below the cache root. The serve switch does not matter: every delete reaches
-     * the folder whether the mirror is on or off. The one place that resolves a mirror folder,
-     * for the page's folder delete (removeStaticMirror) and the copy retire (retireStaticMirrorCopies).
-     */
+    
+
+
+
+
+
+
     private static function staticMirrorDir($url)
     {
         $parts = function_exists('wp_parse_url') ? wp_parse_url((string) $url) : parse_url((string) $url);
@@ -3629,22 +3729,23 @@ class wps_cacheHtml
         self::removeDirectory($dir);
     }
 
-    /**
-     * Takes the mirror's copies of one page out of service without touching anything below it:
-     * the files the web server hands out and the records of what they link, both devices. A soft
-     * purge stale-marks the page's copies in its own folder, and the web server answers from the
-     * mirror before PHP runs, so a mirror copy left in place is a fresh page for as long as
-     * nothing renders the page again, which nothing does while the server answers it. Answers how
-     * many files it removed.
-     */
-    public static function retireStaticMirrorCopies($url, $log = true)
+    
+
+
+
+
+
+
+
+    public static function retireStaticMirrorCopies($url, $log = true, $soft = false)
     {
         $dir = self::staticMirrorDir($url);
         if ($dir === '' || !@is_dir($dir) || self::staticMirrorIsStoreFolder($dir, $url)) {
             return 0;
         }
-        $removed = 0;
-        foreach (['index.html_gzip', 'mobile_index.html_gzip', 'index.html', 'mobile_index.html', 'links.txt', 'mobile_links.txt'] as $name) {
+        $removed = $soft ? self::wpc_stale_mark_page_dir($dir, true) : 0;
+        $names = $soft ? ['links.txt', 'mobile_links.txt'] : ['index.html_gzip', 'mobile_index.html_gzip', 'index.html', 'mobile_index.html', 'links.txt', 'mobile_links.txt'];
+        foreach ($names as $name) {
             if (@is_file($dir . '/' . $name) && @unlink($dir . '/' . $name)) {
                 $removed++;
             }
@@ -3669,9 +3770,9 @@ class wps_cacheHtml
                 wpc_finish_request();
             }
             if (function_exists('ignore_user_abort')) {
-                @ignore_user_abort(true);
+                @wpc_host_call('ignore_user_abort', true);
             }
-            @set_time_limit(60);
+            @wpc_host_call('set_time_limit', 60);
             self::retireExcludedStaticMirror(true);
         }, 97);
         return true;
@@ -3696,9 +3797,9 @@ class wps_cacheHtml
     public static function retireExcludedContinue()
     {
         if (function_exists('ignore_user_abort')) {
-            @ignore_user_abort(true);
+            @wpc_host_call('ignore_user_abort', true);
         }
-        @set_time_limit(60);
+        @wpc_host_call('set_time_limit', 60);
         return self::retireExcludedStaticMirror(false);
     }
 
@@ -3774,9 +3875,11 @@ class wps_cacheHtml
         $hostPath = $state['host'] . $rel . '/';
         if ((!empty($state['lists']['cache']) && wps_ic_url_key::cacheExcludedBy($state['lists']['cache'], $hostPath, '') !== false)
             || (!empty($state['lists']['plugin']) && wps_ic_url_key::excludedBy($state['lists']['plugin'], $hostPath) !== false)) {
-            $state['n'] += self::retireStaticMirrorCopies($state['base'] . $rel . '/', false);
+            $state['n'] += self::retireStaticMirrorCopies($state['base'] . $rel . '/', false, true);
             if (class_exists('wps_ic_cache_integrations') && !wps_ic_cache_integrations::excludeRetireOff()) {
-                wps_ic_cache_integrations::purgeCacheFiles((new wps_ic_url_key())->keyFor($hostPath));
+                $key = (new wps_ic_url_key())->keyFor($hostPath);
+                self::wpc_stale_mark_page_dir(WPS_IC_CACHE . $key, true);
+                wps_ic_cache_integrations::staleMarkVariantFolders($key, true);
             }
         }
     }
@@ -3785,7 +3888,7 @@ class wps_cacheHtml
     {
         $dir = rtrim((string) $dir, '/');
         foreach ((array) @scandir($dir) as $entry) {
-            if ($entry === '.' || $entry === '..' || in_array($entry, ['used-css', 'inv2', '.kicklocks', 'sidecar', 'combined'], true)) {
+            if ($entry === '.' || $entry === '..' || in_array($entry, wpc_crit_keep_stores(), true)) {
                 continue;
             }
             $path = $dir . '/' . $entry;
@@ -3825,14 +3928,14 @@ class wps_cacheHtml
 
     public function removeCombinedFiles($post_id)
     {
-        // v7.10.644 — OVERWRITE-ONLY (service receipt: 4/16 domains with un-fetchable
-        // combined CSS, 102 domains / 1,178 recorded 404s — cached HTML referenced files
-        // this delete had removed). CSS combine rebuilds every uncached render (its
-        // serve-from-existing gate is hard-disabled), so deleting bought nothing but the
-        // 404 window; files stay and the next render overwrites them, the .642 retention
-        // sweep collects dead keys. JS combine DOES serve-from-existing, so its rebuild
-        // trigger becomes a stale marker (epoch for 'all', per-key file) that the gate
-        // honors — rebuild overwrites in place, no absence window for either lane.
+        
+        
+        
+        
+        
+        
+        
+        
         if (wpc_purge_scope_all($post_id)) {
             update_option('wpc_combine_stale_epoch', time(), false);
             return;
@@ -3850,10 +3953,10 @@ class wps_cacheHtml
 
     public function removeCriticalFiles($post_id)
     {
-        // v7.21.245 — REMOVE MEANS VISIBLY OFF. Deleting files alone was undone in minutes
-        // by the self-heal lanes (pointer/doctor re-land) and by CF's cached HTML — "remove
-        // crit isn't working". Arm the bypass window so renders serve crit-less immediately;
-        // the .690 broken-promise lift still bounds it.
+        
+        
+        
+        
         if (function_exists('wpc_crit_bypass_start')) {
             wpc_crit_bypass_start();
         }
@@ -3921,7 +4024,7 @@ class wps_cacheHtml
         delete_transient('wpc_critical_uuid_' . $urlKey);
     }
 
-    /** Deletes a folder and everything in it through the one tree delete (wpc_fs_remove_tree). */
+    
     public function recursiveDelete($folder)
     {
         wpc_fs_remove_tree($folder, true);

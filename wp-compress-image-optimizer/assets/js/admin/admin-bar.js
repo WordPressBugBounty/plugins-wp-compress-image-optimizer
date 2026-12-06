@@ -1,4 +1,5 @@
 jQuery(document).ready((function($) {
+    var wpc_ajaxVar = window.wpc_toolbar_vars || window.wpc_ajaxVar;
     function wpcBarNotice(msg, type) {
         try {
             type = type || "info";
@@ -52,11 +53,11 @@ jQuery(document).ready((function($) {
             }
         } catch (e) {}
     }
-    // v7.10.641 — the busy indicator may only ever touch the top-level .ab-item's OWN
-    // content. WP core binds hoverintent on every li.menupop element at page load, and
-    // the old whole-LI innerHTML swap captured the momentary "hover" class with it — so
-    // one click left the rebuilt Advanced flyout either permanently dead (bindings gone)
-    // or permanently open (frozen hover class), until a full page reload.
+    
+    
+    
+    
+    
     function wpcBarBusy(label) {
         var a = document.querySelector("#wp-admin-bar-wp-compress > .ab-item");
         if (!a) {
@@ -211,8 +212,8 @@ jQuery(document).ready((function($) {
             wps_ic_nonce: wpc_ajaxVar.nonce
         }, (function(response) {
             done();
-            // What the service answered, for whoever debugs the click; the person sees what they
-            // always saw.
+            
+            
             if (response && response.success && response.data && window.console && console.info) {
                 console.info("WPC Generate Critical:", response.data.status, response.data.type, response.data);
             }
@@ -225,9 +226,9 @@ jQuery(document).ready((function($) {
         }));
         return false;
     }));
-    // v7.10.725 — per-page lane. The URL rides a data attribute the server stamped
-    // (front end: the viewed page; wp-admin editor: the edited post's permalink), with a
-    // front-end location.href fallback. The server re-validates same-host + page-shape.
+    
+    
+    
     function wpcPageUrl(el) {
         var u = $(el).closest("li").find("[data-wpc-url]").attr("data-wpc-url");
         if (u) {
@@ -335,7 +336,7 @@ jQuery(document).ready((function($) {
         wpcCfDebug("doctor", "Doctor");
         return false;
     }));
-    // "Clear cache" is a container, not an action.
+    
     $("body").on("click", ".wp-compress-bar-clear-menu>a", (function(e) {
         e.preventDefault();
     }));

@@ -198,8 +198,8 @@ jQuery(document).ready((function($) {
         var rest = cut > 0 ? full.slice(cut + 2).trim() : "";
         return "<span>" + wpcEsc(head) + "</span>" + (rest ? '<details class="wpc-cf-err-more"><summary>What to check</summary><p>' + wpcEsc(rest) + "</p></details>" : "");
     }
-    // The permission rows the template prints as JSON (wpc_cf_permission_rows + _row_lines), so
-    // this list shows the same name and the same two lines as the rows in the panel.
+    
+    
     function wpcCfPermTable() {
         var el = document.getElementById("wpc-cfperm-rows");
         if (!el) return [];
@@ -236,14 +236,15 @@ jQuery(document).ready((function($) {
         }));
         return rows ? '<ul class="wpc-cf-diag-list">' + rows + "</ul>" : "";
     }
-    // One row per component of the Connect/Refresh report (ajax.class.php wpc_ic_refreshCFConnection).
-    // Every row is {ok, mode, detail}; corp_guard is a bare verdict string. A row the server did not
-    // send is not shown: bypass_rule and whitelist exist only when a token and zone are stored.
+    
+    
+    
     function wpcRenderCfReport(report) {
         if (!report || typeof report !== "object") return "";
         var labels = {
             rules: "Cache rules",
             bypass_rule: "Security bypass rule",
+            pages: "Pages",
             vary_images: "Cloudflare Vary for Images",
             whitelist: "Optimization servers allow list",
             keys: "Provisioning server",
@@ -252,7 +253,7 @@ jQuery(document).ready((function($) {
             v2_sync: "Config sync",
             corp_guard: "Cross-origin guard"
         };
-        var order = [ "rules", "bypass_rule", "vary_images", "whitelist", "keys", "cname", "natural_assets", "v2_sync", "corp_guard" ];
+        var order = [ "rules", "pages", "bypass_rule", "vary_images", "whitelist", "keys", "cname", "natural_assets", "v2_sync", "corp_guard" ];
         var rows = "";
         var counts = {
             ok: 0,
@@ -368,11 +369,11 @@ jQuery(document).ready((function($) {
         }));
         return false;
     }));
-    // Refresh Connection answers with a per-component report and the page shows it. It reloads only
-    // when the server says so (keys answered with a different CDN hostname, which the panel's host
-    // line depends on). The old handler reloaded on success and on failure alike, so every outcome
-    // was hidden: perkzilla 2026-09-24 pressed Refresh twice and saw nothing of the rules left on
-    // override_origin or the keys timeout.
+    
+    
+    
+    
+    
     $(".wpc-cf-token-verify").on("click", (function(e) {
         e.preventDefault();
         var $report = $(".wpc-cf-refresh-report");
@@ -573,6 +574,9 @@ jQuery(document).ready((function($) {
             }
         }
         var hadError = false;
+        
+        
+        var savedPurgePending = false;
         if (changes.length === 0) {
             $btn.removeClass("wpc-saving saving").css("pointer-events", "");
             $btn.html(btnOrigHTML);
@@ -592,10 +596,14 @@ jQuery(document).ready((function($) {
             changes: JSON.stringify(changes),
             wps_ic_nonce: wpc_ajaxVar.nonce,
             apikey: wpc_ajaxVar.apikey || ""
-        }, onAllSaved, function () {
-            hadError = true;
+        }, function (response) {
+            savedPurgePending = !!(response.data && response.data.pending);
             onAllSaved();
-        });
+        }, function (result) {
+            savedPurgePending = !!(result && result.saved);
+            hadError = !savedPurgePending;
+            onAllSaved();
+        }, true);
         function onAllSaved() {
             if (hadError) {
                 $btn.removeClass("wpc-saving saving").css("pointer-events", "");
@@ -636,7 +644,7 @@ jQuery(document).ready((function($) {
             var savingDelay = Math.max(0, 800 - elapsed);
             setTimeout((function() {
                 $btn.removeClass("wpc-saving").addClass("wpc-saved");
-                $btn.html('<span class="wpc-save-pill-check-ico"></span> ' + (wpc_ajaxVar.saved || "Saved") + "!");
+                $btn.html('<span class="wpc-save-pill-check-ico"></span> ' + (savedPurgePending ? (wpc_ajaxVar.savedPurgePending || "Saved. Cache still clearing") : (wpc_ajaxVar.saved || "Saved") + "!"));
                 var cfReloadSettings = [ "cf,cdn", "cf,assets", "cf,edge-cache", "status,show_admin_bar_title", "wpc_nextgen", "wpc_delivery_override" ];
                 var needsReload = changeKeys.some((function(k) {
                     return cfReloadSettings.indexOf(k) !== -1;

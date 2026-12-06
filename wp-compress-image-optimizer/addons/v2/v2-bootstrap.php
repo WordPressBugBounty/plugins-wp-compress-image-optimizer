@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-bootstrap.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 
 if (!defined('ABSPATH')) {
@@ -10,9 +18,9 @@ if (!defined('WPC_V2_DIR')) {
 }
 
 
-// The v2 orchestrator is the only image protocol: always load the capability probe, the
-// client and the callback handlers. A `wpc_protocol_version` of 'v1' used to return here and
-// left the site on the retired v1 service, whose every route answers 404.
+
+
+
 require_once WPC_V2_DIR . '/v2-inbound.php';
 require_once WPC_V2_DIR . '/v2-capabilities.php';
 require_once WPC_V2_DIR . '/v2-level.php';
@@ -29,15 +37,15 @@ require_once WPC_V2_DIR . '/v2-policy.php';
 require_once WPC_V2_DIR . '/v2-sd-activity.php';
 require_once WPC_V2_DIR . '/v2-delivery-verify.php';
 
-// v7.10.654 — SELF-INTEGRITY: never assume our own code is still on disk.
-// Receipt (thepttv, 2026-07-31): a host malware scanner (Imunify-class, realtime/root)
-// repeatedly flagged v2-callback.php — whose legitimate job is base64_decode() of a
-// signed body followed by wpc_fs_put() into uploads, i.e. byte-for-byte the shape
-// of a webshell dropper — and "cleaned" it to ZERO BYTES. require_once on an empty file
-// SUCCEEDS SILENTLY, so the REST routes simply never registered, every callback 404'd,
-// and the site looked healthy from the inside for six weeks while no optimized image
-// could ever land. The service team spent that time hunting a service-side cause.
-// A missing handler is now a loud, visible, reportable state.
+
+
+
+
+
+
+
+
+
 if (!function_exists('wpc_v2_selfcheck_required_functions')) {
     function wpc_v2_selfcheck_required_functions()
     {
@@ -49,6 +57,7 @@ if (!function_exists('wpc_v2_selfcheck_required_functions')) {
             'wpc_v2_store_bytes'        => 'v2-store.php',
             'wpc_v2_variant_identity'   => 'v2-variant-identity.php',
             'wpc_v2_get_apikey'            => 'v2-capabilities.php',
+            'wpc_v2_wake_handler'          => 'v2-wake.php',
             'wpc_v2_journal_root'          => 'v2-service.php',
             'wpc_url_path_decode'          => 'v2-report-stamp.php',
             'wpc_b64_decode_strict'        => 'v2-report-stamp.php',
@@ -82,8 +91,8 @@ if (!function_exists('wpc_v2_selfcheck_required_functions')) {
 
 
 require_once WPC_V2_DIR . '/v2-direct-entry.php';
-// Phase-B drain recovery + diagnostics (deleted-DB / stranded-drain "drain=null").
-// wp wpc-v2-recover <fresh|resync|status>; or ?wpc_v2_pull_recover=… (admin+nonce).
+
+
 require_once WPC_V2_DIR . '/v2-recovery.php';
 
 
@@ -97,7 +106,7 @@ require_once WPC_V2_DIR . '/v2-pull.php';
 
 
 require_once WPC_V2_DIR . '/v2-telemetry.php';
-// Pull manifest. The plugin polls GET /optimize-v2/manifest from the customer
+
 
 
 require_once WPC_V2_DIR . '/v2-pull-manifest.php';
@@ -121,7 +130,7 @@ require_once WPC_V2_DIR . '/v2-signed-header.php';
 require_once WPC_V2_DIR . '/v2-html-cache-purge.php';
 
 
-// "restored/deleted but visitors still see the optimized variant" case: restore
+
 
 
 require_once WPC_V2_DIR . '/v2-customer-purge.php';
@@ -135,7 +144,7 @@ if (!(defined('DOING_CRON') && DOING_CRON)) {
     add_action('wpc_hero_land_tick', ['wps_ic_hero_land', 'tick'], 10, 3);
 }
 
-// Mark that v2 is at least loaded so other plugin code can branch on it.
+
 if (!defined('WPC_V2_LOADED')) {
     define('WPC_V2_LOADED', true);
 }

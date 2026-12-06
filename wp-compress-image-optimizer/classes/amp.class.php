@@ -1,10 +1,18 @@
 <?php
-
-
 /**
- * Class - AMP
- * Handles AMP
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/amp.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
 class wps_ic_amp
 {
 
@@ -14,9 +22,13 @@ class wps_ic_amp
   {
     self::$isAmp = false;
 
-    // Is AMP?
+    
+    
+    
+    
+    
     if (function_exists('amp_is_request')) {
-      self::$isAmp = $_GET['wpc_is_amp'] = amp_is_request();
+      self::$isAmp = amp_is_request();
     }
 
     if (defined('AMPFORWP_VERSION')) {

@@ -1,8 +1,16 @@
 <?php
+
+
+
+
+
+
+
+
 global $wps_ic, $wpdb;
 
 if (!defined('ABSPATH')) {
-    exit; // Exit if accessed directly
+    exit; 
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -11,7 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-// For Lite Settings
+
 $settings = get_option(WPS_IC_SETTINGS);
 if (!isset($settings['imagesPreset']) || !isset($settings['cdnAll'])) {
     if (!isset($settings['imagesPreset']) && (!empty($settings['generate_adaptive']) || !empty($settings['retina']) || !empty($settings['generate_webp']))) {
@@ -24,7 +32,7 @@ if (!isset($settings['imagesPreset']) || !isset($settings['cdnAll'])) {
 
     update_option(WPS_IC_SETTINGS, $settings);
 }
-// End
+
 
 
 if (!empty($_GET['resetTest']) && wpc_admin_nonce_ok($_GET)) {
@@ -51,12 +59,12 @@ if (!empty($_POST)) {
     $newSettings = $settings;
 
 
-    // v7.10.927 / v7.21.148 — the simple toggles are PILLARS, not bare keys: each one owns a
-    // set of real settings (Images → retina/adaptive/webp/picture_*/next-gen, CDN → live-cdn/
-    // serve/css/js/fonts, CSS → used-css, JS → the legacy + v3 engines). The expansion used to
-    // be hand-rolled here AND in wps_ic_ajax_checkbox and drifted twice; it now lives once in
-    // wpc_lite_apply_pillar_riders() (defines.php) and both writers call it. An unchecked box is
-    // simply absent from $_POST, so every pillar is written on every save.
+    
+    
+    
+    
+    
+    
     $litePillars = [
         'delay-js-v2'  => (!empty($sentSettings['delay-js-v2']) && $sentSettings['delay-js-v2'] == '1') ? '1' : '0',
         'imagesPreset' => (isset($sentSettings['imagesPreset']) && $sentSettings['imagesPreset'] == '1') ? '1' : '0',
@@ -79,7 +87,7 @@ if (!empty($_POST)) {
 
     $cache = new wps_ic_cache_integrations();
 
-    // Get Purge List
+    
     $options_class = new wps_ic_options();
     $purgeList = $options_class->getPurgeList($options);
 
@@ -114,23 +122,23 @@ if (!empty($_POST)) {
     if (!empty($options['cache']['advanced']) && $options['cache']['advanced'] == '1') {
 
         if (!empty($options['cache']['compatibility']) && $options['cache']['compatibility'] == '1' && $htacces->isApache) {
-            // Modify HTAccess
-            #$htacces->checkHtaccess();
+            
+            
         } else {
             $htacces->removeHtaccessRules();
         }
 
-        // Add WP_CACHE to wp-config.php
+        
         $htacces->setWPCache(true);
         $htacces->setAdvancedCache();
 
         $this->cacheLogic = new wps_ic_cache();
-        $this->cacheLogic::removeHtmlCacheFiles(0); // Purge & Preload
+        $this->cacheLogic::removeHtmlCacheFiles(0); 
     } else {
-        // Modify HTAccess
+        
         $htacces->removeHtaccessRules();
 
-        // Add WP_CACHE to wp-config.php
+        
         $htacces->setWPCache(false);
         $htacces->removeAdvancedCache();
     }
@@ -185,8 +193,8 @@ $cf = get_option(WPS_IC_CF);
 if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
     ?>
     <script type="text/javascript">
-        // One poller for this card and the Retest button (assets/v4/js/lite.js explains the
-        // back-off and the stop; a 5 s setInterval here polled forever, ticket 12241).
+
+
         jQuery(function () { if (window.wpcGpsPoll) window.wpcGpsPoll.start({mode: 'initial'}); });
     </script>
 <?php } ?>
@@ -248,14 +256,14 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
               action="">
             <?php wp_nonce_field('wpc_settings_save', 'wpc_settings_save_nonce'); ?>
             <?php $liteActive = (empty($options['api_key']) || (!empty($options['version']) && $options['version'] == 'lite')); ?>
-            <!-- Header Start -->
+            
             <div class="wpc-header">
                 <div class="wpc-header-left">
                     <div class="wpc-header-logo">
                         <img src="<?php echo WPS_IC_URI; ?>assets/v4/images/main-logo.svg"/>
                     </div>
                 </div>
-                <!-- Right Side -->
+                
                 <div class="wpc-header-right">
                     <button type="button" class="wpc-icon-style-toggle" title="<?php echo esc_attr__('Switch icon style', WPS_IC_TEXTDOMAIN); ?>">
                         <svg width="16" height="16" viewBox="0 0 512 512" fill="currentColor"><path d="M464 256l0 16-108.1 0c-64 0-115.9 51.9-115.9 115.9 0 20.2 5.3 39.9 15.1 57.2L237 463.1C131 453.5 48 364.5 48 256 48 141.1 141.1 48 256 48s208 93.1 208 208zM320 448l-12.1-12.1c-12.7-12.7-19.9-30-19.9-48 0-37.5 30.4-67.9 67.9-67.9l156.1 0 0-64C512 114.6 397.4 0 256 0S0 114.6 0 256 114.6 512 256 512c19.4-19.4 40.7-40.7 64-64zM256 160a32 32 0 1 0 0-64 32 32 0 1 0 0 64zm-64 0a32 32 0 1 0 -64 0 32 32 0 1 0 64 0zm-32 96a32 32 0 1 0 -64 0 32 32 0 1 0 64 0zm224-96a32 32 0 1 0 -64 0 32 32 0 1 0 64 0z"/></svg>
@@ -330,10 +338,10 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                     </div>
                 </div>
             </div>
-            <!-- Header End -->
+            <!--! Header End -->
 <?php if (function_exists('wpc_render_state_notices')) { wpc_render_state_notices(true, 'review_ask'); } ?>
 
-            <!-- Body Start -->
+            <!--! Body Start -->
             <div class="wpc-settings-flex-body">
                 <div class="wpc-settings-sidebar">
 
@@ -420,7 +428,7 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                         </div>
                     <?php } else { ?>
                         <div class="wpc-rounded-box wpc-usage-card">
-                            <!-- Header -->
+                            
                             <div class="wpc-usage-header">
                                 <div class="wpc-usage-title-row">
                                     <span class="wpc-usage-icon"></span>
@@ -431,9 +439,9 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                                 </div>
                             </div>
 
-                            <!-- Stats -->
+                            
                             <?php
-                            // Parse the bytes value to extract number and unit
+                            
                             preg_match('/([0-9.,]+)\s*([a-zA-Z]+)/', $apiStats->display->bytes, $bytesMatch);
                             $bytesNum = isset($bytesMatch[1]) ? $bytesMatch[1] : $apiStats->display->bytes;
                             $bytesUnit = isset($bytesMatch[2]) ? $bytesMatch[2] : '';
@@ -455,7 +463,7 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                                 </div>
                             </div>
 
-                            <!-- Projected Usage Footer -->
+                            
                             <div class="wpc-usage-footer">
                                 <div class="wpc-usage-footer-label">
                                     <img class="wpc-usage-footer-label-ico" src="<?php echo WPS_IC_URI; ?>assets/lite/images/projected-stats.svg" alt="" />
@@ -496,7 +504,7 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                     <?php } ?>
 
                 </div>
-                <!-- Lite Dashboard Start -->
+                
                 <div class="wpc-settings-content wpc-lite-dashboard">
                     <div class="wpc-settings-content-inner">
                         <div class="wpc-rounded-box wpc-rounded-box-full">
@@ -557,10 +565,10 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                                 <?php } else {
                                     $date = new DateTime();
 
-                                    // Get the WordPress timezone
+                                    
                                     $timezone = get_option('timezone_string');
 
-                                    // Fallback if timezone_string is not set
+                                    
                                     if (!$timezone) {
                                         $gmt_offset = get_option('gmt_offset');
                                         if ($gmt_offset == 0) {
@@ -568,22 +576,22 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                                         } else {
                                             $timezone = timezone_name_from_abbr('', $gmt_offset * 3600, 0);
 
-                                            // If timezone_name_from_abbr() fails, set default timezone
+                                            
                                             if (!$timezone) {
-                                                $timezone = 'UTC'; // Default to UTC to prevent errors
+                                                $timezone = 'UTC'; 
                                             }
                                         }
                                     }
 
-                                    // Patch: IF-ovi su losi
+                                    
                                     if (!empty($initialPageSpeedScore)) {
-                                        // Apply the timezone to the DateTime object
+                                        
 
                                         try {
                                             $date->setTimezone(new DateTimeZone($timezone));
                                         } catch (Exception $e) {
-                                            #error_log("Invalid timezone: $timezone - Falling back to UTC");
-                                            $date->setTimezone(new DateTimeZone('UTC')); // Default to UTC
+                                            
+                                            $date->setTimezone(new DateTimeZone('UTC')); 
                                         }
 
                                         $date->setTimestamp($initialPageSpeedScore['lastRun']);
@@ -843,10 +851,10 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                         </div>
                     </div>
 
-                    <!-- ═══════════════════════════════════════════════════════════
-                         V2 REDESIGN — World-Class Dashboard Cards
-                         (Identical markup to Advanced dashboard stats.php)
-                         ═══════════════════════════════════════════════════════════ -->
+                    
+
+
+
                     <?php
 
                     $v2_gps = get_option(WPS_IC_LITE_GPS);
@@ -875,7 +883,7 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                     }
                     ?>
                     <div class="wpc-settings-content-inner wpc-v2-section">
-                        <!-- ─── Optimization Stats ─── -->
+                        
                         <div class="wpc-v2-card">
                             <div class="wpc-v2-card-header">
                                 <div class="wpc-v2-title">
@@ -952,7 +960,7 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                             <?php } ?>
                         </div>
 
-                        <!-- ─── PageSpeed Score ─── -->
+                        
                         <div class="wpc-v2-card">
                             <div class="wpc-v2-card-header">
                                 <div class="wpc-v2-title">
@@ -989,12 +997,12 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                                     $isPerfect = ($v2_dev['diff'] === esc_html__('Perfect Score', WPS_IC_TEXTDOMAIN));
                                     $beforeScore = round($v2_dev['before'] * 100);
                                     $afterScore = round($v2_dev['after'] * 100);
-                                    // SVG circle math
+                                    
                                     $smSize = 50; $smR = 21; $smStroke = 5; $smCirc = 2 * M_PI * $smR;
                                     $lgSize = 50; $lgR = 21; $lgStroke = 5; $lgCirc = 2 * M_PI * $lgR;
                                     $smOffset = $smCirc - ($smCirc * $v2_dev['before']);
                                     $lgOffset = $lgCirc - ($lgCirc * $v2_dev['after']);
-                                    // Color by score
+                                    
                                     $smColor = $beforeScore <= 55 ? '#ef4444' : ($beforeScore <= 89 ? '#f59e0b' : '#22c55e');
                                     $smBg = $beforeScore <= 55 ? '#fee2e2' : ($beforeScore <= 89 ? '#fef3c7' : '#dcfce7');
                                     $lgColor = $afterScore <= 55 ? '#ef4444' : ($afterScore <= 89 ? '#f59e0b' : '#22c55e');
@@ -1077,7 +1085,7 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                             <?php } ?>
                         </div>
                     </div>
-                    <!-- ═══ End V2 Redesign ═══ -->
+                    
 
                     <?php
                     if (empty($option) || (!empty($option['version']) && $option['version'] == 'lite')) {
@@ -1108,7 +1116,7 @@ if (!empty($option['api_key']) && (empty($initialPageSpeedScore))) {
                     <?php } ?>
                 </div>
             </div>
-            <!-- Body End -->
+            
 
         </form>
         <?php if (function_exists('wpc_report_effects_list')) { echo wpc_report_effects_list(); } ?>

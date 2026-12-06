@@ -1,20 +1,28 @@
 <?php
 /**
- * Host page-cache purge (cohort host_cache_purge, default off).
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cache/host-cache-purge.php
  *
- * Purges the host platform caches the landing purge does not reach (WP Engine, SiteGround, Pantheon, VIP,
- * Batcache) per URL from wps_ic_purge_url_html, and the homepage from the delivery-config flip and the
- * plugin-version latch. Layers listed by wpc_host_cache_owned_layers are not called again. No adapter
- * purges a whole site; a cache without a per-URL call answers 'no-url-api'.
- *
- * Ten minutes after a homepage purge one plain GET reads the served copy's mint (Server-Timing wpc-mint,
- * else Last-Modified); a copy minted before the purge is recorded as host_cache_stale (echo + health)
- * and the purge is retried once.
- *
- * Bounds: 120 s per URL, 12 host purges per site per hour, one outstanding check.
- * Off (cohort absent, WPC_HOST_CACHE_PURGE_KILL, or filter wpc_host_cache_purge false): every entry
- * point returns before it reads or writes anything.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 if (!defined('WPC_HOST_CACHE_STATE_OPTION')) {
     define('WPC_HOST_CACHE_STATE_OPTION', 'wpc_host_cache_state');
@@ -29,7 +37,7 @@ if (!function_exists('wpc_host_cache_purge_on')) {
         if (function_exists('wpc_policy_cohort')) {
             $on = (int) wpc_policy_cohort('host_cache_purge') === 1;
         } else {
-            // The cron lane does not load v2-policy.php; read the stored switches it would read.
+            
             $on = function_exists('wpc_policy_cohort_stored') && wpc_policy_cohort_stored('host_cache_purge');
         }
         if (!$on) {
@@ -53,7 +61,7 @@ if (!function_exists('wpc_host_cache_state')) {
 }
 
 if (!function_exists('wpc_host_cache_owned_layers')) {
-    /** The layers purgeExternalLayers / purgeAll already reach; the landing and flip paths do not call them again. */
+    
     function wpc_host_cache_owned_layers()
     {
         $owned = ['kinsta', 'litespeed', 'rocket', 'w3tc', 'wpsc', 'breeze', 'cloudflare'];
@@ -70,7 +78,7 @@ if (!function_exists('wpc_host_cache_other_form')) {
 }
 
 if (!function_exists('wpc_host_cache_post_id')) {
-    /** The post a URL shows; the homepage resolves to page_on_front. 0 when none. */
+    
     function wpc_host_cache_post_id($url)
     {
         $pid = function_exists('url_to_postid') ? (int) url_to_postid($url) : 0;
@@ -82,17 +90,17 @@ if (!function_exists('wpc_host_cache_post_id')) {
 }
 
 if (!function_exists('wpc_host_cache_adapters')) {
-    /**
-     * name => [detect, purge(url) -> result string]. Every call is existence-guarded: a host that
-     * renames its API turns into a silent 'no-url-api', never a fatal.
-     */
+    
+
+
+
     function wpc_host_cache_adapters()
     {
         $a = [];
         $a['wpengine'] = [
             'detect' => function () { return class_exists('WpeCommon') && method_exists('WpeCommon', 'purge_varnish_cache'); },
             'purge'  => function ($url) {
-                // WpeCommon has no URL purge; its post purge is per page. A listing homepage has no post.
+                
                 $pid = wpc_host_cache_post_id($url);
                 if ($pid <= 0) {
                     return 'no-url-api';
@@ -142,7 +150,7 @@ if (!function_exists('wpc_host_cache_adapters')) {
             },
         ];
         $a['batcache'] = [
-            // WordPress.com Atomic, Pressable, older VIP: the copy is versioned per URL in the object cache.
+            
             'detect' => function () { return function_exists('batcache_clear_url') && isset($GLOBALS['batcache']) && is_object($GLOBALS['batcache']); },
             'purge'  => function ($url) {
                 $a = batcache_clear_url($url);
@@ -167,7 +175,7 @@ if (!function_exists('wpc_host_cache_adapters')) {
             'purge'  => function ($url) { return wpc_settings_save_operation_ok(wpsc_delete_url_cache($url)) ? 'url' : 'error'; },
         ];
         $a['breeze'] = [
-            // Breeze has a whole-cache action only; maybeFullPurgeFullOnlyLayers owns it.
+            
             'detect' => function () { return defined('BREEZE_VERSION') || class_exists('Breeze_PurgeCache'); },
             'purge'  => function ($url) { return 'no-url-api'; },
         ];
@@ -204,7 +212,7 @@ if (!function_exists('wpc_host_cache_detected')) {
 }
 
 if (!function_exists('wpc_host_cache_platform')) {
-    /** A label for the echo, never a purge decision. */
+    
     function wpc_host_cache_platform()
     {
         if (defined('ATOMIC_SITE_ID') || (defined('IS_ATOMIC') && IS_ATOMIC) || isset($_SERVER['ATOMIC_SITE_ID'])) return 'atomic';
@@ -220,7 +228,7 @@ if (!function_exists('wpc_host_cache_platform')) {
 }
 
 if (!function_exists('wpc_host_cache_clean_url')) {
-    /** Same-host absolute URL without query, or ''. */
+    
     function wpc_host_cache_clean_url($url)
     {
         $url = (string) $url;
@@ -257,12 +265,12 @@ if (!function_exists('wpc_host_cache_is_home')) {
 }
 
 if (!function_exists('wpc_host_cache_budget_take')) {
-    /**
-     * At most wpc_host_cache_purge_hourly_max (12) host purges per site per clock window of an
-     * hour. Landings stop short of the last wpc_host_cache_flip_reserve (2): those slots belong to
-     * the homepage purges this class exists for — the delivery/version flips and the verify retry —
-     * so a landing burst can never be what throttles them.
-     */
+    
+
+
+
+
+
     function wpc_host_cache_budget_take($reserved = false, $resend = false)
     {
         $cap = max(1, (int) apply_filters('wpc_host_cache_purge_hourly_max', 12));
@@ -313,7 +321,7 @@ if (!function_exists('wpc_host_cache_held_note')) {
 }
 
 if (!function_exists('wpc_host_cache_due_add')) {
-    /** A purge the URL window held is kept and sent when the window ends (wpc_host_cache_due_run), never dropped. */
+    
     function wpc_host_cache_due_add($clean, $context, array $skip, $win)
     {
         $due = get_option('wpc_host_cache_due', []);
@@ -334,7 +342,7 @@ if (!function_exists('wpc_host_cache_due_add')) {
 }
 
 if (!function_exists('wpc_host_cache_due_drop')) {
-    /** A purge that is being sent now carries every earlier hold for the URL whose layers it also reaches. */
+    
     function wpc_host_cache_due_drop($clean, array $skip)
     {
         $due = get_option('wpc_host_cache_due', []);
@@ -366,11 +374,11 @@ if (!function_exists('wpc_host_cache_due_run')) {
 }
 
 if (!function_exists('wpc_host_cache_purge_url')) {
-    /**
-     * Purges $url in every detected host cache not in $skip (null = the owned layers).
-     * $opts['retry']: the verify's one retry (no URL window, schedules no check of its own).
-     * Returns layer => result, or ['throttled' => 'url'|'hour'], or [] when off or not same-host.
-     */
+    
+
+
+
+
     function wpc_host_cache_purge_url($url, $context = '', $skip = null, $opts = [])
     {
         try {
@@ -392,12 +400,13 @@ if (!function_exists('wpc_host_cache_purge_url')) {
             $skip = array_map('strval', (array) ($skip === null ? wpc_host_cache_owned_layers() : $skip));
             $win = max(0, (int) apply_filters('wpc_host_cache_url_window_s', 120));
             $tk = 'wpc_hcp_' . md5($clean);
-            // The two flips (defines.php wpc_delivery_config_version_flip / wpc_stale_hard_purge_done).
+            
             $flip = in_array((string) $context, ['dcv-flip', 'plugin-version'], true);
-            // A flip is held back by the URL window only when the purge inside it was a flip too
-            // (both flips in one request = one purge); a landing just before never throttles it.
+            
+            
             $held = ($win > 0) ? get_transient($tk) : false;
-            if (!$confirmed && !$retry && $held && (!$flip || $held === 'flip')) {
+            $planSignal = $context === 'crit-plan-signal' && function_exists('wpc_purge_is_first_party') && wpc_purge_is_first_party();
+            if (!$confirmed && !$retry && !$planSignal && $held && (!$flip || $held === 'flip')) {
                 wpc_host_cache_log('host-cache-throttled', $clean, ['why' => 'url', 'ctx' => (string) $context]);
                 wpc_host_cache_held_note('url');
                 wpc_host_cache_due_add($clean, (string) $context, $skip, $win);
@@ -440,7 +449,7 @@ if (!function_exists('wpc_host_cache_purge_url')) {
                     wpc_purge_record('host', $name, 'url:' . md5($clean), 1, !in_array($res, ['error', 'no-url-api', 'root-refused'], true), (string) $context);
                 }
             }
-            // No host integration at all: a PURGE to the site's own host, only when the site asks.
+            
             if ($detected === 0 && apply_filters('wpc_host_cache_generic_purge', false, $clean)) {
                 $r = wp_remote_request($clean, [
                     'method' => 'PURGE', 'blocking' => $confirmed, 'timeout' => 2, 'redirection' => 0, 'sslverify' => false,
@@ -453,8 +462,8 @@ if (!function_exists('wpc_host_cache_purge_url')) {
             unset($st['held']);
             wpc_host_cache_state_save($st);
             wpc_host_cache_log('host-cache-purge', $clean, ['ctx' => (string) $context, 'layers' => $layers, 'retry' => $retry ? 1 : 0]);
-            // Nothing purgeable and no platform to name: the self-GET could only measure the origin.
-            // Atomic and any named platform keep it (their edge is what the check is for).
+            
+            
             $verifiable = $layers !== [] || wpc_host_cache_platform() !== '';
             if (!$confirmed && !$retry && wpc_host_cache_is_home($clean) && $verifiable) {
                 wpc_host_cache_verify_schedule(time(), 1);
@@ -467,7 +476,7 @@ if (!function_exists('wpc_host_cache_purge_url')) {
 }
 
 if (!function_exists('wpc_host_cache_verify_schedule')) {
-    /** One outstanding check: attempt 1 is not rescheduled while one is pending (a pending record older than 2 h is dead). */
+    
     function wpc_host_cache_verify_schedule($ref, $attempt = 1, $front = false)
     {
         $attempt = (int) $attempt;
@@ -502,13 +511,13 @@ if (!function_exists('wpc_host_cache_verify_schedule')) {
 }
 
 if (!function_exists('wpc_host_cache_observe')) {
-    /**
-     * Pure: what a GET of the page says about the copy that answered it.
-     * $headers: lower-case name => string|string[]. served_mint 0 when the response names none.
-     * holder 'host' when a cache in front marks a hit, 'origin-copy' when only this plugin's own
-     * stored copy answered (Server-Timing wpc-cache;desc=hit), else 'render'. own_stale 1 when that
-     * copy is the plugin's stale-and-rewarm serve (X-WPC-Cache: stale-rewarm).
-     */
+    
+
+
+
+
+
+
     function wpc_host_cache_observe($code, array $headers, $body)
     {
         $h = [];
@@ -571,7 +580,7 @@ if (!function_exists('wpc_host_cache_observe')) {
 }
 
 if (!function_exists('wpc_host_cache_stale_decide')) {
-    /** Pure: the copy was minted before the purge that should have replaced it (less the grace a held landing takes to store its rebuild). */
+    
     function wpc_host_cache_stale_decide(array $obs, $ref, $grace)
     {
         $mint = (int) ($obs['served_mint'] ?? 0);
@@ -598,7 +607,7 @@ function wpc_host_cache_save_verified($url, $reference)
 }
 
 if (!function_exists('wpc_host_cache_verify_run')) {
-    /** The cron check. Only the attempt that was scheduled runs; attempt 1 may retry once, attempt 2 never does. */
+    
     function wpc_host_cache_verify_run($attempt = 1)
     {
         try {
@@ -623,7 +632,7 @@ if (!function_exists('wpc_host_cache_verify_run')) {
             wpc_host_cache_state_save($st);
 
             $home = home_url('/');
-            // A plain GET: no query, no Cache-Control / Pragma, so the host cache answers as it does for PSI.
+            
             $r = wp_remote_get($home, [
                 'timeout' => 10, 'redirection' => 3, 'sslverify' => false, 'limit_response_size' => 1048576,
                 'headers' => [
@@ -684,7 +693,7 @@ if (!function_exists('wpc_host_cache_verify_run')) {
 }
 
 if (!function_exists('wpc_host_cache_on_url_purge')) {
-    /** Listener on wps_ic_purge_url_html (the end of purgeExternalLayers): the plugin's own landings only. */
+    
     function wpc_host_cache_on_url_purge($clean, $urlKey = '', $context = '')
     {
         if (!wpc_host_cache_purge_on()) {
@@ -702,7 +711,7 @@ if (!function_exists('wpc_host_cache_on_url_purge')) {
 }
 
 if (!function_exists('wpc_host_cache_echo')) {
-    /** The fields the /v2/config echo and the health body carry; only the layers and purge 'off' when the cohort is off. */
+    
     function wpc_host_cache_echo()
     {
         if (!wpc_host_cache_purge_on()) {

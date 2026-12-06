@@ -1,41 +1,49 @@
 <?php
-/*
- * THE DOCTOR'S CONTEXT: built once per run, read by every compartment.
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/doctor/context.php
  *
- * It holds the URL the run is about, its url key and folders, the settings and excludes rows, and
- * the journal window, each read once. Building it writes nothing: the url key comes from
- * wps_ic_url_key::setup($url) with the URL passed in (never the request's own), the journal from
- * wpc_cflog_lines() (the one reader of the plugin log), the rest from get_option().
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
 if (!class_exists('wps_ic_doctor_context')) {
     class wps_ic_doctor_context
     {
-        /** The page the run is about (default: the homepage). */
+        
         public $url = '';
-        /** Its url key, '' when wps_ic_url_key is not loaded. */
+        
         public $key = '';
-        /** 'critical/<key>/', '' without a key. */
+        
         public $crit_dir = '';
-        /** The anonymous visitor's copy folder, 'wp-cio/<key>/', '' without a key. */
+        
         public $cache_dir = '';
-        /** 'home', a post id, or 0 when the URL resolves to neither. */
+        
         public $page_id = 0;
-        /** The page's own settings (wpc-excludes page_excludes of page_id), [] when none. */
+        
         public $page_excludes = [];
-        /** ['desktop', 'mobile'], or the one asked for. */
+        
         public $devices = ['desktop', 'mobile'];
         public $now = 0;
         public $hours = 24;
-        /** WPS_IC_SETTINGS and wpc-excludes, read once. */
+        
         public $settings = [];
         public $excludes = [];
-        /** The journal entries of the window, decoded, oldest first. */
+        
         public $journal = [];
-        /** What the window actually holds: lines, the line limit, first and last entry time. */
+        
         public $journal_meta = [];
-        /** Compartment-specific pass-through. */
+        
         public $opts = [];
-        /** What could not be read while building the context. */
+        
         public $errors = [];
 
         public function __construct($url = '', array $opts = [])
@@ -76,7 +84,7 @@ if (!class_exists('wps_ic_doctor_context')) {
             $this->read_journal(isset($opts['lines']) ? (int) $opts['lines'] : 20000);
         }
 
-        /** The journal window, read once through the log's one reader. */
+        
         private function read_journal($limit)
         {
             $limit = max(1, min(20000, $limit));
@@ -98,7 +106,7 @@ if (!class_exists('wps_ic_doctor_context')) {
             }
         }
 
-        /** Whether a journal entry is about this page: its key, or site-wide ('', 'all', 'site'). */
+        
         public function entry_is_mine(array $entry)
         {
             $key = ltrim((string) ($entry['key'] ?? ''), '/');

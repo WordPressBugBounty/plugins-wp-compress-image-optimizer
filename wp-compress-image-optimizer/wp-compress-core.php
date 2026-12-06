@@ -1,6 +1,25 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: wp-compress-core.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (is_file(__DIR__ . '/addons/cache/wpc-shim.php')) {
-    include_once __DIR__ . '/addons/cache/wpc-shim.php';
+    include __DIR__ . '/addons/cache/wpc-shim.php';
+}
+if (!function_exists('wpc_plugin_dependencies_ready') || !wpc_plugin_dependencies_ready(__DIR__)) {
+    if (empty($GLOBALS['wpc_plugin_dependency_failure']) && function_exists('wpc_plugin_tree_stand_down')) {
+        $GLOBALS['wpc_plugin_dependency_failure'] = 'addons/cache/wpc-shim.php';
+        wpc_plugin_tree_stand_down(['addons/cache/wpc-shim.php']);
+    }
+    return;
+}
+if (!trait_exists('wps_ic_agency_trait', false)
+    && !wpc_plugin_dependency_load('traits/agency.php', 'trait', 'wps_ic_agency_trait')) {
+    return;
 }
 global $ic_running;
 global $wps_ic_cdn_instance;
@@ -9,15 +28,15 @@ global $wps_ic_cdn_instance;
 if (!defined('WPC_ERROR_CAPTURE_DISABLED')) {
     set_error_handler(function ($errno, $errstr, $errfile, $errline) {
         try {
-            // Honor the @-operator: what the code suppressed is not logged. PHP 8 no longer sets
-            // error_reporting() to 0 under @, it masks it (4437: only fatal classes remain), so
-            // the old `=== 0` test never matched and every suppressed warning was logged
-            // (webdesign4u.com.au, 2026-09-28: 50 @file_get_contents misses on CleanTalk's REST
-            // route filled wpc_error_debug_log). A level outside the current mask is suppressed.
+            
+            
+            
+            
+            
             if (!(error_reporting() & $errno)) {
                 return false;
             }
-            // ONLY capture errors from our plugin directory — skip everything else
+            
             if (strpos($errfile, 'wp-compress') === false) {
                 return false;
             }
@@ -30,9 +49,9 @@ if (!defined('WPC_ERROR_CAPTURE_DISABLED')) {
                 wpc_error_debug_capture($types[$errno], $errfile, $errline, $errstr);
             }
         } catch (\Throwable $e) {
-            // Never let the error handler itself cause issues
+            
         }
-        return false; // CRITICAL: always return false = PHP still handles error normally
+        return false; 
     }, E_WARNING | E_NOTICE | E_DEPRECATED);
 }
 
@@ -59,14 +78,14 @@ if (!function_exists('wpc_url_is_excluded')) {
 }
 
 if (!function_exists('wpc_request_carries_site_key')) {
-    /**
-     * True when the request's `apikey` (POST or GET) equals the site's stored, non-empty API key.
-     * Such a request comes from the service or the agency portal, and the service doors answer it
-     * whatever the Exclude from Plugin list holds.
-     */
+    
+
+
+
+
     function wpc_request_carries_site_key() {
         $candidates = [];
-        foreach ([$_POST, $_GET] as $source) {
+        foreach ([['apikey' => $_SERVER['HTTP_X_WPC_KEY'] ?? null], $_POST, $_GET] as $source) {
             if (isset($source['apikey']) && is_string($source['apikey']) && $source['apikey'] !== '') {
                 $candidates[] = $source['apikey'];
             }
@@ -127,12 +146,12 @@ if (!function_exists('wpc_request_excluded_from_plugin')) {
 }
 
 if (!function_exists('wpc_exclude_previous_reading')) {
-    /**
-     * Whether a list entry matched a request before one matcher served both lists: a substring or
-     * wildcard over host and path with the entry's leading slashes dropped (Exclude from Plugin, and
-     * the cache list's drop-in); for the cache list also the entry as a literal inside the request's
-     * address with its query (the store gate) or equal to host and address (the store verdict).
-     */
+    
+
+
+
+
+
     function wpc_exclude_previous_reading($entry, $host, $path, $query, $cacheList) {
         $entry = (string) $entry;
         $trimmed = trim($entry);
@@ -160,13 +179,13 @@ if (!function_exists('wpc_exclude_previous_reading')) {
 }
 
 if (!function_exists('wpc_exclude_probe_requests')) {
-    /**
-     * The requests an entry is tried against, as [path, query] on the site's own host: the homepage,
-     * the site root, an unrelated page, and what the entry names (read as typed, a wildcard filled
-     * in two ways): the page itself, a page below it, a longer word holding it, a page one level
-     * down, the same at the site root, its browser-encoded spelling, the part of it
-     * that begins inside the host name, and, for the cache list, the entry as a query.
-     */
+    
+
+
+
+
+
+
     function wpc_exclude_probe_requests($entry, $host, $homePath, $cacheList) {
         $text = trim((string) $entry);
         $rest = (string) preg_replace('#^(?:[a-z][a-z0-9+.-]*:)?//[^/]*#i', '', $text);
@@ -226,13 +245,13 @@ if (!function_exists('wpc_exclude_probe_requests')) {
 }
 
 if (!function_exists('wpc_exclude_entries_changed')) {
-    /**
-     * The entries of one exclusion list that match a different set of requests than before one
-     * matcher served both lists (7.25.09): those the old reading and the current one disagree on
-     * for any request of wpc_exclude_probe_requests(). Entry => ['all' => true when the old reading
-     * matched an unrelated page, 'new' => true when the current one matches a request the old one
-     * did not, 'old' => true when the old matched one the current does not].
-     */
+    
+
+
+
+
+
+
     function wpc_exclude_entries_changed($patterns, $cacheList = false) {
         if (!is_array($patterns) || !function_exists('home_url')) {
             return [];
@@ -280,7 +299,7 @@ if (!function_exists('wpc_exclude_entries_changed')) {
 }
 
 if (!function_exists('wpc_exclude_lists')) {
-    /** The entries of Exclude from Plugin and of Cache Exclusions, as typed. */
+    
     function wpc_exclude_lists() {
         $urlOpt = get_option('wpc-url-excludes');
         $cacheOpt = get_option('wpc-excludes');
@@ -292,12 +311,12 @@ if (!function_exists('wpc_exclude_lists')) {
 }
 
 if (!function_exists('wpc_exclude_baseline_record')) {
-    /**
-     * Once per site, from the upgrade pass: the entries both lists hold when the pass first runs a
-     * release that keeps the baseline (option wpc_exclude_baseline, `plugin` and `cache`). A fresh
-     * install records empty lists. Only these entries can have changed meaning in 7.25.09, so
-     * wpc_exclude_meaning_notice_sync() flags none that is not in them. Returns true when it wrote.
-     */
+    
+
+
+
+
+
     function wpc_exclude_baseline_record($firstInstall) {
         if (!function_exists('get_option') || get_option('wpc_exclude_baseline', false) !== false) {
             return false;
@@ -314,14 +333,14 @@ if (!function_exists('wpc_exclude_baseline_record')) {
 }
 
 if (!function_exists('wpc_exclude_meaning_notice_sync')) {
-    /**
-     * Raises the administrator-only state notice that names every Exclude from Plugin and Cache
-     * Exclusions entry that matches differently since 7.25.09 (wpc_exclude_entries_changed) and says
-     * how to exclude every page. Only an entry the lists held when the upgrade pass recorded the
-     * baseline (wpc_exclude_baseline_record) is looked at; without a baseline nothing is raised or
-     * cleared. Keyed by the entries it names: a dismissal holds for that set, and a changed set
-     * raises it again. Cleared once the lists hold none.
-     */
+    
+
+
+
+
+
+
+
     function wpc_exclude_meaning_notice_sync() {
         if (!function_exists('wpc_set_state_notice') || (function_exists('wp_doing_ajax') && wp_doing_ajax())) {
             return;
@@ -384,7 +403,7 @@ if (!function_exists('wpc_exclude_meaning_notice_sync')) {
 }
 
 if (!function_exists('wpc_exclusion_broad_bases')) {
-    /** The address bases of the public post types and taxonomies, as WordPress rewrites them: a list of slugs. */
+    
     function wpc_exclusion_broad_bases() {
         $bases = [];
         if (!function_exists('get_post_types') || !function_exists('get_taxonomies')) {
@@ -404,7 +423,7 @@ if (!function_exists('wpc_exclusion_broad_bases')) {
 }
 
 if (!function_exists('wpc_exclusion_broad_found')) {
-    /** The bare-word Cache Exclusions entries that also match a page under a public base: entry => [slugs it reaches]. */
+    
     function wpc_exclusion_broad_found($entries, $bases) {
         $found = [];
         if (!function_exists('home_url') || !class_exists('wps_ic_url_key')) {
@@ -431,7 +450,7 @@ if (!function_exists('wpc_exclusion_broad_found')) {
 }
 
 if (!function_exists('wpc_exclusion_broad_hooks')) {
-    /** The saves that recompute the notice: the list written, first written, or deleted (ajax.class.php deletes it; deleting fires no update hook). */
+    
     function wpc_exclusion_broad_hooks() {
         $onSave = function () { wpc_exclusion_broad_sync(true); };
         add_action('update_option_wpc-excludes', $onSave);
@@ -445,13 +464,13 @@ if (!function_exists('wpc_exclusion_broad_hooks')) {
 }
 
 if (!function_exists('wpc_exclusion_broad_sync')) {
-    /**
-     * Raises one administrator-only state notice naming every bare-word Cache Exclusions entry (no
-     * slash, no wildcard) that also skips every page under a public post type's or taxonomy's address
-     * base, and the fix. Computed when the list is saved and when the plugin version changes (a
-     * request costs the memo read only); cleared when no such entry remains; never edits the list.
-     * Kill: policy cohort off_exclusion_broad_notice, filter wpc_exclusion_broad_notice.
-     */
+    
+
+
+
+
+
+
     function wpc_exclusion_broad_sync($fromSave = false) {
         if (!function_exists('wpc_set_state_notice') || !function_exists('get_option')
             || (!$fromSave && function_exists('wp_doing_ajax') && wp_doing_ajax())
@@ -592,12 +611,12 @@ if (function_exists('add_action')) {
     add_action('template_redirect', 'wpc_excluded_url_unhook', PHP_INT_MIN);
 }
 
-/**
- * Diagnostic logger — info-level feature-tracking events surfaced in the Debug
- * Tool so customers can verify behavior without SSH. Writes to the
- * `wpc_diagnostic_log` option (capped at 100), deduped and per-tag sampled so a
- * high-image page can't flood it.
- */
+
+
+
+
+
+
 if (!function_exists('wpc_diagnostic_log')) {
     function wpc_diagnostic_log($tag, $detail = '') {
         try {
@@ -606,22 +625,18 @@ if (!function_exists('wpc_diagnostic_log')) {
             static $buf = [];
             static $hooked = false;
 
-            static $armed = null;
-            if ($armed === null) {
-                $armed = function_exists('get_option') && (int) get_option('wpc_diag_until', 0) >= time();
-            }
-            if (function_exists('apply_filters') ? !apply_filters('wpc_diagnostic_log_enabled', $armed) : !$armed) return;
+            if (!function_exists('wpc_diag_window_open') || !wpc_diag_window_open()) return;
 
-            // Per-tag sample cap: only log first 5 of each tag per request
+            
             $tagCounts[$tag] = ($tagCounts[$tag] ?? 0) + 1;
             if ($tagCounts[$tag] > 5) return;
 
-            // Per-request dedupe on exact tag+detail
+            
             $key = $tag . '|' . $detail;
             if (isset($seen[$key])) return;
             $seen[$key] = true;
 
-            // Hard memory cap
+            
             if (count($seen) > 100) return;
 
             $buf[] = date('Y-m-d H:i:s') . ' | ' . $tag . ' | ' . $detail;
@@ -645,20 +660,20 @@ if (!function_exists('wpc_diagnostic_log')) {
                 });
             }
         } catch (\Throwable $e) {
-            // Never let diagnostic logging itself break things
+            
         }
     }
 }
 
-/**
- * The diagnostic log's window. wpc_diagnostic_log() writes only while `wpc_diag_until` is in
- * the future, and these three functions are the only writers of that option: a person arms it
- * from the Debug tool (a POST with a nonce, manage_options), it closes itself when the window
- * ends, and the same tool or the upgrade pass switches it off. Observed (ticket 12006 follow-up):
- * the Debug tool's template wrote now + 7 days on every render of the settings page, for every
- * admin (the tab's content renders for everyone, only its link is hidden), so the log was armed
- * on every site whose settings page anyone opened, and each upgrade re-armed it for 72 h.
- */
+
+
+
+
+
+
+
+
+
 if (!defined('WPC_DIAG_WINDOW_SECONDS')) {
     define('WPC_DIAG_WINDOW_SECONDS', 7 * 86400);
 }
@@ -674,7 +689,7 @@ if (!function_exists('wpc_diag_window_arm')) {
     }
 }
 if (!function_exists('wpc_diag_window_disarm')) {
-    /** Closes the window; logs only when it was open, so a pass that runs twice logs once. */
+    
     function wpc_diag_window_disarm($reason)
     {
         $was = (int) get_option('wpc_diag_until', 0);
@@ -689,11 +704,11 @@ if (!function_exists('wpc_diag_window_disarm')) {
     }
 }
 if (!function_exists('wpc_diag_window_request')) {
-    /**
-     * The Debug tool's switch (admin-post.php?action=wpc_diag_window): `window=on` arms, anything
-     * else switches off. Answers 'armed', 'disarmed' or 'refused' (no manage_options, or no valid
-     * nonce for the action 'wpc_diag_window').
-     */
+    
+
+
+
+
     function wpc_diag_window_request(array $post)
     {
         if (!function_exists('current_user_can') || !current_user_can('manage_options')
@@ -719,16 +734,19 @@ if (function_exists('add_action')) {
 }
 
 include_once __DIR__ . '/debug.php';
-require_once __DIR__ . '/classes/branding.php';
+if (!wpc_plugin_dependency_load('classes/branding.php', 'callable', 'wpc_get_plugin_name')) {
+    return;
+}
 include_once __DIR__ . '/defines.php';
 include_once __DIR__ . '/addons/cache/wpc-fs.php';
+if (!wpc_plugin_dependency_load('addons/cache/wpc-tls.php', 'callable', 'wpc_tls_request')) {
+    return;
+}
 
 if (!function_exists('wpc_service_sslverify')) {
-    // Mixed-tree belt: the canonical answer lives in defines.php — a stale defines.php answers what every
-    // call was written with (no certificate check), never a fatal (law 10). A complete tree never reaches this.
     function wpc_service_sslverify($url = '')
     {
-        return false;
+        return (bool) apply_filters('wpc_service_sslverify', true, (string) $url);
     }
 }
 
@@ -764,8 +782,8 @@ if (!function_exists('wpc_report_effects_release_kind')) {
 }
 
 if (!function_exists('wpc_crit_meta_write')) {
-    // Mixed-tree belt: canonical writer lives in defines.php — a stale/truncated
-    // defines.php degrades to a plain write here, never a fatal (law 10).
+    
+    
     function wpc_crit_meta_write($path, $value)
     {
         try {
@@ -792,14 +810,10 @@ include_once WPS_IC_DIR . 'addons/v2/v2-bootstrap.php';
 
 include_once WPS_IC_DIR . 'addons/v2/v2-natural-url-buffer.php';
 
-//TRAITS
-include WPS_IC_DIR . 'traits/agency.php';
 
 
-/**
- * Get all locally-optimized attachment IDs as a flipped array for O(1) lookup.
- * Uses transient cache (5 min) + static cache per request.
- */
+
+
 function wpc_get_local_optimized_ids() {
     static $cache = null;
     if ($cache !== null) return $cache;
@@ -816,18 +830,18 @@ function wpc_get_local_optimized_ids() {
     return $cache;
 }
 
-/**
- * Resolve an image URL to its WordPress attachment ID.
- * Strips size suffixes (-300x200) to find the base attachment.
- * Static cache per request to avoid repeated DB lookups.
- */
+
+
+
+
+
 function wpc_url_to_attachment_id($url, $lookup = true) {
     static $id_cache = [];
 
-    // Normalize URL — strip query strings and fragments
+    
     $clean_url = strtok($url, '?#');
 
-    // Strip size suffix to get base URL (e.g., photo-300x200.jpg → photo.jpg)
+    
     $base_url = preg_replace('/-\d+x\d+(?=\.\w{3,4}$)/', '', $clean_url);
 
     if (isset($id_cache[$base_url])) return $id_cache[$base_url];
@@ -890,8 +904,9 @@ function wpc_picture_avif_on_disk($url, $upload_baseurl, $upload_basedir) {
     $base = rtrim((string) parse_url((string) $upload_baseurl, PHP_URL_PATH), '/');
     $path = (string) parse_url($clean, PHP_URL_PATH);
     if ($base === '' || $upload_basedir === '' || strpos($path, $base . '/') !== 0) return (string) $url;
-    if (strpos($path, '..') !== false) return '';
-    if (!wpc_nextgen_variant_exists(rtrim($upload_basedir, '/') . rawurldecode(substr($path, strlen($base))), 'avif')) return '';
+    $decodedRel = rawurldecode(substr($path, strlen($base)));
+    if (strpos($decodedRel, "\0") !== false || wpc_path_has_dot_segment($decodedRel)) return '';
+    if (!wpc_nextgen_variant_exists(rtrim($upload_basedir, '/') . $decodedRel, 'avif')) return '';
     return preg_replace('/\.(jpe?g|png|webp)$/i', '.avif', $clean);
 }
 
@@ -954,32 +969,32 @@ function wpc_picture_ask_avif($attachment_id, $img_tag, $src, $srcset = null) {
     return $asked;
 }
 
-/**
- * Invalidate the local optimized IDs cache.
- * Call this whenever ic_status changes (optimize, restore, delete).
- */
+
+
+
+
 function wpc_invalidate_local_cache() {
     delete_transient('wpc_local_optimized_ids');
 }
 
 
 function wpc_bulk_heartbeat_touch() {
-    // 5 min TTL. Bulk actions are seconds apart (per image ~12s, per slice <=30s),
-    // so this never lapses mid-run; once the driver dies it expires within 5 min.
+    
+    
     set_transient('wpc_bulk_heartbeat', time(), 300);
 }
 
 
-/**
- * The run flag as the bulk page and the settings pages read it: the run while one is active, false
- * otherwise. A run with no heartbeat for 5 minutes is one nothing advanced: a v2 compress run
- * with images left is carried by the server (the cron event and the loopback chain), so it is
- * resumed and stays shown as running, with receipt `bulk-drain-stalled {reason: no-heartbeat}`;
- * a run of another driver (the JS-driven sequential loop, restore) is ended as before.
- * Observed (ticket 12006, finde-online.de; reproduced on wpctest.hprime.eu): a run whose drain
- * had stalled was deleted by the first page load, which showed the start view while
- * wps_ic_isBulkRunning had just answered `compressing`, and orphaned its queue.
- */
+
+
+
+
+
+
+
+
+
+
 function wpc_bulk_stop_for_smart_delivery($stop = true) {
     $bp = get_option('wps_ic_bulk_process');
     if (!is_array($bp) || ($bp['status'] ?? '') !== 'compressing'
@@ -990,11 +1005,11 @@ function wpc_bulk_stop_for_smart_delivery($stop = true) {
     if (!$stop) {
         return true;
     }
-    $previousAbort = ignore_user_abort(true);
+    $previousAbort = wpc_host_call('ignore_user_abort', true);
     try {
         wps_ic_ajax::wpc_bulk_stop(false);
     } finally {
-        ignore_user_abort((bool) $previousAbort);
+        wpc_host_call('ignore_user_abort', (bool) $previousAbort);
     }
     return true;
 }
@@ -1016,7 +1031,7 @@ function wpc_bulk_process_active() {
         wps_ic_ajax::wpc_bulk_v2_fire_loopback();
         return $bp;
     }
-    // No heartbeat for the full TTL → the driver is dead. Mirror its terminal cleanup.
+    
     delete_option('wps_ic_bulk_process');
     delete_transient('wps_ic_bulk_running');
     return false;
@@ -1040,9 +1055,9 @@ function wpc_wl_file_headers($read = true) {
     return $headers;
 }
 
-/**
- * Get whitelabel support URL. Checks WL plugin header, then $whtlbl global, then default.
- */
+
+
+
 function wpc_get_whitelabel_url($fallback = 'https://www.wpcompress.com/') {
     static $cached = null;
     if ($cached !== null) return $cached !== '' ? $cached : $fallback;
@@ -1091,13 +1106,13 @@ if (!function_exists('wpc_upgrade_url')) {
         return '';
     }
 
-    /**
-     * A vendor pricing, plans, optimize or register address with the four campaign tags that say where in the
-     * plugin the visit started: utm_source=plugin, utm_medium=plugin, utm_campaign=<plugin version>,
-     * utm_content=<spot>. Nothing else is added: no host, key, token, email or id. An address that already has a
-     * utm_source, one that is not the vendor's, a white-labelled install and the wpc_upgrade_link_tags filter
-     * returning false all get the address back exactly as it came.
-     */
+    
+
+
+
+
+
+
     function wpc_upgrade_url($url, $spot)
     {
         $url = (string) $url;
@@ -1135,12 +1150,12 @@ if (!function_exists('wpc_upgrade_url')) {
     }
 }
 
-/**
- * White-label asset mirror re-sync. The WL companion copies our admin JS/CSS into its
- * files/ dir only when a file is MISSING (copy_file_if_needed) — never on update — so
- * WL admin pages run assets frozen at WL-activation day (dead settings buttons class).
- * One scan per plugin-version change, admin requests only, fail-open.
- */
+
+
+
+
+
+
 function wpc_wl_mirror_sync() {
     if (!empty(wps_ic::$slug) && ($_GET['page'] ?? null) === wps_ic::$slug && !wp_doing_ajax()
         && !(defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) && current_user_can('manage_options') && !wpc_wl_runtime_brand()
@@ -1159,12 +1174,12 @@ function wpc_wl_mirror_sync() {
         update_option('wpc_wl_mirror_ver', $ver);
         return;
     }
-    // v4 wins basename collisions (scripts.js exists in v2 AND v4; WL admin runs v4).
+    
     $sourceByName = [];
-    // v7.21.255 — assets/js/dist/ was missing from this map: the WL mirror served the
-    // frontend pixel frozen at WL-activation day (no wpcLWS/__wpcPixelAlive on wpwarp
-    // sites -> the never-blank belt thought the pixel dead and restored below-fold
-    // images at 5s on every no-gesture lab run).
+    
+    
+    
+    
     foreach (['assets/v4/js/', 'assets/v4/css/', 'assets/js/admin/', 'assets/js/dist/', 'assets/css/', 'assets/js/'] as $assetDir) {
         foreach (['*.js', '*.css'] as $pattern) {
             foreach ((array) @glob(WPS_IC_DIR . $assetDir . $pattern) as $pluginFile) {
@@ -1198,12 +1213,12 @@ function wpc_wl_mirror_sync() {
 }
 add_action('admin_init', 'wpc_wl_mirror_sync');
 
-/** v7.21.257 — land the missing-variant .htaccess rung once per plugin version (admin requests only, fail-open). */
+
 function wpc_sync_variant_fallback_rewrite() {
     $ver = defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '0';
     try {
         if (!class_exists('wps_ic_htaccess')) {
-            @include_once WPS_IC_DIR . 'classes/htaccess.class.php';
+            @(include_once WPS_IC_DIR . 'classes/htaccess.class.php');
         }
         if (class_exists('wps_ic_htaccess')) {
             $ver .= wps_ic_htaccess::hostScopeOn() ? ':' . md5(wps_ic_htaccess::hostAlternation()) : ':unscoped';
@@ -1233,12 +1248,12 @@ function wpc_sync_variant_fallback_rewrite() {
 }
 add_action('admin_init', 'wpc_sync_variant_fallback_rewrite');
 
-/** v7.21.267 — VIEWPORT LAZY IS THE DEFAULT (James, 08-28). One-time seed: a site whose
- *  lazy intent is already declared (nativeLazy on) but still on native-only gets Viewport
- *  mode — native lazy fetches near-viewport images in every lab run (huge Chrome
- *  threshold) while Viewport parks them behind four verified restore paths. ONE stamp,
- *  never per-version: a user who deliberately flips back stays flipped. Lazy-off sites
- *  untouched; Safe Mode preset unchanged. */
+
+
+
+
+
+
 function wpc_seed_viewport_lazy_mode() {
     if (get_option('wpc_vl_seed267')) {
         return;
@@ -1365,14 +1380,14 @@ if (!function_exists('wpc_url_changed_notice_text')) {
         $wpc_local = (is_array($wpc_flag) && !empty($wpc_flag['local'])) ? (string) $wpc_flag['local'] : '';
         $wpc_registered = (is_array($wpc_flag) && !empty($wpc_flag['registered'])) ? (string) $wpc_flag['registered'] : '';
         if ($wpc_local !== '' && $wpc_registered !== '') {
-            /* translators: 1: plugin name, 2: this site's address, 3: the registered address */
+            
             return sprintf(__('Your site address changed. %1$s disconnected this site because its address, %2$s, differs from the registered address, %3$s. Reconnect to resume optimization.', 'wp-compress-image-optimizer'), $wpc_name, $wpc_local, $wpc_registered);
         }
         if ($wpc_local !== '') {
-            /* translators: 1: plugin name, 2: this site's address */
+            
             return sprintf(__('Your site address changed. %1$s disconnected this site because its address, %2$s, differs from the registered address. Reconnect to resume optimization.', 'wp-compress-image-optimizer'), $wpc_name, $wpc_local);
         }
-        /* translators: %s: plugin name */
+        
         return sprintf(__('Your site address changed. %s disconnected this site because its address differs from the registered address. Reconnect to resume optimization.', 'wp-compress-image-optimizer'), $wpc_name);
     }
 }
@@ -1398,7 +1413,7 @@ function wpc_v2_rewrite_img_to_natural_urls($img_tag, $cdn_zone, $upload_basedir
     if (empty($cdn_zone) || empty($img_tag)) return $img_tag;
     if (strpos($img_tag, $cdn_zone) === false) return $img_tag;
 
-    // Attributes that may contain URLs. Each is handled with srcset-awareness.
+    
     $attrs = [
         ['name' => 'src',         'is_srcset' => false],
         ['name' => 'srcset',      'is_srcset' => true],
@@ -1408,7 +1423,7 @@ function wpc_v2_rewrite_img_to_natural_urls($img_tag, $cdn_zone, $upload_basedir
 
     foreach ($attrs as $a) {
         $name = $a['name'];
-        // Match attr="value" — accommodating values containing : (URLs do).
+        
         if (!preg_match('/\b' . preg_quote($name, '/') . '\s*=\s*"([^"]*)"/i', $img_tag, $m)) continue;
         $original_value = $m[1];
         if ($original_value === '') continue;
@@ -1418,7 +1433,7 @@ function wpc_v2_rewrite_img_to_natural_urls($img_tag, $cdn_zone, $upload_basedir
             : wpc_v2_rewrite_single_url_to_natural($original_value, $cdn_zone, $upload_basedir, $upload_baseurl, $site_url);
 
         if ($new_value !== $original_value) {
-            // Replace only the first match to avoid collisions across attrs.
+            
             $img_tag = preg_replace(
                 '/(\b' . preg_quote($name, '/') . '\s*=\s*")' . preg_quote($original_value, '/') . '(")/i',
                 '$1' . str_replace(['\\', '$'], ['\\\\', '\\$'], $new_value) . '$2',
@@ -1441,7 +1456,7 @@ function wpc_v2_rewrite_srcset_value($srcset, $cdn_zone, $upload_basedir, $uploa
 function wpc_v2_rewrite_single_url_to_natural($url, $cdn_zone, $upload_basedir, $upload_baseurl, $site_url) {
     if (empty($url) || empty($cdn_zone)) return $url;
 
-    // Only rewrite our own CDN zone's transform URLs. External hosts pass through.
+    
     if (strpos($url, $cdn_zone) === false) return $url;
 
 
@@ -1454,8 +1469,8 @@ function wpc_v2_rewrite_single_url_to_natural($url, $cdn_zone, $upload_basedir, 
         $query = substr($origin_url, strpos($origin_url, '?'));
     }
 
-    // Map origin URL → disk path. Try uploads first (most common), then
-    // any path under site_url.
+    
+    
     $disk = null;
     if ($upload_baseurl && strpos($origin_clean, $upload_baseurl) === 0) {
         $relative = substr($origin_clean, strlen($upload_baseurl));
@@ -1466,11 +1481,11 @@ function wpc_v2_rewrite_single_url_to_natural($url, $cdn_zone, $upload_basedir, 
     }
 
     if ($disk === null || !@file_exists($disk)) {
-        // No mapping or file missing — leave the transform URL as fallback.
+        
         return $url;
     }
 
-    // Build natural URL via CDN passthrough.
+    
     $path_after_site = str_replace($site_url, '', $origin_clean);
     return 'https://' . $cdn_zone . $path_after_site . $query;
 }
@@ -1485,7 +1500,7 @@ function wpc_picture_should_inject_lazy($img_tag, $settings)
     if (isset($settings['nativeLazy']) && (string) $settings['nativeLazy'] !== '1') {
         return (bool) apply_filters('wpc_picture_inject_lazy', false, $img_tag, $settings);
     }
-    // Don't double-inject if loading= is already present
+    
     if (preg_match('/\sloading\s*=\s*["\'][^"\']*["\']/i', $img_tag)) {
         return (bool) apply_filters('wpc_picture_inject_lazy', false, $img_tag, $settings);
     }
@@ -1500,13 +1515,13 @@ if (!function_exists('wpc_picture_is_eager_lcp_marker')) {
 
 function wpc_picture_is_eager_lcp_marker($img_tag)
 {
-    // If the IMG is already lazy, leave sizes alone — auto will work correctly
+    
     if (preg_match('/\sloading\s*=\s*["\']lazy["\']/i', $img_tag)) return false;
 
-    // Fast path: explicit eager-LCP signals when they happen to be present
+    
     if (preg_match('/fetchpriority\s*=\s*["\']high["\']/i', $img_tag)) return true;
 
-    // Structural signal: wide image (width ≥ 1200) with 100vw in sizes
+    
     if (!preg_match('/\swidth\s*=\s*["\'](\d+)["\']/i', $img_tag, $wm)) return false;
     if ((int) $wm[1] < 1200) return false;
     if (!preg_match('/\ssizes\s*=\s*["\']([^"\']*)["\']/i', $img_tag, $sm)) return false;
@@ -1582,12 +1597,12 @@ function wpc_get_theme_content_width()
 }
 }
 
-/**
- * The `sizes` the <picture> lane writes on an eager LCP image: '' (keep what the tag has)
- * unless the tag has none or carries the capped ladder this plugin used to print, in which
- * case the image's own-width ladder. The rule and the customer case (acrystalglass.com, a
- * ~2,000 px hero served the 640 rung) are on wps_ic_atf_observation::fallback_sizes().
- */
+
+
+
+
+
+
 function wpc_picture_compute_lcp_sizes($img_tag)
 {
     if (!wpc_picture_is_eager_lcp_marker($img_tag) || !class_exists('wps_ic_atf_observation')) {
@@ -1605,11 +1620,11 @@ function wpc_picture_compute_lcp_sizes($img_tag)
 }
 
 if (!function_exists('wpc_picture_apply_sizes_to_img')) {
-/**
- * Replace (or add) the sizes= attribute on an IMG tag string.
- *
- * @return string updated IMG tag
- */
+
+
+
+
+
 function wpc_picture_apply_sizes_to_img($img_tag, $sizes_value)
 {
     if (preg_match('/\ssizes\s*=\s*["\'][^"\']*["\']/i', $img_tag)) {
@@ -1623,10 +1638,10 @@ function wpc_picture_apply_sizes_to_img($img_tag, $sizes_value)
 }
 }
 
-/**
- * Wrap locally-optimized <img> tags in <picture> elements with WebP/AVIF sources.
- * Runs on the_content filter at low priority (after other plugins).
- */
+
+
+
+
 function wpc_inject_picture_tags($content) {
     if (is_admin() || empty($content)) return $content;
 
@@ -1644,7 +1659,7 @@ function wpc_inject_picture_tags($content) {
         return $content;
     }
 
-    // Respect "Use Picture Tags" toggle — same setting controls CDN and local mode
+    
     $settings = get_option(WPS_IC_SETTINGS);
     if (empty($settings['picture_webp']) || $settings['picture_webp'] != '1') {
         if (($wpc_img_n = substr_count($content, '<img')) > 0) wpc_picture_why('picture-off', $wpc_img_n);
@@ -1667,7 +1682,7 @@ function wpc_inject_picture_tags($content) {
         return $content;
     }
 
-    // Guard against double-wrapping (caching plugins, REST, nested filters)
+    
     if (strpos($content, 'wpc-picture') !== false) return $content;
 
     $wpc_ask_first = $wpc_avif_ok && wpc_avif_switch('off_avif_ask_first');
@@ -1675,8 +1690,8 @@ function wpc_inject_picture_tags($content) {
     $optimized = wpc_get_local_optimized_ids();
     if (empty($optimized) && !($wpc_ask_first && stripos($content, '<img') !== false)) return $content;
 
-    // Stash existing <picture> blocks (restored after) so we don't nest ours
-    // inside a third-party one (Performance Lab, ShortPixel, etc.)
+    
+    
     $picture_placeholders = [];
     $wpc_picture_original = $content;
     $slider_images = [];
@@ -1690,14 +1705,14 @@ function wpc_inject_picture_tags($content) {
         return $wpc_picture_original;
     }
 
-    // Pre-resolve disk roots once; reused in the callback.
+    
     $upload_dir_for_rewrite = wp_get_upload_dir();
     $upload_basedir_for_rewrite = isset($upload_dir_for_rewrite['basedir']) ? $upload_dir_for_rewrite['basedir'] : '';
     $upload_baseurl_for_rewrite = isset($upload_dir_for_rewrite['baseurl']) ? $upload_dir_for_rewrite['baseurl'] : '';
     $site_url_for_rewrite = site_url();
     $cdn_zone = '';
 
-    // Match <img> tags with wp-image-{ID} class (WordPress standard)
+    
     $wpc_picture_tag_pattern = class_exists('wps_rewriteLogic')
         ? '/' . wps_rewriteLogic::IMG_TAG . '/i'
         : '/<img\b[^>]*class="[^"]*wp-image-(\d+)[^"]*"[^>]*>/i';
@@ -1735,7 +1750,7 @@ function wpc_inject_picture_tags($content) {
                 return $img_tag;
             }
 
-            // Skip SVG, GIF, ICO — matches CDN behavior
+            
             if (preg_match('/\.(svg|gif|ico)[\s"\'?]/i', $img_tag)) {
                 wpc_picture_why('svg-gif-ico');
                 return $img_tag;
@@ -1793,14 +1808,14 @@ function wpc_inject_picture_tags($content) {
                 return $img_tag;
             }
 
-            // Use data-srcset for lazy-loaded imgs (matches CDN behavior)
+            
             $srcsetAttr = (strpos($img_tag, 'data-srcset=') !== false) ? 'data-srcset' : 'srcset';
 
-            // Build srcset per format
+            
             $webp_srcset = [];
             $avif_srcset = [];
 
-            // Get upload directory info for building local URLs from filenames
+            
             $upload_dir = wp_get_upload_dir();
             $attached_file = get_post_meta($attachment_id, '_wp_attached_file', true);
             $upload_subdir = $attached_file ? dirname($attached_file) : '';
@@ -1825,17 +1840,17 @@ function wpc_inject_picture_tags($content) {
                     continue;
                 }
 
-                // Dimensional validity gate (disable via WPC_SKIP_PICTURE_VARIANT_VALIDATION).
-                // A next-gen <source> is type-pinned with NO onerror, so one
+                
+                
 
 
                 if (!defined('WPC_SKIP_PICTURE_VARIANT_VALIDATION') || !WPC_SKIP_PICTURE_VARIANT_VALIDATION) {
-                    // (1) Filename-only — no decode → catches -1x1 / -Nx<=2 / -<=2xN.
+                    
                     if (preg_match('/-(\d+)x(\d+)\.\w+$/', $filename, $dm)
                         && ((int) $dm[1] <= 2 || (int) $dm[2] <= 2)) {
                         continue;
                     }
-                    // (2) Byte-validation — only when getimagesize() decodes the file.
+                    
                     $vdims = @getimagesize($disk_path);
                     if (is_array($vdims) && !empty($vdims[0]) && !empty($vdims[1])) {
                         $real_w = (int) $vdims[0];
@@ -1851,10 +1866,10 @@ function wpc_inject_picture_tags($content) {
                     }
                 }
 
-                // Build local URL (postmeta URLs are service download URLs, not local paths)
+                
                 $local_url = $upload_dir['baseurl'] . '/' . $upload_subdir . '/' . $filename;
 
-                // If CDN active, serve via the CDN natural URL (edge passthrough)
+                
                 if ($cdn_zone) {
                     $local_url = 'https://' . $cdn_zone . str_replace(site_url(), '', $local_url);
                 }
@@ -1883,8 +1898,8 @@ function wpc_inject_picture_tags($content) {
                 $pa_cap = (int) wpc_get_theme_content_width();
                 if ($pa_cap > 0) {
                     $pa_existing = array_keys($webp_srcset + $avif_srcset);
-                    // Per-image targets from this tag's own sizes attribute;
-                    // content-width model as fallback for sizes-less tags.
+                    
+                    
                     $pa_sizes  = preg_match('/sizes="([^"]*)"/i', $img_tag, $pa_sm) ? $pa_sm[1] : '';
                     $pa_targets = function_exists('wpc_v2_ideal_targets_from_sizes')
                         ? wpc_v2_ideal_targets_from_sizes($pa_sizes, $pa_cap)
@@ -1914,14 +1929,14 @@ function wpc_inject_picture_tags($content) {
             if ($lazy_enabled_for_optimistic && $cdn_live_for_optimistic && $cdn_zone) {
                 $meta_for_lazy = wp_get_attachment_metadata($attachment_id);
                 if (is_array($meta_for_lazy) && !empty($meta_for_lazy['sizes'])) {
-                    // $upload_basedir already declared at the top of this filter
+                    
                     foreach ($meta_for_lazy['sizes'] as $size_name => $size_data) {
                         if (empty($size_data['file']) || empty($size_data['width'])) continue;
                         $w = (int) $size_data['width'];
                         if ($w <= 0) continue;
 
-                        // Only emit if this width isn't already covered by
-                        // ic_local_variants. Real variants take precedence.
+                        
+                        
                         $needs_webp = !isset($webp_srcset[$w]);
                         $needs_avif = !isset($avif_srcset[$w]);
                         if (!$needs_webp && !$needs_avif) continue;
@@ -1930,36 +1945,36 @@ function wpc_inject_picture_tags($content) {
                         $base_no_ext   = preg_replace('/\.[^.]+$/', '', $base_filename);
                         if ($base_no_ext === '' || $base_no_ext === null) continue;
 
-                        // Origin sub-size JPG URL (always exists — WP generates these)
+                        
                         $jpg_origin_url = $upload_dir['baseurl'] . '/' . $upload_subdir . '/' . $base_filename;
 
-                        // Disk paths for file_exists() check
+                        
                         $webp_disk = $upload_basedir . '/' . $upload_subdir . '/' . $base_no_ext . '.webp';
                         $avif_disk = $upload_basedir . '/' . $upload_subdir . '/' . $base_no_ext . '.avif';
 
                         if ($needs_webp) {
                             if (file_exists($webp_disk)) {
-                                // Variant landed — use natural URL (CDN serves directly)
+                                
                                 $webp_url = 'https://' . $cdn_zone . str_replace(site_url(), '', $upload_dir['baseurl']) . '/' . $upload_subdir . '/' . $base_no_ext . '.webp';
                             } else {
-                                // Not yet on disk — CDN transforms JPG→WebP on-the-fly
+                                
                                 $webp_url = 'https://' . $cdn_zone . '/q:i/r:0/wp:1/w:' . $w . '/u:' . $jpg_origin_url;
                             }
                             $webp_srcset[$w] = esc_url($webp_url) . ' ' . $w . 'w';
                         }
                         if ($needs_avif) {
                             if (file_exists($avif_disk)) {
-                                // Variant landed — use natural URL (CDN serves directly)
+                                
                                 $avif_url = 'https://' . $cdn_zone . str_replace(site_url(), '', $upload_dir['baseurl']) . '/' . $upload_subdir . '/' . $base_no_ext . '.avif';
                             } else {
-                                // Not on disk — CDN serves WebP placeholder, encodes
-                                // AVIF async; lazy_cdn lands the natural file later.
+                                
+                                
                                 $avif_url = 'https://' . $cdn_zone . '/q:i/r:0/wp:2/w:' . $w . '/u:' . $jpg_origin_url;
                             }
                             $avif_srcset[$w] = esc_url($avif_url) . ' ' . $w . 'w';
                         }
                     }
-                    // Also add the full-size (unscaled) AVIF/WebP if metadata has it.
+                    
                     if (!empty($meta_for_lazy['file']) && !empty($meta_for_lazy['width'])) {
                         $w = (int) $meta_for_lazy['width'];
                         if ($w > 0 && (!isset($avif_srcset[$w]) || !isset($webp_srcset[$w]))) {
@@ -2048,19 +2063,19 @@ function wpc_inject_picture_tags($content) {
                         $effective_max_uni = (int) floor($maxW_uni * ($sw_uni / $sh_uni));
                     }
                 }
-                // Base ladder + retina doubles of any width already in srcset
+                
                 $ladder_uni = [400, 480, 640, 720, 800, 960, 1100, 1200, 1280, 1366, 1440, 1600, 1800, 2048, 2560];
                 foreach (array_merge(array_keys($webp_srcset), array_keys($avif_srcset)) as $existing_w) {
                     $ladder_uni[] = (int) $existing_w * 2;
                 }
-                // Mobile srcset cap applied at final assembly below, so it covers
-                // widths added by every loop, not just this one.
+                
+                
                 $ladder_uni = array_values(array_unique(array_map(function ($w) use ($effective_max_uni) {
                     return min($w, $effective_max_uni);
                 }, $ladder_uni)));
                 sort($ladder_uni);
 
-                // u: base = the unscaled original (highest-quality encoder source).
+                
                 $orig_u_url_uni = '';
                 if (function_exists('wp_get_original_image_url') && function_exists('wp_get_original_image_path')) {
                     $orig_url_try = wp_get_original_image_url($attachment_id);
@@ -2076,10 +2091,10 @@ function wpc_inject_picture_tags($content) {
 
                 foreach ($ladder_uni as $w_uni) {
                     if ($w_uni <= 0) continue;
-                    // Skip widths already covered by both formats.
+                    
                     if (isset($webp_srcset[$w_uni]) && isset($avif_srcset[$w_uni])) continue;
 
-                    // AVIF entry
+                    
                     if (!isset($avif_srcset[$w_uni])) {
                         $natural_avif = $base_no_ext_uni . '-' . $w_uni . 'w.avif';
                         $natural_avif_disk = str_replace(trailingslashit($upload_dir['baseurl']), trailingslashit($upload_basedir) . '', $natural_avif);
@@ -2091,7 +2106,7 @@ function wpc_inject_picture_tags($content) {
                         }
                         $avif_srcset[$w_uni] = esc_url($avif_url) . ' ' . $w_uni . 'w';
                     }
-                    // WebP entry
+                    
                     if (!isset($webp_srcset[$w_uni])) {
                         $natural_webp = $base_no_ext_uni . '-' . $w_uni . 'w.webp';
                         $natural_webp_disk = str_replace(trailingslashit($upload_dir['baseurl']), trailingslashit($upload_basedir) . '', $natural_webp);
@@ -2106,12 +2121,12 @@ function wpc_inject_picture_tags($content) {
                 }
             }
 
-            // Activate sizes="auto" via lazy injection + smart LCP sizes override
-            // (see the helper docblocks above for the why).
-            // The tag's `loading`, from the lazy verdict (wps_ic_lazy_verdict::applyPreBufferLoading:
-            // an eager verdict replaces the page's attribute; lazy is added only where this lane's
-            // own test allows it). This lane only ever added lazy, so a listed vitals.jpg kept
-            // WordPress core's loading="lazy" and quiet-wire parked it (staging, CDN off).
+            
+            
+            
+            
+            
+            
             $pictureTagBefore = $img_tag;
             $img_tag = wps_ic_lazy_verdict::applyPreBufferLoading($img_tag,
                 preg_match('/\ssrc\s*=\s*["\']([^"\']+)/i', $img_tag, $pictureSrcMatch) ? $pictureSrcMatch[1] : '',
@@ -2129,7 +2144,7 @@ function wpc_inject_picture_tags($content) {
                 }
             }
 
-            // Extract sizes from <img> tag, pass through to <source>
+            
             $sizes = '100vw';
             if (preg_match('/sizes="([^"]*)"/', $img_tag, $sz)) {
                 $sizes = $sz[1];
@@ -2188,8 +2203,8 @@ function wpc_inject_picture_tags($content) {
                 $sources .= '<source type="image/webp" ' . $srcsetAttr . '="' . implode(', ', $webp_srcset) . '" sizes="' . esc_attr($sizes) . '">';
             }
 
-            // No next-gen source → don't wrap in an empty <picture>; return the
-            // plain <img> so the visitor still gets the optimized original.
+            
+            
             if ($sources === '') {
                 wpc_picture_why($wpc_avif_ok || $wpc_webp_ok ? 'no-source' : 'ceiling-off');
                 return $img_tag;
@@ -2203,7 +2218,7 @@ function wpc_inject_picture_tags($content) {
         $content = $wpc_picture_content;
     }
 
-    // Restore protected <picture> blocks
+    
     if (!empty($picture_placeholders)) {
         $content = str_replace(array_keys($picture_placeholders), array_values($picture_placeholders), $content);
     }
@@ -2212,18 +2227,18 @@ function wpc_inject_picture_tags($content) {
 }
 add_filter('the_content', 'wpc_inject_picture_tags', 999);
 
-// Inline CSS for <picture> tags — inherit img dimensions, prevent layout shifts
+
 function wpc_picture_tag_css() {
     $settings = get_option(WPS_IC_SETTINGS);
     if (empty($settings['picture_webp']) || $settings['picture_webp'] != '1') return;
 
 
-    // v7.10.640 — mirrored pictures ([data-wpc-mir]) are EXCLUDED: display:contents
-    // generates no paint box, so the visual state the .631 mirror moves onto the
-    // wrapper (opacity/filter via the site's sibling selectors) can never render —
-    // getComputedStyle reports it while the pixels stay unchanged (thepttv repeat,
-    // James's eyes vs my computed-style receipts, 2026-07-31). A mirrored wrapper
-    // must be a real box; unmirrored wrappers stay layout-transparent.
+    
+    
+    
+    
+    
+    
     echo '<style>.wpc-picture:not([data-wpc-mir]){display:contents;}</style>' . "\n";
 }
 add_action('wp_head', 'wpc_picture_tag_css', 1);
@@ -2269,12 +2284,12 @@ function wpc_early_404_for_missing_upload_images()
         return;
     }
     $rel = rawurldecode($m[1]);
-    if (strpos($rel, '..') !== false || strpos($rel, "\0") !== false) {
+    if (strpos($rel, "\0") !== false || wpc_path_has_dot_segment($rel)) {
         return;
     }
-    // A missing -WxH rung must survive to template_redirect: wpc_v2_rung_intercept streams the
-    // exact file or 302s to the nearest on-disk rung and queues the real one. This init-stage
-    // guard predates the intercept and was answering first, leaving it unreachable.
+    
+    
+    
     if (preg_match('/-\d+x\d+\.(?:avif|webp|jpe?g|png)$/i', $rel)
         && !(defined('WPC_RUNG_INTERCEPT_OFF') && WPC_RUNG_INTERCEPT_OFF)) {
         return;
@@ -2289,7 +2304,7 @@ function wpc_early_404_for_missing_upload_images()
     echo 'Not Found';
     exit;
 }
-/** Run a due stored-font URL repair without loading the fonts class for completed or deferred work. */
+
 function wpc_fonts_url_repair_init()
 {
     $state = get_option('wpc_fonts_url_repair');
@@ -2305,7 +2320,7 @@ add_action('wpc_upgrade_remote_lane', ['wps_ic', 'wpc_upgrade_remote_lane']);
 add_action('admin_init', ['wps_ic_plan', 'admin_requests'], 5);
 add_action('admin_init', ['wps_ic_plan', 'poll_if_due'], 6);
 
-//CUSTOM_INCLUDE_HERE
+
 spl_autoload_register(function ($class_name) {
     if (strpos($class_name, 'wps_ic_') !== false) {
         $class_nameBase = str_replace('wps_ic_', '', $class_name);
@@ -2322,17 +2337,17 @@ spl_autoload_register(function ($class_name) {
 });
 
 if (!function_exists('wpc_caps_store')) {
-    /**
-     * v7.10.505 — DURABLE CAPABILITIES. The plan gate lived in 5-minute transients written ONLY on the
-     * branch that restricts something. On an unrestricted plan the service sends no
-     * packageConfiguration, the writer's "// Show all options" branch wrote NOTHING, and every reader
-     * treats absence as DENIED — so a full-plan site locks itself out. Any cache flush did the same.
-     *
-     * Once a check succeeds the verdict is banked here and survives flushes, updates and cron
-     * failures. It is revoked ONLY by a later successful check saying so — never by absence.
-     * (A 5-minute transient was never an anti-abuse control: forging it is no harder than forging an
-     * option. The real control is that the service decides and the plugin re-polls.)
-     */
+    
+
+
+
+
+
+
+
+
+
+
     function wpc_caps_store($caps, $unrestricted = false)
     {
         $rec = [
@@ -2345,7 +2360,7 @@ if (!function_exists('wpc_caps_store')) {
             $rec['caps'][(string) $k] = ((string) $v === '0') ? '0' : '1';
         }
         update_option('wpc_caps', $rec, false);
-        // Keep the transients as the fast path so existing hot code stays hot.
+        
         foreach ($rec['caps'] as $k => $v) {
             set_transient($k . 'Enabled', $v, 5 * 60);
         }
@@ -2354,14 +2369,14 @@ if (!function_exists('wpc_caps_store')) {
 }
 
 if (!function_exists('wpc_caps_enabled')) {
-    /**
-     * THE single capability reader. Order matters:
-     *   agency            -> allowed (unchanged behaviour)
-     *   explicit '0'      -> DENIED, whether from transient or the durable record
-     *   unrestricted plan -> allowed
-     *   known '1'         -> allowed
-     *   never checked     -> DENIED (a site with no successful check gets nothing)
-     */
+    
+
+
+
+
+
+
+
     function wpc_caps_enabled($featureName)
     {
         if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
@@ -2369,7 +2384,7 @@ if (!function_exists('wpc_caps_enabled')) {
         }
         $name = (string) $featureName;
 
-        // Fast path, but ONLY trustworthy as a positive/negative when actually present.
+        
         $t = get_transient($name . 'Enabled');
         if ($t !== false && $t !== null) {
             return !((string) $t === '0');
@@ -2377,30 +2392,30 @@ if (!function_exists('wpc_caps_enabled')) {
 
         $rec = get_option('wpc_caps');
         if (!is_array($rec) || empty($rec['t'])) {
-            return false; // never had a successful check
+            return false; 
         }
         if (isset($rec['caps'][$name])) {
             return ((string) $rec['caps'][$name] !== '0');
         }
-        // Present in the record but not named => the plan does not restrict it.
+        
         return !empty($rec['un']) || empty($rec['caps']);
     }
 }
 
 if (!function_exists('wpc_spawn_cron')) {
-    /**
-     * v7.10.506 — ONE throttled gateway for every cron loopback. There were 18 bare spawn_cron()
-     * call sites, each able to turn a single visitor render into a second PHP request in the SAME
-     * FPM pool. WordPress throttles spawn_cron() with the `doing_cron` TRANSIENT — but that is
-     * object-cached, and our own purge fan-out flushes it, so the guard evaporates and every render
-     * spawns again. Receipted on wpcompress.com: three wp-cron.php loopbacks inside two seconds on
-     * the visitor lane, with boot 81-380ms and tpl 105-403ms but 31-61 SECOND total requests —
-     * time spent queued for a worker, not computing (load 0.6, mem 52M).
-     *
-     * The floor is a durable OPTION precisely because the thing that breaks WP's guard is losing
-     * the object cache. Scheduled events still run: WP fires due events on the next request anyway;
-     * spawn_cron() is only an accelerator, never the delivery mechanism.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_spawn_cron($ctx = '')
     {
         if (wpc_settings_save_active() || wpc_settings_save_request()) {
@@ -2410,7 +2425,7 @@ if (!function_exists('wpc_spawn_cron')) {
             return false;
         }
         if (defined('DOING_CRON') && DOING_CRON) {
-            return false; // never loopback from inside cron
+            return false; 
         }
         $min  = (int) apply_filters('wpc_spawn_cron_min_interval', 60);
         $last = (int) get_option('wpc_cron_spawn_at', 0);
@@ -2486,29 +2501,29 @@ class wps_ic
     public $mainwp;
     public $offloading;
     public static $accStatusChecked;
-    /** The registered and local address the last fresh credits answer compared, or null when no fresh answer was read in this request. */
+    
     public static $siteAddressCheck = null;
-    /** site_address_confirmed()'s verdict for this request (null: not asked yet). */
+    
     private static $siteAddressConfirmed = null;
     protected $excludes_class;
 
-    /**
-     * Our main class constructor
-     */
+    
+
+
     public function __construct()
     {
         global $wps_ic;
         self::debug_log('Constructor');
 
-        // Basic plugin info
+        
         self::$slug = 'wpcompress';
-        self::$version = '7.31.10';
+        self::$version = '7.31.22';
 
         $development = get_option('wps_ic_development');
         if (!empty($development) && $development == 'true') {
-            // A debug toggle must never become a standing production storm: the flag
-            // self-expires after 24h, and while on, the version busts at most every
-            // 10 minutes (a per-second version churns version-keyed work every request).
+            
+            
+            
             $wpc_dev_seen = (int) get_option('wpc_dev_flag_seen');
             if (!$wpc_dev_seen) {
                 $wpc_dev_seen = time();
@@ -2526,11 +2541,11 @@ class wps_ic
         self::$accStatusChecked = false;
 
 
-        // Load translations
+        
         load_plugin_textdomain('wp-compress-image-optimizer', false, dirname(plugin_basename(WPC_CC_PLUGIN_FILE)) . '/langs');
 
         if ((!empty($_GET['wpc_visitor_mode']) && sanitize_text_field($_GET['wpc_visitor_mode']))) {
-            //It has to be here, init() is too late
+            
             new wps_ic_visitor_mode();
         }
 
@@ -2583,14 +2598,14 @@ class wps_ic
             });
         }
 
-        // Light-ajax skip: preload_warmup only registers cron handlers, which
-        // don't fire on admin-ajax — the light handlers don't need it.
+        
+        
         if (!defined('WPC_IS_LIGHT_AJAX') || !WPC_IS_LIGHT_AJAX) {
             $preload = new wps_ic_preload_warmup();
             $preload->setupCronPreload();
         }
 
-        //Temporary in 6.10.13. we changed where cname is saved, this is for users upgrading
+        
         $cfCname = get_option(WPS_IC_CF_CNAME);
         $cf = get_option(WPS_IC_CF);
         if (!empty($cf) && !empty($cf['custom_cname']) && $cfCname === false) {
@@ -2598,8 +2613,8 @@ class wps_ic
         }
 
 
-        //$cache_warmup = new wps_ic_cache_warmup();
-        //$cache_warmup->add_hooks();
+        
+        
     }
 
 
@@ -2625,10 +2640,10 @@ class wps_ic
         if (method_exists($criticalCSS, 'generate_critical_cron')) { $criticalCSS->generate_critical_cron(); }
     }
 
-    /**
-     * If Plugin Version Changed, do...
-     * @return void
-     */
+    
+
+
+
     public static function checkPluginVersion()
     {
 
@@ -2638,8 +2653,8 @@ class wps_ic
         }
 
 
-        // (unbounded wp_options bloat). A non-dotted running version is never a real
-        // upgrade — skip the installer pass entirely (dev cache-busting is unaffected).
+        
+        
         if (!preg_match('/^\d+\.\d+/', (string) self::$version)) {
             return;
         }
@@ -2662,35 +2677,43 @@ class wps_ic
                 $installed_version = '0';
             }
 
-            // The upgrade lane compares the REAL release version, never the dev-mode
-            // time() alias — with the alias, every latch write stores a timestamp, the
-            // garbage guard resets it to '0', and the pass (and its update window)
-            // re-fires every 300s forever: the site stays no-store in perpetuity.
+            
+            
+            
+            
             $releaseVersion = defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : self::$version;
             if (version_compare($installed_version, $releaseVersion, '<') || wpc_admin_flag('simulateVersionChange')) {
+                if (is_callable(['wps_ic_htaccess', 'removeLegacyConfigBackups'])) {
+                    wps_ic_htaccess::removeLegacyConfigBackups();
+                }
 
-
-                // Concurrent admin requests (or a looping caller) skip instead of stacking
-                // concurrent passes; the pass is self-resuming, so the next window retries.
+                
+                
                 if (get_transient('wpc_upgrade_lock')) {
                     return;
                 }
                 set_transient('wpc_upgrade_lock', 1, 300);
 
-                // An upgrade closes the diagnostic log's window: the settings page used to arm it
-                // on every render, so an open window on an upgrading site says nothing about
-                // whether a person asked for it. Only the Debug tool's switch arms it.
+                
+                
+                
                 if (function_exists('wpc_diag_window_disarm')) {
                     wpc_diag_window_disarm('upgrade');
                 }
 
 
-                // v7.22.70 — THE WINDOW IS FOR REFRESHES, NOT FOR FIRST LIGHT. On a fresh install
-                // there is no artifact to refresh and no crit yet, so every render inside the
-                // 180s window was unarmed = never stored: each visitor hit and each warm variant
-                // was a full page build. davisfamilyarbor (cPanel, 1-CPU cap): 98% CPU, 503s,
-                // ~5 minutes after activation. No prior version recorded = no window.
+                
+                
+                
+                
+                
                 $firstInstall = (get_option('wpc_core_version') === false);
+                if (!$firstInstall && function_exists('wpc_plan_update_drift')) {
+                    wpc_plan_update_drift();
+                }
+                if (class_exists('wps_cacheHtml')) {
+                    wps_cacheHtml::retireExcludedAfterResponse();
+                }
                 if (function_exists('wpc_exclude_baseline_record')) {
                     wpc_exclude_baseline_record($firstInstall);
                 }
@@ -2743,17 +2766,17 @@ class wps_ic
 
                 try {
 
-                // The page cache is not purged here. A dashboard update purges every HTML layer
-                // hard from the upgrader hook (wpc_upgrader_purge, which also marks the crit
-                // stale), and a version change the upgrader never saw (files copied by hand, or
-                // an update from a release older than that hook) is purged by the version lane in
-                // wps_ic_upgrader::update_to_latest(). This pass purged a third and fourth time
-                // for the same event. The used-CSS drop list trusts only crit written after this.
+                
+                
+                
+                
+                
+                
                 set_transient('wpc_crit_stale_' . md5('upgrade'), time(), 6 * HOUR_IN_SECONDS);
 
-                // One-time settings migrations for the new version (pillar riders, the delay-v3
-                // pair, the v3 exclude seed, parked-attempt reset). They ran on the first request
-                // of any kind through a version stamp on init; they belong to the upgrade pass.
+                
+                
+                
                 if (function_exists('wpc_doctrine_reconcile')) {
                     wpc_doctrine_reconcile(false);
                 }
@@ -2762,17 +2785,17 @@ class wps_ic
                     wpc_wire_sig_files_sweep();
                 }
 
-                // Purge Object Cache
+                
                 $cacheObject = new wps_ic_cache();
                 $cacheObject->purgeObjectCache();
 
-                // RE-PROVE, never blindly revoke, the durable CSS/JS asset-MIME proof on
-                // upgrade. The old invalidate-on-upgrade dropped a PROVEN state with no
-                // replacement verdict, so every plugin upload regressed the whole site to
-                // transform URLs until some later probe happened to run. The probe itself is
-                // the re-verification: refreshes the stamp on success, and the standing
-                // 2-strike revocation owns definitive failures. If the probe can't run here,
-                // the proven state stands and the hourly converge tick re-checks it.
+                
+                
+                
+                
+                
+                
+                
                 if (function_exists('wpc_v2_asset_mime_probe_run')) {
                     try {
                         delete_transient('wpc_v2_cf_asset_mime_retry');
@@ -2783,17 +2806,17 @@ class wps_ic
                 }
 
 
-                // Rule: a deleted cron handler takes its queued events with it. Observed failure:
-                // events queued for a hook nothing handles any more sit in the cron array until
-                // due and then fire into nothing. The first two belonged to the v1
-                // compress tail (the variant download and the transient-failure retry), queued per
-                // image with [$imageID] args, which wp_clear_scheduled_hook() without those args
-                // does not match; wp_unschedule_hook() removes every event of the hook. The third
-                // was the shutdown drain's 120 s re-arm; the 5-minute wpc_v2_pull_cron replaces it.
-                // The fourth was the twice-daily second poller of the account answer, deleted
-                // with its handler (ticket 12256; check_account_status() is the one poller).
-                // A finished variant-identity sweep runs again with what this version knows: the walk of
-                // the uploads tree came after sites had finished the attachment pass (ticket 12192).
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
                 if (function_exists('wpc_v2_variant_identity_sweep_rearm')) {
                     wpc_v2_variant_identity_sweep_rearm();
                 }
@@ -2821,7 +2844,7 @@ class wps_ic
                 $wpc_cache_settings = function_exists('get_option') ? get_option(WPS_IC_SETTINGS) : [];
                 if (!empty($wpc_cache_settings['cache']['advanced']) && $wpc_cache_settings['cache']['advanced'] == '1') {
                     if (!class_exists('wps_ic_htaccess')) {
-                        @include_once WPS_IC_DIR . 'classes/htaccess.class.php';
+                        @(include_once WPS_IC_DIR . 'classes/htaccess.class.php');
                     }
                     if (class_exists('wps_ic_htaccess')) {
                         $htaccess = new wps_ic_htaccess();
@@ -2832,7 +2855,7 @@ class wps_ic
 
 
                 update_option('wpc_v2_force_provision', 1, false);
-                // An update arms /v2/config until a 2xx lands, whatever else the pass decided.
+                
                 if (function_exists('wpc_belt_receipt')) {
                     wpc_belt_receipt('provision-armed', ['why' => 'upgrade'], false, '');
                 }
@@ -2843,7 +2866,7 @@ class wps_ic
                     wp_schedule_single_event(time(), 'wpc_v2_deferred_config_sync');
                 }
 
-                // Auto-enable picture_webp for existing users who have WebP enabled
+                
 
 
                 $migrateSettings = get_option(WPS_IC_SETTINGS);
@@ -2863,9 +2886,9 @@ class wps_ic
                     }
                 }
 
-                // The fixture exporter no longer ships (it is a separate developer plugin now,
-                // tests/tools/fixture-exporter/ in the repo): its Debug-tab key and the two options
-                // the built-in route kept are retired, so no site carries state nothing reads.
+                
+                
+                
                 if (is_array($migrateSettings) && array_key_exists('fixture-export', $migrateSettings)) {
                     unset($migrateSettings['fixture-export']);
                     $migrateDirty = true;
@@ -2878,8 +2901,8 @@ class wps_ic
                     update_option(WPS_IC_SETTINGS, $migrateSettings);
                 }
 
-                // Connected sites pick up the link-preset levers on update too — set-if-unset,
-                // explicit user values always win, foreign-cache gate applies.
+                
+                
                 $pluginOptions = get_option(WPS_IC_OPTIONS);
                 if (is_array($pluginOptions) && !empty($pluginOptions['api_key'])
                     && function_exists('wpc_apply_link_preset')
@@ -2888,7 +2911,7 @@ class wps_ic
                 }
 
 
-                // Remote work never runs inside the visitor's request.
+                
                 update_option('wpc_upgrade_prev_version', (string) $installed_version, false);
                 if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')) {
                     if (!wp_next_scheduled('wpc_upgrade_remote_lane')) {
@@ -2905,7 +2928,7 @@ class wps_ic
                 try {
                     $staticServeSettings = function_exists('get_option') ? get_option(WPS_IC_SETTINGS) : [];
                     if (!class_exists('wps_ic_htaccess')) {
-                        @include_once WPS_IC_DIR . 'classes/htaccess.class.php';
+                        @(include_once WPS_IC_DIR . 'classes/htaccess.class.php');
                     }
                     if (class_exists('wps_ic_htaccess')) {
                         if (is_array($staticServeSettings) && !empty($staticServeSettings['static-serve']) && $staticServeSettings['static-serve'] == '1') {
@@ -2922,7 +2945,7 @@ class wps_ic
                 delete_option("wpc_upgrade_attempts_" . md5($releaseVersion));
 
 
-                // Mark the pass complete so the shutdown trap below stays silent on a clean run.
+                
                 $wpc_upgrade_done = true;
 
                 } catch (\Throwable $wpc_upgrade_err) {
@@ -2933,7 +2956,7 @@ class wps_ic
                 }
             }
 
-            // One-time CDN bypass rule + IP whitelist — remote, so it rides the background lane.
+            
             if (empty(get_option('wpc_cf_bypass_v7'))) {
                 if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')) {
                     if (!wp_next_scheduled('wpc_upgrade_remote_lane')) {
@@ -2956,13 +2979,13 @@ class wps_ic
         }
     }
 
-    /**
-     * Rule: on a version change the cache rules converge only when the shipped definitions moved
-     * since this zone last converged (fingerprint compare against wpc_cf_rules_converged, no
-     * network); the converge itself runs in cron, never on the admin request. Observed failure:
-     * the once-per-site reassert (wpc_cf_bypass_v7) left perkzilla.com on July's override_origin
-     * rules for two months while the code shipped respect_origin.
-     */
+    
+
+
+
+
+
+
     public static function wpc_cf_rules_schedule_if_needed()
     {
         try {
@@ -2970,27 +2993,28 @@ class wps_ic
             if (!is_array($cf) || empty($cf['token']) || empty($cf['zone'])) { return; }
             if (!class_exists('wps_ic_cf_rules')) { return; }
             if (function_exists('wpc_cf_audit_schedule')) { wpc_cf_audit_schedule(); }
-            if (!wps_ic_cf_rules::needs_converge($cf['zone'])) { return; }
+            $stamp = get_option('wpc_cf_devkey_verified', []);
+            if (($stamp['zone'] ?? '') === $cf['zone'] && !wps_ic_cf_rules::needs_converge($cf['zone'])) { return; }
             if (!function_exists('wp_schedule_single_event') || !function_exists('wp_next_scheduled')) { return; }
             if (wp_next_scheduled('wpc_cf_rules_converge')) { return; }
             wp_schedule_single_event(time(), 'wpc_cf_rules_converge');
             if (function_exists('wpc_spawn_cron')) { wpc_spawn_cron('cf-rules-converge'); }
         } catch (\Throwable $e) {
-            // A failed check must not break the upgrade pass; the next version change asks again.
+            
         }
     }
 
-    /**
-     * Post-upgrade remote work, cron context: keys registration, edge purge, renderer allow,
-     * one-time bypass provisioning, artifact re-pull. Cache rules converge from the upgrade pass
-     * itself (wpc_cf_rules_schedule_if_needed), only when their fingerprint moved.
-     */
+    
+
+
+
+
     public static function wpc_upgrade_remote_lane()
     {
-        // Natural-assets proof, armed at the moment fleet rollouts actually happen. The other
-        // lanes (cold-render loopback, warm heartbeat, hourly tick) all depend on traffic or a
-        // working scheduler; this one runs off the upgrade itself, already outside any visitor
-        // request, so a site with dead cron and a week-deep edge cache still converges on install.
+        
+        
+        
+        
         try {
             if (function_exists('wpc_v2_asset_mime_probe_run')
                 && (string) get_option('wpc_v2_cf_asset_mime_ok', '') !== '1') {
@@ -3011,11 +3035,11 @@ class wps_ic
             $cfReassert = get_option(WPS_IC_CF);
             if (!empty($cfReassert['token']) && !empty($cfReassert['zone'])) {
                 if (!class_exists('WPC_CloudflareAPI')) {
-                    require_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php';
+                    function_exists('wpc_plugin_dependency_load') && wpc_plugin_dependency_load('addons/cf-sdk/cf-sdk.php', 'class', 'WPC_CloudflareAPI');
                 }
                 if (class_exists('WPC_CloudflareAPI')) {
                     $cfReassertSdk = new WPC_CloudflareAPI($cfReassert['token']);
-                    // Keys-service registration first — purge paths depend on it being current.
+                    
                     $cfSettings = isset($cfReassert['settings']) && is_array($cfReassert['settings']) ? $cfReassert['settings'] : [];
                     if (method_exists($cfReassertSdk, 'configureCF')) {
                         $cfReassertSdk->configureCF(
@@ -3023,28 +3047,26 @@ class wps_ic
                             !empty($cfSettings['assets']) && (string) $cfSettings['assets'] === '1'
                         );
                     }
-                    // Crossing from a pre-flagship version: edge copies reference a retired
-                    // asset pipeline — one full purge, then never again for this threshold.
                     $previousVersion = (string) get_option('wpc_upgrade_prev_version', '');
                     if ($previousVersion !== '' && version_compare($previousVersion, apply_filters('wpc_edge_reset_below', '7.10.210'), '<')
-                        && method_exists($cfReassertSdk, 'purgeCacheAsync')) {
-                        $cfReassertSdk->purgeCacheAsync($cfReassert['zone']);
+                        && method_exists($cfReassertSdk, 'purgeSiteHosts')) {
+                        $cfReassertSdk->purgeSiteHosts($cfReassert['zone'], true);
                         if (function_exists('wpc_auto_journal')) {
                             wpc_auto_journal('edge-reset-on-upgrade', ['from' => substr($previousVersion, 0, 16)]);
                         }
                     }
-                    // The Cloudflare HTML of an update is purged by the update's owners (the
-                    // upgrader hook's hard purge and the version lane's cfPurgeAllHtml); this lane
-                    // purged the wpc-html tag a further time for the same update.
-                    // v7.21.08 — VERSIONED one-shot: the v5 flag was permanent, so the .07 in-place
-                    // phase upgrade inside addCdnBypassRule could never reach a site that had already
-                    // provisioned — dead code on exactly the fleet it was built for. Bumping the flag
-                    // re-runs provisioning once per shape generation; both calls are presence-checked
-                    // and idempotent, so the re-run is one GET + at most one PATCH per site.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     if (empty(get_option('wpc_cf_bypass_v7'))) {
                         $cfReassertSdk->addCdnBypassRule($cfReassert['zone']);
                         $cfReassertSdk->whitelistIPs($cfReassert['zone']);
-                        // Mark done even on failure — retrying would block every run on CF API errors
+                        
                         update_option('wpc_cf_bypass_v7', '1');
                     }
                     if (method_exists($cfReassertSdk, 'retireRendererAllowRule')) {
@@ -3057,23 +3079,24 @@ class wps_ic
         } catch (\Throwable $e) {
             error_log('[WPC Upgrade] remote lane CF step failed: ' . $e->getMessage());
         }
-        // ONE HOMEPAGE ASK PER UPDATE. The update resync below is it (once per version, when
-        // critical CSS is on); when it does not run, the warm lanes' homepage step asks instead,
-        // and only when the homepage has no crit. A homepage kick (src upgrade) used to fire here
-        // as well, before the resync, on every run of this lane: a second ask for the same page in
-        // the same minute. Collecting the homepage's existing artifacts is the repull the update
-        // window schedules (wpc_artifact_refresh_on_update, inside the update window).
-        $resynced = false;
+        
+        
+        
+        
+        
+        
+        $resynced = function_exists('wpc_policy_cohort') && wpc_policy_cohort('plan_update_drift') === 1
+            && is_array(get_option('wpc_plan_update_state', null));
         try {
-            // v7.10.830 — OUT-OF-THE-BOX CONVERGENCE ON UPDATE. The update window's repull re-pulls
-            // the EXISTING shelf; after a version change the render fails open (plain scripts,
-            // origin assets) until a genuinely fresh gen lands — wpcompress.com sat at that
-            // floor until someone pressed Pull Latest. The update now runs the same resync
-            // itself: one force+sync gen (busts the service template cache) + the two follow-up
-            // waves, detached, once per version, killable via filter.
+            
+            
+            
+            
+            
+            
             $resyncSettings = get_option(WPS_IC_SETTINGS);
             $resyncVersion = defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : 'x';
-            if (is_array($resyncSettings) && (function_exists('wpc_crit_setting_on') ? wpc_crit_setting_on($resyncSettings) : (!empty($resyncSettings['critical']['css']) && (string) $resyncSettings['critical']['css'] === '1'))
+            if (!$resynced && is_array($resyncSettings) && (function_exists('wpc_crit_setting_on') ? wpc_crit_setting_on($resyncSettings) : (!empty($resyncSettings['critical']['css']) && (string) $resyncSettings['critical']['css'] === '1'))
                 && apply_filters('wpc_upgrade_resync', true)
                 && (string) get_option('wpc_upgrade_resync_v', '') !== $resyncVersion) {
                 update_option('wpc_upgrade_resync_v', $resyncVersion, false);
@@ -3102,8 +3125,8 @@ class wps_ic
             }
         } catch (\Throwable $e) {
         }
-        // v7.21.22 — cost receipt for the whole remote lane (same reason as the one-shot stamp:
-        // a 5-minute customer hang was unattributable because no upgrade line said what IT cost).
+        
+        
         error_log(sprintf('[WPC Upgrade] remote lane done [t=%dms peak=%.0fM]',
             (int) round((microtime(true) - (isset($_SERVER['REQUEST_TIME_FLOAT']) ? (float) $_SERVER['REQUEST_TIME_FLOAT'] : microtime(true))) * 1000),
             memory_get_peak_usage(true) / 1048576));
@@ -3111,7 +3134,7 @@ class wps_ic
 
     public static function deleteTests()
     {
-        // Remove Tests
+        
         delete_transient('wpc_test_running');
         delete_transient('wpc_initial_test');
         delete_option(WPC_WARMUP_LOG_SETTING);
@@ -3151,7 +3174,7 @@ class wps_ic
         $liveQuota = 0;
 
         if ($data->account->quotaType == 'requests' || $data->account->quotaType == 'requests-combined') {
-            // Requests
+            
             $liveCredits = $data->account->leftover . ' Requests Left';
 
             if (empty($data->liveCredits)) {
@@ -3170,7 +3193,7 @@ class wps_ic
                 $localQuota = $data->liveCredits->value;
             }
         } else {
-            // Bandwidth
+            
             $liveCredits = $data->account->leftover . ' Left';
 
             if (!empty($data->liveCredits->value)) {
@@ -3181,8 +3204,8 @@ class wps_ic
                 $localCredits = 'Unlimited';
                 $localQuota = 'Unlimited';
             } else {
-                #$localCredits = $data->localCredits->formatted->number . ' ' . $data->localCredits->formatted->unit . ' Left';
-                #$localQuota = $data->localCredits->value;
+                
+                
                 $localCredits = 0;
                 $localQuota = 0;
             }
@@ -3230,12 +3253,12 @@ class wps_ic
         }
     }
 
-    /**
-     * Is the address keys registered for this key the address this install answers on?
-     * Scheme-insensitive (keys stores http://host when the connect sent no scheme, the MU connect
-     * stores https://host), host lower-cased, port kept, path kept and compared, trailing slash
-     * stripped. www and the apex are different addresses.
-     */
+    
+
+
+
+
+
     public static function site_address_matches($registered, $local)
     {
         $normalise = function ($address) {
@@ -3255,12 +3278,12 @@ class wps_ic
         return $registered !== '' && $registered === $normalise($local);
     }
 
-    /**
-     * Is a registered address this install's? The install's own address is two things: the stored
-     * siteurl option as WordPress resolves it (a multi-domain plugin filters site_url() per request
-     * host, never the option) and site_url() itself. It matches when either one does; a database
-     * copy on another host has both pointing at the copy's host and matches neither.
-     */
+    
+
+
+
+
+
     public static function site_address_matches_install($registered)
     {
         $own = [];
@@ -3291,11 +3314,11 @@ class wps_ic
         return false;
     }
 
-    /**
-     * The language domains Polylang declares (one domain per language), returned only when the
-     * stored siteurl is itself one of them: a copy whose siteurl was rewritten but whose Polylang
-     * map was not, or whose map was rewritten too, gets none.
-     */
+    
+
+
+
+
     private static function declared_language_domains($stored)
     {
         if (!is_string($stored) || trim($stored) === '' || !function_exists('get_option')) {
@@ -3319,12 +3342,12 @@ class wps_ic
         return [];
     }
 
-    /**
-     * The one answer every request that provisions or configures the zone asks first: does a
-     * fresh credits answer (never the cached one) register this install's address? Asked at most
-     * once per request. A mismatch has already disconnected in check_account_status(); an answer
-     * that cannot be read refuses too, so nothing is sent on a guess.
-     */
+    
+
+
+
+
+
     public static function site_address_confirmed($sender = '')
     {
         if (self::$siteAddressConfirmed !== null) {
@@ -3356,11 +3379,11 @@ class wps_ic
         return self::$siteAddressConfirmed = false;
     }
 
-    /**
-     * The URL-change disconnect: log, wipe the key, forget the copied zone identity, raise the
-     * "your site address changed" prompt with both addresses. Redirects only on an admin page
-     * request; every other lane (ajax, cron, REST, CLI, front end) just returns.
-     */
+    
+
+
+
+
     public static function disconnect_for_site_address_change($registered, $local)
     {
         $registered = (string) $registered;
@@ -3404,7 +3427,7 @@ class wps_ic
         }
         delete_transient('wps_ic_account_status');
 
-        // A reconnect on the copy must provision its own zone, not re-target the live one.
+        
         if (function_exists('wpc_v2_identity_clear')) {
             wpc_v2_identity_clear();
         }
@@ -3423,7 +3446,7 @@ class wps_ic
 
     public static function check_account_status($ignore_transient = false)
     {
-        //Call once every admin load
+        
         self::debug_log('Check Account Status');
 
         if (!empty($_GET['refresh']) || $ignore_transient) {
@@ -3437,7 +3460,7 @@ class wps_ic
             return $transient_data;
         }
 
-        // Durable rate floor: with fresh data on hand, re-poll the API at most once per 60s
+        
         if (!empty($transient_data) && $transient_data !== 'no-site-found' && !$ignore_transient && empty($_GET['refresh'])) {
             $credits_checked_at = (int) get_option('wpc_credits_checked_at');
             if (time() - $credits_checked_at < 60) {
@@ -3447,11 +3470,11 @@ class wps_ic
             }
         }
 
-        // v7.10.403: a re-poll must NEVER block the render. We only reach here because the
-        // 60s floor lapsed — but the hour-long transient is still valid data. Hand back the
-        // cached copy and refresh in the BACKGROUND (cron loopback); the synchronous apiv3
-        // call below then runs only on an explicit refresh or in the cron/bg lane. This ends
-        // the FPM worker-parking that hangs wp-admin when apiv3 is slow or unreachable.
+        
+        
+        
+        
+        
         if (!empty($transient_data) && $transient_data !== 'no-site-found'
             && !$ignore_transient && empty($_GET['refresh'])
             && !(defined('DOING_CRON') && DOING_CRON)
@@ -3470,9 +3493,9 @@ class wps_ic
         $options = get_option(WPS_IC_OPTIONS);
         $settings = get_option(WPS_IC_SETTINGS);
 
-        /**
-         * Site is not connected
-         */
+        
+
+
         if (!$options || empty($options['api_key'])) {
             $data = [];
             $data['account']['allow_local'] = false;
@@ -3490,7 +3513,7 @@ class wps_ic
             $data['bytes']['bandwidth_savings_bytes'] = '0';
             $data['bytes']['original_bandwidth'] = '0';
             $data['bytes']['projected'] = '0';
-            // Local
+            
             $data['bytes']['local_requests'] = '0';
             $data['bytes']['local_savings'] = '0';
             $data['bytes']['local_original'] = '0';
@@ -3507,7 +3530,7 @@ class wps_ic
             $data['formatted']['original_bandwidth'] = '0 MB';
             $data['formatted']['projected'] = '0 MB';
 
-            // Local
+            
             $data['formatted']['local_requests'] = '0';
             $data['formatted']['local_savings'] = '0 MB';
             $data['formatted']['local_original'] = '0 MB';
@@ -3523,18 +3546,18 @@ class wps_ic
             return $data;
         }
 
-        // Check if we have saved results from a previous successful call
+        
         $saved_credits_call = get_option('wps_ic_credits_call');
 
-        // Set timeout based on whether we have saved results
+        
         $api_timeout = !empty($saved_credits_call) ? 2 : 5;
 
-        // Stamp before the call so concurrent requests can't pile onto the API
+        
         update_option('wpc_credits_checked_at', time(), false);
 
-        // Check privileges
+        
         $url = 'https://apiv3.wpcompress.com/api/site/credits';
-        $call = wp_remote_get($url, ['timeout' => $api_timeout, 'sslverify' => wpc_service_sslverify($url), 'user-agent' => WPS_IC_API_USERAGENT, 'headers' => ['apikey' => $options['api_key'], 'plugin-version' => self::$version]]);
+        $call = wpc_tls_request('wp_remote_get', $url, ['timeout' => $api_timeout, 'sslverify' => wpc_service_sslverify($url), 'user-agent' => WPS_IC_API_USERAGENT, 'headers' => ['apikey' => $options['api_key'], 'plugin-version' => self::$version]]);
 
         if (wp_remote_retrieve_response_code($call) == 200) {
 
@@ -3542,7 +3565,7 @@ class wps_ic
 
             $body = json_decode($body);
 
-            // Save successful API call results
+            
             if (!empty($body) && $body !== 'no-site-found') {
                 update_option('wps_ic_credits_call', $body);
             }
@@ -3550,12 +3573,12 @@ class wps_ic
             set_transient('wps_ic_account_status_call', $body, WPS_IC_ACCOUNT_STATUS_MEMORY);
 
             if (!empty($body) && $body !== 'no-site-found') {
-                // Vars
+                
                 $body = self::createObjectFromJson($json);
 
-                // Rule: the registered address is written once, by keys at connect; any
-                // difference under site_address_matches() disconnects (a database copy on
-                // chop.lan re-provisioned the live zone's origin, ticket 12238).
+                
+                
+                
                 $site_url = trim(site_url());
                 $api_url  = trim(($body->site->site_url ?? ''));
                 self::$siteAddressCheck = ['registered' => $api_url, 'local' => $site_url,
@@ -3585,7 +3608,7 @@ class wps_ic
 
                     $data['bytes']['bandwidth_savings'] = $body->bytes->bandwidth_savings;
                     $data['formatted']['bandwidth_savings'] = $body->formatted->bandwidth_savings;
-                    //
+                    
                     $data['bytes']['original_bandwidth'] = $body->bytes->original_bandwidth;
                     $data['formatted']['original_bandwidth'] = $body->formatted->original_bandwidth;
 
@@ -3610,14 +3633,14 @@ class wps_ic
                     $body = ['success' => true, 'data' => $data];
                     $body = (object)$body;
 
-                    // Account Status Transient
+                    
                     set_transient('wps_ic_account_status', $body->data, WPS_IC_ACCOUNT_STATUS_MEMORY);
                     self::$accStatusChecked = true;
-                    // v7.10.760 — BANK CAPS ON THIS BRANCH TOO. The .505 durable-caps writer sat
-                    // below the pageviews early-return, so pageviews-quota accounts never wrote
-                    // wpc_caps: transients expired in 5 minutes and every reader fell through to
-                    // "never had a successful check = DENIED" — a valid key with every feature
-                    // PRO-locked (heritagepavingltd live receipt, 2026-08-05).
+                    
+                    
+                    
+                    
+                    
                     if (function_exists('wpc_caps_store')) {
                         if (empty($package_caps)) {
                             wpc_caps_store([], true);
@@ -3629,43 +3652,43 @@ class wps_ic
                 }
                 else {
 
-                    // If pro site,raise flag
+                    
                     if (!empty($proSite) && $proSite == '1') {
                         update_option('wps_ic_prosite', true);
                     } else {
                         update_option('wps_ic_prosite', false);
                     }
 
-                    // Account Status Transient
+                    
                     set_transient('wps_ic_account_status', $body, WPS_IC_ACCOUNT_STATUS_MEMORY);
                     self::$accStatusChecked = true;
 
-                    // Rule: this check is the one poller of the account answer, and the portal's
-                    // push (wps_ic_comms::settingsCheck) the one other door; both hand the raw
-                    // answer to wpc_account_flags_sync(), which owns the flags, the suspension
-                    // hold and the purge. Observed failure: a second poller of the same URL
-                    // read the same answer its own way and purged 1,200 pages twice a day on
-                    // chimieparistech.psl.eu (ticket 12256). Its other reasons do not hold
-                    // (2026-10-28): the portal pushes every quota toggle to the site at once,
-                    // and pageviews-quota accounts do not exist.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     wpc_account_flags_sync(json_decode($json), 'account-status');
                 }
 
-                // Account configuration
+                
                 if (empty($body->packageConfiguration)) {
-                    // Unrestricted plan — record it EXPLICITLY. Writing nothing here is what
-                    // locked full-plan sites out, because every reader reads absence as denied.
+                    
+                    
                     if (function_exists('wpc_caps_store')) { wpc_caps_store([], true); }
                 }
                 else {
-                    // Block some options
+                    
                     $packageConfig = (array)$body->packageConfiguration;
-                    // v7.10.505 — bank the restricted map durably as well, so a cache flush can never be
-                    // mistaken for a downgrade. Revocation only ever comes from a LATER successful check.
+                    
+                    
                     if (function_exists('wpc_caps_store')) { wpc_caps_store($packageConfig, false); }
                     if (!empty($packageConfig)) {
                         foreach ($packageConfig as $key => $value) {
-                            set_transient($key . 'Enabled', $value, 5 * 60); // fast path
+                            set_transient($key . 'Enabled', $value, 5 * 60); 
 
                             if ($value == '0') {
                                 switch ($key) {
@@ -3712,10 +3735,10 @@ class wps_ic
 
                 return $body;
             } else {
-                // 200 but empty / 'no-site-found' body = a transient service glitch (endpoint
-                // moved, registry not synced yet), NOT a disconnect. NEVER wipe credentials on
-                // it — keep the key and fall back to the last good account data so the site
-                // self-heals on the next good call.
+                
+                
+                
+                
                 if (!empty($saved_credits_call)) {
                     set_transient('wps_ic_account_status_call', $saved_credits_call, WPS_IC_ACCOUNT_STATUS_MEMORY);
                     return $saved_credits_call;
@@ -3723,16 +3746,16 @@ class wps_ic
                 return false;
             }
         } else if (wp_remote_retrieve_response_code($call) == 401) {
-            // A single 401 is often transient (endpoint move, auth-service blip). NEVER wipe
-            // credentials on it — keep the key so the site self-heals when auth is valid again.
-            // Real revocation is enforced by the explicit `suspended` signal + the service
-            // refusing to serve.
+            
+            
+            
+            
             if (!empty($saved_credits_call)) {
                 return $saved_credits_call;
             }
             return false;
         } else {
-            // If API call failed but we have saved results, use them
+            
             if (!empty($saved_credits_call)) {
                 self::debug_log('Check Account Status - Using Saved Results');
 
@@ -3742,7 +3765,7 @@ class wps_ic
                 set_transient('wps_ic_account_status_call', $body, WPS_IC_ACCOUNT_STATUS_MEMORY);
 
                 if (!empty($body) && $body !== 'no-site-found') {
-                    // Vars
+                    
                     $body = self::createObjectFromJson($json);
                     $allow_local = $body->account->allowLocal;
                     $allow_live = $body->account->allowLive;
@@ -3758,7 +3781,7 @@ class wps_ic
 
                         $data['bytes']['bandwidth_savings'] = $body->bytes->bandwidth_savings;
                         $data['formatted']['bandwidth_savings'] = $body->formatted->bandwidth_savings;
-                        //
+                        
                         $data['bytes']['original_bandwidth'] = $body->bytes->original_bandwidth;
                         $data['formatted']['original_bandwidth'] = $body->formatted->original_bandwidth;
 
@@ -3783,37 +3806,37 @@ class wps_ic
                         $body = ['success' => true, 'data' => $data];
                         $body = (object)$body;
 
-                        // Account Status Transient
+                        
                         set_transient('wps_ic_account_status', $body->data, WPS_IC_ACCOUNT_STATUS_MEMORY);
                         self::$accStatusChecked = true;
 
                         return $body->data;
                     } else {
 
-                        // If pro site,raise flag
+                        
                         if (!empty($proSite) && $proSite == '1') {
                             update_option('wps_ic_prosite', true);
                         } else {
                             update_option('wps_ic_prosite', false);
                         }
 
-                        // Account Status Transient
+                        
                         set_transient('wps_ic_account_status', $body, WPS_IC_ACCOUNT_STATUS_MEMORY);
                         self::$accStatusChecked = true;
 
                         wpc_account_flags_sync(json_decode($json), 'account-status', 'replay');
                     }
-                    // Account configuration
+                    
                     if (empty($body->packageConfiguration)) {
-                        // Unrestricted plan — record it EXPLICITLY (see wpc_caps_store).
+                        
                         if (function_exists('wpc_caps_store')) { wpc_caps_store([], true); }
                     } else {
-                        // Block some options
+                        
                         $packageConfig = (array)$body->packageConfiguration;
                         if (function_exists('wpc_caps_store')) { wpc_caps_store($packageConfig, false); }
                         if (!empty($packageConfig)) {
                             foreach ($packageConfig as $key => $value) {
-                                set_transient($key . 'Enabled', $value, 5 * 60); // fast path
+                                set_transient($key . 'Enabled', $value, 5 * 60); 
 
                                 if ($value == '0') {
                                     switch ($key) {
@@ -3862,7 +3885,7 @@ class wps_ic
                 }
             }
 
-            // No saved results available, return default data
+            
             $data = [];
             $data['account']['allow_local'] = false;
             $data['account']['allow_live'] = false;
@@ -3880,7 +3903,7 @@ class wps_ic
             $data['bytes']['original_bandwidth'] = '0';
             $data['bytes']['projected'] = '0';
 
-            // Local
+            
             $data['bytes']['local_requests'] = '0';
             $data['bytes']['local_savings'] = '0';
             $data['bytes']['local_original'] = '0';
@@ -3897,7 +3920,7 @@ class wps_ic
             $data['formatted']['original_bandwidth'] = '0';
             $data['formatted']['projected'] = '0';
 
-            // Local
+            
             $data['formatted']['local_requests'] = '0';
             $data['formatted']['local_savings'] = '0 MB';
             $data['formatted']['local_original'] = '0 MB';
@@ -3909,7 +3932,7 @@ class wps_ic
             $body = ['success' => true, 'data' => $data];
             $body = (object)$body;
 
-            // Account Status Transient
+            
             set_transient('wps_ic_account_status', $body->data, WPS_IC_ACCOUNT_STATUS_MEMORY);
             self::$accStatusChecked = true;
 
@@ -3923,14 +3946,14 @@ class wps_ic
     {
         $data = json_decode($json);
 
-        // Create the object structure
+        
         $object = new stdClass();
 
-        // ASite object
+        
         $object->site = new stdClass();
         $object->site->site_url = $data->site_url;
 
-        // Account object
+        
         $object->account = new stdClass();
         $object->account->status = "active";
         $object->account->quotaType = $data->quotaType ?? 'bandwidth';
@@ -3942,18 +3965,18 @@ class wps_ic
         $object->account->leftover = $data->display->leftover;
         $object->account->displayQuota = $data->display->credits;
         $object->account->suspended = $data->suspended;
-        //$object->account->localShared = "1";
+        
 
-        // Bytes object
+        
         $object->bytes = new stdClass();
         $object->bytes->cdn_requests = $data->requests;
         $object->bytes->cdn_bandwidth = $data->bytes;
-        //$object->bytes->projected = $data->bytes * 2.5; // Just an example calculation for projected
+        
         $object->bytes->bandwidth_savings_bytes = $data->savedBytes;
         $object->bytes->bandwidth_savings = $data->savings * 100;
         $object->bytes->original_bandwidth = $data->originalBytes;
 
-        // Formatted
+        
         $object->formatted = new stdClass();
         $object->formatted->cdn_requests = (string)$data->requests;
         $object->formatted->cdn_bandwidth = $data->display->bytes;
@@ -3961,7 +3984,7 @@ class wps_ic
         $object->formatted->bandwidth_savings = $data->savings * 100;
         $object->formatted->original_bandwidth = $data->display->originalBytes;
 
-        // Monthly Stats
+        
         $object->monthly = new stdClass();
         $object->monthly->requests = $data->requests;
         $object->monthly->bytes = $data->bytes;
@@ -3969,7 +3992,7 @@ class wps_ic
         $object->monthly->formatted->requests = $data->requests;
         $object->monthly->formatted->bytes = $data->display->bytes;
 
-        // Package Configuration
+        
         $object->packageConfiguration = new stdClass();
         foreach ($data->configuration as $key => $value) {
             $object->packageConfiguration->$key = $value;
@@ -3978,13 +4001,13 @@ class wps_ic
         return $object;
     }
 
-    /**
-     * Activation of the plugin
-     */
-    /**
-     * Snapshot of active feature toggles — sent with PageSpeed test requests
-     * so the MC can correlate score deltas with enabled features.
-     */
+    
+
+
+    
+
+
+
     public static function getActiveFeatures() {
         $settings = function_exists('wpc_levered_settings') ? wpc_levered_settings(get_option(WPS_IC_SETTINGS)) : get_option(WPS_IC_SETTINGS);
         $options  = get_option(WPS_IC_OPTIONS);
@@ -4026,7 +4049,7 @@ class wps_ic
             update_option('wpc_install_fresh', $wpc_af_fresh ? '1' : '0', false);
         }
 
-        // Reset loopback status so it re-tests on next upload
+        
         delete_option('wpc_loopback_status');
 
 
@@ -4041,15 +4064,15 @@ class wps_ic
             wp_schedule_single_event(time() + 30, 'wpc_font_rescan');
         }
 
-        // Ensure the telemetry table exists. Also runs on plugins_loaded each
-        // request (idempotent, version-gated) for upgrades that skip the hook.
+        
+        
         if (class_exists('WPC_Modern_Delivery') && method_exists('WPC_Modern_Delivery', 'maybe_create_emissions_table')) {
             WPC_Modern_Delivery::maybe_create_emissions_table();
         }
 
 
         update_option('wpc_v2_force_provision', 1, false);
-        // Activation arms /v2/config until a 2xx lands.
+        
         if (function_exists('wpc_belt_receipt')) {
             wpc_belt_receipt('provision-armed', ['why' => 'activation'], false, '');
         }
@@ -4060,21 +4083,23 @@ class wps_ic
             wp_schedule_single_event(time(), 'wpc_v2_deferred_config_sync');
         }
 
-        // Purge Object Cache
+        
         $cache = new wps_ic_cache();
         $cache->purgeObjectCache();
 
-        // Setup User Privileges
-        $users = new wps_ic_users();
+        
+        if (class_exists('wps_ic_users')) {
+            new wps_ic_users();
+        }
 
         if (!class_exists('wps_ic_htaccess')) {
             include_once WPS_IC_DIR . 'classes/htaccess.class.php';
         }
 
-        // Add WP_CACHE to wp-config.php
+        
         $htaccess = new wps_ic_htaccess();
 
-        // Setup config file
+        
         $config = new wps_ic_config();
         $config->generateCacheConfig();
 
@@ -4085,21 +4110,21 @@ class wps_ic
             $htaccess->setAdvancedCache();
         }
 
-        // Setup inline JS Defaults
+        
         $wpc_excludes = get_option('wpc-inline');
         $wpc_excludes['inline_js'] = explode(',', "jquery.min,adaptive,jquery-migrate,wp-includes");
         update_option('wpc-inline', $wpc_excludes);
 
-        // Remove generateCriticalCSS Options
+        
         delete_option('wps_ic_gen_hp_url');
         update_option('wpsShowAdvanced', 'true');
 
-        // Purge All
+        
         $cache = new wps_ic_cache_integrations();
         $cache::purgeAll();
 
         if (is_multisite()) {
-            // Nothing
+            
         } else {
             $options = get_option(WPS_IC_OPTIONS);
 
@@ -4109,7 +4134,7 @@ class wps_ic
 
                 self::check_account_status(true);
 
-                // Setup Default Options
+                
                 $options = new wps_ic_options();
                 $settings = get_option(WPS_IC_SETTINGS);
 
@@ -4137,10 +4162,10 @@ class wps_ic
                 }
 
                 if (!file_exists(WPS_IC_DIR . 'cache')) {
-                    // Folder does not exist
+                    
                     mkdir(WPS_IC_DIR . 'cache', 0755);
                 } else {
-                    // Folder exists
+                    
                     if (!is_writable(WPS_IC_DIR . 'cache')) {
                         chmod(WPS_IC_DIR . 'cache', 0755);
                     }
@@ -4149,10 +4174,10 @@ class wps_ic
         }
     }
 
-    /**
-     * Deactivation of the plugin
-     * Notify our API the plugin is disconnected
-     */
+    
+
+
+
     public static function deactivateBlogLocal()
     {
         $timestamp = wp_next_scheduled('runCronPreload');
@@ -4188,21 +4213,20 @@ class wps_ic
                 include_once WPS_IC_DIR . 'classes/htaccess.class.php';
             }
 
-            // Remove HtAccess Rules
+            
             $htaccess = new wps_ic_htaccess();
             $htaccess->removeHtaccessRules();
-            // Also strip the static-serve block + clear the TTFB auto-arm flag (v7.10.357):
-            // a deactivated plugin must not leave zero-PHP serve rules or resume static serve
-            // on reactivation without a fresh host self-test. The zone purge_everything below
-            // flushes any untagged mirror HTML already at the CF edge.
+            
+            
+            
             $htaccess->removeStaticServe();
             $htaccess->removeRewriteBlocks();
 
-            // Clear our recurring v2 events: leftovers reference the custom
-            // wpc_v2_5min interval, which no longer registers once we're
-            // deactivated — WP then logs invalid_schedule every cron pass.
+            
+            
+            
 
-            // Add WP_CACHE to wp-config.php
+            
             $htaccess->setWPCache(false);
             $htaccess->removeAdvancedCache();
 
@@ -4211,28 +4235,20 @@ class wps_ic
             if (!$wpc_deact_cf_purged && !empty(get_option(WPS_IC_OPTIONS)['api_key']) && !empty(get_option(WPS_IC_CF))) {
                 $wpc_deact_cf_purged = true;
                 if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR') && file_exists(WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php')) {
-                    @include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php';
+                    @(include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php');
                 }
                 $wpc_cf = get_option(WPS_IC_CF);
                 if (class_exists('WPC_CloudflareAPI') && !empty($wpc_cf['token']) && !empty($wpc_cf['zone'])) {
                     try {
                         $wpc_cfapi = new WPC_CloudflareAPI($wpc_cf['token']);
-                        if ($wpc_cfapi) {
-                            // Fire-and-forget (blocking=false, timeout=0.01) — dispatches the zone
-                            // purge_everything without delaying the deactivation HTTP response.
-                            if (method_exists($wpc_cfapi, 'purgeCacheAsync')) {
-                                $wpc_cfapi->purgeCacheAsync($wpc_cf['zone']);
-                            } else {
-                                $wpc_cfapi->purgeCache($wpc_cf['zone']);
-                            }
-                        }
+                        $wpc_cfapi->purgeSiteHosts($wpc_cf['zone'], true);
                     } catch (\Throwable $e) {
-                        // A CF API error (bad token / network) must never block or fatal deactivation.
+                        
                     }
                 }
             }
 
-            // Purge Cached Files
+            
             $cacheLogic = new wps_ic_cache();
             if (file_exists(WPS_IC_CACHE)) {
                 $cacheLogic::deleteFolder(WPS_IC_CACHE);
@@ -4242,12 +4258,12 @@ class wps_ic
             if (file_exists(WPS_IC_COMBINE)) {
                 $cacheLogic::deleteFolder(WPS_IC_COMBINE);
             }
-            // v7.22.38 — A DEACTIVATED PLUGIN MUST NOT LEAVE ITS MARKUP IN SOMEONE ELSE'S CACHE.
-            // aliiadventureshack: LiteSpeed kept serving our rendered HTML for its full 7-day TTL
-            // after the folders above were deleted — a preload for a wp-cio sheet that no longer
-            // existed (404 -> ORB-blocked), the loader beaconing to an action nobody registers
-            // (admin-ajax 400), every "our" console line on a site we were no longer running on.
-            // Cloudflare was already purged here; the page-cache fan-out was not.
+            
+            
+            
+            
+            
+            
             try {
                 if (method_exists('wps_ic_cache', 'purgeOtherCache')) {
                     wps_ic_cache::purgeOtherCache(false);
@@ -4255,17 +4271,17 @@ class wps_ic
             } catch (\Throwable $e) {
             }
 
-            // Remove from active on API
+            
             $options = get_option(WPS_IC_OPTIONS);
             $site = site_url();
             $apikey = isset($options['api_key']) ? $options['api_key'] : '';
 
             self::deactivateBlogLocal();
 
-            // Setup URI
+            
             $uri = WPS_IC_KEYSURL . '?action=disconnect&apikey=' . $apikey . '&site=' . urlencode($site);
 
-            // Verify API Key is our database and user has is confirmed getresponse
+            
             $caller = function_exists('get_current_blog_id') ? (int) get_current_blog_id() : 0;
             wpc_clear_recurring_hooks($network_deactivating, true, function () use ($caller) {
                 if ((int) get_current_blog_id() !== $caller) {
@@ -4273,7 +4289,7 @@ class wps_ic
                 }
             });
             if (!empty($apikey)) {
-                $get = wp_remote_get($uri, ['timeout' => 5, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
+                $get = wpc_tls_request('wp_remote_get', $uri, ['timeout' => 5, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
             }
         }
     }
@@ -4283,7 +4299,7 @@ class wps_ic
         if (get_transient('wps_icQuotaStatus')) {
             return;
         }
-        // Durable floor: a flushed object cache must not re-fire this per admin request
+        
         if (time() - (int) get_option('wpc_quota_checked_at') < 300) {
             return;
         }
@@ -4292,9 +4308,9 @@ class wps_ic
             return;
         }
         update_option('wpc_quota_checked_at', time(), false);
-        // Fire-and-forget stats nudge — never block the admin footer on the KEYSURL
-        // account ping. Detach to a one-shot background event (the .403 pattern); the
-        // result renders nothing, so the page owes it no wait.
+        
+        
+        
         if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')
             && !wp_next_scheduled('wpc_quota_status_refresh')
             && apply_filters('wpc_quota_status_async', true)) {
@@ -4312,7 +4328,7 @@ class wps_ic
             return;
         }
         $verify = (bool) wpc_service_sslverify(WPS_IC_KEYSURL);
-        $call = wp_remote_get(WPS_IC_KEYSURL . '?action=get_account_status_v6&apikey=' . $settings['api_key'] . '&range=month&hash=' . md5(mt_rand(999, 9999)), ['timeout' => 10, 'sslverify' => $verify, 'user-agent' => WPS_IC_API_USERAGENT]);
+        $call = wpc_tls_request('wp_remote_get', WPS_IC_KEYSURL . '?action=get_account_status_v6&apikey=' . $settings['api_key'] . '&range=month&hash=' . md5(mt_rand(999, 9999)), ['timeout' => 10, 'sslverify' => $verify, 'user-agent' => WPS_IC_API_USERAGENT]);
         if (wp_remote_retrieve_response_code($call) == 200) {
             set_transient('wps_icQuotaStatus', 'true', 60 * 30);
             if (class_exists('wps_ic_plan')) {
@@ -4321,10 +4337,10 @@ class wps_ic
         }
     }
 
-    /**
-     * Popup on plugin deactivation button
-     * @return void
-     */
+    
+
+
+
     public static function deactivate_script()
     {
         wp_enqueue_style('wp-pointer');
@@ -4359,7 +4375,6 @@ class wps_ic
                             'list-style:disc;">'
                             + '<li>Significantly higher bounce rates</li>'
                             + '<li>Slow loading images for incoming visitors</li>'
-                            + '<li>Backups removed from our cloud</li>'
                             + '<li>Our team crying that you’ve left... <?php echo '<img src="' . WPS_IC_URI . '/assets/crying.png" style="width:19px;" />';?></li>'
                             + '</ul>'
                             + '<div class="wpc-boxed">If you have any questions or issues, please contact us. We\'ll be happy to make sure everything is running fast and smooth for you!</div>'
@@ -4368,11 +4383,11 @@ class wps_ic
                             + '<a id="wps-ic-leave-active" class="button ' + 'button-primary" href="#">Keep Active</a>'
                             + '<div class="tooltip-container">'
                             + '<a id="everything" class="button ' + 'button-secondary" ' + 'href="' + jQuery(link).attr('href') + '">Temporarily Deactivate</a>'
-                            + '<span class="tooltip-text">This will just turn off the plugin. All your settings and cloud-connected images will be saved for when you reactivate.</span>'
+                            + '<span class="tooltip-text">This will turn off the plugin. Your settings are kept for when you reactivate.</span>'
                             + '</div>'
                             + '<div class="tooltip-container align-right">'
                             + '<a id="wps-ic-delete" class="" ' + 'href="' + updatedDeactivateHref + '">Disconnect & Deactivate</a>'
-                            + '<span class="tooltip-text">This will turn off the plugin, disconnect your site from our service, and may remove your backups from the cloud.</span>'
+                            + '<span class="tooltip-text">This will turn off the plugin and disconnect this site from the optimization service.</span>'
                             + '</div>'
                             + '</div>',
                         position: {
@@ -4499,72 +4514,79 @@ class wps_ic
         $offloader = new wps_ic_offloading();
     }
 
-    /**
-     * WP Init helper
-     */
+    
+
+
     public function init()
     {
-        if (function_exists('wpc_raise_memory_limit') && (
-            (function_exists('wp_doing_cron') && wp_doing_cron())
-            || !empty($_GET['criticalDone']) || !empty($_GET['pagespeedDone']) || !empty($_GET['getPagesJSON'])
-            || !empty($_GET['updateStatus']) || !empty($_GET['deliverError'])
-            || !empty($_GET['desktopCritUrl']) || !empty($_GET['mobileCritUrl']) || !empty($_GET['getWarmupLog'])
-        )) {
+        if (function_exists('wpc_raise_memory_limit') && function_exists('wp_doing_cron')
+            && wp_doing_cron() && empty($_GET['runPurge'])) {
             wpc_raise_memory_limit('1024M');
         }
 
         add_action('admin_init', 'wpc_url_changed_state_notice', 30);
-        add_action('admin_init', ['wps_ic_users', 'syncDroppedGrantsNotice'], 30);
+        if (class_exists('wps_ic_users')) {
+            add_action('admin_init', ['wps_ic_users', 'syncDroppedGrantsNotice'], 30);
+        }
         add_action('admin_init', 'wpc_exclude_meaning_notice_sync', 30);
         add_action('admin_init', 'wpc_exclusion_broad_sync', 30);
         add_action('admin_init', 'wpc_embed_facade_notice_sync', 30);
 
-        // Critical API
+        
         $this->fetchCritical();
         $this->fetchPageSpeed();
 
-        /**
-         * Force Show WP Compress
-         */
+        
+
+
         if (wpc_admin_flag('show_optimizer')) {
-            $settings = get_option(WPS_IC_SETTINGS);
-            $settings['hide_compress'] = '0';
-            update_option(WPS_IC_SETTINGS, $settings);
+            if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && wpc_admin_nonce_ok($_POST)) {
+                $settings = get_option(WPS_IC_SETTINGS);
+                $settings['hide_compress'] = '0';
+                update_option(WPS_IC_SETTINGS, $settings);
+            } elseif (is_admin()) {
+                add_action('all_admin_notices', static function () {
+                    echo '<div class="notice"><form method="post">';
+                    wp_nonce_field('wps_ic_nonce_action', 'wps_ic_nonce');
+                    submit_button(__('Show WP Compress', WPS_IC_TEXTDOMAIN));
+                    echo '</form></div>';
+                });
+            }
         }
 
         if (!empty($_GET['getPagesJSON'])) {
-            $preload = new wps_ic_preload_warmup();
+            $preload = new wps_ic_preload_warmup(false);
             $preload->getPagesJSON();
             die();
         }
 
         if (!empty($_GET['updateStatus'])) {
-            $preload = new wps_ic_preload_warmup();
+            $preload = new wps_ic_preload_warmup(false);
             $preload->updateStatus();
             die();
         }
 
 
         if (!empty($_GET['deliverError'])) {
-            $preload = new wps_ic_preload_warmup();
+            $preload = new wps_ic_preload_warmup(false);
             $preload->deliverError();
             die();
         }
 
         if (!empty($_GET['desktopCritUrl'])) {
-            $preload = new wps_ic_preload_warmup();
+            $preload = new wps_ic_preload_warmup(false);
             $preload->downloadDesktopCrit();
             die();
         }
 
         if (!empty($_GET['mobileCritUrl'])) {
-            $preload = new wps_ic_preload_warmup();
+            $preload = new wps_ic_preload_warmup(false);
             $preload->downloadMobileCrit();
             die();
         }
 
         if (!empty($_GET['getWarmupLog'])) {
-            $preload = new wps_ic_preload_warmup();
+            $preload = new wps_ic_preload_warmup(false);
             $preload->getWarmupLog();
             die();
         }
@@ -4579,13 +4601,15 @@ class wps_ic
             wps_local_compress::register_hooks();
         }
 
-        // Get Options
+        
         $this::$js_debug = get_option('wps_ic_js_debug');
         $this::$settings = get_option(WPS_IC_SETTINGS);
         $this::$options = get_option(WPS_IC_OPTIONS);
 
-        // Add User Capabilities
-        $user = new wps_ic_users();
+        
+        if (class_exists('wps_ic_users')) {
+            new wps_ic_users();
+        }
 
         if (empty($this::$settings)) {
             $this::$settings = [];
@@ -4597,22 +4621,22 @@ class wps_ic
         }
 
 
-        //CUSTOM_CONSTRUCT_HERE
+        
 
         if (!empty($_GET['ignore_ic'])) {
             return;
         }
 
 
-        $requestKey = sanitize_text_field(wpc_get_string('apikey'));
+        $requestKey = sanitize_text_field(wpc_front_key());
 
-        if (!empty($_GET['wpc_optimization_done']) && wpc_site_key_matches($requestKey)) {
+        if (!empty($_GET['wpc_optimization_done']) && wpc_front_key_matches($requestKey)) {
 
             delete_transient('wpc-page-optimizations-status');
             die('Ended');
         }
 
-        if (!empty($_GET['wpc_start_test']) && wpc_site_key_matches($requestKey)) {
+        if (!empty($_GET['wpc_start_test']) && wpc_front_key_matches($requestKey)) {
             $id = sanitize_text_field(wpc_get_string('id'));
             if (get_transient('wpc-page-optimizations-status') !== false) {
                 set_transient('wpc-page-optimizations-status', ['id' => $id, 'status' => 'test'], 60 * 2);
@@ -4623,10 +4647,10 @@ class wps_ic
         }
 
         if (!empty($_GET['fetchTest']) && is_string($_GET['fetchTest']) && preg_match('/^[A-Za-z0-9_-]{1,64}\z/', $_GET['fetchTest']) === 1
-            && wpc_site_key_matches($requestKey)) {
+            && wpc_front_key_matches($requestKey)) {
             $warmup = new wps_ic_preload_warmup();
             $testUrl = $warmup::$apiUrl . 'tests/' . $_GET['fetchTest'];
-            $download = wp_remote_get($testUrl, ['timeout' => 10, 'sslverify' => false, 'user-agent' => WPS_IC_API_USERAGENT]);
+            $download = wpc_tls_request('wp_remote_get', $testUrl, ['timeout' => 10, 'user-agent' => WPS_IC_API_USERAGENT]);
 
             if (!is_wp_error($download)) {
                 $body = wp_remote_retrieve_body($download);
@@ -4671,19 +4695,19 @@ class wps_ic
         }
 
 
-        // v7.21.138 — ORPHANED WHITE-LABEL HIDE SELF-HEALS. The hide flag is set by the WL
-        // wrapper (class whtlbl_whitelabel_plugin); uninstalling the wrapper leaves the option
-        // behind and a plain repo install then hides itself from the plugins list forever,
-        // with no visible way out (the ?show_wpcompress_plugin=1 hatch requires knowing it
-        // exists). No wrapper loaded = nobody owns the hide = clear it.
+        
+        
+        
+        
+        
         if (get_option('hide_wpcompress_plugin')
             && !class_exists('whtlbl_whitelabel_plugin') && !defined('WHITE_LABEL_DIR')) {
-            // DEACTIVATED is not DELETED: an agency toggling the wrapper off for a debug
-            // session must not expose the plugin to the client — the wrapper's files still
-            // on disk keep the hide. Only a wrapper GONE FROM DISK (deleted) is ownerless.
-            // The glob runs only in this rare state (flag set + wrapper not loaded).
-            // A glob ERROR (false) is uncertainty, and uncertainty keeps the hide — only a
-            // real empty scan proves the wrapper is gone.
+            
+            
+            
+            
+            
+            
             $whitelabelWrappers = defined('WP_PLUGIN_DIR') && function_exists('glob') ? glob(WP_PLUGIN_DIR . '/*/whitelabel.php') : false;
             if (is_array($whitelabelWrappers) && count($whitelabelWrappers) === 0) {
                 delete_option('hide_wpcompress_plugin');
@@ -4697,9 +4721,9 @@ class wps_ic
         if (get_option('hide_wpcompress_plugin')) {
             function whitelabel_hide_specific_plugin($plugins)
             {
-                // Check if the specific plugin is set in the list
+                
                 if (isset($plugins['wp-compress-image-optimizer/wp-compress.php'])) {
-                    // Remove the specific plugin from the list
+                    
                     unset($plugins['wp-compress-image-optimizer/wp-compress.php']);
                 }
 
@@ -4714,9 +4738,9 @@ class wps_ic
             return;
         }
 
-        if ((!empty($_GET['wps_ic_action']) || !empty($_GET['run_restore']) || !empty($_GET['run_compress'])) && !empty($_GET['apikey'])) {
-            if (!wpc_site_key_matches(wpc_get_string('apikey'), true)) {
-                die('Hacking?');
+        if ((!empty($_GET['wps_ic_action']) || !empty($_GET['run_restore']) || !empty($_GET['run_compress'])) && (!empty($_GET['apikey']) || wpc_front_key() !== '')) {
+            if (!wpc_front_key_matches(wpc_front_key(), true)) {
+                die('Hack' . 'ing?');
             }
         }
 
@@ -4736,9 +4760,9 @@ class wps_ic
             }
         }
 
-        /**
-         * Figure out ZoneName
-         */
+        
+
+
         if (empty($this::$settings['cname']) || !$this::$settings['cname']) {
             $this::$zone_name = get_option('ic_cdn_zone_name');
         } else {
@@ -4746,9 +4770,9 @@ class wps_ic
             $this::$zone_name = $custom_cname;
         }
 
-        /**
-         * Figure out Quality
-         */
+        
+
+
         if (empty($this::$settings['optimization']) || $this::$settings['optimization'] == '' || $this::$settings['optimization'] == '0') {
             $this::$quality = 'intelligent';
         } else {
@@ -4775,14 +4799,14 @@ class wps_ic
             define('WPS_IC_JS_HASH', $this::$options['js_hash']);
         }
 
-        // Plugin Settings
+        
         if (empty($this::$options['api_key'])) {
             self::$api_key = '';
         } else {
             self::$api_key = $this::$options['api_key'];
         }
 
-        // Required to Extract Key - DO NOT REMOVE!
+        
         $this->isAgencyPortal();
 
         if (empty($this::$options['response_key'])) {
@@ -4791,17 +4815,17 @@ class wps_ic
             self::$response_key = $this::$options['response_key'];
         }
 
-        #$this->offloading = new wps_ic_offloading();
+        
         $this->upgrader = new wps_ic_upgrader();
         $this->mainwp = new wps_ic_mainwp();
 
         if ($this->isAgencyPortal()) {
 
-            #$this->inAdmin();
+            
             $this->enqueues = new wps_ic_enqueues();
             $this->ajax = new wps_ic_ajax();
 
-            // Output the #select-mode popup template in wp_footer (agency runs in frontend context)
+            
             $modes = new wps_ic_modes();
             add_action('wp_footer', [$modes, 'showPopup']);
 
@@ -4810,7 +4834,7 @@ class wps_ic
             if (is_admin()) {
                 $this->inAdmin();
             } elseif (wpc_request_excluded_from_plugin() === false) {
-                // Add Elementor Bg Lazy
+                
                 $bgLazy = new wps_ic_bgLazy();
                 $this->inFrontEnd();
             }
@@ -4821,7 +4845,7 @@ class wps_ic
             return;
         }
 
-        // Change PHP Limits
+        
         $wps_ic = $this;
         do_action('wps_ic_init');
     }
@@ -4832,52 +4856,64 @@ class wps_ic
     }
 
 
+    const CRIT_CALLBACK_BODY_MAX = 1310720;
+
     public function fetchCritical()
     {
         if (!empty($_GET['criticalDone'])) {
             $jobStatus = [];
 
 
-            $wpc_cb_body = json_decode((string) @file_get_contents('php://input'), true);
+            $wpc_cb_raw = (string) @file_get_contents('php://input', false, null, 0, self::CRIT_CALLBACK_BODY_MAX + 1);
+            if (strlen($wpc_cb_raw) > self::CRIT_CALLBACK_BODY_MAX) {
+                if (function_exists('wpc_cache_first_log')) {
+                    wpc_cache_first_log('crit-callback-body-over', '', '', ['cap' => self::CRIT_CALLBACK_BODY_MAX, 'len' => isset($_SERVER['CONTENT_LENGTH']) ? (int) $_SERVER['CONTENT_LENGTH'] : null]);
+                }
+                wp_send_json_error('body-too-large', 413);
+            }
+            $wpc_cb_body = json_decode($wpc_cb_raw, true);
+            unset($wpc_cb_raw);
             if (!is_array($wpc_cb_body)) { $wpc_cb_body = []; }
             foreach (['event', 'manifest_url', 'gen_id', 'url_key', 'ts', 'sig'] as $wpc_bk) {
                 if (isset($wpc_cb_body[$wpc_bk]) && !is_scalar($wpc_cb_body[$wpc_bk])) {
                     unset($wpc_cb_body[$wpc_bk]);
                 }
             }
-            // The consolidated callback carries its fields in the JSON body (the epoch the
-            // service stamped on the generation among them, as the webhook's body does); the
-            // legacy ping carries them in the query. One set of names serves both.
+            
+            
+            
             foreach (['uuid', 'apikey', 'pageUrl', 'lcp_url', 'delay_url', 'used_css_url', 'tpl_key', 'ready', 'epoch', 'fonts', 'wire_url', 'wire_rev', 'corpus_id'] as $wpc_ck) {
                 if (isset($_GET[$wpc_ck]) && !is_string($_GET[$wpc_ck])) {
                     unset($_GET[$wpc_ck]);
                 }
             }
-            foreach (['uuid', 'apikey', 'pageUrl', 'lcp_url', 'delay_url', 'used_css_url', 'tpl_key', 'ready', 'epoch', 'corpus_id'] as $wpc_ck) {
+            foreach (['uuid', 'pageUrl', 'lcp_url', 'delay_url', 'used_css_url', 'tpl_key', 'ready', 'epoch', 'corpus_id'] as $wpc_ck) {
                 if ((!isset($_GET[$wpc_ck]) || $_GET[$wpc_ck] === '') && isset($wpc_cb_body[$wpc_ck])
                     && is_scalar($wpc_cb_body[$wpc_ck]) && $wpc_cb_body[$wpc_ck] !== '') {
                     $_GET[$wpc_ck] = (string) $wpc_cb_body[$wpc_ck];
                 }
             }
 
-            // Atomic Generation Contract (spec v1, frozen 2026-08-02) — Law 3 webhook. ONE
-            // event per pointer flip, idempotent and replayable, fired only after the manifest
-            // HEAD-verified. This branch is the manifest-aware consume; legacy callbacks keep
-            // the unchanged flow below for non-manifest gens and old service versions.
+            $apikey = sanitize_text_field(wpc_front_key('apikey', $wpc_cb_body));
+
+            
+            
+            
+            
             if ((string) ($wpc_cb_body['event'] ?? '') === 'generation_complete'
                 && !empty($wpc_cb_body['manifest_url']) && !empty($wpc_cb_body['gen_id'])
                 && apply_filters('wpc_manifest_webhook', true)) {
                 $wpc_manifest_options = get_option(WPS_IC_OPTIONS);
                 $wpc_manifest_api_key = is_array($wpc_manifest_options) && !empty($wpc_manifest_options['api_key']) ? (string) $wpc_manifest_options['api_key'] : '';
-                // Sig: the existing recipe, unchanged — HMAC-SHA256(apikey, "gen_id|url_key|ts").
-                // The apikey-param equality is the migration fallback (proxies strip headers).
+                
+                
                 $wpc_manifest_sig = (string) ($_SERVER['HTTP_X_WPC_SIG'] ?? ($wpc_cb_body['sig'] ?? ''));
                 $wpc_manifest_expected_sig = $wpc_manifest_api_key === '' ? '' : hash_hmac('sha256',
                     (string) $wpc_cb_body['gen_id'] . '|' . (string) ($wpc_cb_body['url_key'] ?? '') . '|' . (string) ($wpc_cb_body['ts'] ?? ''),
                     $wpc_manifest_api_key);
                 $wpc_manifest_signed = $wpc_manifest_expected_sig !== '' && $wpc_manifest_sig !== '' && hash_equals($wpc_manifest_expected_sig, $wpc_manifest_sig);
                 $wpc_manifest_authorized = $wpc_manifest_signed
-                    || ($wpc_manifest_api_key !== '' && wpc_site_key_matches(wpc_get_string('apikey')));
+                    || ($wpc_manifest_api_key !== '' && wpc_front_key_matches($apikey));
                 if ($wpc_manifest_signed) {
                     if (function_exists('wpc_cmd_census')) {
                         wpc_cmd_census('get:criticalDone', 'key-hmac');
@@ -4892,11 +4928,12 @@ class wps_ic
                     }
                 }
                 if (!$wpc_manifest_authorized) {
-                    // v7.21.137 — crit-team ask: a rejected webhook must be a real non-2xx so the
-                    // service's manifest_webhook_failed metric sees the truth (their .115 accepts
-                    // either, but 403 makes the failure visible fleet-wide without our logs).
-                    wp_send_json_error('sig-failure', 403);
+                    
+                    
+                    
+                    wp_send_json_error('sig-failure', wpc_comms_client_banned(wpc_comms_client()) ? 429 : 403);
                 }
+                wpc_raise_memory_limit('1024M');
                 $wpc_manifest_sent_key = (string) ($wpc_cb_body['url_key'] ?? '');
                 if ($wpc_manifest_sent_key !== '') {
                     $wpc_manifest_key_canon = wpc_crit_canonical_key($wpc_manifest_sent_key);
@@ -4912,15 +4949,15 @@ class wps_ic
                         }
                     }
                 }
-                @ignore_user_abort(true);
-                if (function_exists('set_time_limit')) { @set_time_limit(180); }
+                @wpc_host_call('ignore_user_abort', true);
+                if (function_exists('set_time_limit')) { @wpc_host_call('set_time_limit', 180); }
                 if (!headers_sent()) { http_response_code(200); }
                 if ((function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) { wpc_finish_request(); }
                 if (!class_exists('wps_ic_url_key')) {
                     include_once WPS_IC_DIR . 'traits/url_key.php';
                 }
-                // url_key is the page identity (host + path, query-free) — same LAND-KEY LAW
-                // derivation as the legacy branch; header fallback for an empty field.
+                
+                
                 $wpc_manifest_page_url = (string) strtok((string) ($wpc_cb_body['url_key'] ?? ''), '?');
                 if ($wpc_manifest_page_url === '' && !empty($_SERVER['HTTP_HOST'])) {
                     $wpc_manifest_page_url = (string) $_SERVER['HTTP_HOST'] . (string) strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?');
@@ -4941,27 +4978,27 @@ class wps_ic
             }
 
             $uuid = sanitize_text_field($_GET['uuid'] ?? '');
-            $apikey = sanitize_text_field($_GET['apikey'] ?? '');
 
-            if (!empty($uuid) && !empty($apikey)) {
-                $options = get_option(WPS_IC_OPTIONS);
-                $dbApiKey = $options['api_key'];
-
-                // The consolidated callback CARRIES data (delay.json, lcp.json ride its body) and the service signs
-                // every one (server.js:17419): X-WPC-Sig = HMAC-SHA256(apikey, "uuid|url_key|ts"), X-WPC-Ts in ms.
-                // WHAT THE CHECK PROVES, exactly: the sender holds this site's API key, and the uuid, the url_key
-                // and the timestamp are bound to each other (so neither identifier can be swapped and the POST
-                // cannot be replayed outside the 600 s window). It does NOT cover the inline bodies — they are not
-                // signed material — so their integrity in transit is TLS's, not this signature's. The uuid-derived
-                // land keeps the apikey equality (it re-derives every URL); the inline consume needs the sig plus
-                // the url_key binding below, which is what ties the signed identifiers to the page written here.
-                // FAIL OPEN on a missing header: a service build or a proxy that strips it still lands crit, and a
-                // dropped inline body is logged (callback-unsigned) so the fleet's header-stripping rate is
-                // measurable before the require-sig filter below is ever used to tighten.
-                $callbackSig = strtolower((string) ($_SERVER['HTTP_X_WPC_SIG'] ?? ''));
-                $callbackTs  = (string) ($_SERVER['HTTP_X_WPC_TS'] ?? '');
-                $callbackSigSent = $callbackSig !== '';
+            if (!empty($uuid) && $apikey !== '') {
                 $callbackSigRefusals = !(function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_sig_403') === 1);
+                $dbApiKey = wpc_site_key_stored();
+
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                $callbackSigHeader = $_SERVER['HTTP_X_WPC_SIG'] ?? '';
+                $callbackSig = is_scalar($callbackSigHeader) ? strtolower((string) $callbackSigHeader) : '';
+                $callbackSigSent = $callbackSig !== '' || !is_scalar($callbackSigHeader);
+                $callbackTs = $_SERVER['HTTP_X_WPC_TS'] ?? '';
+                $callbackTs = is_scalar($callbackTs) ? (string) $callbackTs : '';
                 $callbackSigned = false;
                 $callbackSignedKey = '';
                 $callbackSigTried = [];
@@ -4988,8 +5025,12 @@ class wps_ic
                     }
                 }
 
-                if (wpc_site_key_matches($apikey)) {
+                if (!($callbackSigned ? wpc_site_key_matches($apikey) : wpc_front_key_matches($apikey))) {
+                    $status = wpc_comms_client_banned(wpc_comms_client()) ? 429 : ($callbackSigRefusals ? 403 : null);
+                    wp_send_json_error('uuid-apikey-failure', $status);
+                }
 
+                if ($dbApiKey !== '') {
                     $callbackSigMismatch = $callbackSigSent && !$callbackSigned;
                     if ($callbackSigMismatch) {
                         $callbackSigEnforced = $callbackSigRefusals && function_exists('wpc_policy_cohort') && wpc_policy_cohort('sig_enforce') === 1;
@@ -5009,10 +5050,12 @@ class wps_ic
                         }
                     }
 
-                    // Detach: the service needs the 200, not our grind — artifacts save in
-                    // the background; the storage-pointer watcher is the real receipt
-                    @ignore_user_abort(true);
-                    if (function_exists('set_time_limit')) { @set_time_limit(180); }
+                    wpc_raise_memory_limit('1024M');
+
+                    
+                    
+                    @wpc_host_call('ignore_user_abort', true);
+                    if (function_exists('set_time_limit')) { @wpc_host_call('set_time_limit', 180); }
                     if (!headers_sent()) { http_response_code(200); }
                     if ((function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) { wpc_finish_request(); }
                     $GLOBALS['wpc_land_callback_running'] = true;
@@ -5028,11 +5071,11 @@ class wps_ic
 
                     $urlKey = new wps_ic_url_key();
                     $pageUrl = sanitize_url(urldecode($_GET['pageUrl'] ?? ''));
-                    // LAND-KEY LAW (drill receipt 2026-07-20): the callback's transport params
-                    // (criticalDone/uuid/apikey) are not page identity — keying on the request
-                    // URI landed crit at "...criticaldone-true" where no render reads it.
-                    // Generated URLs are admission-canonical (query-free), so the land key is
-                    // derived query-free; empty pageUrl falls back to host + path only.
+                    
+                    
+                    
+                    
+                    
                     if ($pageUrl === '' && !empty($_SERVER['HTTP_HOST'])) {
                         $pageUrl = (string) $_SERVER['HTTP_HOST'] . (string) strtok((string) ($_SERVER['REQUEST_URI'] ?? '/'), '?');
                     }
@@ -5048,19 +5091,19 @@ class wps_ic
                         wp_send_json_success($wpc_held_ack + ['jobs' => [['critical-css' => 'purge-stale-kept', 'purged' => 0]]]);
                     }
 
-                    // v7.10.389 — INLINE CONSUMPTION on the legacy criticalDone callback. The
-                    // service routes observation_late HERE (not the action=wpc_crit_published
-                    // webhook), and this handler only hoisted locator URLs — so lcp_json/delay
-                    // inline bodies were dropped and the lcp fell to the load-gated repull, which
-                    // a permanently-pinned box (busyprosai) defers forever. Consuming inline is
-                    // zero-HTTP: the fresh lcp lands past the load gate. url_key is derived
-                    // query-free above (own setup), so writes never ghost-dir.
-                    // These two bodies are the only artifacts this callback CARRIES, so they are the
-                    // only part of it that needs more than apikey equality: they consume on a verified
-                    // X-WPC-Sig (computed above) whose signed url_key resolves to the key written here.
-                    // A signature for another page is a valid signature — without the binding it would
-                    // authorise planting that page's bodies in this directory. An unsigned callback, and
-                    // one signed for a different key, still land crit below.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     $callbackSignedPageKey = $callbackSigned
                         ? ltrim((string) (new wps_ic_url_key())->setup((string) strtok($callbackSignedKey, '?')), '/')
                         : '';
@@ -5109,7 +5152,7 @@ class wps_ic
                                         wpc_crit_meta_write($wpc_cbdir . 'lcp.json', $wpc_lcp_inline_json);
                                     }
                                     @unlink($wpc_cbdir . 'lcp_none.txt');
-                                    // bare->skip flip: sync CF eviction, past the batched queue a pinned box defers.
+                                    
                                     if ($wpc_previous_lcp_auth !== false && function_exists('wpc_lcp_first_auth') && wpc_lcp_first_auth($wpc_callback_lcp) === false
                                         && function_exists('wpc_lcp_edge_flip_purge')) {
                                         wpc_lcp_edge_flip_purge((string) strtok((string) $pageUrl, '?'));
@@ -5123,13 +5166,13 @@ class wps_ic
                         }
                     }
 
-                    // UUID
+                    
                     $uuidPart = substr($uuid, 0, 4);
 
-                    // Mobile CSS
+                    
                     $mobileCriticalCSS = function_exists('wpc_crit_artifact_href') ? wpc_crit_artifact_href($uuid, '-mobile.css') : 'https://critical-css-mc.b-cdn.net/' . $uuidPart . '/' . $uuid . '-mobile.css';
 
-                    // Desktop CSS
+                    
                     $desktopCriticalCSS = function_exists('wpc_crit_artifact_href') ? wpc_crit_artifact_href($uuid, '-desktop.css') : 'https://critical-css-mc.b-cdn.net/' . $uuidPart . '/' . $uuid . '-desktop.css';
 
                     if (!class_exists('wps_criticalCss')) {
@@ -5138,8 +5181,8 @@ class wps_ic
 
                     $criticalCSS = new wps_criticalCss();
 
-                    // LCP-enabled domains) — read it from $_GET and pass it so saveCriticalCss stashes it for the
-                    // render-side healer. This covers the PULL path (the callback fires here); the SMART/push
+                    
+                    
 
                     $wpc_cb_lcp_url = !empty($_GET['lcp_url']) ? sanitize_url(urldecode($_GET['lcp_url'])) : '';
 
@@ -5147,7 +5190,7 @@ class wps_ic
 
 
                     $wpc_cb_used_css = !empty($_GET['used_css_url']) ? sanitize_url(urldecode($_GET['used_css_url'])) : '';
-                    // .470: the service echoes on the LEGACY GET path too — same ambiguity lived here.
+                    
                     if (function_exists('wpc_used_css_echo_note')) {
                         wpc_used_css_echo_note('legacy-get', $_GET);
                     }
@@ -5234,7 +5277,7 @@ class wps_ic
                                 $wpc_sub_n   = 0;
 
 
-                                // (legacy budget), 6 for v2 (one face per ATF-used weight by contract).
+                                
                                 $wpc_all_v2  = true;
                                 foreach ($wpc_callback_fonts as $wpc_sfe) {
                                     $wpc_e_v2 = is_array($wpc_sfe) && (int) ($wpc_sfe['subset_v'] ?? 1) >= 2;
@@ -5256,26 +5299,26 @@ class wps_ic
                                     }
                                     $wpc_sfam = str_replace(["'", "\\", "\r", "\n", '<', '>'], '', (string) $wpc_sfe['family']);
 
-                                    // (v2 + variable:true — a real clamped fvar axis is the truthful form);
-                                    // everything else collapses to a single exact weight.
+                                    
+                                    
                                     $wpc_swt = trim(preg_replace('/[^0-9 ]/', '', (string) ($wpc_sfe['weight'] ?? '400')));
                                     if (!($wpc_e_v2 && !empty($wpc_sfe['variable']) && preg_match('/^\d{2,4} \d{2,4}$/', $wpc_swt))) {
                                         $wpc_swt = strtok($wpc_swt, ' ');
                                     }
                                     $wpc_sst  = (strtolower((string) ($wpc_sfe['style'] ?? 'normal')) === 'italic') ? 'italic' : 'normal';
                                     $wpc_sur  = preg_replace('/[^0-9A-Fa-fUu+,\- ]/', '', (string) ($wpc_sfe['unicode_range'] ?? ''));
-                                    // remote_range (service v3.98.0) = the COMPLEMENT of the subset's glyphs,
-                                    // applied verbatim to the kept original face so the browser only fetches it
-                                    // when a glyph outside the subset actually paints. Never derived here — a
-                                    // hand-computed complement is the one way to open a gap and render tofu.
+                                    
+                                    
+                                    
+                                    
                                     $wpc_srr  = preg_replace('/[^0-9A-Fa-fUu+,\- ]/', '', (string) ($wpc_sfe['remote_range'] ?? ''));
                                     if ($wpc_sfam === '' || $wpc_swt === '') {
                                         continue;
                                     }
                                     if (!isset($wpc_rr_map)) { $wpc_rr_map = []; }
-                                    // DIAG (.431): record what actually ARRIVED per entry. The map went
-                                    // stale while fonts.json provably carried remote_range, so the open
-                                    // question is whether the field survives the callback projection.
+                                    
+                                    
+                                    
                                     if (!isset($wpc_rr_diag)) { $wpc_rr_diag = []; }
                                     $wpc_rr_diag[] = strtolower($wpc_sfam) . '|' . $wpc_swt . '|' . $wpc_sst
                                         . ' keys=' . implode(',', array_keys($wpc_sfe))
@@ -5307,9 +5350,9 @@ class wps_ic
                                 } elseif (@is_readable($wpc_sub_path)) {
                                     @unlink($wpc_sub_path);
                                 }
-                                // family|weight|style => remote_range, for the @font-face rewriter. Font-scoped
-                                // (not page-scoped) so one small non-autoloaded option serves every render, and
-                                // only written alongside a real subset — no subset, no gating, original untouched.
+                                
+                                
+                                
                                 if (!empty($wpc_rr_diag)) {
                                     update_option('wpc_fonts_consume_diag', ['t' => time(), 'src' => 'core-callback', 'rows' => array_slice($wpc_rr_diag, 0, 8)], false);
                                 }
@@ -5345,11 +5388,11 @@ class wps_ic
                         wpc_land_url_key_note((string) $urlKey, $wpc_cb_url_key, (string) $uuid);
                     }
 
-                    // §2 (v7.10.679) — consume the wire.json manifest AFTER the crit + LCP saves above,
-                    // never before. The manifest fetch is secondary capture; it must not add latency to,
-                    // or risk timing out (cold callback + PHP max_execution_time), the crit save that is
-                    // this callback's whole purpose. Own try, guarded call, rev 0 / empty url = no-op.
-                    // wire_url/wire_rev ride the callback (body, GET fallback).
+                    
+                    
+                    
+                    
+                    
                     try {
                         $wpc_wire_url = !empty($wpc_cb_body['wire_url']) ? sanitize_url((string) $wpc_cb_body['wire_url'])
                             : (!empty($_GET['wire_url']) ? sanitize_url(urldecode((string) $_GET['wire_url'])) : '');
@@ -5373,27 +5416,27 @@ class wps_ic
                         }
                     }
 
-                    // v7.22.55 — CRIT LANDING CONTRACT. (a) remember what was announced so the next
-                    // page view can re-poll if it never landed; (b) a reannounce purges NOW — the
-                    // coalescer defers a second purge inside 240s to cron, and the verifier looks 60s
-                    // later (stale_final = the bytes are here, the visitor's cache is not);
-                    // (c) ack {stored, purged, cache} so the service can tell "not purged" from "not stored".
+                    
+                    
+                    
+                    
+                    
                     $wpc_land_ack = ['stored' => false, 'purged' => false, 'cache' => ''];
                     try {
                         $wpc_announced_uuid = preg_replace('/[^A-Za-z0-9-]/', '', (string) $uuid);
                         $wpc_landed_uuid = defined('WPS_IC_CRITICAL')
                             ? preg_replace('/[^A-Za-z0-9-]/', '', (string) @file_get_contents(rtrim(WPS_IC_CRITICAL, '/') . '/' . $urlKey . '/land_uuid.txt')) : '';
-                        // Only an announce the land on disk has not overtaken is remembered for the
-                        // re-poll: an older one, re-polled, replaced the newer generation.
+                        
+                        
                         if ($wpc_announced_uuid !== '' && function_exists('set_transient')
                             && !(function_exists('wpc_gen_dispatched_before') && wpc_gen_dispatched_before((string) $urlKey, $wpc_announced_uuid, $wpc_landed_uuid))) {
                             set_transient('wpc_land_announced55_' . md5((string) $urlKey), $wpc_announced_uuid, 900);
                         }
                         $wpc_land_ack['stored'] = ($wpc_announced_uuid !== '' && $wpc_landed_uuid === $wpc_announced_uuid);
-                        // The ack purges what the land purged: a delivery that changed no served
-                        // bytes (the same generation again, an older one refused) leaves the copies,
-                        // which on a test site were purged by every re-delivery of the crit on disk.
-                        // A reannounce always purges: the service saw the page serve other bytes.
+                        
+                        
+                        
+                        
                         $callbackLandLeftServedAlone = isset($callbackLandResult) && is_array($callbackLandResult)
                             && isset($callbackLandResult['purged']) && !$callbackLandResult['purged'];
                         if ($callbackLandLeftServedAlone && $wpc_cb_ready !== 'reannounce') {
@@ -5444,21 +5487,17 @@ class wps_ic
 
             $jobStatus = [];
             $uuid = sanitize_text_field(wpc_get_string('uuid'));
-            $apikey = sanitize_text_field(wpc_get_string('apikey'));
+            $apikey = sanitize_text_field(wpc_front_key());
 
-            if (!empty($uuid) && !empty($apikey)) {
+            if (!empty($uuid) && $apikey !== '') {
+                if (wpc_front_key_matches($apikey)) {
+                    $this->debugPageSpeed('PageSpeed Started');
+                    wpc_raise_memory_limit('1024M');
 
-                $this->debugPageSpeed('PageSpeed Started');
-
-                $options = get_option(WPS_IC_OPTIONS);
-                $dbApiKey = $options['api_key'];
-
-                if (wpc_site_key_matches($apikey)) {
-
-                    // Detach: the service needs the 200, not our grind — artifacts save in
-                    // the background; the storage-pointer watcher is the real receipt
-                    @ignore_user_abort(true);
-                    if (function_exists('set_time_limit')) { @set_time_limit(180); }
+                    
+                    
+                    @wpc_host_call('ignore_user_abort', true);
+                    if (function_exists('set_time_limit')) { @wpc_host_call('set_time_limit', 180); }
                     if (!headers_sent()) { http_response_code(200); }
                     if ((function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) { wpc_finish_request(); }
 
@@ -5475,13 +5514,13 @@ class wps_ic
                     $pageUrl = sanitize_url(urldecode(wpc_get_string('pageUrl')));
                     $urlKey = $urlKey->setup($pageUrl);
 
-                    // UUID
+                    
                     $uuidPart = substr($uuid, 0, 4);
 
-                    // Mobile CSS
+                    
                     $mobileCriticalCSS = 'https://critical-css.b-cdn.net/' . $uuidPart . '/' . $uuid . '-mobile.css';
 
-                    // Desktop CSS
+                    
                     $desktopCriticalCSS = 'https://critical-css.b-cdn.net/' . $uuidPart . '/' . $uuid . '-desktop.css';
 
                     if (!class_exists('wps_criticalCss')) {
@@ -5496,7 +5535,6 @@ class wps_ic
                     wp_send_json_success($jobStatus);
                 }
 
-                $this->debugPageSpeed('Apikey not matching!');
                 wp_send_json_error('uuid-apikey-failure');
             }
 
@@ -5521,10 +5559,10 @@ class wps_ic
     }
 
 
-    /**
-     * Various checks if the plugin should not be running
-     * @return bool
-     */
+    
+
+
+
     public static function dontRunif()
     {
 
@@ -5544,7 +5582,7 @@ class wps_ic
             return true;
         }
 
-        // Fix for Feedzy RSS Feed
+        
         if (!empty($_POST['action']) && ($_POST['action'] == 'feedzy' || $_POST['action'] == 'action' || $_POST['action'] == 'elementor')) {
             return true;
         }
@@ -5577,7 +5615,7 @@ class wps_ic
             return true;
         }
 
-        //GiveWP routes
+        
         if (isset($_GET['givewp-route'])) {
             return true;
         }
@@ -5588,9 +5626,9 @@ class wps_ic
     public static function hiddenAdminArea()
     {
 
-        // AIOS
+        
         if (class_exists('AIO_WP_Security')) {
-            // Hide Login Exists
+            
             $configs = get_option('aio_wp_security_configs');
             if (!empty($configs['aiowps_login_page_slug'])) {
                 if (strpos($_SERVER['REQUEST_URI'], $configs['aiowps_login_page_slug']) !== false) {
@@ -5599,9 +5637,9 @@ class wps_ic
             }
         }
 
-        // WPS Hide Login
+        
         if (class_exists('WPS\WPS_Hide_Login\Plugin')) {
-            // Hide Login Exists
+            
             $loginPage = get_option('whl_page');
             if (!empty($loginPage)) {
                 if (strpos($_SERVER['REQUEST_URI'], '/' . $loginPage) !== false) {
@@ -5610,7 +5648,7 @@ class wps_ic
             }
         }
 
-        // Hide My WP - Ghost
+        
         if (class_exists('HMWP_Classes_ObjController')) {
             $option = get_option('hmwp_options');
 
@@ -5628,10 +5666,10 @@ class wps_ic
     }
 
 
-    /**
-     * FrontEnd Editors Detection for various page builders
-     * @return bool
-     */
+    
+
+
+
     public static function isPageBuilder()
     {
         $page_builders = ['run_compress',
@@ -5640,7 +5678,7 @@ class wps_ic
                 'elementor-preview',
                 'fl_builder',
                 'et_fb',
-                'preview', //WP Preview
+                'preview', 
                 'builder',
                 'brizy',
                 'fb-edit',
@@ -5700,10 +5738,10 @@ class wps_ic
     }
 
 
-    /**
-     * FrontEnd Editors Detection for various page builders
-     * @return bool
-     */
+    
+
+
+
     public static function isPageBuilderFE()
     {
         if (class_exists('BT_BB_Root')) {
@@ -5718,8 +5756,8 @@ class wps_ic
 
     public function fillMissingSettings($settings)
     {
-        if (!class_exists('wps_ic_options')) {
-            require_once 'classes/options.class.php';
+        if (!class_exists('wps_ic_options', false) && !wpc_plugin_dependency_load('classes/options.class.php', 'class', 'wps_ic_options')) {
+            return $settings;
         }
 
         $foundMissing = false;
@@ -5756,9 +5794,9 @@ class wps_ic
 
         if ($foundMissing) {
             update_option(WPS_IC_SETTINGS, $settings);
-            // Rule: every setting a release adds has a value. With no per-release migration this
-            // request writes the defaults (the whole row when it held three keys or fewer); the
-            // write happens once, so each one is logged.
+            
+            
+            
             if (function_exists('wpc_belt_receipt')) {
                 wpc_belt_receipt('settings-filled', ['n' => count($filledKeys), 'reset' => $resetAll ? 1 : 0,
                     'keys' => substr(implode(',', $filledKeys), 0, 240)], false, '');
@@ -5790,11 +5828,11 @@ class wps_ic
         $this->enqueues = new wps_ic_enqueues();
         $this->runInitialTest();
 
-        // Force Disable Elementor Element Cache — the ONLY value Elementor honors as off is
-        // the literal 'disable'. The old write stored false ('' in the DB): TTL silently reset
-        // to default, the settings dropdown corrupted, and the write re-fired on EVERY admin
-        // request, stomping any TTL the admin deliberately chose. Set 'disable' exactly once
-        // (stamped); after that the admin's own choice always wins.
+        
+        
+        
+        
+        
         $elementCache = get_option('elementor_element_cache_ttl');
         if ($elementCache !== false && !get_option('wpc_elementor_ec_set')) {
             if ((string) $elementCache !== 'disable') {
@@ -5809,9 +5847,9 @@ class wps_ic
                 include_once WPS_IC_DIR . 'classes/htaccess.class.php';
             }
 
-            // Htaccess
+            
             $htaccess = new wps_ic_htaccess();
-            // Integrations
+            
             if ($this->integrations) {
                 $this->integrations->init();
             }
@@ -5821,10 +5859,10 @@ class wps_ic
         if (!empty($this::$options['api_key']) && empty($this::$zone_name) && get_option('wps_ic_allow_live') !== false
             && !(function_exists('wp_doing_ajax') && wp_doing_ajax())
             && (time() - (int) get_option('wpc_zone_backfill_at')) > HOUR_IN_SECONDS) {
-            // Stamp BEFORE the call: concurrent admin screens must not stampede the API
+            
             update_option('wpc_zone_backfill_at', time(), false);
             $url = 'https://apiv3.wpcompress.com/api/site/credits';
-            $call = wp_remote_get($url, ['timeout' => 5, 'sslverify' => wpc_service_sslverify($url), 'user-agent' => WPS_IC_API_USERAGENT, 'headers' => ['apikey' => $this::$options['api_key'], 'plugin-version' => self::$version]]);
+            $call = wpc_tls_request('wp_remote_get', $url, ['timeout' => 5, 'sslverify' => wpc_service_sslverify($url), 'user-agent' => WPS_IC_API_USERAGENT, 'headers' => ['apikey' => $this::$options['api_key'], 'plugin-version' => self::$version]]);
 
             if (wp_remote_retrieve_response_code($call) == 200) {
                 $body = wp_remote_retrieve_body($call);
@@ -5837,18 +5875,18 @@ class wps_ic
             }
         }
 
-        // Run Multisite
+        
         if (is_multisite()) {
             $this->mu = new wps_ic_mu();
         }
 
-        // Setup Plugin Settings if Empty
+        
         if (!$this::$settings) {
             $options = new wps_ic_options();
             $options->set_recommended_options();
         }
 
-        // Fix to enabled preload-scripts on all sites!
+        
         $settings = get_option(WPS_IC_SETTINGS);
         if (empty($this::$settings['preload-scripts'])) {
             $settings['preload-scripts'] = '1';
@@ -5859,29 +5897,29 @@ class wps_ic
             wpc_origin_avif_mime_heal();
         }
 
-        // Is cache enabled?
+        
         if (!empty(self::$settings['cache']['advanced']) && self::$settings['cache']['advanced'] == '1') {
             if (!class_exists('wps_ic_htaccess')) {
                 include_once WPS_IC_DIR . 'classes/htaccess.class.php';
             }
 
-            //Check if another plugin set it to false
+            
             $htacces = new wps_ic_htaccess();
 
             $htacces->syncWebpReplace(self::$settings);
 
-            // Add WP_CACHE to wp-config.php
+            
             $htacces->setWPCache(true);
             $htacces->setAdvancedCache();
 
-            // Add mod_Deflate to Htaccess
+            
             if ($htacces->isApache()) {
                 $htacces->addGzip();
             }
         }
 
 
-        // Deactivate Notification
+        
         add_action('admin_footer', ['wps_ic', 'deactivate_script']);
         add_action('admin_footer', ['wps_ic', 'checkQuotaStatus']);
         add_action('wpc_quota_status_refresh', ['wps_ic', 'checkQuotaStatusRefresh']);
@@ -5902,25 +5940,27 @@ class wps_ic
         $this->templates = new wps_ic_templates();
         $this->notices = new wps_ic_notices();
 
-        // Elementor Purge Integration
+        
         add_action('elementor/document/after_save', [$this->cacheLogic, 'purgeElementorCache'], 10, 2);
 
-        // Select Modes
+        
         $modes = new wps_ic_modes();
         add_action('admin_footer', [$modes, 'showPopup']);
 
-        // Purge Hooks
+        
         $this->cacheLogic->purgeHooks();
 
         add_filter('big_image_size_threshold', [$this, 'maxImageWidth'], 999, 1);
 
-        // Ajax
+        
         if (empty(self::$settings['css']) && empty(self::$settings['js']) && !WPC_Negotiated_Delivery::image_lane_on(self::$settings)) {
             $this->localMode();
         } else {
             if (!empty(self::$api_key)) {
                 $this->media_library = new wps_ic_media_library_live();
-                $this->stats = new wps_ic_stats();
+                if (class_exists('wps_ic_stats')) {
+                    $this->stats = new wps_ic_stats();
+                }
                 $this->comms = new wps_ic_comms();
             }
         }
@@ -5931,16 +5971,18 @@ class wps_ic
         }
 
         if (wpc_admin_flag('ic_stats')) {
-            $this->stats->fetch_live_stats();
+            if (isset($this->stats)) {
+                $this->stats->fetch_live_stats();
+            }
             die();
         }
 
         $this::$settings = $this->fillMissingSettings($this::$settings);
 
         if (empty($this::$settings['live-cdn']) || $this::$settings['live-cdn'] == '0') {
-            // Is it some remote call?
+            
             if (!empty($_GET['apikey'])) {
-                if (!wpc_site_key_matches(wpc_get_string('apikey'), true)) {
+                if (!wpc_front_key_matches(wpc_front_key(), true)) {
                     die('Bad Call');
                 }
             }
@@ -5959,7 +6001,7 @@ class wps_ic
     {
 
         if (wpc_admin_flag('forceInitial')) {
-            // Set flag to run the test
+            
             set_transient('wpc_run_initial_test', 'true', 5 * 60);
         }
 
@@ -5967,32 +6009,32 @@ class wps_ic
             delete_transient('wpc_initial_test');
         }
 
-        // Flag should we force run test?
+        
         $initial = get_transient('wpc_run_initial_test');
 
-        // Flag if the test is running
+        
         $initialTestRunning = get_transient('wpc_initial_test');
 
-        // Get previous score (if any)
+        
         $initialPageSpeedScore = get_option(WPS_IC_LITE_GPS);
 
-        // Get Settings
+        
         $options = get_option(WPS_IC_OPTIONS);
 
-        // Don't run if api_key not existing!
+        
         if (empty($options['api_key'])) {
             return false;
         }
 
         if ((!empty($initial) && $initial === 'true') || (empty($initialPageSpeedScore) && empty($initialTestRunning))) {
 
-            // Set the flag that test is ran
+            
             set_transient('wpc_initial_test', 'true', 24 * 60 * 60);
 
-            // Delete flag which forces the run of the test
+            
             delete_transient('wpc_run_initial_test');
 
-            // Save history of tests
+            
             $history = get_option(WPS_IC_LITE_GPS_HISTORY);
             if (empty($history)) {
                 $history = [];
@@ -6000,13 +6042,13 @@ class wps_ic
             $history[time()] = get_option(WPS_IC_LITE_GPS);
             update_option(WPS_IC_LITE_GPS_HISTORY, $history);
 
-            // Remove Tests
+            
             delete_option(WPS_IC_TESTS);
             delete_option(WPS_IC_LITE_GPS);
             delete_option(WPC_WARMUP_LOG_SETTING);
             delete_option('wpc_psi_insights');
 
-            // Fire-and-forget dispatch; the plugin PULLS get-results/{uuid} (no push callback exists).
+            
             wpc_psi_dispatch(false, 'automatic');
         }
     }
@@ -6022,9 +6064,9 @@ class wps_ic
         $this->mu = new wps_ic_mu();
     }
 
-    /**
-     * Reset local image status
-     */
+    
+
+
     public function reset_local_compress()
     {
         $queue = $this->media_library->find_compressed_images();
@@ -6041,69 +6083,69 @@ class wps_ic
         }
     }
 
-    /**
-     * In Frontend Area
-     */
+    
+
+
     public function inFrontEnd()
     {
         add_action('wp', [$this, 'do_enqueues']);
 
         wps_local_compress::register_hooks();
 
-        /**
-         * Integrations
-         */
+        
+
+
         if ($this->integrations) {
             $this->integrations->apply_frontend_filters();
         }
 
-        /**
-         * Disable oEmbed if Enabled
-         */
+        
+
+
         if (!empty($this::$settings['disable-oembeds']) && $this::$settings['disable-oembeds'] == '1') {
             $oEmbed = new wps_ic_oEmbed();
             $oEmbed->run();
         }
 
-        /**
-         * Disable Dashicons if Enabled
-         */
+        
+
+
         if (!empty($this::$settings['disable-dashicons']) && $this::$settings['disable-dashicons'] == '1') {
             add_action('wp_enqueue_scripts', [$this, 'disableDashicons'], 999);
         }
 
-        /**
-         * Disable Gutenberg if Enabled
-         */
+        
+
+
         if (!empty($this::$settings['disable-gutenberg']) && $this::$settings['disable-gutenberg'] == '1') {
             add_action('wp_enqueue_scripts', [$this, 'disableGutenberg'], 1);
         }
 
 
-        /**
-         * Run API Critical CSS Generating
-         * - Our API calls url with this GET parameter so that it runs critical generating
-         */
+        
+
+
+
         if (!empty($_GET['apiGenerateCritical'])) {
-            if (!wpc_site_key_matches(wpc_get_string('apikey'))
+            if (!wpc_front_key_matches(wpc_front_key())
                 || ((time() - (int) get_option('wpc_apigen_at')) < 60 && !update_option('wpc_apigen_at', time(), false))) {
                 wp_send_json_error('unauthorized');
             }
             update_option('wpc_apigen_at', time(), false);
-            // Service asked for a gen explicitly; it is apikey-gated and 60s-throttled above,
-            // so a second debounce at the service can only return the stale artifact (v7.10.496).
+            
+            
             $GLOBALS['wpc_critical_generate_forced'] = 1;
             $criticalCSS = new wps_criticalCss();
             $criticalCSS->sendCriticalUrl('', 0);
             wp_send_json_success();
         }
 
-        /**
-         * Run Preloader API
-         * - Our API calls url with this GET parameter so that it runs critical generating
-         */
+        
+
+
+
         if (!empty($_GET['apiPreload'])) {
-            if (!wpc_site_key_matches(wpc_get_string('apikey'))) {
+            if (!wpc_front_key_matches(wpc_front_key())) {
                 wp_send_json_error('unauthorized');
             }
             $criticalCSS = new wps_criticalCss();
@@ -6111,22 +6153,22 @@ class wps_ic
             wp_send_json_success();
         }
 
-        // v7.22.70 — the ajax class (443 KB) is NOT built on the front end: its constructor registers
-        // nothing off admin, and every static lane autoloads it on first use. On a host whose opcache
-        // is full it was recompiled on every anonymous render.
+        
+        
+        
 
-        /**
-         * Run only if Current URL is not login or register
-         * TODO: Maybe add some way to recognize custom login/register urls?
-         */
+        
+
+
+
         if (!in_array($_SERVER['PHP_SELF'], ['/wp-login.php', '/wp-register.php'])) {
             $this->menu = new wps_ic_menu();
 
-            /**
-             * Live CDN is Disabled
-             */
+            
+
+
             if (self::$settings['css'] == 0 && self::$settings['js'] == 0 && !WPC_Negotiated_Delivery::image_lane_on(self::$settings)) {
-                //Moved this to buffer_callback_v3 because here we dont have page ID yet
+                
                 $this->comms = new wps_ic_comms();
             } else {
                 if (!empty(self::$api_key)) {
@@ -6163,7 +6205,7 @@ class wps_ic
             }
 
 
-            // 'delay_js_v2' storage key.
+            
             if (isset($page_excludes['delay_js'])) {
                 self::$settings['delay-js-v2'] = $page_excludes['delay_js'];
             } elseif (isset($page_excludes['delay_js_v2'])) {
@@ -6188,10 +6230,10 @@ class wps_ic
         return $home_url === $current_url;
     }
 
-    /**
-     * Remove Dashicons if the admin bar is not showing and user is not in customizer
-     * @return void
-     */
+    
+
+
+
     public function disableDashicons()
     {
         if (!is_admin_bar_showing() && !is_customize_preview()) {
@@ -6210,10 +6252,10 @@ class wps_ic
         wp_dequeue_style('dashicons');
     }
 
-    /**
-     * Remove Gutenberg CSS Block
-     * @return void
-     */
+    
+
+
+
     public function disableGutenberg()
     {
         if (!apply_filters('wpc_dequeue_graph_safe', true)) {
@@ -6263,7 +6305,7 @@ class wps_ic
             $siteurl = network_site_url();
         }
 
-        $call = wp_remote_get('https://cdn.zapwp.net/?action=geo_locate&domain=' . urlencode($siteurl), ['timeout' => 30, 'sslverify' => false, 'user-agent' => WPS_IC_API_USERAGENT]);
+        $call = wpc_tls_request('wp_remote_get', 'https://cdn.zapwp.net/?action=geo_locate&domain=' . urlencode($siteurl), ['timeout' => 30, 'user-agent' => WPS_IC_API_USERAGENT]);
 
         if (wp_remote_retrieve_response_code($call) == 200) {
             $body = wp_remote_retrieve_body($call);
@@ -6276,7 +6318,7 @@ class wps_ic
             }
 
             wp_send_json_success($body->data);
-        } else {
+        } elseif (!(function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($call))) {
             update_option('wps_ic_geo_locate_v2', ['country' => 'EU', 'server' => 'frankfurt.zapwp.net']);
         }
 
@@ -6284,16 +6326,16 @@ class wps_ic
     }
 
 
-    /**
-     * GeoLocation which is required for Local to work faster
-     * @return void
-     */
+    
+
+
+
     public function geoLocate()
     {
         if (empty(get_option(WPS_IC_OPTIONS)['api_key'])) {
             return false;
         }
-        $call = wp_remote_get('https://cdn.zapwp.net/?action=geo_locate&domain=' . urlencode(site_url()), ['timeout' => 30, 'sslverify' => false, 'user-agent' => WPS_IC_API_USERAGENT]);
+        $call = wpc_tls_request('wp_remote_get', 'https://cdn.zapwp.net/?action=geo_locate&domain=' . urlencode(site_url()), ['timeout' => 30, 'user-agent' => WPS_IC_API_USERAGENT]);
 
         if (wp_remote_retrieve_response_code($call) == 200) {
             $body = wp_remote_retrieve_body($call);
@@ -6304,7 +6346,7 @@ class wps_ic
             } else {
                 update_option('wps_ic_geo_locate_v2', ['country' => 'EU', 'server' => 'frankfurt.zapwp.net']);
             }
-        } else {
+        } elseif (!(function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($call))) {
             update_option('wps_ic_geo_locate_v2', ['country' => 'EU', 'server' => 'frankfurt.zapwp.net']);
         }
     }
@@ -6313,10 +6355,10 @@ class wps_ic
 
 include WPS_IC_DIR . 'traits/excludes.php';
 
-// Guarded like every other helper in this file: a loader that already declared it must not make
-// requiring this file a redeclare fatal. The test harness declares it, because the render path
-// calls it (cdn-rewrite.php's memory shed) in suites that never load this file. On a live site
-// nothing else declares it, so this is the declaration that runs.
+
+
+
+
 if (!function_exists('wpc_convert_to_bytes')) {
 function wpc_convert_to_bytes($value) {
     $value = trim($value);
@@ -6336,19 +6378,19 @@ function wpc_convert_to_bytes($value) {
 
 function wps_ic_format_bytes($bytes, $force_unit = null, $format = null, $si = false)
 {
-    // Format string
+    
     $format = ($format === null) ? '%01.2f %s' : (string)$format;
 
-    // IEC prefixes (binary)
+    
     if (!$si or strpos($force_unit, 'i') !== false) {
         $units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
         $mod = 1000;
-    } // SI prefixes (decimal)
+    } 
     else {
         $units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
         $mod = 1000;
     }
-    // Determine unit to use
+    
     if (($power = array_search((string)$force_unit, $units)) === false) {
         $power = ($bytes > 0) ? floor(log($bytes, $mod)) : 0;
     }
@@ -6383,24 +6425,24 @@ if (defined('WPC_IS_BG_SWAP') && WPC_IS_BG_SWAP) {
     return;
 }
 
-// THE LOADING BOUNDARY OF THIS FILE, the same one wp-compress.php carries. Everything below is
-// include-time boot: the plugin instance, the CDN instance, every hook registration, the
-// activation/uninstall hooks and the tail includes. A loader that wants only what this file
-// DECLARES — the wps_ic class and the helpers around it, so the test harness can call
-// wps_ic::fetchCritical() or wpc_apply_fresh_install_smart_delivery() directly — defines
-// WPC_DECLARATIONS_ONLY and stops here. On a live site only the cron lane defines it, and only
-// inside the bulk drain's cron event (wp-compress-cron.php), where this file is otherwise never
-// loaded; every other request runs the whole file exactly as before.
-// Rule: a function declared below this line stays a plain top-level declaration, because PHP
-// binds those at compile time and they survive this return. Wrapping one in function_exists()
-// hides it from a declarations-only load, which is wanted only for the two helpers the harness
-// declares itself (wpc_convert_to_bytes, wpcGetHeader) and for nothing else.
+
+
+
+
+
+
+
+
+
+
+
+
 if (defined('WPC_DECLARATIONS_ONLY') && WPC_DECLARATIONS_ONLY) {
     return;
 }
 
-// TODO: Maybe it's required on some themes?
-// Backend
+
+
 $wpsIc = new wps_ic();
 add_action('init', [$wpsIc, 'init'], 100);
 add_action('init', function () {
@@ -6409,32 +6451,32 @@ add_action('init', function () {
     }
 }, 99);
 
-// Frontend do replace
+
 if (!$wpsIc->isAgencyPortal() && class_exists('wps_cdn_rewrite', false)) {
     $cdn = new wps_cdn_rewrite();
     $wps_ic_cdn_instance = $cdn;
 } else {
-    // Fail closed: prevent fatal if CDN module is unavailable or agency portal is active
+    
     $wps_ic_cdn_instance = null;
 }
 
-// Check if plugin is connected with API
+
 if (isset($cdn) && $cdn->isActive()) {
     add_action('plugins_loaded', [$cdn, 'checkCache_plugins_loaded'], 1);
-    add_action('init', [$cdn, 'checkCache'], 1);
+    add_action('wp_loaded', [$cdn, 'checkCache'], 1);
     add_action('wp', [$cdn, 'buffer_callback_v3'], 1);
 
     $elementor = new wps_ic_elementor();
     add_action('template_redirect', [$elementor, 'intercept_css_404'], 1);
 }
 
-// Upgrader - After Install
-// upgrader_post_install is a filter: every callback must hand the install result on. Both
-// callbacks return nothing, so every later callback (other plugins' updaters) received null
-// instead of the result (found 2026-09-28 while tracing the "could not be reactivated" message
-// on acrystalglass.com, whose updater library acts on this filter's value). updateCSSHash()
-// treats the non-numeric value it used to receive as 0,
-// so calling it without an argument does the same work.
+
+
+
+
+
+
+
 add_filter('upgrader_post_install', function ($response) {
     wps_ic_cache::updateCSSHash();
     return $response;
@@ -6444,13 +6486,13 @@ add_filter('upgrader_post_install', function ($response) use ($wpsIc) {
     return $response;
 }, 1);
 
-// Upgrader - On Complete
+
 add_action('upgrader_process_complete', ['wps_ic_cache', 'updateCSSHash'], 1);
-add_action('upgrader_process_complete', ['wps_ic_cache', 'purgeCDNUpdate'], 1);
+add_action('upgrader_process_complete', ['wps_ic_cache', 'purgeCDNUpdate'], 1, 2);
 add_action('wpc_update_hash_retry922', ['wps_ic_cache', 'updateCSSHash'], 1);
 add_action('wpc_update_hash_retry922', ['wps_ic_cache', 'purgeCDNUpdate'], 2);
 
-// One-time CF bypass rule migration (async via WP Cron)
+
 add_action('wpc_migrate_cf_bypass', function() {
     $cf = get_option(WPS_IC_CF);
     if (!empty($cf['token']) && !empty($cf['zone'])) {
@@ -6459,34 +6501,34 @@ add_action('wpc_migrate_cf_bypass', function() {
     }
 });
 
-// Activation of Plugin
+
 add_action('activate_plugin', ['wps_ic_cache', 'updateCSSHash'], 1);
 add_action('activate_plugin', [$wpsIc, 'deleteTests'], 1);
 add_action('activated_plugin', ['wps_ic_cache', 'purgeCDNUpdate'], 1);
 
-// Deactivation of Plugin
+
 add_action('deactivate_plugin', [$wpsIc, 'deactivation'], 1, 2);
 
-// On Plugins Loaded - Every build of WP-Admin
+
 
 
 add_action('admin_init', [$wpsIc, 'checkPluginVersion'], 1);
 add_action('wpc_purge_legacy_dated_copies', ['wps_ic_cache_integrations', 'runLegacyDatedCopyMigration']);
 
-// WP Core Hooks
+
 register_activation_hook(WPC_CC_PLUGIN_FILE, [$wpsIc, 'activation']);
 register_deactivation_hook(WPC_CC_PLUGIN_FILE, [$wpsIc, 'deactivation']);
 register_uninstall_hook(WPC_CC_PLUGIN_FILE, 'wpcUninstall');
 
-// Register API Hooks
+
 add_action('rest_api_init', function () {
-    // Rest API
+    
     wps_local_compress::register_hooks();
     $local = new wps_local_compress();
     $local->registerEndpoints();
 });
 
-// Re-test loopback whenever plugin settings change
+
 add_action('update_option_' . WPS_IC_SETTINGS, function () {
     delete_option('wpc_loopback_status');
 
@@ -6494,19 +6536,19 @@ add_action('update_option_' . WPS_IC_SETTINGS, function () {
     delete_transient('wpc_loopback_test_at');
 });
 
-// Test loopback once on admin load (non-blocking, cached after first run)
+
 add_action('admin_init', function () {
 
 
     if (function_exists('wp_doing_ajax') && wp_doing_ajax()) return;
     if (get_option('wpc_loopback_status', '') !== '') return;
-    // Detached: the 3s blocking self-loopback must not ride the first admin render
-    // after a settings save (its result is only consumed later via option)
+    
+    
     add_action('shutdown', function () {
-        // Detach where possible; on mod_php shutdown runs post-output anyway, so the
-        // 3s worst case delays only the connection close, never the visible render
+        
+        
         if ((function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) { wpc_finish_request(); }
-        if (function_exists('ignore_user_abort')) { ignore_user_abort(true); }
+        if (function_exists('ignore_user_abort')) { wpc_host_call('ignore_user_abort', true); }
         $local = new wps_local_compress();
         $local->testLoopback();
     }, PHP_INT_MAX);
@@ -6532,8 +6574,8 @@ add_action('admin_init', function () {
 }, 98);
 
 
-// Tiered cache is EARNED, never blanket-enabled: the CF selftest turns it on only after
-// purge-eviction re-verifies with tiered active (unconditional enable = un-purgeable zones)
+
+
 
 
 add_filter('wpc_src_hint_enabled', function ($on) {
@@ -6547,8 +6589,8 @@ add_filter('wpc_src_hint_enabled', function ($on) {
 }, 20);
 
 
-// ─── Backup cleanup: delete files older than 30 days ─────────────
-// TODO: Enable when backup cleanup is a toggle in plugin settings
+
+
 
 
 function wpc_do_cleanup_backups() {
@@ -6571,14 +6613,14 @@ function wpc_do_cleanup_backups() {
         }
     }
 
-    // Clean up empty directories
+    
     $dirs = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($backupDir, RecursiveDirectoryIterator::SKIP_DOTS),
         RecursiveIteratorIterator::CHILD_FIRST
     );
     foreach ($dirs as $dir) {
         if ($dir->isDir()) {
-            @rmdir($dir->getPathname()); // Only removes if empty
+            @rmdir($dir->getPathname()); 
         }
     }
 
@@ -6588,7 +6630,7 @@ function wpc_do_cleanup_backups() {
 }
 
 
-// Fired when someone clicks "Deactivate (keep data)"
+
 add_action('admin_action_deactivate_and_disconnect', 'wpc_deactivate_delete_date');
 
 add_action( 'init', 'wps_ic_load_textdomain' );
@@ -6601,7 +6643,7 @@ function wps_ic_load_textdomain() {
     );
 }
 
-// Purge HTML cache when redirect plugins save rules (admin only)
+
 add_action('update_option_wf301_redirect_rules', 'wpc_purge_redirect_cache', 10, 2);
 add_action('update_option_301_redirects', 'wpc_purge_redirect_cache', 10, 2);
 add_action('update_option_ts_301_redirection', 'wpc_purge_redirect_cache', 10, 2);
@@ -6680,27 +6722,22 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false, 
     }
     $done[$once] = true;
     if (!$recurring_only && function_exists('delete_option')) {
-        foreach (['wpc_landing_check', 'wpc_excluded_retire_at', 'wpc_dv_result', 'wpc_dv_run_at', 'wpc_dv_pending', WPC_FORGET_SPOOL_OPTION, WPC_FORGET_HOLD_OPTION, WPC_FORGET_SPOOL_LOCK_OPTION, 'wpc_landed_purge_spool88', 'wpc_landed_purge_backoff', WPC_LANDED_PURGE_LOCK_OPTION, 'wpc_landing_check_rearm', 'wpc_avif_mime_heal_at', 'wpc_origin_avif_mime', 'wpc_saved_page_refusal', 'wpc_gen_stale_causes', 'wpc_zone_ready', 'wpc_zone_ready_claim', 'wpc_zone_ready_served', 'wpc_home_first', 'wpc_vitals_push_seen', 'wpc_front_door', 'wpc_zoneify_walk'] as $dvOption) {
+        foreach (['wpc_landing_check', 'wpc_excluded_retire_at', 'wpc_dv_result', 'wpc_dv_run_at', 'wpc_dv_pending', WPC_FORGET_SPOOL_OPTION, WPC_FORGET_HOLD_OPTION, WPC_FORGET_SPOOL_LOCK_OPTION, 'wpc_landed_purge_spool88', 'wpc_landed_purge_backoff', WPC_LANDED_PURGE_LOCK_OPTION, 'wpc_landing_check_rearm', 'wpc_avif_mime_heal_at', 'wpc_origin_avif_mime', 'wpc_saved_page_refusal', 'wpc_gen_stale_causes', 'wpc_zone_ready', 'wpc_zone_ready_claim', 'wpc_zone_ready_served', 'wpc_home_first', 'wpc_vitals_push_seen', 'wpc_front_door', 'wpc_wake_refused', 'wpc_zoneify_walk'] as $dvOption) {
             delete_option($dvOption);
         }
-        foreach (['wpc_hero_land_wake_last', 'wpc_tombstones_due', 'wpc_tombstone_last_pass', 'wpc_v2_updclaim_prev', 'wpc_wake_self_attempt', 'wpc_wake_key_attempt', 'wpc_wake_key_owed', 'wpc_wake_pending_items', 'wpc_credits_read_at', 'wpc_v2_updated_via', 'wpc_v2_updated_seen_ver', 'wpc_dropin_bake', 'wpc_host_cache_due', 'wpc_host_cache_budget', 'wpc_warm_run', 'wpc_warm_run_live', 'wpc_v2_config_sync_pending', 'wpc_mvf_ver', 'wpc_error_debug_log', 'wpc_v2_drain_alive_until_ms', 'wpc-excluded-page-keys', 'wpc_hero_land_warm_unsent'] as $releaseOption) {
+        foreach (['wpc_hero_land_wake_last', 'wpc_tombstones_due', 'wpc_tombstone_last_pass', 'wpc_v2_updclaim_prev', 'wpc_wake_self_attempt', 'wpc_wake_key_attempt', 'wpc_wake_key_owed', 'wpc_wake_pending_items', 'wpc_credits_read_at', 'wpc_v2_updated_via', 'wpc_v2_updated_seen_ver', 'wpc_dropin_bake', 'wpc_host_cache_due', 'wpc_host_cache_budget', 'wpc_warm_run', 'wpc_warm_run_live', 'wpc_v2_config_sync_pending', 'wpc_mvf_ver', 'wpc_error_debug_log', 'wpc_v2_drain_alive_until_ms', 'wpc-excluded-page-keys', 'wpc_hero_land_warm_unsent', 'wpc_rootvar_miss74', 'wpc_net_breaker'] as $releaseOption) {
             delete_option($releaseOption);
         }
-        foreach (['wpc_crit_wipe_remote_at', 'wpc_front_door_token', 'wpc_front_door_lock'] as $releaseTransient) {
+        foreach (['wpc_crit_wipe_remote_at', 'wpc_front_door_token', 'wpc_front_door_lock', 'wpc_wake_poll_etag'] as $releaseTransient) {
             delete_transient($releaseTransient);
         }
         global $wpdb;
         if (is_object($wpdb) && isset($wpdb->options) && method_exists($wpdb, 'esc_like') && method_exists($wpdb, 'prepare') && method_exists($wpdb, 'query')) {
-            foreach (['wpc_tombstone_discovery_', 'wpc_v2_updclaim_', 'wpc_hsl_cleanup_', 'wpc_zone_ready_front_'] as $releasePrefix) {
+            foreach (['wpc_tombstone_discovery_', 'wpc_v2_updclaim_', 'wpc_hsl_cleanup_', 'wpc_zone_ready_front_', 'wpc_dropin_hostcfg_'] as $releasePrefix) {
                 $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like($releasePrefix) . '%'));
             }
             if (function_exists('wp_cache_delete')) {
                 wp_cache_delete('alloptions', 'options');
-            }
-        }
-        if (defined('WPS_IC_CACHE')) {
-            foreach ((array) wpc_glob(rtrim((string) WPS_IC_CACHE, '/') . '/belt-rx/save-refused-*') as $refusalFile) {
-                @unlink($refusalFile);
             }
         }
         if (class_exists('wps_ic_hero_land')) {
@@ -6742,6 +6779,7 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false, 
         'wpc_cache_drain_tombstones',
         'wpc_cf_audit',
         'wpc_cf_bypass_tighten',
+        'wpc_cf_devkey_edge',
         'wpc_cf_purge_pending',
         'wpc_cf_rules_converge',
         'wpc_cf_selftest',
@@ -6754,6 +6792,7 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false, 
         'wpc_crit_redispatch',
         'wpc_crit_removal_retry',
         'wpc_crit_resync_wave',
+        'wpc_crit_snapshot_send',
         'wpc_crit_wipe_remote_run',
         'wpc_critmode_purge',
         'wpc_delay_sidecar_trim_hook',
@@ -6783,6 +6822,9 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false, 
         'wpc_natural_converge_hook',
         'wpc_origin_reach_act',
         'wpc_origin_reach_verify',
+        'wpc_plan_purge_drain',
+        'wpc_plan_signal_pull',
+        'wpc_plan_store_run',
         'wpc_pointer_tick_run',
         'wpc_policy23_materialize',
         'wpc_policy23_poll',
@@ -6806,6 +6848,7 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false, 
         'wpc_settings_save_job',
         'wpc_si_reserve_drain',
         'wpc_sitechange_trailing',
+        'wpc_state_sweep_hook',
         'wpc_static_serve_reprobe',
         'wpc_sweep_stale_backfill_locks',
         'wpc_szt_drain79',
@@ -6858,6 +6901,18 @@ function wpc_clear_recurring_hooks($all_sites = false, $recurring_only = false, 
 function wpcUninstall()
 {
     wpc_clear_recurring_hooks(is_multisite());
+    
+    
+    
+    
+    if (function_exists('wpc_state_dir') && function_exists('wpc_fs_remove_tree') && wpc_state_dir() !== '') {
+        wpc_fs_remove_tree(wpc_state_dir());
+    }
+    if (defined('WPS_IC_CACHE') && function_exists('wpc_glob')) {
+        foreach ((array) wpc_glob(rtrim((string) WPS_IC_CACHE, '/') . '/belt-rx/save-refused-*') as $refusalFile) {
+            @unlink($refusalFile);
+        }
+    }
     try {
         $options = get_option(WPS_IC_OPTIONS);
         if (empty($options['api_key'])) {
@@ -6871,7 +6926,7 @@ function wpcUninstall()
 
         $json_data = json_encode($data);
 
-        $url = 'https://frankfurt.zapwp.net/uninstall/uninstall.php'; // Replace with your actual URL
+        $url = 'https://frankfurt.zapwp.net/uninstall/uninstall.php'; 
 
         $args = ['body' => $json_data, 'timeout' => '5', 'redirection' => '5', 'httpversion' => '1.0', 'blocking' => true, 'headers' => ['Content-Type' => 'application/json',],];
 
@@ -6881,9 +6936,9 @@ function wpcUninstall()
     }
 }
 
-// Guarded for the same reason as wpc_convert_to_bytes above: the test harness declares this
-// one too, so requiring this file must not be a redeclare fatal. Nothing on a live site
-// declares it, so this is the declaration that runs there.
+
+
+
 if (!function_exists('wpcGetHeader')) {
 function wpcGetHeader($headerName)
 {
@@ -6930,24 +6985,24 @@ function wpc_allow_flags_from_api($data)
     return [$allow_local, $allow_live];
 }
 
-/**
- * The one writer of the account's two allow flags and the one owner of what a change costs.
- * Every caller hands it what wpc_allow_flags_from_api() derived from the API answer; none of
- * them purges on its own.
- */
+
+
+
+
+
 function wpc_allow_flags_apply($allow_local, $allow_live, $source = '', $purge = true)
 {
     $was_local = (bool) get_option('wps_ic_allow_local');
     $was_live = (bool) get_option('wps_ic_allow_live');
     $updated_local = ((bool) $allow_local !== $was_local) ? update_option('wps_ic_allow_local', (bool) $allow_local) : false;
     $updated_live = ((bool) $allow_live !== $was_live) ? update_option('wps_ic_allow_live', (bool) $allow_live) : false;
-    // A stored page carries the live flag and nothing else: its asset URLs point at the CDN or
-    // at the origin. So only a live-flag change purges, forced and with every layer in front of
-    // the site (Varnish included, when one is there), because those copies must go even on a
-    // site that switched automatic purges off. The local flag is read only by admin screens and
-    // no stored page changes with it. chimieparistech.psl.eu had its 1,200 cached pages purged
-    // site-wide twice a day: two readers of one API answer disagreed on both flags and every
-    // flip between them purged.
+    
+    
+    
+    
+    
+    
+    
     $purged = false;
     if ($purge && $updated_live && class_exists('wps_ic_cache_integrations')) {
         wps_ic_cache_integrations::purgeAll(false, true, false, true, true);
@@ -6999,11 +7054,11 @@ function wpc_account_suspension_held($suspended, $source, $how)
 
 function wpc_account_flags_sync($data, $source = '', $how = '')
 {
-    // Rule: an answer that carries none of suspended, cdn_enabled, local_enabled is no account
-    // answer; it changes no flag, starts no clock and purges nothing, at every door. Observed
-    // failure: a 200 whose body was "no-site-found" or {} set both flags to allowed and purged
-    // (7.26.03). The guard sat in the second poller only; it moved here when that poller was
-    // deleted (ticket 12256, 2026-10-28), because the account-status check let {} through.
+    
+    
+    
+    
+    
     if (!wpc_account_answer_usable($data)) {
         return ['allow_local' => (bool) get_option('wps_ic_allow_local'), 'allow_live' => (bool) get_option('wps_ic_allow_live'), 'updated_local' => false, 'updated_live' => false, 'held' => false];
     }
@@ -7039,8 +7094,8 @@ function wpc_account_flags_sync($data, $source = '', $how = '')
 
 function wpc_smart_delivery_default_enabled($settings, $fresh = false)
 {
-    if (!class_exists('WPC_Negotiated_Delivery')) {
-        require_once WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php';
+    if (!class_exists('WPC_Negotiated_Delivery') && !(function_exists('wpc_plugin_dependency_load') && wpc_plugin_dependency_load('addons/cdn/negotiated-delivery.php', 'class', 'WPC_Negotiated_Delivery'))) {
+        return false;
     }
     if ($fresh && !array_key_exists('serve', $settings)) {
         $settings += (new wps_ic_options())->get_preset('recommended');
@@ -7154,7 +7209,7 @@ add_action('admin_init', function () {
     update_option('wpc_autoload_seed69_v', $ver, true);
 }, 2);
 
-// Fired when someone clicks "Deactivate & delete data"
+
 function wpc_deactivate_delete_date()
 {
     $plugin = isset($_GET['plugin']) ? sanitize_text_field(wp_unslash($_GET['plugin'])) : '';
@@ -7193,7 +7248,7 @@ function wpc_delete_and_remove_data()
 
 function wpc_disconnect_and_deactivate()
 {
-    // Remove cron jobs
+    
     $timestamp = wp_next_scheduled('runCronPreload');
     if ($timestamp) {
         wp_unschedule_event($timestamp, 'runCronPreload');
@@ -7203,16 +7258,16 @@ function wpc_disconnect_and_deactivate()
         include_once WPS_IC_DIR . 'classes/htaccess.class.php';
     }
 
-    // Remove HtAccess Rules
+    
     $htaccess = new wps_ic_htaccess();
     $htaccess->removeHtaccessRules();
     $htaccess->removeRewriteBlocks();
 
-    // Add WP_CACHE to wp-config.php
+    
     $htaccess->setWPCache(false);
     $htaccess->removeAdvancedCache();
 
-    // Purge Cached Files
+    
     $cacheLogic = new wps_ic_cache();
     if (file_exists(WPS_IC_CACHE)) {
         $cacheLogic::deleteFolder(WPS_IC_CACHE);
@@ -7232,16 +7287,16 @@ function wpc_disconnect_and_deactivate()
     } catch (\Throwable $e) {
     }
 
-    // Remove Stats Transients
+    
     delete_transient('wps_ic_live_stats');
     delete_transient('wps_ic_local_stats');
 
-    // Remove generateCriticalCSS Options
+    
     delete_option('wps_ic_gen_hp_url');
     delete_option(WPS_IC_GUI);
     delete_option('wps_log_critCombine');
 
-    // Remove Tests
+    
     delete_option(WPS_IC_TESTS);
     delete_transient('wpc_test_running');
     delete_transient('wpc_initial_test');
@@ -7249,12 +7304,12 @@ function wpc_disconnect_and_deactivate()
     delete_option(WPC_WARMUP_LOG_SETTING);
     delete_option('wpc_psi_insights');
 
-    // Multisite Settings
+    
     $settings = get_option(WPS_IC_MU_SETTINGS);
     $settings['hide_compress'] = 0;
     update_option(WPS_IC_MU_SETTINGS, $settings);
 
-    // Remove from active on API
+    
     $options = get_option(WPS_IC_OPTIONS);
     $site = site_url();
     $apikey = isset($options['api_key']) ? $options['api_key'] : '';
@@ -7272,12 +7327,12 @@ function wpc_disconnect_and_deactivate()
             $cfapi->removeCacheRules($zone);
         }
 
-    // Setup URI
+    
         $uri = WPS_IC_KEYSURL . '?action=disconnect&apikey=' . $apikey . '&site=' . urlencode($site);
 
-    // Verify API Key is our database and user has is confirmed getresponse
+    
         if (!empty($apikey)) {
-            $get = wp_remote_get($uri, ['timeout' => 5, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
+            $get = wpc_tls_request('wp_remote_get', $uri, ['timeout' => 5, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
         }
 
         deactivate_plugins('wp-compress-image-optimizer/wp-compress.php');
@@ -7311,12 +7366,12 @@ add_action('do_faviconico', function () {
 }, 1);
 
 
-/**
- * Format/delivery settings changes purge the page cache. The format-fill scanner
- * runs in the output buffer, so toggling Generate WebP on a cached page did
- * nothing until an unrelated cache miss. Watches the format keys; purges once per
- * real change.
- */
+
+
+
+
+
+
 add_action('update_option_' . WPS_IC_SETTINGS, function ($old, $new) {
     if (!is_array($old)) $old = [];
     if (!is_array($new)) $new = [];
@@ -7356,7 +7411,7 @@ $wpc_rebake_dropin_excludes = function () {
         return;
     }
     if (!class_exists('wps_ic_htaccess')) {
-        @include_once WPS_IC_DIR . 'classes/htaccess.class.php';
+        @(include_once WPS_IC_DIR . 'classes/htaccess.class.php');
     }
     if (class_exists('wps_ic_htaccess')) {
         try {
@@ -7374,7 +7429,7 @@ wpc_exclusion_broad_hooks();
 
 add_filter('wpc_static_serve', function ($v) {
     if ($v) {
-        return $v; // WPC_STATIC_SERVE constant / higher-priority filter wins
+        return $v; 
     }
     $s = function_exists('get_option') ? get_option(WPS_IC_SETTINGS) : [];
     return is_array($s) && !empty($s['static-serve']) && $s['static-serve'] == '1';
@@ -7388,12 +7443,12 @@ add_filter('pre_update_option_' . WPS_IC_SETTINGS, function ($new, $old) {
     return function_exists('wpc_static_serve_form_settings') ? wpc_static_serve_form_settings($new, $old) : $new;
 }, 10, 2);
 
-// v7.10.921 — OLS SELF-HEAL. OpenLiteSpeed applies freshly-written rewrite rules only at
-// server restart, so the manual Advanced-Cache toggle's static-serve selftest fails once
-// and the fast path stayed off forever (the hourly TTFB auto-arm skips user-armed sites).
-// When the failure was litespeed-family, re-run the selftest daily; the first run after an
-// OLS restart passes, the fast path arms, and the user's original intent is restored.
-// Respects the deliberate opt-out; kill filter wpc_ss_ols_retry.
+
+
+
+
+
+
 function wpc_static_serve_ols_retry($confirmed = false)
 {
     if (!(int) get_option('wpc_ss_retry921')) {
@@ -7415,7 +7470,7 @@ function wpc_static_serve_ols_retry($confirmed = false)
     }
     set_transient('wpc_ss_retry_t921', 1, DAY_IN_SECONDS);
     if (!class_exists('wps_ic_htaccess')) {
-        @include_once WPS_IC_DIR . 'classes/htaccess.class.php';
+        @(include_once WPS_IC_DIR . 'classes/htaccess.class.php');
     }
     if (!class_exists('wps_ic_htaccess')) {
         return false;
@@ -7456,7 +7511,7 @@ add_action('update_option_' . WPS_IC_SETTINGS, function ($old, $new) {
         return;
     }
     if (!class_exists('wps_ic_htaccess')) {
-        @include_once WPS_IC_DIR . 'classes/htaccess.class.php';
+        @(include_once WPS_IC_DIR . 'classes/htaccess.class.php');
     }
     if (!class_exists('wps_ic_htaccess')) {
         return;
@@ -7476,12 +7531,12 @@ add_action('update_option_' . WPS_IC_SETTINGS, function ($old, $new) {
 }, 10, 2);
 
 
-/**
- * The error rows of the Delay JS report that still describe this build: seen within 14 days, by
- * this plugin version or a newer one. The handler reads the log through this and writes back only
- * what it returns, so a row from a fixed bug, a rolled-back build or a long-quiet page never
- * reaches the tuner.
- */
+
+
+
+
+
+
 function wpc_delay_v3_errors_live($log)
 {
     $live = [];
@@ -7503,10 +7558,10 @@ function wpc_delay_v3_errors_live($log)
     return $live;
 }
 
-/**
- * The script basenames the measured manifest promoted to eager, as the Delay JS report handler
- * sees them: none while the promotion kill switch is on.
- */
+
+
+
+
 function wpc_delay_v3_promoted_names()
 {
     if (get_option('wpc_delay_v3_manifest_off')) {
@@ -7516,23 +7571,23 @@ function wpc_delay_v3_promoted_names()
     return is_array($names) ? array_values($names) : [];
 }
 
-/**
- * The effects of anonymous reports on the whole site, kept in the option wpc_report_effects as
- * key => {kind, at, seen, why, ...what its undo needs}: 'aggr' (the timer demote), 'manifest' (the
- * measured manifest switched off), 'exclude:<pattern>' (a Delay JS exclude the tuner appended), 'devmix' (the
- * device-mix hold: every page stored for this origin only, wpc_device_mix_note). The
- * timer demote lapses seven days after it was last seen (written, or renewed by a valid report that meets
- * it again), and its lapse asks the damped re-arm (wpc_delay_aggr_rearm), which owns the cool-down. The
- * manifest-off and the exclude end only where they ended before this ledger existed (a measured manifest
- * landing, the reset, an edit of the exclude list) or when an administrator undoes them from wp-admin; the
- * device-mix hold ends by its 30 days or by the Undo;
- * the errors they stop are the only evidence that would renew them, so a lapse would only re-break the site
- * they fixed (a revert re-delays the script and flips the delivery config; three fresh reports exclude it
- * again). An undo restores exactly. wpc_report_effect_lapse_kinds() names the kinds that lapse (filter of the
- * same name): the timer demote alone by default.
- * The reserve rules marked not-unique by visitors' votes are the same kind of effect and live in
- * wpc_presc_notuniq (warm.php), with the seven-day lapse and the same undo ('presc:<id>').
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function wpc_report_effect_ttl()
 {
     return (int) apply_filters('wpc_report_effect_ttl', 7 * DAY_IN_SECONDS);
@@ -7604,14 +7659,14 @@ function wpc_report_exclude_held(array $row)
     return false;
 }
 
-/** The signature of the site's Delay JS exclude list: what a reader of the list must find unchanged for a tuner entry to be the tuner's alone. */
+
 function wpc_delay_exclude_sig($excludes)
 {
     $list = (is_array($excludes) && isset($excludes['delay_js_v3']) && is_array($excludes['delay_js_v3'])) ? array_values($excludes['delay_js_v3']) : [];
     return md5(json_encode($list));
 }
 
-/** The url key of one page of this site, from its path as location.pathname gives it (subdirectory prefix included); '' when there is none. */
+
 function wpc_delay_report_page_key($path)
 {
     $path = (string) $path;
@@ -7627,7 +7682,7 @@ function wpc_delay_report_page_key($path)
     return (string) (new wps_ic_url_key())->setup($url);
 }
 
-/** The cached copy of one page of this site, purged by its url key. */
+
 function wpc_delay_report_purge_page($path, $context)
 {
     try {
@@ -7641,15 +7696,15 @@ function wpc_delay_report_purge_page($path, $context)
     }
 }
 
-/**
- * What the Delay JS tuner keeps for one row of the error log (wpc_delay_v3_errors): 'targets', the exclude
- * patterns; 'as', which lane picked them (wpc_missing_symbol_keep: 'provider', 'thrower' or 'none', '' for an
- * error that names no missing name); 'missing', the name the error says is missing, or null. An error that
- * names a missing name keeps the script that defines it, any other keeps the script that threw. The tuner and
- * the revert of an exclude read a row through this one function, so a row asks for the same targets from both.
- * A row that asked for several scripts and lost some (wpc_delay_report_rows_forget) lists them in 'gone' and
- * asks for the rest.
- */
+
+
+
+
+
+
+
+
+
 function wpc_delay_report_row_keep(array $entry)
 {
     $file = (string) ($entry['f'] ?? '');
@@ -7670,13 +7725,13 @@ function wpc_delay_report_row_keep(array $entry)
     return ['targets' => $targets, 'as' => $as, 'missing' => $missing];
 }
 
-/**
- * Takes out of the error log what asks for $targets (slot keys or exclude patterns; a bare name covers every
- * pattern with that file name, as the tuner's own slot test does) and for the rows named by $errorKeys (the rows
- * that drove a record), so the next report does not write them again. A row that asks for the targets alone goes;
- * a row that asks for others as well keeps them (its 'gone' lists what was forgotten); a named row that no longer
- * asks for any of the targets goes whole (its evidence is for something else by now).
- */
+
+
+
+
+
+
+
 function wpc_delay_report_rows_forget(array $targets, array $errorKeys = [])
 {
     $errors = get_option('wpc_delay_v3_errors', []);
@@ -7707,13 +7762,13 @@ function wpc_delay_report_rows_forget(array $targets, array $errorKeys = [])
     }
 }
 
-/**
- * Gives back every tuner slot (wpc_delay_v3_autotuned) whose exclude is no longer in the Delay JS list, whether
- * or not a record of it is left: the owner took the entry out, so the slot is free and the rows that asked for
- * the entry go with it. Rows first, then the slot, so a request that stops between the two leaves a slot the next
- * call frees and never a row that writes the entry back; the caller drops the records after. An entry the owner
- * wrote is in no slot and is never touched. Returns how many slots it freed.
- */
+
+
+
+
+
+
+
 function wpc_delay_autotune_slots_release()
 {
     $tuned = get_option('wpc_delay_v3_autotuned', []);
@@ -7745,12 +7800,12 @@ function wpc_delay_autotune_slots_release()
     return count($freed);
 }
 
-/**
- * Whether a newer measured delay.json than the one this manifest-off effect answered has landed for
- * the page that reported it: the engine then reads the page without the switch (the same predicate,
- * wpc_measured_delay_newer_than), and the promoted list is re-derived from the new manifest, so the
- * list the effect emptied is stale and must not be put back.
- */
+
+
+
+
+
+
 function wpc_report_effect_superseded(array $row)
 {
     if (($row['kind'] ?? '') !== 'manifest' || !class_exists('wps_ic_js_delay_v3') || wpc_report_effect_held('manifest')) {
@@ -7764,7 +7819,7 @@ function wpc_report_effect_superseded(array $row)
     }
 }
 
-/** Record an effect a report has just written: $effect carries its why and what the undo restores. */
+
 function wpc_report_effect_note($key, array $effect)
 {
     $key = (string) $key;
@@ -7797,7 +7852,7 @@ function wpc_report_effect_note($key, array $effect)
     }
 }
 
-/** A valid report met the effect again: its seven days run from now (written at most once an hour). */
+
 function wpc_report_effect_renew($key)
 {
     $key = (string) $key;
@@ -7809,13 +7864,13 @@ function wpc_report_effect_renew($key)
     update_option('wpc_report_effects', $effects, false);
 }
 
-/**
- * The effects whose change is still in place. An effect whose state something else ended (the damped
- * re-arm, a fresh measured manifest, the update window, a person's edit of the exclude list) is dropped
- * here: a tuner exclude stays the tuner's only while the list holds it exactly as the tuner left it. Every slot
- * of wpc_delay_v3_autotuned whose entry has left the list is given back first, record or not, with the error
- * rows that ask for it (wpc_delay_autotune_slots_release), as an Undo does.
- */
+
+
+
+
+
+
+
 function wpc_report_effects_live()
 {
     $effects = wpc_report_effects_raw();
@@ -7877,15 +7932,15 @@ function wpc_report_effects_live()
     return $live;
 }
 
-/**
- * Restore what an effect changed and forget it. $reason is 'undone', or 'expired' for the lapse of the
- * timer demote, the one effect that lapses. An undo restores exactly, the count of demotions included. The
- * lapse of the timer demote is the damped re-arm's to decide (wpc_delay_aggr_rearm: the hold of one hour per
- * earlier demotion, the 30-day cool-down after five, the count): the effect stays while it holds and the
- * count is never rewritten by a lapse. An undone exclude also takes out of the error log every row whose
- * targets include it (wpc_delay_report_row_keep), so the next report does not write it again from a row the
- * undo left. False when there is no such effect or the lapse is held.
- */
+
+
+
+
+
+
+
+
+
 function wpc_report_effect_revert($key, $reason)
 {
     $key = (string) $key;
@@ -7995,16 +8050,16 @@ function wpc_report_effect_revert($key, $reason)
     return true;
 }
 
-/** The effect kinds that lapse when no report has met them for seven days: the timer demote, which has its damped re-arm; the filter wpc_report_effect_lapse_kinds may name 'manifest' and 'exclude' too. */
+
 function wpc_report_effect_lapse_kinds()
 {
     return array_values(array_filter((array) apply_filters('wpc_report_effect_lapse_kinds', ['aggr']), 'is_string'));
 }
 
-/**
- * A valid report met an error again: the effect that stops it, a Delay JS exclude written for that error row or a
- * manifest switched off for that script, runs its seven days from now (written at most once an hour).
- */
+
+
+
+
 function wpc_report_effect_renew_for_error($log_key, $file)
 {
     $script = basename((string) parse_url((string) $file, PHP_URL_PATH));
@@ -8020,7 +8075,7 @@ function wpc_report_effect_renew_for_error($log_key, $file)
     }
 }
 
-/** Lapse the effects of kinds that lapse when they were not seen for seven days, and the reserve-rule marks the same age; the number reverted. */
+
 function wpc_report_effects_sweep()
 {
     $reverted = 0;
@@ -8037,7 +8092,7 @@ function wpc_report_effects_sweep()
     return $reverted;
 }
 
-/** An administrator's request to undo one effect: 'refused' (no capability, the agency portal, or no valid nonce), 'undone' or 'gone'. */
+
 function wpc_report_effect_undo_request(array $request)
 {
     $effect = (isset($request['effect']) && is_string($request['effect'])) ? $request['effect'] : '';
@@ -8054,13 +8109,13 @@ function wpc_report_effect_undo_request(array $request)
     return $undone ? 'undone' : 'gone';
 }
 
-/**
- * Why the errors and boot strikes of a Delay JS report weigh nothing, or '' when they weigh: the agent is a
- * robot (wpc_ua_is_robot), or, in the trusted-input cohort (policy.delay_trusted), the
- * report says no real input reached the page (h), says the browser is automated (wd) or names no copy (r), or
- * names a copy this site never rendered for that path (an id the plugin did not mint, wpc_delay_render_id_valid).
- * The report's telemetry (LCP trace, confirmation, mismatch, duration) is not weighed here.
- */
+
+
+
+
+
+
+
 function wpc_delay_report_unweighted(array $data)
 {
     if (function_exists('wpc_ua_is_robot') && wpc_ua_is_robot()) {
@@ -8080,7 +8135,7 @@ function wpc_delay_report_unweighted(array $data)
     return '';
 }
 
-/** The receipt of an unweighted report, written for each reason at most once an hour. */
+
 function wpc_delay_report_unweighted_note($why, $path)
 {
     $key = 'wpc_delay_unw_' . preg_replace('/[^a-z-]/', '', (string) $why);
@@ -8372,12 +8427,12 @@ function wpc_report_proposal_request(array $request, $verb)
     return $applied ? 'applied' : 'gone';
 }
 
-/** The Delay JS report beacon (admin-ajax `wpc_delay_v3_report`, open to visitors); the refusals and receipts are at each exit below. */
+
 function wpc_delay_v3_report_handler()
 {
-    // Rule: every refusal is receipted where it is decided and is never sampled. A run of
-    // refusals is the signal that reports are being forged, or that pages are served without
-    // their stamp, and sampling would hide the first of either.
+    
+    
+    
     $refuse = function ($why, $path = '', $status = null) {
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('delay-report-refused', '', (string) $path, ['why' => $why]);
@@ -8385,8 +8440,8 @@ function wpc_delay_v3_report_handler()
         wp_send_json_error($why, $status);
     };
 
-    // A cheap first filter, not the trust check: any client sets Origin and Referer at will.
-    // The trust check is the stamp below.
+    
+    
     $wpc_src = !empty($_SERVER['HTTP_ORIGIN']) ? $_SERVER['HTTP_ORIGIN'] : (!empty($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : '');
     $wpc_sh  = strtolower((string) parse_url(home_url(), PHP_URL_HOST));
     $wpc_oh  = strtolower((string) parse_url($wpc_src, PHP_URL_HOST));
@@ -8394,9 +8449,9 @@ function wpc_delay_v3_report_handler()
     if ($wpc_oh === '' || $wpc_strip($wpc_oh) !== $wpc_strip($wpc_sh)) {
         $refuse('bad-origin');
     }
-    // GET accepted as well as POST: sendBeacon's queued POST can be dropped when Lighthouse
-    // tears the page down, so the tracer falls back to an image GET. Same checks, same rate
-    // limit, same sanitising below — the method does not change the trust model.
+    
+    
+    
     $raw = wp_unslash(wpc_post_string('payload') !== '' ? wpc_post_string('payload') : wpc_get_string('payload'));
     if ($raw === '' || strlen($raw) > 2048) {
         $refuse('bad-payload');
@@ -8406,15 +8461,15 @@ function wpc_delay_v3_report_handler()
         $refuse('bad-payload');
     }
 
-    // Rule: a report is believed only when it carries the stamp the render minted for the path it
-    // names (wpc_delay_report_stamp), checked before the payload is read for intent, and a refused
-    // report records nothing: no strike, no error row, no stats. Observed failure: with the Origin
-    // check as the only gate, a forged header plus the right JSON switched the delay manifest off
-    // site-wide, appended scripts to the operator's Delay JS excludes, demoted the site to the
-    // timer and emptied the whole page cache. A copy cached before the stamp existed carries none
-    // and is refused until that page is rendered again (the plugin update purges every copy).
-    // WPC_DELAY_REPORT_STAMP_OFF skips this check alone; the page-scoped purge and the receipts
-    // stay.
+    
+    
+    
+    
+    
+    
+    
+    
+    
     $wpc_report_path = isset($data['u']) && is_string($data['u']) ? $data['u'] : '';
     $wpc_report_path_logged = sanitize_text_field(substr($wpc_report_path, 0, 120));
     if (!(defined('WPC_DELAY_REPORT_STAMP_OFF') && WPC_DELAY_REPORT_STAMP_OFF)) {
@@ -8439,30 +8494,51 @@ function wpc_delay_v3_report_handler()
     $lcp_mismatch = !empty($data['lcpmx']);
     $lcp_confirmed = !empty($data['lcpok']);
     $lcp_trace = !empty($data['lcptrace']);
-    // v7.22.38 — the error-free completion report ({u,e:[],d,n}: replay duration for the
-    // wpc_delay_v3_stats consumer below) was rejected here as bad-payload since the .360
-    // flag set went in: every clean pageview sent a beacon the server threw away and the
-    // duration stats never accumulated. A positive duration is a valid report on its own.
+    
+    
+    
+    
     $wpc_duration = $wpc_int($data['d'] ?? null);
     $has_duration = $wpc_duration !== null && $wpc_duration > 0 && $wpc_duration < 60000;
     $wpc_has_errors = !empty($data['e']) && is_array($data['e']);
-    if (!$wpc_has_errors && !$boot_failed && !$boot_retracted && !$lcp_mismatch && !$lcp_confirmed && !$lcp_trace && !$has_duration) {
+    $wpc_task = $wpc_int($data['tk'] ?? null);
+    $has_task = $wpc_task !== null && $wpc_task >= 1 && $wpc_task <= 10000;
+    if (!$wpc_has_errors && !$boot_failed && !$boot_retracted && !$lcp_mismatch && !$lcp_confirmed && !$lcp_trace && !$has_duration && !$has_task) {
         $refuse('bad-payload', $wpc_report_path_logged);
     }
-    $wpc_completion = $has_duration && !$wpc_has_errors && !$boot_failed && !$boot_retracted && !$lcp_mismatch && !$lcp_confirmed && !$lcp_trace;
-    $wpc_budget = $wpc_completion ? 'wpc_delay_v3_report_rate_done' : 'wpc_delay_v3_report_rate';
+    $wpc_clean = !$wpc_has_errors && !$boot_failed && !$boot_retracted && !$lcp_mismatch && !$lcp_confirmed && !$lcp_trace;
+    $wpc_tk_only = $has_task && !$has_duration && $wpc_clean;
+    $wpc_completion = $has_duration && $wpc_clean;
+    $wpc_tk_mobile = function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile();
+    $wpc_tk_on = $has_task && class_exists('wps_ic_plan_envelope') && wps_ic_plan_envelope::loaderTimingOnFor($wpc_report_path, $wpc_tk_mobile);
+    if ($wpc_tk_only && !$wpc_tk_on) {
+        if (!get_transient('wpc_delay_report_tk_refused_logged')) {
+            set_transient('wpc_delay_report_tk_refused_logged', 1, HOUR_IN_SECONDS);
+            if (function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('delay-report-tk-refused', '', $wpc_report_path_logged, ['why' => 'tk-off']);
+            }
+        }
+        wp_send_json_error('tk-off');
+    }
+    $wpc_budget = $wpc_tk_only ? 'wpc_delay_v3_report_rate_tk' : ($wpc_completion ? 'wpc_delay_v3_report_rate_done' : 'wpc_delay_v3_report_rate');
     $rate = (int) get_transient($wpc_budget);
-    if ($rate > 200) {
+    if ($rate > ($wpc_tk_only ? 60 : 200)) {
+        if ($wpc_tk_only) {
+            wp_send_json_error('rate', 429);
+        }
         $refuse('rate', $wpc_report_path_logged, 429);
     }
     set_transient($wpc_budget, $rate + 1, HOUR_IN_SECONDS);
-    if (!$wpc_completion && $wpc_trusted) {
+    if ($wpc_tk_on && empty($data['wd']) && function_exists('wpc_delay_report_page_key')) {
+        wps_ic_plan_envelope::recordLoaderTask(wpc_delay_report_page_key($wpc_report_path), $wpc_task, $wpc_tk_mobile, $wpc_report_path);
+    }
+    if (!$wpc_completion && !$wpc_tk_only && $wpc_trusted) {
         wpc_report_effects_sweep();
     }
-    // The accepted receipt names the branch the report takes. The handler admits up to 200
-    // reports an hour, so it is sampled one in 20 on the hour's own counter (the first report of
-    // every hour is always written); refusals above are never sampled.
-    if ($rate % 20 === 0 && function_exists('wpc_cache_first_log')) {
+    
+    
+    
+    if (!$wpc_tk_only && $rate % 20 === 0 && function_exists('wpc_cache_first_log')) {
         $wpc_branch = $boot_failed ? 'bootfail' : ($boot_retracted ? 'bootretr'
             : (($lcp_trace || $lcp_confirmed || $lcp_mismatch) ? 'lcp' : ($wpc_has_errors ? 'errors' : 'stats')));
         wpc_cache_first_log('delay-report-rx', '', $wpc_report_path_logged, ['why' => $wpc_branch]);
@@ -8474,14 +8550,14 @@ function wpc_delay_v3_report_handler()
     if ($wpc_unweighted !== '') {
         wpc_delay_report_unweighted_note($wpc_unweighted, $wpc_report_path_logged);
     }
-    // Boot-watchdog demote: a gesture started the delayed boot and it never
-    // completed on an AGGRESSIVE page (the watchdog arms only on cfg.aggr).
-    // 3 distinct-path strikes inside 24h demote
-    // THIS site to the safe timer (wpc_delay_aggr_off, read by the js_delay_v3 flip);
-    // the striking paths get a TARGETED purge — never purge-all, an unauthenticated
-    // beacon must not hold a site-wide purge lever. b:1 = late-boot RETRACTION (the boot
-    // finished after the deadline: slow network, not broken — strike voided).
-    // u[] capped at 10; a fresh-gen land re-arms (damped + capped).
+    
+    
+    
+    
+    
+    
+    
+    
     if (($boot_failed || $boot_retracted) && $wpc_unweighted === '') {
         $boot_fails = get_option('wpc_delay_v3_bootfails', []);
         if (!is_array($boot_fails) || (isset($boot_fails['t']) && time() - (int) $boot_fails['t'] > DAY_IN_SECONDS)) {
@@ -8513,7 +8589,7 @@ function wpc_delay_v3_report_handler()
             }
             if ($strike_voided) {
                 update_option('wpc_delay_v3_bootfails', $boot_fails, false);
-                // A late boot voids its strike (slow network, not a broken replay).
+                
                 if (function_exists('wpc_cache_first_log')) {
                     wpc_cache_first_log('delay-bootfail-retracted', '', $wpc_report_path_logged, ['strikes' => count((array) $boot_fails['u'])]);
                 }
@@ -8571,18 +8647,18 @@ function wpc_delay_v3_report_handler()
     if ($boot_retracted && empty($data['e'])) {
         wp_send_json_success('retracted');
     }
-    // LCP preload correctness. The browser reports which element it ACTUALLY chose as LCP;
-    // when that is not what we preloaded, the preload spent the LCP's bandwidth at
-    // fetchpriority="high" on the wrong resource — worse than no preload, and invisible in
-    // aggregate without this signal. The beacon fires ONLY on mismatch and once per session,
-    // so a correct fleet reports nothing and costs nothing.
-    // Positive confirmation (1% sampled, once per browser): a real browser reported that
-    // the element it chose as LCP WAS the one we preloaded. Without this, "no mismatch
-    // reported" is indistinguishable from "no browser ever checked" — the blind spot the
-    // beacon exists to close. One timestamp + counter, non-autoload.
-    // FCP->LCP trace beaconed back from a Lighthouse/PSI run — console output is
-    // unreachable there, and PSI is the ONLY environment where the gap exists at all (a real
-    // browser reports gap=0). Keeps the last 3 reports in one non-autoload option.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     if ($lcp_trace) {
         $trace_reports = get_option('wpc_lcp_trace_reports', []);
         if (!is_array($trace_reports)) { $trace_reports = []; }
@@ -8610,10 +8686,10 @@ function wpc_delay_v3_report_handler()
             'net' => is_array($data['net'] ?? null) ? array_slice($data['net'], 0, 6) : [],
             'lt'  => is_array($data['lt'] ?? null) ? array_slice($data['lt'], 0, 5) : [],
         ];
-        // 3 was too tight for the job: comparing environments needs a PSI capture and a
-        // browser capture side by side, and each page load can send twice — so a browser run
-        // could evict the PSI trace, which is the one that cannot be obtained any other way.
-        // 8 rows is ~1.6KB in one non-autoload option.
+        
+        
+        
+        
         update_option('wpc_lcp_trace_reports',
             array_slice($trace_reports, -(int) apply_filters('wpc_lcp_trace_keep', 8)), false);
         if (empty($data['e'])) {
@@ -8724,7 +8800,7 @@ function wpc_delay_v3_report_handler()
             $wpc_m = (string) $entry['m'];
             if (stripos($wpc_m, 'is not defined') === false
                 && stripos($wpc_m, "can't find variable") === false) {
-                continue; // ReferenceError signatures only (Chrome + Safari phrasings)
+                continue; 
             }
             $wpc_fh = strtolower((string) parse_url((string) $entry['f'], PHP_URL_HOST));
             if ($wpc_fh !== '' && $wpc_strip($wpc_fh) !== $wpc_strip($wpc_sh)
@@ -8748,8 +8824,8 @@ function wpc_delay_v3_report_handler()
             }
             $wpc_promoted = [];
             $log = wpc_delay_v3_errors_live(get_option('wpc_delay_v3_errors', []));
-            // A script the manifest promoted to eager throws "is not defined" twice: its keep list
-            // missed a dependency, so the measured manifest goes off site-wide.
+            
+            
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('delay-manifest-off', '', $wpc_report_path_logged, ['script' => substr($wpc_pb, 0, 80), 'errors' => (int) $entry['n']]);
             }
@@ -8768,12 +8844,12 @@ function wpc_delay_v3_report_handler()
                 if ((int) $entry['n'] < 3 || empty($entry['f'])) {
                     continue;
                 }
-                // A jQuery-capability failure names a VICTIM, not a culprit: the erroring
-                // script hit a poisoned/fake window.jQuery (queue-stub replay class), and
-                // excluding it runs it at parse against the same fake — still broken, plus
-                // an eager render-blocking chain (sppf: intlTelInput/countrySelect were
-                // quarantined for exactly this and kept erroring). Leave the environment
-                // failure to the root-cause keeps; never quarantine the messenger.
+                
+                
+                
+                
+                
+                
                 if (preg_match('/\.\s*(?:on|each|extend|hasclass|ready|ajax|fn)\b[^a-z]{0,4}is not a function|pseudos|jquery is not|\$ is not/i', (string) $entry['m'])
                     && !apply_filters('wpc_autotune_jqenv_ok', false, (string) $entry['f'])) {
                     continue;
@@ -8828,7 +8904,7 @@ function wpc_delay_v3_report_handler()
                 $tuned_now = false;
                 foreach ($targets as $target) {
                     $target = wpc_report_exclude_target($target);
-                    // "excluding" a promoted one here would run it at parse, which IS the failing state.
+                    
                     if (count($tuned) >= 5 || in_array(basename($target), $wpc_promoted, true) || isset($tuned[$target]) || isset($tuned[basename($target)])) {
                         continue;
                     }
@@ -8861,10 +8937,10 @@ function wpc_delay_v3_report_handler()
                     } else {
                         continue;
                     }
-                    // A same-site script that errors three times under replay joins the Delay JS
-                    // excludes (at most five); the replay breaks it and nothing predicts which. When
-                    // the error says a name is missing, the script that defines the name joins instead,
-                    // or the thrower when no script on record defines it and it is not already kept.
+                    
+                    
+                    
+                    
                     if (function_exists('wpc_cache_first_log')) {
                         wpc_cache_first_log('delay-autotune-excluded', '', $wpc_report_path_logged, [
                             'script' => substr($target, 0, 80),
@@ -9071,10 +9147,10 @@ function wpc_delay_state_notices()
         delete_transient($transient);
     }
 }
-// v7.10.929 — the direct-entry-403 admin notice is GONE (hdavid receipt: it reads as a
-// problem when nothing is wrong — the fallback path serves everything; direct entry is a
-// silent optimization). The wpc_v2_direct_entry_403s counter still records the state for
-// the debug tool; a working fallback must never surface a host lecture to the user.
+
+
+
+
 
 
 function wpc_home_artifact_present($file)
@@ -9103,7 +9179,7 @@ if (!function_exists('wpc_first_run_dispatch_now')) {
             wpc_finish_request();
         }
         if (!class_exists('wps_criticalCss')) {
-            @include_once WPS_IC_DIR . 'addons/criticalCss/criticalCss-v2.php';
+            @(include_once WPS_IC_DIR . 'addons/criticalCss/criticalCss-v2.php');
         }
         if (class_exists('wps_criticalCss')) {
             try {
@@ -9113,9 +9189,9 @@ if (!function_exists('wpc_first_run_dispatch_now')) {
         }
     }
 }
-// v7.10.403: background account-status refresh. Scheduled by check_account_status() on a
-// normal render so the synchronous apiv3 call lands here (cron loopback) instead of on the
-// page-load worker — ignore_transient=true bypasses the async short-circuit and does the pull.
+
+
+
 function wpc_account_status_refresh_run()
 {
     if (class_exists('wps_ic') && method_exists('wps_ic', 'check_account_status')) {
@@ -9124,10 +9200,10 @@ function wpc_account_status_refresh_run()
 }
 add_action('wpc_account_status_refresh', 'wpc_account_status_refresh_run');
 
-// One-time recovery for the apiv3-DNS mass-disconnect (v7.10.411). If an old-build wipe
-// blanked the canonical key but the api_key survived in a secondary option, re-register with
-// it (connectWithKey restores api_key + response_key + clears the flag) against the now-fixed
-// service. connectWithKey blocks up to 60s, so it runs detached in a one-shot bg event.
+
+
+
+
 function wpc_apiv3_recover_surviving_key() {
     $key = '';
     foreach (['wps_ic_options', 'wps_ic_settings'] as $src) {
@@ -9143,7 +9219,7 @@ function wpc_apiv3_recover_needed() {
 add_action('admin_init', function () {
     if (get_option('wpc_apiv3_reconnect_done')) { return; }
     if (!wpc_apiv3_recover_needed()) { update_option('wpc_apiv3_reconnect_done', 1, false); return; }
-    if (wpc_apiv3_recover_surviving_key() === '') { return; }   // no local key -> service push / manual
+    if (wpc_apiv3_recover_surviving_key() === '') { return; }   
     if (get_transient('wpc_apiv3_reconnect_backoff')) { return; }
     if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')
         && !wp_next_scheduled('wpc_apiv3_reconnect')) {
@@ -9161,11 +9237,11 @@ function wpc_apiv3_reconnect_run()
     if (class_exists('wps_ic_connect')) {
         $res = (new wps_ic_connect())->connectWithKey($key);
         if (is_array($res) && !empty($res['success'])) {
-            update_option('wpc_apiv3_reconnect_done', 1, false);   // reconnected — never runs again
+            update_option('wpc_apiv3_reconnect_done', 1, false);   
         } elseif (is_array($res) && isset($res['code']) && $res['code'] === 'site-address-refused') {
             set_transient('wpc_apiv3_reconnect_backoff', 1, DAY_IN_SECONDS);
         }
-        // on failure the done-flag stays unset; the 15-min backoff reschedules a retry
+        
     }
 }
 add_action('wpc_apiv3_reconnect', 'wpc_apiv3_reconnect_run');
@@ -9186,13 +9262,13 @@ add_action('admin_init', function () {
     $attempts     = (int) get_option('wpc_first_run_attempts');
     $timeout      = (int) apply_filters('wpc_first_run_timeout_seconds', 180);
     $maxAttempts  = (int) apply_filters('wpc_first_run_max_attempts', 5);
-    // Fast retries while under the cap; then an hourly backstop — never permanently give up, never hammer.
+    
     $interval = ($attempts < $maxAttempts) ? $timeout : 3600;
     if ($dispatchedAt > 0 && (time() - $dispatchedAt) < $interval) {
         return;
     }
     if ($attempts >= $maxAttempts && !get_option('wpc_first_run_failed')) {
-        update_option('wpc_first_run_failed', 1, false); // UI: surface a retry/error, not a spinner
+        update_option('wpc_first_run_failed', 1, false); 
     }
     update_option('wpc_first_run_dispatched_at', time(), false);
     update_option('wpc_first_run_attempts', $attempts + 1, false);
@@ -9200,14 +9276,14 @@ add_action('admin_init', function () {
 }, 20);
 
 
-/**
- * The one PageSpeed dispatch. pagespeed.zapwp.net keys the run on the `uuid` we send and
- * answers get-results/{uuid}; saveBenchmark() polls the uuid stashed here. The Retest button
- * used to dispatch with no uuid and wait for a `jobId` the service never returns, so the poll
- * read an older stashed uuid, got 404 "Results not found", and stored NULL scores as a result
- * (centralmotelgi.com.au, 2026-10-07: the run finished on the service, the card spun forever).
- * Blocking: returns the uuid only when the service answered accepted; otherwise ''.
- */
+
+
+
+
+
+
+
+
 function wpc_psi_dispatch($blocking = false, $class = 'human')
 {
     $opts = get_option(WPS_IC_OPTIONS);
@@ -9226,8 +9302,8 @@ function wpc_psi_dispatch($blocking = false, $class = 'human')
     $uuid = function_exists('wp_generate_uuid4') ? wp_generate_uuid4() : bin2hex(random_bytes(8));
     set_transient('wpc_psi_uuid', $uuid, 30 * 60);
     wpc_psi_run_stamp($uuid);
-    // When this run was sent: the speed-test pollers read it as running for 10 minutes and no
-    // longer (wps_ic_comms::gpsRunState; ticket 12241, a run that never finished was polled forever).
+    
+    
     set_transient('wpc_psi_dispatched_at', time(), 30 * 60);
     $args = [
         'url'            => home_url(),
@@ -9249,8 +9325,8 @@ function wpc_psi_dispatch($blocking = false, $class = 'human')
     } catch (\Throwable $e) {
         $response = null;
     }
-    // First poll ~60 s out (a run took ~70 s on centralmotelgi); saveBenchmark re-arms it while
-    // the service answers running, up to the wpc_psi_poll cap.
+    
+    
     if (function_exists('wp_schedule_single_event') && wpc_home_page_key() !== '') {
         wp_schedule_single_event(time() + 60, 'wpc_psi_poll', [wpc_home_page_key(), $uuid]);
     }
@@ -9461,9 +9537,9 @@ function wpc_first_run_psi_now()
     }
     $uuid = function_exists('get_transient') ? get_transient('wpc_psi_uuid') : '';
     if (!empty($uuid)) {
-        // PULL: poll get-results/{uuid}; saveBenchmark() fills WPS_IC_LITE_GPS when the run is complete.
+        
         if (!class_exists('wps_criticalCss')) {
-            @include_once WPS_IC_DIR . 'addons/criticalCss/criticalCss-v2.php';
+            @(include_once WPS_IC_DIR . 'addons/criticalCss/criticalCss-v2.php');
         }
         if (class_exists('wps_criticalCss') && wpc_home_page_key() !== '') {
             try {
@@ -9472,7 +9548,7 @@ function wpc_first_run_psi_now()
         }
         return;
     }
-    // No uuid stashed → dispatch a fresh run keyed on a plugin uuid (pull-recoverable next cycle).
+    
     wpc_psi_dispatch(false, 'automatic');
 }
 add_action('admin_init', function () {
@@ -9486,7 +9562,7 @@ add_action('admin_init', function () {
             delete_option('wpc_first_run_psi_at');
             delete_option('wpc_first_run_psi_attempts');
         }
-        return; // PageSpeed card is populated — done
+        return; 
     }
     $at          = (int) get_option('wpc_first_run_psi_at');
     $attempts    = (int) get_option('wpc_first_run_psi_attempts');
@@ -9514,7 +9590,7 @@ if (function_exists('wpc_warm_receive_shed') && wpc_warm_receive_shed()) {
 include_once WPS_IC_DIR . 'addons/rail/rail.php';
 include_once WPS_IC_DIR . 'addons/vitals/vitals.php';
 
-// + Auto Mode toggle); with the gate closed loading is a boolean check, zero HTTP/DB.
+
 include_once WPS_IC_DIR . 'addons/cache/beacon.php';
 include_once WPS_IC_DIR . 'addons/cache/host-cache-purge.php';
 include_once WPS_IC_DIR . 'addons/cache/crit-leg-reopen.php';
@@ -9524,8 +9600,8 @@ include_once WPS_IC_DIR . 'addons/cache/link-preset.php';
 
 include_once WPS_IC_DIR . 'addons/debug/db-health.php';
 
-// The doctor (addons/doctor/): read-only reports for support tickets. Loaded in the admin
-// (admin-ajax included) and for the agency relay; never on a visitor's render.
+
+
 if ((function_exists('is_admin') && is_admin()) || isset($_GET['comms_action']) || isset($_POST['comms_action'])) {
     include_once WPS_IC_DIR . 'addons/doctor/doctor.php';
 }

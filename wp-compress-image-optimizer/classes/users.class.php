@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/users.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 class wps_ic_users extends wps_ic{
 
@@ -11,9 +19,9 @@ class wps_ic_users extends wps_ic{
     }
 
 
-    /**
-     * Check and add missing capabilities for roles.
-     */
+    
+
+
     public function checkAndAddCaps() {
         $this->ensureRoleHasCap('administrator', 'manage_wpc_settings');
 
@@ -37,9 +45,9 @@ class wps_ic_users extends wps_ic{
     }
 
 
-    /**
-     * Check if permission is added
-     */
+    
+
+
     public function permissionEnabled($role, $permission)
     {
         $grants = self::grants();
@@ -140,11 +148,11 @@ class wps_ic_users extends wps_ic{
     }
 
 
-    /**
-     * Whether this request may change which roles have plugin access: an administrator
-     * (manage_options) on the site itself. Never in the agency portal: its settings screen shows
-     * a client site, whose grants are changed on that site.
-     */
+    
+
+
+
+
     public static function canEditGrants()
     {
         if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
@@ -187,10 +195,10 @@ class wps_ic_users extends wps_ic{
     }
 
 
-    /**
-     * The names of the roles whose plugin settings access the one-time import of earlier grants
-     * removed (option wpc_role_grants_dropped) and that an administrator has not granted again.
-     */
+    
+
+
+
     public static function droppedGrantRoles()
     {
         $dropped = get_option('wpc_role_grants_dropped', []);
@@ -215,10 +223,10 @@ class wps_ic_users extends wps_ic{
     }
 
 
-    /**
-     * Raises the administrator-only state notice naming those roles, and clears it once there
-     * are none. A dismissal holds until the notice is cleared.
-     */
+    
+
+
+
     public static function syncDroppedGrantsNotice()
     {
         if (!function_exists('wpc_set_state_notice') || (function_exists('wp_doing_ajax') && wp_doing_ajax())) {
@@ -230,7 +238,7 @@ class wps_ic_users extends wps_ic{
             return;
         }
         $text = sprintf(
-            /* translators: 1: plugin name, 2: comma-separated role names */
+            
             __('%1$s security update: settings access was removed from these roles: %2$s. Grant it again under User Permissions only if they still need it.', 'wp-compress-image-optimizer'),
             function_exists('wpc_brand_name') ? wpc_brand_name() : 'WP Compress',
             implode(', ', $roles)
@@ -250,12 +258,12 @@ class wps_ic_users extends wps_ic{
     }
 
 
-    /**
-     * Ensures that a role has a specific capability. Adds it if missing.
-     *
-     * @param string $role_name
-     * @param string $cap
-     */
+    
+
+
+
+
+
     private function ensureRoleHasCap($role_name, $cap) {
         $role = get_role($role_name);
 

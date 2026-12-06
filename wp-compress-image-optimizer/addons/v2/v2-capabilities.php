@@ -1,17 +1,33 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-capabilities.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+
 
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (!is_file(__DIR__ . '/v2-service.php')) {
+    if (function_exists('wpc_plugin_dependency_load')) {
+        wpc_plugin_dependency_load('addons/v2/v2-service.php', 'callable', 'wpc_v2_orchestrator_url');
+    }
+    return;
+}
 require_once __DIR__ . '/v2-service.php';
 
 if (!function_exists('wpc_use_v2_protocol')) {
 
 
 if (!defined('WPC_V2_CAPS_CACHE_KEY'))     define('WPC_V2_CAPS_CACHE_KEY',     'wpc_v2_capabilities');
-if (!defined('WPC_V2_CAPS_TTL'))           define('WPC_V2_CAPS_TTL',           86400);   // 24h
+if (!defined('WPC_V2_CAPS_TTL'))           define('WPC_V2_CAPS_TTL',           86400);   
 
 
 if (!function_exists('wpc_v2_get_apikey')) {
@@ -25,13 +41,13 @@ if (!function_exists('wpc_v2_get_apikey')) {
     }
 }
 
-/**
- * True: the v2 orchestrator is the only compression protocol. Rule: nothing switches a site off
- * it. Observed failure: the gate read `wpc_protocol_version` (v1 / shadow / auto), which no
- * UI writes; `wp wpcompress v2-test` wrote `auto`, and auto asked the capability probe and
- * then a canary cohort that defaults to 0 %, so running the test turned v2 off on that site
- * and sent its images to the retired v1 routes (404).
- */
+
+
+
+
+
+
+
 function wpc_use_v2_protocol()
 {
     return true;
@@ -73,16 +89,16 @@ function wpc_probe_orchestrator_capabilities($force = false)
         'max_inline_bytes'         => isset($body['max_inline_bytes']) ? (int) $body['max_inline_bytes'] : 26214400,
         'max_callback_bytes'       => isset($body['max_callback_bytes']) ? (int) $body['max_callback_bytes'] : 4194304,
         'max_callbacks_per_second' => isset($body['max_callbacks_per_second']) ? (int) $body['max_callbacks_per_second'] : 10,
-        // The most megapixels the service encodes from; a larger original answers 413 (read by
-        // WPS_LocalV2::build_request_body()).
+        
+        
         'max_source_mp'            => isset($body['max_source_mp']) ? (float) $body['max_source_mp'] : 0.0,
 
         'status_poll_supported'    => !empty($body['status_poll_supported']),
         'source_cache_enabled'     => !empty($body['source_cache_enabled']),
         'signed_urls_supported'    => !empty($body['signed_urls_supported']),
         'redeliver_supported'      => !empty($body['redeliver_supported']),
-        // The host the service pulls variants from, when it declares one: the inbound verifier
-        // allows fetch URLs on it (wpc_v2_inbound_fetch_hosts).
+        
+        
         'variants_host'            => isset($body['variants_host']) ? (string) $body['variants_host'] : '',
         'probed_at'                => time(),
         'probe_source'             => 'live',
@@ -93,10 +109,10 @@ function wpc_probe_orchestrator_capabilities($force = false)
 }
 
 
-/**
- * The capabilities answered when the probe fails and no prior cache exists (read by
- * `wp wpcompress v2-probe`; the protocol gate no longer asks).
- */
+
+
+
+
 function wpc_v2_safe_fallback_caps($reason)
 {
     return [
@@ -116,9 +132,9 @@ function wpc_v2_safe_fallback_caps($reason)
     ];
 }
 
-/**
- * Admin-side hook: force-refresh on plugin upgrade. Add to upgrader_process_complete.
- */
+
+
+
 function wpc_v2_invalidate_caps_on_upgrade($upgrader_object, $options)
 {
     if (!is_array($options) || empty($options['action']) || $options['action'] !== 'update') return;
@@ -161,11 +177,11 @@ if (!function_exists('wpc_get_optimization_mode')) {
     }
 }
 
-/**
- * True when a `lazy_*` mode is active (lazy_full, lazy_smart, lazy_cdn).
- * Used to gate the lazy first-view trigger in modern-delivery.
- * Manual + Legacy modes return FALSE here — neither does lazy first-view encoding.
- */
+
+
+
+
+
 if (!function_exists('wpc_lazy_mode_active')) {
     function wpc_lazy_mode_active()
     {
@@ -197,11 +213,11 @@ if (!function_exists('wpc_sd_only_install')) {
     }
 }
 
-/**
- * True when auto-on-upload should be disabled. Any mode other than 'legacy'
- * means the customer opted out of upload-time encoding (manual = nothing
- * auto; lazy_* = encode on view instead of upload).
- */
+
+
+
+
+
 if (!function_exists('wpc_auto_encoding_disabled')) {
     function wpc_auto_encoding_disabled()
     {
@@ -216,14 +232,14 @@ if (!function_exists('wpc_auto_encoding_disabled')) {
 if (!function_exists('wpc_v2_lazy_cdn_use_original')) {
     function wpc_v2_lazy_cdn_use_original($attachment_id = 0)
     {
-        // Per-attachment override (advanced — for hero/hand-edited images).
+        
         if ($attachment_id > 0) {
             $override = get_post_meta($attachment_id, '_wpc_lazy_use_sub_size', true);
             if ($override === 'yes') {
                 return (bool) apply_filters('wpc_v2_lazy_cdn_use_original', false, $attachment_id);
             }
         }
-        // Global toggle: default ON (best quality).
+        
         $enabled = ((int) get_option('wpc_v2_lazy_cdn_use_original', 1) === 1);
         return (bool) apply_filters('wpc_v2_lazy_cdn_use_original', $enabled, $attachment_id);
     }
@@ -272,10 +288,10 @@ if (!function_exists('wpc_v2_store_broken_marker_path')) {
         if (!($n >= 3 && (time() - $ts) < 12 * HOUR_IN_SECONDS)) {
             return false;
         }
-        // A stored verdict re-evaluates itself: while the file says broken, a live write/read-back
-        // on the SAME store (postmeta, cache dropped between write and read) runs at most once per
-        // 10 minutes, and a pass clears the file. Reinstall and Safe Mode never touched the file
-        // (madda.org.au), so a host that had been fixed kept the warning and the pause forever.
+        
+        
+        
+        
         if (get_transient('wpc_store_probe51_at')) {
             return true;
         }
@@ -416,14 +432,25 @@ if (!function_exists('wpc_v2_take_busy_refund')) {
 }
 
 if (!function_exists('wpc_v2_admit_optimize_attempt')) {
+    
+    function wpc_v2_attempt_wait($n)
+    {
+        $spacing = (array) apply_filters('wpc_v2_attempt_spacing', [600, 1800, 7200]);
+        $wait    = isset($spacing[(int) $n - 1]) ? (int) $spacing[(int) $n - 1] : 7200;
+        if (defined('WPC_LAB_HERO_LEASE_S') && (is_int(WPC_LAB_HERO_LEASE_S) || is_float(WPC_LAB_HERO_LEASE_S) || (is_string(WPC_LAB_HERO_LEASE_S) && is_numeric(WPC_LAB_HERO_LEASE_S))) && WPC_LAB_HERO_LEASE_S >= 1) {
+            $wait = min($wait, (int) WPC_LAB_HERO_LEASE_S);
+        }
+        return $wait;
+    }
+
     function wpc_v2_admit_optimize_attempt($attachment_id)
     {
         $attachment_id = (int) $attachment_id;
-        // v7.21.349 — STALE-INFLIGHT SELF-HEAL at the shared admission seam (eleven-ecu:
-        // a row can sit "Optimizing..." forever when its in-flight meta outlives every
-        // realistic pull window; the queue flows around it but every UI reads the meta).
-        // Older than the grace? The flight is dead: mark failed so the badge recovers
-        // and the image re-enters the queue as a normal candidate.
+        
+        
+        
+        
+        
         $compressing_meta = get_post_meta($attachment_id, 'ic_compressing', true);
         if (is_array($compressing_meta) && !empty($compressing_meta['status'])
             && ($compressing_meta['status'] === 'optimizing' || $compressing_meta['status'] === 'queueing')
@@ -455,8 +482,7 @@ if (!function_exists('wpc_v2_admit_optimize_attempt')) {
             }
             return 'parked_attempt_cap';
         }
-        $spacing = apply_filters('wpc_v2_attempt_spacing', [600, 1800, 7200]);
-        $wait    = isset($spacing[$n - 1]) ? (int) $spacing[$n - 1] : 7200;
+        $wait = wpc_v2_attempt_wait($n);
         if ((time() - $last) < $wait) {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('media-admit', (string) $attachment_id, '', ['v' => 'backoff_wait', 'n' => $n, 'wait_left' => $wait - (time() - $last)]);
@@ -516,6 +542,7 @@ if (!function_exists('wpc_lazy_trigger_v2')) {
 
     function wpc_lazy_trigger_v2($attachment_id, array $needed_widths = [], $upgrade_partial_lazy = false, array $trigger_opts = [])
     {
+        if (function_exists('wpc_upgrade_in_progress') && wpc_upgrade_in_progress()) { return false; }
         $attachment_id = (int) $attachment_id;
         if ($attachment_id <= 0) return false;
 
@@ -532,8 +559,8 @@ if (!function_exists('wpc_lazy_trigger_v2')) {
             }
             return false;
         }
-        // The dispatch door answers whether the image may go (attempt back-off, lock, parked,
-        // journal, a pending job, a restore); asked here too so a refused image fires no loopback.
+        
+        
         $refused_by = wps_ic_image_optimize::refusal($attachment_id, 'lazy');
         if ($refused_by !== null) {
             error_log('[WPC LazyV2 trigger] image=' . $attachment_id . ' refused (' . $refused_by . ')');
@@ -552,8 +579,8 @@ if (!function_exists('wpc_lazy_trigger_v2')) {
                 error_log('[WPC LazyV2 trigger] image=' . $attachment_id . ' bailed Gate 1 (variants exist count=' . count($variants) . ')');
                 return false;
             }
-            // Mark for the drain's race-protection re-check (separate request) so it also
-            // admits this upgrade instead of skipping on "variants present".
+            
+            
             set_transient('wpc_lazy_v2_full_' . $attachment_id, 1, 600);
             error_log('[WPC LazyV2 trigger] image=' . $attachment_id . ' UPGRADE admit (variants=' . count($variants) . ') — full compress queued');
         }
@@ -579,10 +606,10 @@ if (!function_exists('wpc_lazy_trigger_v2')) {
         }
         set_transient($lock_key, time(), 600);
 
-        // ic_compressing is written by the dispatch when the request goes out. Observed: the
-        // trigger's own 'optimizing' write made the door's pending-job gate refuse the drain
-        // this trigger fires, and a loopback that never connected left the badge spinning
-        // until the 2-hour stale self-heal.
+        
+        
+        
+        
         set_transient('wps_ic_compress_' . $attachment_id, [
             'imageID' => $attachment_id,
             'status'  => 'compressing',
@@ -599,12 +626,12 @@ if (!function_exists('wpc_lazy_trigger_v2')) {
             $widths_clean = array_values(array_unique($widths_clean));
             set_transient('wpc_lazy_v2_widths_' . $attachment_id, $widths_clean, 600);
         } else {
-            // Clear any stale per-image widths if this trigger doesn't have any
-            // (avoid a previous trigger's widths leaking into a new lazy run).
+            
+            
             delete_transient('wpc_lazy_v2_widths_' . $attachment_id);
         }
 
-        // The attempt is counted by the dispatch door when the drain sends the request.
+        
         $trigger_ctx = [
             'reason' => isset($trigger_opts['reason']) && $trigger_opts['reason'] !== '' ? (string) $trigger_opts['reason'] : 'new',
         ];
@@ -630,8 +657,8 @@ if (!function_exists('wpc_lazy_trigger_v2')) {
             $lz_req   = "POST {$lz_path} HTTP/1.1\r\nHost: {$lz_host}\r\nContent-Type: application/x-www-form-urlencoded\r\n"
                       . "Content-Length: " . strlen($lz_body) . "\r\nConnection: close\r\nUser-Agent: WPCLazyDrain/1.0\r\n\r\n" . $lz_body;
 
-            // (v2-pull-manifest.php + v2-direct-entry.php), which both guard this — defends against a
-            // partial-bootstrap context where wps_ic_ajax isn't loaded.
+            
+            
             $lz_fp = (class_exists('wps_ic_ajax') && method_exists('wps_ic_ajax', 'wpc_loopback_open_socket')) ? wps_ic_ajax::wpc_loopback_open_socket($lz_host, $lz_port, $lz_https, 0.2) : false;
             if ($lz_fp) { @stream_set_timeout($lz_fp, 0, 100000); @fwrite($lz_fp, $lz_req); @fclose($lz_fp); }
         }
@@ -642,11 +669,11 @@ if (!function_exists('wpc_lazy_trigger_v2')) {
 
 
 if (!function_exists('wpc_v2_variants_all_lazy')) {
-    /**
-     * TRUE when every ic_local_variants entry is a lazy_cdn ingest (the partial
-     * "0J 0W 1A" state: on-demand avif(s) only, no Phase-A jpeg parents). Distinguishes a
-     * lazy partial (upgrade-eligible under CDN-off backfill) from a real compress (never touch).
-     */
+    
+
+
+
+
     function wpc_v2_variants_all_lazy($variants)
     {
         if (!is_array($variants) || empty($variants)) return false;
@@ -697,8 +724,8 @@ if (!function_exists('wpc_lazy_v2_drain_ajax')) {
             }
         }
 
-        @ignore_user_abort(true);
-        @set_time_limit(180);
+        @wpc_host_call('ignore_user_abort', true);
+        @wpc_host_call('set_time_limit', 180);
 
 
         if (class_exists('wps_local_compress')) {
@@ -732,8 +759,8 @@ if (!function_exists('wpc_lazy_v2_drain_ajax')) {
 
         if (empty($result['ok'])) {
             if (!empty($result['refused'])) {
-                // A gate refused it (another dispatch owns the image, or its back-off holds):
-                // nothing was sent, so the state belongs to whoever holds the image.
+                
+                
                 error_log('[WPC LazyV2 drain] image=' . $attachment_id . ' refused: ' . $result['reason'] . ' — preserving state');
             } else {
                 delete_transient('wpc_lazy_v2_trigger_' . $attachment_id);
@@ -753,14 +780,14 @@ if (!function_exists('wpc_lazy_v2_drain_ajax')) {
 add_action('wp_ajax_wpc_lazy_v2_drain',        'wpc_lazy_v2_drain_ajax');
 add_action('wp_ajax_nopriv_wpc_lazy_v2_drain', 'wpc_lazy_v2_drain_ajax');
 
-/**
- * Cron handler for the v2 lazy trigger. Calls the same self-contained v2
- * optimize path the manual Compress button uses (wps_ic_image_optimize::dispatch).
- * The result is returned synchronously to the cron worker — Phase A's parents
- * write to disk, Phase B callbacks land asynchronously via /wpc/v2/bg_swap.
- */
+
+
+
+
+
+
 if (!function_exists('wpc_lazy_v2_take_trigger_ctx')) {
-    /** The trigger's reason and formats, handed to the drain in a transient; read once. */
+    
     function wpc_lazy_v2_take_trigger_ctx($attachment_id, array $option_overrides)
     {
         $ctx = get_transient('wpc_lazy_v2_ctx_' . $attachment_id);
@@ -784,8 +811,8 @@ if (!function_exists('wpc_lazy_v2_compress_handler')) {
         $attachment_id = (int) $attachment_id;
         if ($attachment_id <= 0) return;
 
-        // Sanity re-check: variants may have landed via another path in the
-        // ~1s between trigger queue and cron fire.
+        
+        
         $variants = get_post_meta($attachment_id, 'ic_local_variants', true);
         if (is_array($variants) && !empty($variants)) {
             error_log('[WPC LazyV2] skipped image=' . $attachment_id . ' — variants now present');
@@ -800,7 +827,7 @@ if (!function_exists('wpc_lazy_v2_compress_handler')) {
             }
         }
 
-        // Phase 2 smart-lazy: pick up cron-context needed widths too.
+        
         $needed_widths = get_transient('wpc_lazy_v2_widths_' . $attachment_id);
         if (is_array($needed_widths) && !empty($needed_widths)) {
             delete_transient('wpc_lazy_v2_widths_' . $attachment_id);
@@ -842,9 +869,8 @@ function wpc_v2_probe_orchestrator_clock()
         return ['ok' => false, 'skew_s' => 0.0, 'reason' => 'no_orchestrator_url'];
     }
 
-    $r = wp_remote_get(rtrim($orchestrator_url, '/') . '/clock', [
+    $r = wpc_tls_request('wp_remote_get', rtrim($orchestrator_url, '/') . '/clock', [
         'timeout'   => 5,
-        'sslverify' => false,
     ]);
     if (is_wp_error($r)) {
         return ['ok' => false, 'skew_s' => 0.0, 'reason' => 'transport:' . $r->get_error_message()];
@@ -862,11 +888,11 @@ function wpc_v2_probe_orchestrator_clock()
     return ['ok' => true, 'skew_s' => $skew_s, 'reason' => ''];
 }
 
-/**
- * Daily cron — surface excessive clock skew. >30s warns (HMAC may flake under
- * load); >60s errors (callbacks WILL 401). Logs to debug.log only; admin
- * notice is a future-session deliverable.
- */
+
+
+
+
+
 function wpc_v2_clock_check_cron()
 {
     $result = wpc_v2_probe_orchestrator_clock();
@@ -880,7 +906,7 @@ function wpc_v2_clock_check_cron()
     } elseif ($skew > 30) {
         error_log(sprintf('[WPC V2Clock WARN] skew=%.1fs approaching 60s HMAC window', $skew));
     }
-    // Cache last good probe for diagnostics endpoint.
+    
     set_site_transient('wpc_v2_clock_last', [
         'skew_s'  => $skew,
         'checked' => time(),
@@ -888,10 +914,10 @@ function wpc_v2_clock_check_cron()
 }
 add_action('wpc_v2_clock_check', 'wpc_v2_clock_check_cron');
 
-/**
- * Schedule the daily cron if not already armed. Hooks `init` so it lands on
- * any admin request and self-heals if the cron was cleared.
- */
+
+
+
+
 function wpc_v2_clock_check_schedule()
 {
     if (!wp_next_scheduled('wpc_v2_clock_check')) {
@@ -901,10 +927,10 @@ function wpc_v2_clock_check_schedule()
 add_action('init', 'wpc_v2_clock_check_schedule');
 
 
-/**
- * Stamp the last write of an image's set or status (`wpc_v2_last_meta_write_at`, at most every
- * 500 ms): Stop waits for it to go quiet before it answers the library counts.
- */
+
+
+
+
 function wpc_v2_invalidate_splash_count($meta_id, $object_id, $meta_key)
 {
     if ($meta_key !== 'ic_local_variants' && $meta_key !== 'ic_status') return;
@@ -952,12 +978,12 @@ function wpc_v2_head_poll_enabled()
 
 }
 
-// v7.10.644 — ONE APIKEY PER SITE (service: staging AND thepttv each carry two keys;
-// artifacts split across them and neither half is complete). The getter's fallback
-// chain MASKED store divergence instead of healing it: wps_ic, wps_ic_options and
-// wps_ic_settings can each hold a different api_key, and different subsystems read
-// different stores. Canonical is wps_ic; the janitor rewrites the other two to match
-// and journals every heal. Runs on the daily sweep + once per version bump.
+
+
+
+
+
+
 if (!function_exists('wpc_canonicalize_apikey')) {
     function wpc_canonicalize_apikey()
     {
@@ -968,7 +994,7 @@ if (!function_exists('wpc_canonicalize_apikey')) {
             $canonical_options = get_option('wps_ic');
             $canonical_key = (is_array($canonical_options) && !empty($canonical_options['api_key'])) ? (string) $canonical_options['api_key'] : '';
             if ($canonical_key === '') {
-                return; // no canonical key — never invent one
+                return; 
             }
             $healed_fingerprints = [];
             foreach (['wps_ic_options', 'wps_ic_settings'] as $option_name) {
@@ -981,9 +1007,9 @@ if (!function_exists('wpc_canonicalize_apikey')) {
                 }
             }
             if (!empty($healed_fingerprints) && function_exists('wpc_cache_first_log')) {
-                // v7.10.646 — BOTH fingerprints (service wave-one guard): a heal onto a
-                // key with no dispatch history orphans the site's artifacts; the join
-                // must distinguish "migrated identity" from "layering hurt it".
+                
+                
+                
                 $healed_fingerprints['canon'] = substr(md5($canonical_key), 0, 8);
                 wpc_cache_first_log('apikey-healed', '', '', $healed_fingerprints);
             }
@@ -993,12 +1019,12 @@ if (!function_exists('wpc_canonicalize_apikey')) {
     add_action('wpc_autopurge_sweep', 'wpc_canonicalize_apikey', 5);
 }
 
-// v7.10.650 — DEDICATED CALLBACK SECRET (CVE-2026-18518 structural follow-up).
-// The api_key identifies the site to the CDN and travels widely — dashboards, support
-// tickets, config payloads, and wp_options (readable by any other plugin on the site, or
-// by a SQL-injection in one). Using it as the HMAC secret meant any disclosure of that
-// identifier authorized writing files to disk. This secret does ONE job, is never
-// rendered, never leaves over an unauthenticated channel, and is cheap to rotate.
+
+
+
+
+
+
 if (!function_exists('wpc_v2_callback_secret')) {
     function wpc_v2_callback_secret($create = true)
     {
@@ -1024,26 +1050,26 @@ if (!function_exists('wpc_v2_callback_secret')) {
         return $s;
     }
 
-    /**
-     * Strict = the api_key is no longer accepted as a signing secret.
-     * Flipped by OBSERVED EFFECT, never by a flag day: a site hardens only once it has
-     * seen the orchestrator sign successfully with the dedicated secret, so an
-     * unmigrated site keeps working and a migrated one stops accepting the old key
-     * without anyone scheduling a cutover.
-     */
-    /**
-     * v7.10.652 — HARDENING NEEDS TWO INDEPENDENT SIGNALS, and the sender's is the
-     * authoritative one. The orchestrator showed that observation alone is unsafe: THREE
-     * services sign bg_swap (orchestrator, jpgwebp pod, avif pod) and the pods learn their
-     * credential from the job envelope, not from /v2/config. Three good orchestrator
-     * callbacks would have hardened a site and then permanently rejected every pod
-     * callback — most of the delivery volume — with no way back.
-     *
-     * Only the sender knows when ALL of its services are migrated, so the sender declares
-     * it: the orchestrator echoes cb_enforce=1 on the config-sync response. The plugin
-     * still refuses to harden until it has ALSO observed the dedicated secret working on a
-     * write route, so a mis-set flag cannot brick callbacks. Both signals, or no hardening.
-     */
+    
+
+
+
+
+
+
+    
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_is_callback_auth_strict()
     {
         if (!apply_filters('wpc_v2_hmac_allow_apikey_fallback', true)) {
@@ -1057,11 +1083,11 @@ if (!function_exists('wpc_v2_callback_secret')) {
         if (get_option('wpc_cb_strict650') === '1') {
             return;
         }
-        // Signal 1: the sender declares every one of its services migrated.
+        
         if (get_option('wpc_cb_enforce652') !== '1') {
             return;
         }
-        // Signal 2: this site has actually seen the dedicated secret verify a WRITE.
+        
         $n = (int) get_option('wpc_cb_seen650', 0);
         if ($n < (int) apply_filters('wpc_v2_hmac_strict_after', 3)) {
             return;

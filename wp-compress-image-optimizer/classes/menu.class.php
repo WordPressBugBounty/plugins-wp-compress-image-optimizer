@@ -1,9 +1,17 @@
 <?php
-
-
 /**
- * Class - Menu
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/menu.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
 class wps_ic_menu extends wps_ic
 {
 
@@ -25,7 +33,7 @@ class wps_ic_menu extends wps_ic
 
             $this->templates = new wps_ic_templates();
 
-            // API Key is removed!
+            
             if (empty(self::$connected['api_key']) || empty(self::$connected['response_key'])) {
                 $option['hide_compress'] = '0';
                 update_option(WPS_IC_SETTINGS, $option);
@@ -102,10 +110,10 @@ class wps_ic_menu extends wps_ic
 
     }
 
-    // v7.10.725 — resolve "this page" for the admin bar. Front end: the URL being viewed.
-    // wp-admin: ONLY the post editor (post.php) resolves, to the edited post's permalink —
-    // every other admin screen has no page context, and a per-page button that silently
-    // targets some other URL is worse than no button. Returns null when there is no page.
+    
+    
+    
+    
     private function wpc_current_page_context($options)
     {
         $page_url = '';
@@ -127,7 +135,7 @@ class wps_ic_menu extends wps_ic
             return null;
         }
         if (!class_exists('wps_ic_url_key') && defined('WPS_IC_DIR')) {
-            @include_once WPS_IC_DIR . 'traits/url_key.php';
+            @(include_once WPS_IC_DIR . 'traits/url_key.php');
         }
         if (!class_exists('wps_ic_url_key')) {
             return null;
@@ -283,7 +291,7 @@ class wps_ic_menu extends wps_ic
             $menu_name = wpc_get_plugin_name();
             $hook = add_submenu_page('options-general.php', $menu_name, $menu_name, 'manage_wpc_settings', $this::$slug, [$this, 'render_admin_page_v4']);
 
-            // AFTER registration; persist the final label so top-level mode shows the same brand.
+            
             $plugin_slug = $this::$slug;
             add_action('admin_menu', function () use ($plugin_slug) {
                 global $submenu;
@@ -302,6 +310,7 @@ class wps_ic_menu extends wps_ic
         }
 
 
+        add_action('admin_notices', ['wps_ic_plan', 'render_connect_confirmation']);
         if ($hook) {
             add_action('load-' . $hook, function () {
                 add_action('in_admin_header', [$this, 'suppress_foreign_notices'], 1);
@@ -378,16 +387,16 @@ class wps_ic_menu extends wps_ic
     }
 
 
-    // Add custom menu items under 'My Sites -> Network Admin'
+    
     public function addCustomMUMenuItem($wp_admin_bar)
     {
-        // Check if the current user has the capability to manage the network
+        
         if (!is_user_logged_in() || !is_multisite() || !current_user_can('manage_network')) {
             return;
         }
 
 
-        // Add the custom menu item
+        
         $wp_admin_bar->add_menu(array(
             'parent' => 'network-admin',
             'id' => 'network-admin-child',
@@ -418,16 +427,16 @@ class wps_ic_menu extends wps_ic
     {
         global $wps_ic;
 
-        /**
-         * Reset Debug Log
-         */
+        
+
+
         if (!empty($_GET['reset_debug_log']) && isset($wps_ic->log) && is_object($wps_ic->log) && method_exists($wps_ic->log, 'reset')) {
             $wps_ic->log->reset();
         }
 
-        /**
-         * View Debug Log
-         */
+        
+
+
         if (!empty($_GET['view_debug_log']) && isset($wps_ic->log) && is_object($wps_ic->log) && method_exists($wps_ic->log, 'view')) {
             $wps_ic->log->view();
             die();
@@ -443,11 +452,9 @@ class wps_ic_menu extends wps_ic
             if (!empty($_GET['showAdvanced'])) {
                 $this->templates->get_admin_page('advanced_settings_v4');
             } else {
-                // Lite Version
-                if(get_option('wps_ic_url_changed')){
-                    $this->templates->get_admin_page('connect/lite-url-changed');
-                } else {
-                    $this->templates->get_admin_page('connect/lite-api-connect');
+                if (wps_ic_plan::pending_connect_confirmation() === '') {
+                    $template = get_option('wps_ic_url_changed') ? 'connect/lite-url-changed' : 'connect/lite-api-connect';
+                    $this->templates->get_admin_page($template);
                 }
 
                 $this->templates->get_admin_page('lite_settings');

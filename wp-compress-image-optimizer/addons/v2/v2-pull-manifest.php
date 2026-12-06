@@ -1,10 +1,26 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-pull-manifest.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+
 
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
+if (!is_file(__DIR__ . '/v2-service.php')) {
+    if (function_exists('wpc_plugin_dependency_load')) {
+        wpc_plugin_dependency_load('addons/v2/v2-service.php', 'callable', 'wpc_v2_orchestrator_url');
+    }
+    return;
+}
 require_once __DIR__ . '/v2-service.php';
 
 if (!function_exists('wpc_v2_pull_enabled')) {
@@ -59,12 +75,12 @@ if (!function_exists('wpc_v2_pull_set_cursor')) {
 
 
 if (!function_exists('wpc_v2_pull_walk_pages')) {
-    /** Pages one manifest walk fetches at most. */
+    
     function wpc_v2_pull_walk_pages()
     {
         return 20;
     }
-    /** Entries one manifest page carries at most. */
+    
     function wpc_v2_pull_walk_limit()
     {
         return 500;
@@ -84,8 +100,8 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
         $since_ms = max(0, (int) $since_ms);
         $limit    = max(1, min(wpc_v2_pull_walk_limit(), (int) $limit));
 
-        // 0 = short-poll. Capped at 25s to stay under the shared-host 30s
-        // max_execution_time default.
+        
+        
         $wait_ms  = max(0, min(25000, (int) $wait_ms));
 
         $orch_host = (string) parse_url((string) $orch_url, PHP_URL_HOST);
@@ -94,12 +110,12 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
         $high_water    = $since_ms;
         $pages_fetched = 0;
         $next_since    = $since_ms;
-        // Safety cap on the paginated walk (20 pages × 500 = 10K/tick). More
-        // than one tick should ever drain; the rest waits for next tick.
+        
+        
         $max_pages     = wpc_v2_pull_walk_pages();
 
         while ($pages_fetched < $max_pages) {
-            // Only the first page long-polls; later pages drain immediately
+            
 
             $page_wait_ms = ($pages_fetched === 0) ? $wait_ms : 0;
 
@@ -110,7 +126,7 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
                  . '&limit='   . $limit
                  . '&wait_ms=' . $page_wait_ms;
 
-            // Timeout = wait_ms + 5s transport buffer; floor 8s for short-poll.
+            
             $http_timeout = $page_wait_ms > 0
                 ? (int) ceil(($page_wait_ms + 5000) / 1000)
                 : 8;
@@ -122,6 +138,7 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
             $get_t0 = microtime(true);
             $resp = wp_remote_get($url, [
                 'timeout' => $http_timeout,
+                '_wpc_wait_ms' => $page_wait_ms,
                 'headers' => array_merge([
                     'Accept' => 'application/json',
                 ], $sig_headers),
@@ -131,32 +148,32 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
             if (is_wp_error($resp)) {
                 $err_msg   = preg_replace('~apikey=[^&\s]*~i', 'apikey=*', (string) $resp->get_error_message());
                 $err_class = preg_match('/cURL error (\d+)/', $err_msg, $err_m) ? 'curl_' . $err_m[1] : (string) $resp->get_error_code();
-                error_log(sprintf('[WPC PullManifest] http_error since=%d page=%d ms=%d class=%s err=%s', $next_since, $pages_fetched, $get_fields['ms'], $err_class, $err_msg));
+                wpc_trace_log(sprintf('[WPC PullManifest] http_error since=%d page=%d ms=%d class=%s err=%s', $next_since, $pages_fetched, $get_fields['ms'], $err_class, $err_msg));
                 wpc_v2_pull_state_note('get', ['reason' => 'http_error', 'err' => $err_msg, 'err_class' => $err_class] + $get_fields);
                 return ['ok' => false, 'variants' => $all_variants, 'cursor_high_water_ms' => $high_water, 'pages_fetched' => $pages_fetched, 'error' => 'http_error'];
             }
             $code = (int) wp_remote_retrieve_response_code($resp);
             if ($code !== 200) {
-                // Honor 429 with backoff — without it the drain self-chain
+                
 
-                // Set a cool-off lock; honor Retry-After if sent (clamped 10-300s).
+                
                 if ($code === 429) {
                     $retry_after = 60;
                     $hdr_wait = wpc_v2_retry_after_seconds(wp_remote_retrieve_header($resp, 'retry-after'), 300);
                     if ($hdr_wait > 0) {
                         $retry_after = max(10, $hdr_wait);
                     }
-                    // Extending the drain-running transient's TTL pauses all
-                    // drain dispatches (wpc_v2_pull_drain_fire checks it).
+                    
+                    
                     set_transient('wpc_v2_drain_running', time(), $retry_after);
-                    error_log(sprintf(
+                    wpc_trace_log(sprintf(
                         '[WPC PullManifest] http_429_backoff retry_after=%ds since=%d',
                         $retry_after, $next_since
                     ));
                     wpc_v2_pull_state_note('get', ['reason' => 'rate_limited', 'code' => 429, 'retry_after' => $retry_after] + $get_fields);
                     return ['ok' => false, 'variants' => $all_variants, 'cursor_high_water_ms' => $high_water, 'pages_fetched' => $pages_fetched, 'error' => 'rate_limited', 'retry_after' => $retry_after];
                 }
-                error_log(sprintf('[WPC PullManifest] http_status=%d since=%d page=%d', $code, $next_since, $pages_fetched));
+                wpc_trace_log(sprintf('[WPC PullManifest] http_status=%d since=%d page=%d', $code, $next_since, $pages_fetched));
                 wpc_v2_pull_state_note('get', ['reason' => 'http_status_' . $code, 'code' => $code] + $get_fields);
                 return ['ok' => false, 'variants' => $all_variants, 'cursor_high_water_ms' => $high_water, 'pages_fetched' => $pages_fetched, 'error' => 'http_status_' . $code];
             }
@@ -179,8 +196,8 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
                 $high_water = (int) $body['cursor_high_water_ms'];
             }
 
-            // Page via next_cursor_ms (oldest completed_at_ms in this page,
-            // since entries are newest-first); continue only while has_more.
+            
+            
             if (empty($body['has_more']) || empty($body['next_cursor_ms'])) {
                 break;
             }
@@ -204,7 +221,7 @@ if (!function_exists('wpc_v2_pull_manifest_fetch')) {
 
 
 if (!function_exists('wpc_v2_pull_ingest_fail_why')) {
-    /** The cause the lazy ingest noted for the entry just ingested, for a failed[] element: ['why' => cause name] and, for a non-200 fetch, ['code' => status]; [] when no cause was noted. The note's detail is never sent. */
+    
     function wpc_v2_pull_ingest_fail_why()
     {
         $note = isset($GLOBALS['wpc_v2_lif_mem']) && is_array($GLOBALS['wpc_v2_lif_mem']) ? $GLOBALS['wpc_v2_lif_mem'] : [];
@@ -228,13 +245,13 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
             return ['queued' => 0, 'skipped_dedup' => 0, 'skipped_invalid' => 0, 'imageIDs' => []];
         }
 
-        // Bucket by imageID. Each bucket becomes one journal file.
+        
         $by_image        = [];
         $skipped_dedup   = 0;
         $skipped_invalid = 0;
 
-        // Lazy-CDN ingest stats — separate from journal counts because lazy_cdn
-        // entries skip the journal (direct disk write, no postmeta).
+        
+        
         $lazycdn_acked   = [];
         $lazycdn_failed  = 0;
         $lazycdn_ingested = 0;
@@ -244,14 +261,18 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
         $failed_entries = [];
         $record_failure = function ($v, $reason, array $more = []) use (&$failed_entries) {
             if (count($failed_entries) >= 50) return;
-            $failed_entries[] = [
-                'imageID'   => isset($v['imageID'])   ? (string) $v['imageID']   : '',
-                'sizeLabel' => isset($v['sizeLabel']) ? (string) $v['sizeLabel'] : '',
-                'format'    => isset($v['format'])    ? (string) $v['format']    : '',
-                'reason'    => (string) $reason,
-            ] + (!empty($v['sha256']) ? ['sha256' => (string) $v['sha256']] : []) + $more;
+            $failed_entries[] = wpc_v2_failed_receipt_row(
+                isset($v['imageID'])   ? $v['imageID']   : '',
+                isset($v['sizeLabel']) ? $v['sizeLabel'] : '',
+                isset($v['format'])    ? $v['format']    : '',
+                $reason,
+                isset($v['sha256'])    ? $v['sha256']    : '',
+                $more
+            );
         };
         $refused_keys = [];
+        $unplaced_keys = [];
+        $unplaced_count = 0;
 
         try {
         foreach ($variants as $v) {
@@ -279,8 +300,8 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                 $entry_source = 'lazycdn';
             }
             if ($entry_source === 'lazycdn') {
-                // Hoist origin_url + origin_host to top-level — the ingest
-                // function reads them from top-level only.
+                
+                
                 if (!isset($v['origin_url']) && isset($v['tags']['origin_url'])) {
                     $v['origin_url'] = (string) $v['tags']['origin_url'];
                 }
@@ -302,7 +323,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                     } elseif ($lazy_state === 'landed') {
                         $t_i_ms = (int) round((microtime(true) - $t_i0) * 1000);
                         if ($t_i_ms > 1500) {
-                            error_log(sprintf('[WPC PullManifest] slow_ingest size=%s fmt=%s ms=%d',
+                            wpc_trace_log(sprintf('[WPC PullManifest] slow_ingest size=%s fmt=%s ms=%d',
                                 isset($v['sizeLabel']) ? (string) $v['sizeLabel'] : '?',
                                 isset($v['format']) ? (string) $v['format'] : '?', $t_i_ms));
                         }
@@ -332,7 +353,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                             $wpc_age_ms = ($f_ms > 0) ? ((int) round(microtime(true) * 1000) - $f_ms) : 0;
                             if ($wpc_perm && $wpc_age_ms > 1800000) {
                                 $wpc_clamp = false;
-                                error_log('[WPC PullManifest] cursor-advance past stale permanent failure reason=' . $wpc_reason . ' ' . $wpc_detail . ' age_ms=' . $wpc_age_ms);
+                                wpc_trace_log('[WPC PullManifest] cursor-advance past stale permanent failure reason=' . $wpc_reason . ' ' . $wpc_detail . ' age_ms=' . $wpc_age_ms);
                             }
                         }
 
@@ -341,7 +362,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                             $wpc_fc = wpc_v2_pull_failcount($key_for_ack, 1);
                             if ($wpc_fc >= (int) apply_filters('wpc_v2_pull_failcap', 10)) {
                                 $wpc_clamp = false;
-                                error_log('[WPC PullManifest] cursor-advance past PARKED entry sha=' . substr((string) $sha_for_ack, 0, 12) . ' fails=' . $wpc_fc);
+                                wpc_trace_log('[WPC PullManifest] cursor-advance past PARKED entry sha=' . substr((string) $sha_for_ack, 0, 12) . ' fails=' . $wpc_fc);
                             }
                         }
                         if ($wpc_clamp && $f_ms > 0 && ($min_failed_ms === 0 || $f_ms < $min_failed_ms)) $min_failed_ms = $f_ms;
@@ -366,7 +387,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
 
                 static $dbg_invalid_dumped = 0;
                 if ($dbg_invalid_dumped < 3) {
-                    error_log(sprintf(
+                    wpc_trace_log(sprintf(
                         '[WPC PullManifest] skip_invalid_entry keys=%s imageID=%s sizeLabel=%s format=%s fetchUrl_len=%d bytes=%s sha256_len=%d source=%s tags=%s',
                         is_array($v) ? implode(',', array_keys($v)) : 'not_array',
                         (string) ($v['imageID'] ?? '(missing)'),
@@ -386,19 +407,23 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
             }
 
             if (!wpc_v2_pull_fetch_allowed($url)) {
-                error_log('[WPC PullManifest] foreign_fetch_host host=' . substr((string) parse_url($url, PHP_URL_HOST), 0, 80));
+                wpc_trace_log('[WPC PullManifest] foreign_fetch_host host=' . substr((string) parse_url($url, PHP_URL_HOST), 0, 80));
                 $skipped_invalid++;
                 $record_failure($v, 'foreign_fetch_host');
                 if ($sha256 !== '') $refused_keys[wpc_v2_pull_kept_original_key($v)] = true;
                 continue;
             }
 
+            if (function_exists('wpc_v2_variant_identity_grid_complete')) {
+                wpc_v2_variant_identity_grid_complete($imageID, wpc_v2_variant_claim($v));
+            }
+
             $abs_parent = get_attached_file($imageID);
             $entry_file = isset($v['filename']) ? basename((string) $v['filename']) : '';
             $entry_dest = ($abs_parent && $entry_file !== '') ? dirname($abs_parent) . '/' . $entry_file : '';
 
-            // Already on disk (matching sha256)? The pull would be idempotent
-            // but skipping it saves the bandwidth + round trip.
+            
+            
             $on_disk = wpc_v2_pull_manifest_disk_file($imageID, $size, $format, $sha256, $entry_dest);
             if ($on_disk !== '') {
                 $skipped_dedup++;
@@ -415,6 +440,20 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                 continue;
             }
             $dest_dir = dirname($abs_parent);
+            $target_name = isset($v['filename']) ? (string) $v['filename'] : '';
+            if ($target_name === '' && function_exists('wpc_v2_variant_filename')) {
+                $target_name = wpc_v2_variant_filename($imageID, $size, $format);
+            }
+            $unplaced_why = $target_name === '' ? 'no_target'
+                : ((function_exists('wpc_v2_journal_filename_unsafe') && wpc_v2_journal_filename_unsafe(basename($target_name))) ? 'unsafe_filename' : '');
+            if ($unplaced_why !== '') {
+                wpc_trace_log(sprintf('[WPC PullManifest] %s imageID=%d sizeLabel=%s format=%s', $unplaced_why, $imageID, $size, $format));
+                $skipped_invalid++;
+                $unplaced_count++;
+                $record_failure($v, $unplaced_why);
+                $unplaced_keys[wpc_v2_pull_kept_original_key($v)] = true;
+                continue;
+            }
 
             if (!isset($by_image[$imageID])) {
                 $by_image[$imageID] = [
@@ -431,12 +470,12 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                 'fetch_url'    => $url,
                 'bytes_size'   => $size_b,
                 'bytes_sha256' => $sha256,
-                'filename'     => isset($v['filename']) ? (string) $v['filename'] : '',
+                'filename'     => $target_name,
                 'dest_dir'     => $dest_dir,
                 'originalSize' => isset($v['originalSize']) ? (int) $v['originalSize'] : 0,
                 'ms'           => isset($v['completed_at_ms']) ? (int) $v['completed_at_ms'] : (int) round(microtime(true) * 1000),
-                // Surfaced so journal-drain telemetry can split push vs
-                // lazy_first_render vs backfill in logs.
+                
+                
                 'delivery_method' => isset($v['delivery_method']) ? (string) $v['delivery_method'] : 'push',
                 'source'       => 'pull_manifest',
             ] + wpc_v2_variant_claim_wire($v);
@@ -450,7 +489,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
 
         $queued    = 0;
         $imageIDs  = [];
-        // Track sha256s whose journal write failed so the caller can EXCLUDE
+        
 
 
         $journal_failed_keys = [];
@@ -462,14 +501,14 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                 $queued     += count($group['entries']);
                 $imageIDs[]  = $imageID;
             } else {
-                // Journal write failed — mark all entries' sha256s do-not-ack.
+                
                 foreach ($group['entries'] as $entry_at => $entry) {
 
                     $record_failure(['imageID' => $imageID, 'sizeLabel' => $entry['sizeLabel'] ?? '', 'format' => $entry['format'] ?? ''], 'journal_write_failed');
                     if (!empty($entry['bytes_sha256']) && isset($group['keys'][$entry_at])) {
                         $journal_failed_keys[(string) $group['keys'][$entry_at]] = true;
                     }
-                    // Retry-eligible failure: keep the cursor below it.
+                    
                     $f_ms = isset($entry['ms']) ? (int) $entry['ms'] : 0;
                     if ($f_ms > 0 && ($min_failed_ms === 0 || $f_ms < $min_failed_ms)) $min_failed_ms = $f_ms;
                 }
@@ -497,6 +536,7 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
                 'invalid' => $skipped_invalid,
                 'lazycdn' => (int) $lazycdn_ingested,
                 'jfailed' => count($journal_failed_keys),
+                'unplaced' => $unplaced_count,
             ]);
         }
 
@@ -505,16 +545,17 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
             'skipped_dedup'   => $skipped_dedup,
             'skipped_invalid' => $skipped_invalid,
             'imageIDs'        => $imageIDs,
-            // Lazy-CDN ack-allowlist: caller acks ONLY entries whose sha256 is
-            // in lazycdn_acked_keys (ingest succeeded). Failed ones stay
+            
+            
 
             'lazycdn_ingested'      => $lazycdn_ingested,
             'lazycdn_failed'        => $lazycdn_failed,
             'lazycdn_acked_keys'    => array_values(array_unique($lazycdn_acked)),
-            // Journal-write failures (same pattern) — caller excludes from ack.
+            
             'journal_failed_keys'   => array_keys($journal_failed_keys),
             'refused_keys'          => array_keys($refused_keys),
-            // Oldest retry-eligible failure ms (0 = none); caller clamps cursor below.
+            'unplaced_keys'         => array_keys($unplaced_keys),
+            
             'min_failed_completed_ms' => $min_failed_ms,
             'failed_entries197'       => $failed_entries,
         ];
@@ -523,12 +564,12 @@ if (!function_exists('wpc_v2_pull_manifest_queue_for_drain')) {
 
 
 if (!function_exists('wpc_v2_pull_manifest_disk_file')) {
-    /**
-     * The file that proves a manifest entry is already landed, or '' when there is none: the set
-     * records the entry's hash AND the file at $dest (when none is named, the set's own url
-     * entry) exists and hashes to it. A variant the set remembers whose file is gone or changed
-     * is not on disk, and the pull fetches it.
-     */
+    
+
+
+
+
+
     function wpc_v2_pull_manifest_disk_file($imageID, $size, $format, $sha256, $dest = '')
     {
         if ($sha256 === '') {
@@ -538,7 +579,7 @@ if (!function_exists('wpc_v2_pull_manifest_disk_file')) {
         if (!is_array($variants) || empty($variants)) {
             return '';
         }
-        // Canonical key (jpeg = no suffix, all sizes). Must match wpc_v2_variant_key().
+        
         $key = function_exists('wpc_v2_variant_key')
             ? wpc_v2_variant_key($size, $format)
             : ($format === 'jpeg' || $format === 'jpg' ? $size : $size . '-' . $format);
@@ -568,7 +609,7 @@ if (!function_exists('wpc_v2_pull_manifest_disk_file')) {
 
 
 if (!function_exists('wpc_v2_pull_manifest_ack_refused_note')) {
-    /** Journals once per request that the service did not take an ack that carried elements (http code, 0 for a transport error; the element count; the receipt's failed count); a receipt-only post is not journalled. */
+    
     function wpc_v2_pull_manifest_ack_refused_note($http, array $acks, array $receipt)
     {
         if (empty($acks) || !empty($GLOBALS['wpc_v2_ack_refused_noted']) || !function_exists('wpc_cache_first_log')) {
@@ -595,8 +636,8 @@ if (!function_exists('wpc_v2_pull_manifest_ack')) {
             return false;
         }
 
-        // HMAC body signing — build the JSON once and sign those exact bytes;
-        // re-encoding after signing would break the HMAC.
+        
+        
         $ack_body = ['acks' => array_values($acks)];
         if (!empty($receipt)) {
             $ack_body['receipt'] = $receipt;
@@ -613,7 +654,7 @@ if (!function_exists('wpc_v2_pull_manifest_ack')) {
             'body' => $body_raw,
         ]);
         if (is_wp_error($resp)) {
-            error_log('[WPC PullManifest] ack_http_error: ' . preg_replace('~apikey=[^&\s]*~i', 'apikey=*', (string) $resp->get_error_message()));
+            wpc_trace_log('[WPC PullManifest] ack_http_error: ' . preg_replace('~apikey=[^&\s]*~i', 'apikey=*', (string) $resp->get_error_message()));
             wpc_v2_pull_manifest_ack_refused_note(0, $acks, $receipt);
             return false;
         }
@@ -630,21 +671,22 @@ if (!function_exists('wpc_v2_pull_manifest_ack')) {
 if (!function_exists('wpc_v2_pull_drain_fire')) {
     function wpc_v2_pull_drain_fire($wake_items = [])
     {
+        if (function_exists('wpc_upgrade_in_progress') && wpc_upgrade_in_progress()) { return false; }
 
 
         if (!wpc_v2_pull_enabled()) {
-            error_log('[WPC DrainFire] skip reason=pull_disabled');
+            wpc_trace_log('[WPC DrainFire] skip reason=pull_disabled');
             wpc_v2_pull_state_note('fire', ['dispatched' => 0, 'reason' => 'pull_disabled']);
             return false;
         }
-        // Honor the rate-limit cool-off the drain loop sets on 429.
+        
         if (($cooloff_ts = (int) get_transient('wpc_v2_pull_cooloff')) > 0) {
-            error_log(sprintf('[WPC DrainFire] skip reason=cooloff_active until=%d', $cooloff_ts));
+            wpc_trace_log(sprintf('[WPC DrainFire] skip reason=cooloff_active until=%d', $cooloff_ts));
             wpc_v2_pull_state_note('fire', ['dispatched' => 0, 'reason' => 'cooloff_active', 'since' => $cooloff_ts]);
             return false;
         }
-        // Skip if another drain worker is already running. Short TTL (15s)
-        // ensures a queued/dropped worker doesn't permanently block.
+        
+        
         if (($lock_ts = (int) get_transient('wpc_v2_drain_running')) > 0) {
 
 
@@ -655,7 +697,7 @@ if (!function_exists('wpc_v2_pull_drain_fire')) {
             if (!get_transient('wpc_v2_drain_skip_logged')) {
                 set_transient('wpc_v2_drain_skip_logged', 1, 60);
                 set_transient('wpc_v2_drain_skips_win', 0, 120);
-                error_log(sprintf('[WPC DrainFire] skip reason=drain_running_lock_held since=%d age_s=%d redrain_pending=1 skips_last_window=%d (windowed 1/min)', $lock_ts, time() - $lock_ts, $wpc_skips));
+                wpc_trace_log(sprintf('[WPC DrainFire] skip reason=drain_running_lock_held since=%d age_s=%d redrain_pending=1 skips_last_window=%d (windowed 1/min)', $lock_ts, time() - $lock_ts, $wpc_skips));
             } else {
                 set_transient('wpc_v2_drain_skips_win', $wpc_skips + 1, 120);
             }
@@ -666,7 +708,7 @@ if (!function_exists('wpc_v2_pull_drain_fire')) {
 
         $apikey = function_exists('wpc_v2_get_apikey') ? wpc_v2_get_apikey() : '';
         if ($apikey === '') {
-            error_log('[WPC DrainFire] skip reason=empty_apikey');
+            wpc_trace_log('[WPC DrainFire] skip reason=empty_apikey');
             delete_transient('wpc_v2_drain_running');
             wpc_v2_pull_state_note('fire', ['dispatched' => 0, 'reason' => 'empty_apikey']);
             return false;
@@ -678,7 +720,7 @@ if (!function_exists('wpc_v2_pull_drain_fire')) {
         $url   = admin_url('admin-ajax.php');
         $parts = wp_parse_url($url);
         if (empty($parts['host'])) {
-            error_log(sprintf('[WPC DrainFire] skip reason=bad_admin_url url=%s', $url));
+            wpc_trace_log(sprintf('[WPC DrainFire] skip reason=bad_admin_url url=%s', $url));
             delete_transient('wpc_v2_drain_running');
             wpc_v2_pull_state_note('fire', ['dispatched' => 0, 'reason' => 'bad_admin_url']);
             return false;
@@ -722,13 +764,13 @@ if (!function_exists('wpc_v2_pull_drain_fire')) {
                 if ($pd_sock) { $fp = $pd_sock; break; }
             }
         }
-        // Every drain start leaves image-drain-fire {dispatched, items}: the cron, the wake route
-        // and the drain's own continuation are its only callers, so a receipt from a visitor's
-        // request is the per-request trigger coming back.
+        
+        
+        
         if (!$fp) {
 
             delete_transient('wpc_v2_drain_running');
-            error_log('[WPC PullDrain] fsockopen_failed errno=' . $errno . ' err=' . $errstr);
+            wpc_trace_log('[WPC PullDrain] fsockopen_failed errno=' . $errno . ' err=' . $errstr);
             wpc_cache_first_log('image-drain-fire', '', '', ['dispatched' => 0, 'items' => is_array($wake_items) ? count($wake_items) : 0]);
             wpc_v2_pull_state_note('fire', ['dispatched' => 0, 'reason' => 'fsockopen_failed', 'errno' => (int) $errno, 'err' => (string) $errstr]);
             return false;
@@ -736,8 +778,8 @@ if (!function_exists('wpc_v2_pull_drain_fire')) {
         @stream_set_timeout($fp, 0, 100000);
         @fwrite($fp, $req);
         @fclose($fp);
-        // Fresh worker dispatched — it covers any wake flagged while a previous
-        // worker held the lock.
+        
+        
         delete_transient('wpc_v2_redrain_pending');
         wpc_cache_first_log('image-drain-fire', '', '', ['dispatched' => 1, 'items' => is_array($wake_items) ? count($wake_items) : 0]);
         wpc_v2_pull_state_note('fire', ['dispatched' => 1, 'reason' => 'dispatched', 'items' => is_array($wake_items) ? count($wake_items) : 0]);
@@ -746,8 +788,8 @@ if (!function_exists('wpc_v2_pull_drain_fire')) {
 }
 
 
-// The deadline (drain_alive_until_ms) was meant to end the chain, but every chained worker
-// RE-ARMS it (self-arm below), and needs_continuation() stays true forever on one stuck
+
+
 
 
 if (!function_exists('wpc_v2_pull_state_file')) {
@@ -774,21 +816,21 @@ if (!function_exists('wpc_v2_pull_state_file')) {
         $until = 0;
         if ($n >= 3) {
             $until = time() + (int) min(900 * pow(2, $n - 3), 7200);
-            error_log(sprintf('[WPC PullDrain] no-progress x%d — backing off until %s', $n, gmdate('H:i:s', $until)));
+            wpc_trace_log(sprintf('[WPC PullDrain] no-progress x%d — backing off until %s', $n, gmdate('H:i:s', $until)));
         }
         wpc_fs_put($f, json_encode(['noprog' => $n, 'until' => $until]));
     }
 }
 
 if (!function_exists('wpc_v2_pull_state_note')) {
-    /**
-     * The one owner of the wake-to-manifest-GET trail. Each stage (wake, fire, inline, loop, tick,
-     * get, queue, cron) keeps its last {t, reason, ...} in uploads/wpci-journal/.pull_notes, one
-     * small JSON file beside .pull_state that the breaker reset never removes. A stage writes at
-     * most once per 30 seconds unless its reason changed, and the in-process copy is always
-     * current. The get, loop and loopstart stages write every time: their timing is what a reader of
-     * the trail needs. The read-modify-write runs under the file lock. Never call it before a request has authenticated.
-     */
+    
+
+
+
+
+
+
+
     function wpc_v2_pull_notes_file()
     {
         $dir = wpc_v2_journal_root(true);
@@ -854,9 +896,9 @@ if (!function_exists('wpc_v2_pull_state_note')) {
         return !empty($res[0]) && $res[1] === true;
     }
 
-    /**
-     * The trail as last written, newest in-process notes laid over the file: {stage: {t, reason, ...}}.
-     */
+    
+
+
     function wpc_v2_pull_state()
     {
         $all = wpc_v2_pull_notes_read();
@@ -868,11 +910,11 @@ if (!function_exists('wpc_v2_pull_state_note')) {
         return $all;
     }
 
-    /**
-     * The two facts a wake answer carries: how the last drain loop ended ({t, reason}) and the last
-     * finished manifest GET ({t, code} or {t, err}, plus ms and err_class when the note has them, started_t of the latest start
-     * and inflight 1 while that start is newer than the finished one); null for one that has not happened yet.
-     */
+    
+
+
+
+
     function wpc_v2_pull_state_last()
     {
         $ps   = wpc_v2_pull_state();
@@ -908,10 +950,10 @@ if (!function_exists('wpc_v2_pull_state_note')) {
         return ['last_exit' => $exit, 'last_get' => $get];
     }
 
-    /**
-     * The stages plus what is true right now: lock ages, cool-off, breaker, restore, heartbeat age,
-     * pressure. Read-time only; nothing here writes, and the run flag is read, not judged.
-     */
+    
+
+
+
     function wpc_v2_pull_state_report()
     {
         $now  = time();
@@ -940,8 +982,14 @@ if (!function_exists('wpc_v2_pull_state_note')) {
 if (!function_exists('wpc_v2_telemetry_throttle')) {
 
 
-    function wpc_v2_telemetry_throttle($key, $min_s = 15) {
+    function wpc_v2_telemetry_throttle($key, $min_s = 15, $release = false) {
         static $mem = [];
+        if ($release) {
+            unset($mem[$key]);
+            $dir = wpc_v2_journal_root(false);
+            if ($dir !== '') { @unlink($dir . '/.tt_' . preg_replace('/[^a-z0-9_]/', '', (string) $key)); }
+            return true;
+        }
         $now = time();
         if (isset($mem[$key]) && ($now - $mem[$key]) < $min_s) { return false; }
         $dir = wpc_v2_journal_root(true);
@@ -969,15 +1017,15 @@ if (!function_exists('wpc_v2_pull_failcount')) {
         $dir = wpc_v2_journal_root(true);
         return $dir !== '' ? $dir . '/.pull_failcounts' : '';
     }
-    /** Entries the count file holds before it drops any: one full walk. */
+    
     function wpc_v2_pull_failcount_bound() {
         return wpc_v2_pull_walk_pages() * wpc_v2_pull_walk_limit();
     }
-    /** Maximum age in seconds of buffered failure-count operations between calls. */
+    
     function wpc_v2_pull_failcount_flush_after() {
         return max(0, (float) apply_filters('wpc_v2_pull_failcount_flush_after', 3));
     }
-    /** The count file as it is now, read under a shared lock; [] when it is missing or unreadable. */
+    
     function wpc_v2_pull_failcount_read($f) {
         if (!@is_file($f)) { return []; }
         $fh = @fopen($f, 'rb');
@@ -989,7 +1037,7 @@ if (!function_exists('wpc_v2_pull_failcount')) {
         $m = json_decode($raw, true);
         return is_array($m) ? $m : [];
     }
-    /** Records a failure or clears a successful entry and flushes aged operations. */
+    
     function wpc_v2_pull_failcount($entry_key, $delta) {
         static $shutdown_registered = false;
         if ((string) $entry_key === '') { return 0; }
@@ -1023,7 +1071,7 @@ if (!function_exists('wpc_v2_pull_failcount')) {
         }
         return $count;
     }
-    /** Writes this tick's failures and clears into the count file under one exclusive lock, onto the file's current content; entries this tick touched are kept, the rest go oldest last failure first once the file passes its bound. */
+    
     function wpc_v2_pull_failcount_flush() {
         if (!isset($GLOBALS['wpc_v2_pull_failcount_buf'])) { return false; }
         $b = $GLOBALS['wpc_v2_pull_failcount_buf'];
@@ -1059,11 +1107,11 @@ if (!function_exists('wpc_v2_pull_failcount')) {
 }
 
 if (!function_exists('wpc_v2_pull_loop_end')) {
-    /**
-     * How a drain loop ends: the loopback request exits. The wake's inline fallback sets
-     * $GLOBALS['wpc_pull_loop_inline'] and gets control back, so the shutdown callbacks queued
-     * behind it (the policy pull a wake owes) still run.
-     */
+    
+
+
+
+
     function wpc_v2_pull_loop_end($message = '')
     {
         if (!empty($GLOBALS['wpc_pull_loop_inline'])) {
@@ -1077,7 +1125,7 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
     function wpc_v2_pull_drain_loop_handler()
     {
         $handler_t0 = microtime(true);
-        // HMAC auth — matches journal drain pattern.
+        
         $apikey = function_exists('wpc_v2_get_apikey') ? wpc_v2_get_apikey() : '';
         $ts     = isset($_POST['t']) ? (int) $_POST['t'] : 0;
         $sig    = isset($_POST['sig']) ? (string) $_POST['sig'] : '';
@@ -1099,7 +1147,7 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
         }
 
         if (wpc_v2_pull_backoff_until() > time()) {
-            error_log('[WPC PullDrain] breaker backoff active — idle exit');
+            wpc_trace_log('[WPC PullDrain] breaker backoff active — idle exit');
             wpc_v2_pull_state_note('loop', ['reason' => 'backoff', 'src' => $wpc_loop_src, 'polls' => 0, 'queued' => 0, 'wall_ms' => (int) round((microtime(true) - $handler_t0) * 1000), 'until' => (int) wpc_v2_pull_backoff_until()]);
             return wpc_v2_pull_loop_end('backoff');
         }
@@ -1111,15 +1159,15 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
             'ua'     => isset($_SERVER['HTTP_USER_AGENT']) ? substr((string) $_SERVER['HTTP_USER_AGENT'], 0, 40) : '',
         ]);
 
-        // Close client connection immediately — work runs in background.
+        
         if ((function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) {
             http_response_code(200);
             echo 'queued';
             wpc_finish_request();
         }
-        // For non-FPM hosts, ignore_user_abort lets us continue past client close.
-        @ignore_user_abort(true);
-        @set_time_limit(60);
+        
+        @wpc_host_call('ignore_user_abort', true);
+        @wpc_host_call('set_time_limit', 60);
 
 
         set_transient('wpc_v2_drain_worker_started', time(), 90);
@@ -1133,8 +1181,8 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
 
 
         $wake_items_raw = isset($_POST['items']) ? wp_unslash((string) $_POST['items']) : '';
-        // Guard the raw length before decoding + clamp the count (mirror the
-        // send-side cap) so a bloated sender can't force an unbounded decode.
+        
+        
         $wake_decoded   = ($wake_items_raw !== '' && strlen($wake_items_raw) <= 65536) ? json_decode($wake_items_raw, true) : null;
         $wake_expect    = is_array($wake_decoded) ? min(count($wake_decoded), 50) : 0;
 
@@ -1166,8 +1214,8 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
             wp_cache_delete('wpc_v2_drain_alive_until_ms', 'options');
             $deadline_ms = (int) get_option('wpc_v2_drain_alive_until_ms', 0);
             if ($deadline_ms > 0 && $now_ms >= $deadline_ms) {
-                // Deadline reached — exit clean, no self-chain.
-                error_log(sprintf(
+                
+                wpc_trace_log(sprintf(
                     '[WPC PullDrain] deadline_reached iter=%d queued_total=%d wall_ms=%d',
                     $polls, $total_queued, (int) round((microtime(true) - $started) * 1000)
                 ));
@@ -1178,10 +1226,10 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
 
             $polls++;
 
-            // Honor bulk STOP (hard) — stand down and clear the deadline so
-            // nothing re-fires.
+            
+            
             if (get_transient('wpc_bulk_stop_signal')) {
-                error_log('[WPC PullDrain] stop_signal — standing down (bulk stopped)');
+                wpc_trace_log('[WPC PullDrain] stop_signal — standing down (bulk stopped)');
                 delete_option('wpc_v2_drain_alive_until_ms');
                 delete_transient('wpc_v2_drain_running');
                 $loop_exit('stop_signal');
@@ -1189,30 +1237,30 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
             }
 
             $restoring = wpc_v2_active_restore_count();
-            // Yield FPM workers to an active restore (soft): a throttle cap
+            
 
-            // Defer the drain entirely while a restore runs, but BUMP the deadline
-            // +60s so the pipeline resumes once restore clears (the next tick re-fires).
+            
+            
             if ($restoring > 0) {
                 update_option('wpc_v2_drain_alive_until_ms', (int) (microtime(true) * 1000) + 60000, false);
-                error_log(sprintf('[WPC PullDrain] yield_to_restore restoring=%d queued_total=%d — defer (deadline bumped)', $restoring, $total_queued));
+                wpc_trace_log(sprintf('[WPC PullDrain] yield_to_restore restoring=%d queued_total=%d — defer (deadline bumped)', $restoring, $total_queued));
                 delete_transient('wpc_v2_drain_running');
                 $loop_exit('yield_to_restore', ['restoring' => (int) $restoring]);
                 return wpc_v2_pull_loop_end();
             }
-            // v7.21.363 — the box belongs to the visitor too. .360 sheds the kick lane
-            // under pressure; this lane was never gated and held a worker 26-29s with
-            // 20-34 outbound calls while load1 sat at 30 (rosariospadaro, bulk media run).
-            // Yield exactly the way a restore does — bump the deadline so the bulk run
-            // RESUMES when the box cools. Deferred, never dropped. Checked every
-            // iteration, so a drain that starts cool and heats up still lets go.
+            
+            
+            
+            
+            
+            
             if (apply_filters('wpc_drain_pressure_gate', true)
                 && function_exists('wpc_under_pressure') && wpc_under_pressure()) {
                 update_option('wpc_v2_drain_alive_until_ms', (int) (microtime(true) * 1000) + 60000, false);
                 if (function_exists('wpc_cache_first_log')) {
                     wpc_cache_first_log('drain-pressure-yield', '', '', ['iter' => $polls, 'queued' => $total_queued]);
                 }
-                error_log(sprintf('[WPC PullDrain] yield_to_pressure iter=%d queued_total=%d — defer (deadline bumped)', $polls, $total_queued));
+                wpc_trace_log(sprintf('[WPC PullDrain] yield_to_pressure iter=%d queued_total=%d — defer (deadline bumped)', $polls, $total_queued));
                 delete_transient('wpc_v2_drain_running');
                 $loop_exit('yield_to_pressure');
                 return wpc_v2_pull_loop_end();
@@ -1225,7 +1273,7 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
             $tick_reason = isset($tick['reason']) ? (string) $tick['reason'] : '';
             if ($tick_reason === 'rate_limited') {
                 $retry_after = isset($tick['retry_after']) ? (int) $tick['retry_after'] : 60;
-                error_log(sprintf(
+                wpc_trace_log(sprintf(
                     '[WPC PullDrain] rate_limited_exit iter=%d queued_total=%d retry_after=%ds',
                     $polls, $total_queued, $retry_after
                 ));
@@ -1241,7 +1289,7 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
             } elseif ($tick_reason !== 'restore_active_yield') {
                 $failed_ticks++;
                 if ($failed_ticks >= 3) {
-                    error_log(sprintf(
+                    wpc_trace_log(sprintf(
                         '[WPC PullDrain] fetch_failed_exit iter=%d fails=%d last=%s queued_total=%d',
                         $polls, $failed_ticks, $tick_reason, $total_queued
                     ));
@@ -1258,7 +1306,7 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
             $wake_ingested += isset($tick['lazycdn_ingested']) ? (int) $tick['lazycdn_ingested'] : 0;
 
             if ($queued_this > 0) {
-                // Variants landed — extend deadline 30s from now.
+                
                 $new_deadline = $now_ms + 30000;
                 if ($new_deadline > $deadline_ms) {
                     update_option('wpc_v2_drain_alive_until_ms', $new_deadline, false);
@@ -1275,12 +1323,12 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
 
                 if ((int) get_transient('wpc_v2_redrain_pending') > 0) {
                     delete_transient('wpc_v2_redrain_pending');
-                    error_log('[WPC PullDrain] redrain_pending_continue — wake arrived mid-drain; running another pass');
+                    wpc_trace_log('[WPC PullDrain] redrain_pending_continue — wake arrived mid-drain; running another pass');
                     set_transient('wpc_v2_drain_running', time(), 15);
                     continue;
                 }
                 if (!wpc_v2_pull_drain_needs_continuation() && !$still_owe_wake_items) {
-                    error_log(sprintf(
+                    wpc_trace_log(sprintf(
                         '[WPC PullDrain] idle_fast_exit iter=%d queued_total=%d wall_ms=%d — freeing worker (no pending work)',
                         $polls, $total_queued, (int) round((microtime(true) - $started) * 1000)
                     ));
@@ -1293,19 +1341,19 @@ if (!function_exists('wpc_v2_pull_drain_loop_handler')) {
                 }
             }
 
-            // Refresh running marker each iteration (15s TTL).
+            
             set_transient('wpc_v2_drain_running', time(), 15);
         }
 
 
         if ($wake_expect > 0 && $wake_ingested < $wake_expect) {
-            error_log(sprintf('[WPC PullDrain] wake_items_incomplete expect=%d ingested=%d', $wake_expect, $wake_ingested));
+            wpc_trace_log(sprintf('[WPC PullDrain] wake_items_incomplete expect=%d ingested=%d', $wake_expect, $wake_ingested));
         }
         $has_work = ($total_queued > 0) || wpc_v2_pull_drain_needs_continuation()
 
 
             || ((int) get_transient('wpc_v2_redrain_pending') > 0);
-        error_log(sprintf(
+        wpc_trace_log(sprintf(
             '[WPC PullDrain] iter_budget_hit iter=%d queued_total=%d wall_ms=%d — %s',
             $polls, $total_queued, (int) round((microtime(true) - $started) * 1000),
             $has_work ? 'self-chain' : 'idle_exit'
@@ -1340,14 +1388,14 @@ if (!function_exists('wpc_v2_active_restore_count')) {
 
 
 if (!function_exists('wpc_v2_pending_live_count')) {
-    /**
-     * v7.10.834 — csuithoorn: the drain self-chained every ~5 minutes on queued_total=0 for
-     * days, 27% of the site's own traffic. Root cause: the pending checks did a raw LIKE on
-     * _transient_wpc_v2_pending_% rows, and EXPIRED transients keep their rows until a keyed
-     * fetch garbage-collects them — a graveyard from one failed-connectivity window reads as
-     * "work pending" forever. This validates each candidate through get_transient (which GCs
-     * the corpse as a side effect), bounded at 8 rows per call.
-     */
+    
+
+
+
+
+
+
+
     function wpc_v2_pending_live_count($cap = 8)
     {
         global $wpdb;
@@ -1373,9 +1421,9 @@ if (!function_exists('wpc_v2_pull_drain_needs_continuation')) {
         if (wpc_v2_pending_live_count(8) > 0) {
             return true;
         }
-        // ic_compressing meta has no expiry — a crashed bulk leaves it forever. Only trust it
-        // while the bulk machinery itself says a run is active; a stale marker alone must not
-        // keep the drain alive (same forever-true class as the expired transients).
+        
+        
+        
         wp_cache_delete('wps_ic_bulk_process', 'options');
         $bulk_process = get_option('wps_ic_bulk_process');
         $bulk_active = is_array($bulk_process) && isset($bulk_process['status'])
@@ -1401,7 +1449,7 @@ if (!function_exists('wpc_v2_pull_drain_pending_anywhere')) {
 
 
 if (!function_exists('wpc_v2_pull_kept_original_key')) {
-    /** The identity one manifest entry is kept and acked under: its sha256, its image id as the service keys it, its size label and its lower-cased format. */
+    
     function wpc_v2_pull_kept_original_key($entry)
     {
         $entry = is_array($entry) ? $entry : [];
@@ -1413,7 +1461,7 @@ if (!function_exists('wpc_v2_pull_kept_original_key')) {
 }
 
 if (!function_exists('wpc_v2_pull_kept_original_ack')) {
-    /** The fields a manifest ack element adds when this entry was kept as the site's own original: the reason and the levels it was stored with in this request; [] when it was not kept. */
+    
     function wpc_v2_pull_kept_original_ack($entry)
     {
         $key = wpc_v2_pull_kept_original_key($entry);
@@ -1435,13 +1483,13 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
             return ['ok' => false, 'reason' => 'flag_off'];
         }
 
-        // Honor bulk STOP (hard): don't fetch/queue/drain after Stop.
+        
         if (get_transient('wpc_bulk_stop_signal')) {
             wpc_v2_pull_state_note('tick', ['reason' => 'bulk_stopped']);
             return ['ok' => false, 'reason' => 'bulk_stopped'];
         }
-        // Yield to an active restore (soft): skip the FPM-heavy fetch+
-        // drain while a restore runs, but keep the deadline alive so the pipeline
+        
+        
 
         if (wpc_v2_active_restore_count() > 0) {
             update_option('wpc_v2_drain_alive_until_ms', (int) (microtime(true) * 1000) + 60000, false);
@@ -1457,8 +1505,8 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
 
         $t_fetch_ms = (int) round((microtime(true) - $started) * 1000);
         if (empty($fetch['ok'])) {
-            // Forward retry_after so the drain loop can set
-            // its cool-off lock with the right TTL.
+            
+            
             $ret = [
                 'ok'      => false,
                 'reason'  => isset($fetch['error']) ? $fetch['error'] : 'fetch_failed',
@@ -1474,7 +1522,7 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
         $variants = $fetch['variants'];
         if (empty($variants)) {
 
-            // Prevents re-asking the same range every tick when nothing is new.
+            
             if (!empty($fetch['cursor_high_water_ms'])) {
                 wpc_v2_pull_set_cursor((int) $fetch['cursor_high_water_ms']);
             }
@@ -1502,7 +1550,7 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
             wpc_v2_pull_set_cursor($cursor_to);
         }
 
-        // Ack every variant we attempted (queued OR dedup-skipped).
+        
 
 
         $lazycdn_ack_set = [];
@@ -1511,7 +1559,7 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
                 $lazycdn_ack_set[(string) $s] = true;
             }
         }
-        // Journal-write-failure exclude set. Entries that failed
+        
 
 
         $journal_failed_set = [];
@@ -1526,18 +1574,25 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
                 $refused_set[(string) $s] = true;
             }
         }
+        $unplaced_set = [];
+        if (isset($queue['unplaced_keys']) && is_array($queue['unplaced_keys'])) {
+            foreach ($queue['unplaced_keys'] as $s) {
+                $unplaced_set[(string) $s] = true;
+            }
+        }
         $acks = [];
         foreach ($variants as $v) {
             if (!is_array($v) || empty($v['sha256'])) continue;
             $sha = (string) $v['sha256'];
             $ack_key = wpc_v2_pull_kept_original_key($v);
             if (isset($refused_set[$ack_key])) continue;
-            // Check three shapes (see queue_for_drain comment for details).
+            if (isset($unplaced_set[$ack_key])) continue;
+            
             $is_lazycdn_entry = (isset($v['source']) && $v['source'] === 'lazycdn')
                              || (isset($v['tags']['source']) && $v['tags']['source'] === 'lazycdn')
                              || (isset($v['imageID']) && is_string($v['imageID']) && strpos($v['imageID'], 'lazycdn') === 0);
             if ($is_lazycdn_entry) {
-                // Only ack if ingest succeeded
+                
                 if (!isset($lazycdn_ack_set[$ack_key])) continue;
 
 
@@ -1549,10 +1604,10 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
                 ] + wpc_v2_pull_kept_original_ack($v);
                 continue;
             }
-            // Standard (non-lazy_cdn) ack path
+            
             if (empty($v['imageID'])) continue;
 
-            // 8d manifest TTL gives plenty of retry window.
+            
             if (isset($journal_failed_set[$ack_key])) continue;
             $acks[] = [
                 'imageID'   => wpc_v2_service_image_id($v['imageID']),
@@ -1568,7 +1623,7 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
             && (int) $queue['queued'] === 0
             && (int) ($queue['lazycdn_ingested'] ?? 0) === 0);
         if ($rejected_all && count($failed_entries) < 50) {
-            $failed_entries[] = ['imageID' => '', 'sizeLabel' => '', 'format' => '', 'reason' => 'all_variants_rejected_cursor_advanced'];
+            $failed_entries[] = wpc_v2_failed_receipt_row('', '', '', 'all_variants_rejected_cursor_advanced');
         }
         $ack_receipt = [
             'seen'     => count($variants),
@@ -1581,7 +1636,7 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
         }
         $t_ack_ms = (int) round((microtime(true) - $t_a0) * 1000);
 
-        // Kick the drain. Fast loopback so this AJAX returns immediately.
+        
         if ($queue['queued'] > 0 && function_exists('wpc_v2_journal_fire_loopback_fast')) {
             wpc_v2_journal_fire_loopback_fast();
         }
@@ -1590,7 +1645,7 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
         $lazycdn_ingested = (int) ($queue['lazycdn_ingested'] ?? 0);
         $lazycdn_failed   = (int) ($queue['lazycdn_failed']   ?? 0);
 
-        error_log(sprintf(
+        wpc_trace_log(sprintf(
             '[WPC PullManifest] tick since=%d high=%d pages=%d variants=%d queued=%d skip_dedup=%d skip_invalid=%d lazycdn_ingested=%d lazycdn_failed=%d images=%d wall_ms=%d fetch_ms=%d queue_ms=%d ack_ms=%d',
             $since,
             (int) $fetch['cursor_high_water_ms'],
@@ -1614,7 +1669,7 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
             && (int) $queue['skipped_invalid'] === $total_variants
             && (int) $queue['queued'] === 0
             && $lazycdn_ingested === 0) {
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC PullManifest] WARNING all_variants_rejected since=%d high=%d variants=%d — cursor advanced past entries that 100%% failed validation; orch 7d TTL backstops re-delivery but this is the silent-skip case',
                 $since,
                 (int) $fetch['cursor_high_water_ms'],
@@ -1639,11 +1694,11 @@ if (!function_exists('wpc_v2_pull_manifest_tick')) {
 
 
 if (!function_exists('wpc_v2_status_watch_add')) {
-    /**
-     * Put an image on the status watch: the service still owes it the variants its Phase A
-     * answer left pending. The watch is [imageID => time added]; only the status poll reads it
-     * and removes entries from it.
-     */
+    
+
+
+
+
     function wpc_v2_status_watch_add($imageID)
     {
         $imageID = (int) $imageID;
@@ -1651,8 +1706,8 @@ if (!function_exists('wpc_v2_status_watch_add')) {
         $watch = get_option('wpc_v2_status_watch', []);
         if (!is_array($watch)) $watch = [];
         $watch[$imageID] = time();
-        // Bounded: a site whose cron stopped must not grow the row without end. The oldest go
-        // first; their pending state has expired with the service's job state by then.
+        
+        
         if (count($watch) > 500) {
             asort($watch);
             $watch = array_slice($watch, -500, null, true);
@@ -1662,20 +1717,20 @@ if (!function_exists('wpc_v2_status_watch_add')) {
 }
 
 if (!function_exists('wpc_v2_status_poll')) {
-    /**
-     * The cron's first step: ask the service for the state of every watched image whose Phase B
-     * is still pending after a minute, and land what it answers delivered.
-     *
-     * Rule: a variant the service marks delivered is landed from the file its delivery wrote,
-     * through the variant-set owner, with the receipt image-recovered {id, via:status}. Observed
-     * failure: the callback answered 2xx (bytes on disk, journaled) and the worker died before
-     * the merge, so the image showed "Optimizing" until its pending state expired while the
-     * service had finished. A delivered variant whose bytes are not on this site is left to the
-     * manifest pull, the one fetch path. A variant the service failed for good leaves the pending
-     * list; an expired job (410) clears the pending state.
-     *
-     * @return array{polled:int, recovered:int}
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_status_poll()
     {
         $out = ['polled' => 0, 'recovered' => 0];
@@ -1688,14 +1743,14 @@ if (!function_exists('wpc_v2_status_poll')) {
             $imageID = (int) $imageID;
             $pending = get_transient('wpc_v2_pending_' . $imageID);
             if (!is_array($pending) || empty($pending['pending'])) {
-                // The callbacks landed everything, or the pending state expired: nothing is owed.
+                
                 unset($watch[$imageID]);
                 continue;
             }
             if ($now - (int) $since < 60) continue;
             $jobId = isset($pending['jobId']) ? (string) $pending['jobId'] : '';
             if ($jobId === '') {
-                // The service answers 400 without a jobId: there is nothing to ask.
+                
                 unset($watch[$imageID]);
                 continue;
             }
@@ -1716,9 +1771,9 @@ if (!function_exists('wpc_v2_status_poll')) {
                     delete_transient('wpc_v2_pending_' . $imageID);
                     unset($watch[$imageID]);
                 }
-                // 403 apikey_mismatch: the job was sent under another key and this key will never
-                // read it; asking every tick until the pending state expires only fills the log.
-                // The callbacks and the manifest still land whatever the service delivers.
+                
+                
+                
                 if (($st['error'] ?? '') === 'apikey_mismatch') {
                     unset($watch[$imageID]);
                 }
@@ -1737,26 +1792,29 @@ if (!function_exists('wpc_v2_status_poll')) {
 }
 
 if (!function_exists('wpc_v2_status_land')) {
-    /** Lands one status answer (see wpc_v2_status_poll); answers how many variants it recorded. */
+    
     function wpc_v2_status_land($imageID, array $answer)
     {
         $imageID = (int) $imageID;
         $parent = get_attached_file($imageID);
         if (!$parent || !class_exists('wps_ic_image_variants')) return 0;
+        if (function_exists('wpc_v2_variant_identity_grid_complete')) {
+            wpc_v2_variant_identity_grid_complete($imageID, wpc_v2_variant_claim($answer));
+        }
         $set = wps_ic_image_variants::get($imageID);
         $up = wp_get_upload_dir();
         $basedir = rtrim((string) ($up['basedir'] ?? ''), '/\\');
         $baseurl = rtrim((string) ($up['baseurl'] ?? ''), '/');
         $entries = [];
         $settled = [];
-        // Rule: an answer this function cannot read says so. Observed: an unreadable shape landed
-        // nothing, logged nothing, and the image was polled again every tick until the job
-        // expired (review 2026-09-26, finding 7).
-        // The contract (OPTIMIZE_V2_CONTRACT.md, status poll) names the file of every delivered
-        // entry; the deployed service (v3.24.141, read 2026-09-27) answers `filename: null` for a
-        // variant it delivered inline or by mirror. This site does not guess the name: such an
-        // entry is reported here, and the gap is the service's to close (ticket 12006,
-        // finde-online.de: every entry of 10 images skipped as `answer-shape`).
+        
+        
+        
+        
+        
+        
+        
+        
         $unreadable = 0;
         if (!isset($answer['delivered']) || !is_array($answer['delivered'])) {
             $unreadable = 1;
@@ -1766,15 +1824,18 @@ if (!function_exists('wpc_v2_status_land')) {
                 $unreadable++;
                 continue;
             }
+            if (function_exists('wpc_v2_variant_identity_grid_complete')) {
+                wpc_v2_variant_identity_grid_complete($imageID, wpc_v2_variant_claim($v));
+            }
             $size = (string) ($v['sizeLabel'] ?? '');
             $format = strtolower((string) ($v['format'] ?? ''));
             $file = basename((string) ($v['filename'] ?? ''));
-            // Rule: a delivered entry the service settled without bytes (`status: no_improvement`,
-            // `bumped: source_already_optimal`, its size floor) is recorded as no improvement and
-            // leaves the pending list. Observed: its `filename` names a file the service never
-            // sent, so the entry was looked for on disk, never found, and the image stayed
-            // "Optimizing" and was polled every tick until its pending state expired
-            // (orchestrator v3.24.143 (I), lib/statusAnswer.js bucketVariants).
+            
+            
+            
+            
+            
+            
             if ($size !== '' && $format !== '' && (($v['status'] ?? '') === 'no_improvement' || ($v['bumped'] ?? '') === 'source_already_optimal')) {
                 if (empty($set[wpc_v2_variant_key($size, $format)]['size'])) {
                     wpc_v2_record_no_improvement($imageID, $size, $format, (string) ($v['bumped'] ?? 'source_already_optimal'), []);
@@ -1782,8 +1843,8 @@ if (!function_exists('wpc_v2_status_land')) {
                 $settled[] = [$size, $format];
                 continue;
             }
-            // Delivered through the pull manifest (`via: pull_manifest`): the manifest drain
-            // fetches and lands it; an entry that does not name its file is not unreadable.
+            
+            
             if ($size !== '' && $format !== '' && $file === '' && ($v['via'] ?? '') === 'pull_manifest') {
                 continue;
             }
@@ -1793,20 +1854,20 @@ if (!function_exists('wpc_v2_status_land')) {
             }
             $key = wpc_v2_variant_key($size, $format);
             if (!empty($set[$key]['size'])) {
-                // A callback landed it; only its pending entry was left behind.
+                
                 $settled[] = [$size, $format];
                 continue;
             }
             $path = dirname($parent) . '/' . $file;
             if (!wpc_v2_is_dest_ext_allowed($path) || !is_file($path) || (int) filesize($path) <= 0) continue;
-            // A jpeg/png variant replaces the WordPress file of that name: the file on disk cannot
-            // tell a landed variant from the original, so it is left to the manifest pull.
+            
+            
             if (function_exists('wpc_v2_variant_disk_rival') && wpc_v2_variant_disk_rival($path) === $path) continue;
             $raw = (string) file_get_contents($path);
             if (!wpc_v2_inbound_image_ok($raw, $format, $imageID, 'status')) continue;
-            // Through the one writer, so a variant no smaller than the WordPress file of that size
-            // is settled as no improvement (variant-larger-refused) instead of recorded.
-            $stored = wpc_v2_store_bytes($raw, $path, ['variant' => ['id' => $imageID, 'size' => $size, 'fmt' => $format, 'src' => 'status', 'job' => (string) ($answer['jobId'] ?? '')]]);
+            
+            
+            $stored = wpc_v2_store_bytes($raw, $path, ['variant' => ['id' => $imageID, 'size' => $size, 'fmt' => $format, 'src' => 'status', 'job' => (string) ($answer['jobId'] ?? ''), 'claim' => wpc_v2_variant_claim($v)]]);
             if (empty($stored['ok'])) continue;
             $entry = [
                 'size'          => strlen($raw),
@@ -1842,10 +1903,10 @@ if (!function_exists('wpc_v2_status_land')) {
 
 
 if (!function_exists('wpc_v2_pull_loopback')) {
-    /**
-     * Whether the site's own loopback delivers the drain: 'blocked' after two dispatched fires that never
-     * reached the handler, 'ok' once one did, 'unknown' before either.
-     */
+    
+
+
+
     function wpc_v2_pull_loopback()
     {
         $st = wpc_v2_pull_state();
@@ -1855,7 +1916,7 @@ if (!function_exists('wpc_v2_pull_loopback')) {
 }
 
 if (!function_exists('wpc_v2_pull_loopback_arrived')) {
-    /** A fire reached the handler: the loopback works, so any block or miss count is cleared. */
+    
     function wpc_v2_pull_loopback_arrived()
     {
         $st = wpc_v2_pull_state();
@@ -1867,10 +1928,10 @@ if (!function_exists('wpc_v2_pull_loopback_arrived')) {
 }
 
 if (!function_exists('wpc_v2_pull_loopback_assess')) {
-    /**
-     * Counts the last dispatched fire as a miss when no handler start followed it; the second miss in a
-     * row records the loopback as blocked (since = when), a handler start after the fire clears it.
-     */
+    
+
+
+
     function wpc_v2_pull_loopback_assess()
     {
         $st = wpc_v2_pull_state();
@@ -1901,10 +1962,10 @@ if (!function_exists('wpc_v2_pull_loopback_assess')) {
 }
 
 if (!function_exists('wpc_v2_pull_drain_inline')) {
-    /**
-     * One drain pass in this process, no socket: the drain loop body behind the drain lock, capped at
-     * $budget_s seconds of loop. False when the pull is off, cooling off, or another drain holds the lock.
-     */
+    
+
+
+
     function wpc_v2_pull_drain_inline($src = 'cron', $budget_s = 12.0, $wake_items = [])
     {
         if (!function_exists('wpc_v2_pull_drain_loop_handler') || !wpc_v2_pull_enabled()) {
@@ -1923,8 +1984,8 @@ if (!function_exists('wpc_v2_pull_drain_inline')) {
             return false;
         }
         set_transient('wpc_v2_drain_running', time(), 15);
-        @ignore_user_abort(true);
-        @set_time_limit(40);
+        @wpc_host_call('ignore_user_abort', true);
+        @wpc_host_call('set_time_limit', 40);
         $was_post = $_POST;
         $_POST    = ['t' => (string) time(), 'src' => 'inline'];
         $_POST['sig'] = hash_hmac('sha256', 'wpc_v2_pull_drain.' . $_POST['t'], $apikey);
@@ -1946,11 +2007,11 @@ if (!function_exists('wpc_v2_pull_drain_inline')) {
 }
 
 if (!function_exists('wpc_v2_pull_assist')) {
-    /**
-     * When the cron has not ticked for 15 minutes (or the loopback is blocked) and images are pending, a
-     * report request or an admin heartbeat runs one inline drain pass after its response is released: at
-     * most one per 60 s for the site, and only on a host that can release the response.
-     */
+    
+
+
+
+
     function wpc_v2_pull_assist($via)
     {
         $held = (int) get_option('wpc_v2_pull_assist_claim', 0);
@@ -1977,7 +2038,7 @@ if (!function_exists('wpc_v2_pull_assist')) {
 }
 
 if (!function_exists('wpc_v2_pull_assist_run')) {
-    /** The shutdown half of the assist: releases the response, then drains once; nothing runs on a host that cannot release it. */
+    
     function wpc_v2_pull_assist_run($via)
     {
         if (!function_exists('wpc_finish_request') || !wpc_finish_request()) {
@@ -1998,23 +2059,23 @@ if (function_exists('add_filter')) {
 }
 
 if (!function_exists('wpc_v2_pull_cron_run')) {
-    /**
-     * The 5-minute cron, the one scheduled drain: the status poll first, then the manifest
-     * drain. The wake route is the service's push into the same drain; no visitor request
-     * runs either.
-     */
+    
+
+
+
+
     function wpc_v2_pull_cron_run()
     {
         if (!function_exists('wpc_v2_pull_enabled')) {
-            // Under DOING_CRON the v2 stack isn't bootstrapped — self-load it.
+            
             if (defined('WPS_IC_DIR') && @is_file(WPS_IC_DIR . 'addons/v2/v2-bootstrap.php')) {
                 include_once WPS_IC_DIR . 'addons/v2/v2-bootstrap.php';
             }
         }
         $wake_items = get_option('wpc_wake_pending_items', null);
-        // Keep the service's declared limits cached (24 h; one GET a day, or every tick while the
-        // probe fails): the dispatch's inline cap and the inbound body cap read that cache and
-        // nothing else refreshes it.
+        
+        
+        
         if (function_exists('wpc_probe_orchestrator_capabilities')) {
             wpc_probe_orchestrator_capabilities();
         }
@@ -2088,7 +2149,7 @@ add_filter('cron_schedules', function ($schedules) {
     return $schedules;
 });
 if (!function_exists('wpc_v2_pull_cron_ensure')) {
-    /** Schedules the 5-minute wpc_v2_pull_cron event when none is queued (spread over the 5 minutes by the site's address). */
+    
     function wpc_v2_pull_cron_ensure()
     {
         if (!function_exists('wp_next_scheduled') || !function_exists('wp_schedule_event') || wp_next_scheduled('wpc_v2_pull_cron')) {
@@ -2102,7 +2163,7 @@ if (!function_exists('wpc_v2_pull_cron_ensure')) {
     }
 }
 if (!function_exists('wpc_v2_pull_cron_sync')) {
-    /** Keeps the carrier scheduled for image pull, status watch, pending landed receipts, or DAR. */
+    
     function wpc_v2_pull_cron_sync()
     {
         if (function_exists('wpc_dispatch_after_response_queue_removal')) {

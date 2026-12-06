@@ -1,52 +1,60 @@
 <?php
-
 /**
- * The image doctor: what the image lane knows about each image and about this site, read
- * without changing anything, so support can see why an image is not compressed.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/image_doctor.class.php
  *
- *   images($opts)   one row per selected attachment: its files on disk, status, attempts, park,
- *                   backup, variants, journal, and a one-word verdict
- *   site()          plugin version, capabilities cache age, the upload and backup folders, PHP
- *                   limits, the orchestrator's /capabilities, and a connect probe of every host
- *                   a loopback to this site is tried against
- *   export($ids)    the image lane's own state for the ids (their meta, the options and lists
- *                   that name them) as one JSON document, to save before an install and diff after
- *
- * Reached three ways, admin or CLI only: `wp wpcompress image-doctor`, the admin-ajax action
- * `wpc_image_doctor` (manage_options + the plugin's nonce) and its `export=1` mode. Nothing here
- * writes an option, a meta row or a file; the only traffic is a GET of the orchestrator's
- * /capabilities and a connect (no request) to each loopback host. The apikey and every value
- * under a key that names a key, token, secret or password are redacted from what it answers.
- * Observed need (ticket 12006): a customer's bulk log showed only "backup failed" for 39 images,
- * and telling a missing file from a failed copy, a parked image from one in back-off, or a
- * refused loopback host from a working one took an afternoon of guessing over email.
- *
- * VERDICTS, the first that holds: `not-attachment` (the id is no attachment), `source-missing`
- * (neither the scaled nor the unscaled file is on disk), `in-flight` (a dispatch holds the lock
- * or the service owes an answer), `parked` (on the parked list, or at the attempt cap),
- * `backoff` (inside the retry wait after a failed attempt), `compressed`, `ok` (the lane has
- * nothing to do: excluded, or a type the service does not optimize), `not-compressed`.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 class wps_ic_image_doctor
 {
-    /** The post meta the image lane writes, read by name (a prefix scan adds the rest). */
+    
     const OWNED_META = [
         'ic_status', 'ic_stats', 'ic_local_variants', 'ic_savings', 'ic_savings_format', 'ic_savings_bytes',
         'ic_savings_baseline', 'ic_compressing', 'ic_v2_attempts', 'wpc_backup_mode', 'wpc_backup_path',
         'wps_ic_exclude_live', 'wpc_source_missing_since', 'wpc_file_deleted_log',
     ];
 
-    /** Meta key prefixes the lane owns; anything else on the attachment is WordPress's or another plugin's. */
+    
     const OWNED_PREFIXES = ['ic_', 'wpc_', 'wps_ic', 'wpci_'];
 
-    /** Keys whose values never leave the site. */
+    
     const SECRET_KEY_PATTERN = '/(api_?key|apikey|token|secret|pass|auth|sig|nonce|cookie)/i';
 
     const DEFAULT_LIMIT = 200;
 
-    // ─── the three doors ───────────────────────────────────────────────────────────────────
+    
 
-    /** admin-ajax `wpc_image_doctor`: POST/GET ids, parked, status, limit, site_only, export. */
+    
     public static function ajax()
     {
         if (!current_user_can('manage_options')) {
@@ -63,10 +71,10 @@ class wps_ic_image_doctor
         wp_send_json_success(self::report($opts));
     }
 
-    /**
-     * `wp wpcompress image-doctor [--ids=1,2] [--parked] [--status=<s>] [--limit=200]
-     * [--format=table|json] [--site-only] [--export]`
-     */
+    
+
+
+
     public static function cli($args, $assoc)
     {
         $opts = self::options_from((array) $assoc);
@@ -105,7 +113,7 @@ class wps_ic_image_doctor
         }
     }
 
-    /** The site block plus, unless site_only, one row per selected image and the verdict tally. */
+    
     public static function report(array $opts)
     {
         $out = ['site' => self::site()];
@@ -120,9 +128,9 @@ class wps_ic_image_doctor
         return self::redact($out);
     }
 
-    // ─── images ───────────────────────────────────────────────────────────────────────────
+    
 
-    /** @return array[] one row per selected id (see image()). */
+    
     public static function images(array $opts)
     {
         $parked = self::parked_ids();
@@ -208,7 +216,7 @@ class wps_ic_image_doctor
         return 'not-compressed';
     }
 
-    /** The unscaled original, the scaled file and every registered size: path under uploads and bytes (null = not on disk). */
+    
     private static function files($id)
     {
         $scaled = (string) get_attached_file($id);
@@ -237,7 +245,7 @@ class wps_ic_image_doctor
         return ['role' => $role, 'file' => self::under_uploads($path), 'bytes' => $there ? (int) @filesize($path) : null];
     }
 
-    /** The attempt record with what the admission would answer now, computed here (the admission itself writes). */
+    
     private static function attempts($id)
     {
         $a = get_post_meta($id, 'ic_v2_attempts', true);
@@ -250,8 +258,7 @@ class wps_ic_image_doctor
         $until = 0;
         if ((time() - $last) <= 7 * DAY_IN_SECONDS) {
             $cap = (int) apply_filters('wpc_v2_attempt_cap', 4);
-            $spacing = apply_filters('wpc_v2_attempt_spacing', [600, 1800, 7200]);
-            $wait = isset($spacing[$n - 1]) ? (int) $spacing[$n - 1] : 7200;
+            $wait = function_exists('wpc_v2_attempt_wait') ? wpc_v2_attempt_wait($n) : 0;
             if ($n >= $cap) {
                 $state = 'parked';
                 $until = $last + 7 * DAY_IN_SECONDS;
@@ -274,7 +281,7 @@ class wps_ic_image_doctor
         return ['mode' => $mode, 'path' => $path, 'exists' => $exists];
     }
 
-    /** Landed variants (an entry with bytes) counted by format. */
+    
     private static function variants($id)
     {
         $set = get_post_meta($id, 'ic_local_variants', true);
@@ -292,20 +299,20 @@ class wps_ic_image_doctor
 
     private static function journal_count($id)
     {
-        // The journal's own directory helper creates the folder; asked only when it exists.
+        
         if (!is_dir(self::uploads_base() . '/wpci-journal') || !function_exists('wpc_v2_journal_image_files')) {
             return 0;
         }
         return count(wpc_v2_journal_image_files($id));
     }
 
-    /**
-     * A job is really in flight: a dispatch holds the image's lock, or the service owes it
-     * variants (the pending state). Rule: the "Optimizing" marker (ic_compressing) alone is not a
-     * job; it is written before the request and outlives a refused one. Observed (ticket 12006,
-     * finde-online.de): 17 images the service refused, waiting out their 10-minute back-off,
-     * read `in-flight` on their marker.
-     */
+    
+
+
+
+
+
+
     private static function in_flight($id)
     {
         $held = (int) get_option('wpc_v2_inflight_' . $id, 0);
@@ -316,12 +323,12 @@ class wps_ic_image_doctor
         return is_array($pending) && !empty($pending['pending']);
     }
 
-    /**
-     * Every service job id this site holds for the image: the pending state's, and those of the
-     * callbacks waiting in the journal (named `<id>-<job>-<ms>-<rand>.jsonl` by the REST fast
-     * path; `jobId` in each entry of the other layout). With one, the service can be asked
-     * `GET /optimize-v2/status/{id}?jobId=…` while it keeps the job (10 minutes).
-     */
+    
+
+
+
+
+
     private static function job_ids($id)
     {
         $ids = [];
@@ -345,7 +352,7 @@ class wps_ic_image_doctor
         return array_values(array_unique($ids));
     }
 
-    // ─── site ─────────────────────────────────────────────────────────────────────────────
+    
 
     public static function site()
     {
@@ -373,7 +380,7 @@ class wps_ic_image_doctor
             'loopback'         => self::probe_loopback(),
             'async_unreliable_since' => $unreliable > 0 ? $unreliable : null,
             'parked_count'     => count(self::parked_ids()),
-            // The service's site-wide hold (429 capacity, 401 unknown key), or null.
+            
             'service_hold'     => class_exists('wps_ic_image_optimize') ? wps_ic_image_optimize::service_hold() : null,
         ];
     }
@@ -393,9 +400,10 @@ class wps_ic_image_doctor
         return ['url' => $url, 'status' => (int) wp_remote_retrieve_response_code($res), 'ms' => $ms, 'error' => ''];
     }
 
-    /** A connect (no request written) to every host the loopback list names, in its order. */
+    
     private static function probe_loopback()
     {
+        if (function_exists('wpc_upgrade_in_progress') && wpc_upgrade_in_progress()) { return ['error' => 'upgrade']; }
         $parts = wp_parse_url(admin_url('admin-ajax.php'));
         if (!is_array($parts) || empty($parts['host'])) {
             return ['error' => 'no admin url host'];
@@ -427,9 +435,9 @@ class wps_ic_image_doctor
         ];
     }
 
-    // ─── export ───────────────────────────────────────────────────────────────────────────
+    
 
-    /** The lane's state for $ids: their owned meta and journal files, and the options and lists that name them. */
+    
     public static function export(array $ids)
     {
         $ids = array_values(array_unique(array_map('intval', $ids)));
@@ -496,9 +504,9 @@ class wps_ic_image_doctor
         return $out;
     }
 
-    // ─── shared ───────────────────────────────────────────────────────────────────────────
+    
 
-    /** The ids the options select: --ids, else the parked list (--parked), else by ic_status (--status), else the newest images. */
+    
     public static function select_ids(array $opts)
     {
         $limit = max(1, (int) ($opts['limit'] ?? self::DEFAULT_LIMIT));
@@ -539,7 +547,7 @@ class wps_ic_image_doctor
         ];
     }
 
-    /** The parked list, read without the list helper (which creates its folder when missing). */
+    
     private static function parked_ids()
     {
         if (!is_dir(self::uploads_base() . '/wpc-cache') || !function_exists('wpc_v2_parked_list')) {
@@ -561,7 +569,7 @@ class wps_ic_image_doctor
         return ($base !== '' && strpos($path, $base . '/') === 0) ? substr($path, strlen($base) + 1) : $path;
     }
 
-    /** Drops every value under a secret-looking key and every occurrence of the site's apikey. */
+    
     private static function redact($value, $key = '')
     {
         static $apikey = null;
@@ -585,7 +593,7 @@ class wps_ic_image_doctor
         return $value;
     }
 
-    /** site() as dotted key => scalar lines for the CLI table view. */
+    
     private static function flatten(array $a, $prefix = '')
     {
         $out = [];

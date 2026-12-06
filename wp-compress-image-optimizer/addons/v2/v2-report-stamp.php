@@ -1,18 +1,26 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-report-stamp.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_report_stamp_door_key')) {
-    /**
-     * The secret a direct-entry door (api/v2) and the render share without a plugin boot. Where wp-config.php
-     * carries at least two unique salts (32 characters or more, not WordPress's placeholder) it is derived from
-     * them, so nothing is stored and no two first renders can disagree about it (WordPress's add_option
-     * overwrites on a second insert); constants exist under SHORTINIT. Where it does not, it is wpc_szr_secret,
-     * 64 random hex characters kept in the options table, made once by the render (with $create, which also
-     * replaces a stored value too short to be one) and never by a door. Either way it is not the site key and
-     * not made from it, so the public stamp it signs is no test of a guess at the key. '' when there is none.
-     */
+    
+
+
+
+
+
+
+
+
     function wpc_report_stamp_door_key($create = false)
     {
         $parts = [];
@@ -46,13 +54,13 @@ if (!function_exists('wpc_report_stamp_door_key')) {
 }
 
 if (!function_exists('wpc_report_stamp_mac')) {
-    /**
-     * The one keyed hash every visitor-report stamp is made with, under the label the caller names.
-     * Keyed on the salt (or the api key) and ABSPATH; with $door true it is keyed on the site's own
-     * stamp secret (wpc_report_stamp_door_key) and answers '' when there is none, because a
-     * direct-entry door runs under SHORTINIT, where wp_salt() does not exist, and has to compute the
-     * value the render computed.
-     */
+    
+
+
+
+
+
+
     function wpc_report_stamp_mac($label, $door = false)
     {
         if ($door) {
@@ -69,7 +77,7 @@ if (!function_exists('wpc_report_stamp_mac')) {
 }
 
 if (!function_exists('wpc_url_path_decode')) {
-    /** Percent-decodes a URL path. */
+    
     function wpc_url_path_decode($s)
     {
         return rawurldecode($s);
@@ -77,7 +85,7 @@ if (!function_exists('wpc_url_path_decode')) {
 }
 
 if (!function_exists('wpc_b64_decode_strict')) {
-    /** Strict base64 decode: the bytes, or false on any character outside the alphabet. */
+    
     function wpc_b64_decode_strict($s)
     {
         return base64_decode($s, true);
@@ -85,7 +93,7 @@ if (!function_exists('wpc_b64_decode_strict')) {
 }
 
 if (!function_exists('wpc_b64_encode')) {
-    /** Base64 encode. */
+    
     function wpc_b64_encode($s)
     {
         return base64_encode($s);

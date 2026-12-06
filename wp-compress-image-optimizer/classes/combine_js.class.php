@@ -1,4 +1,14 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/combine_js.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../addons/cache/wpc-shim.php';
+
 
 include_once WPS_IC_DIR . 'traits/url_key.php';
 
@@ -32,9 +42,9 @@ class wps_ic_combine_js
     const DEPENDENCY_FILE_PREFIX = 'wpc-dependencies-';
     const DEPENDENCY_MANIFEST = 'wpc-dependencies.json';
 
-    /**
-     * @var void
-     */
+    
+
+
 
     public function __construct()
     {
@@ -53,14 +63,14 @@ class wps_ic_combine_js
         $this->all_excludes = self::$excludes->combineJSExcludes();
 
         if (!empty($this->settings['delay-js']) && $this->settings['delay-js'] == '1') {
-            //If it shouldn't be delayed, it shouldn't be combined
+            
             $this->all_excludes = array_merge($this->all_excludes, self::$excludes->delayJSExcludes());
         }
 
 
         $this->zone_name = wpc_cdn_host();
 
-        //Check if Hide my WP is active and get replaces
+        
         $this->hmwpReplace = false;
         if (class_exists('HMWP_Classes_ObjController')) {
             $this->hmwpReplace = true;
@@ -82,6 +92,9 @@ class wps_ic_combine_js
 
     public function combine_exists()
     {
+        if ((string) $this->urlKey === '') {
+            return false;
+        }
         if (is_dir($this->combined_dir)) {
             foreach (new \FilesystemIterator($this->combined_dir) as $file) {
                 if (strpos($file->getFilename(), self::DEPENDENCY_FILE_PREFIX) !== 0) {
@@ -103,7 +116,7 @@ class wps_ic_combine_js
                 $file_name = self::DEPENDENCY_FILE_PREFIX . $this->current_section . '_' . $this->file_count . '_' . hash('sha256', $this->current_file) . '.js';
                 $path = $this->combined_dir . $file_name;
                 if (!is_file($path)) {
-                    $temp = @tempnam($this->combined_dir, self::DEPENDENCY_FILE_PREFIX);
+                    $temp = @wpc_host_call('tempnam', $this->combined_dir, self::DEPENDENCY_FILE_PREFIX);
                     if ($temp === false || wpc_fs_put($temp, $this->current_file) === false || !@rename($temp, $path)) {
                         if ($temp !== false) {
                             @unlink($temp);
@@ -118,7 +131,7 @@ class wps_ic_combine_js
         $this->current_file = '';
     }
 
-    // v7.10.644 — see combine_css: a rebuild that shrinks must clear its own leftovers.
+    
     public $wpc_written_files = [];
     public function wpc_sweep_unwritten_combined_files()
     {
@@ -132,10 +145,10 @@ class wps_ic_combine_js
         }
     }
 
-    // v7.10.644 — the rebuild trigger used to be DELETION of the key dir, which left a
-    // 404 window for every cached page referencing the files. Now a stale signal: the
-    // 'all' purge stamps wpc_combine_stale_epoch, per-key purges drop a .wpc-stale
-    // marker; a stale dir falls through to the rebuild path, which OVERWRITES in place.
+    
+    
+    
+    
     private function wpc_combine_is_stale()
     {
         try {
@@ -164,7 +177,7 @@ class wps_ic_combine_js
         return rtrim(WPS_IC_COMBINE . $this->urlKey, '/') . '/no-content-excludes.json';
     }
 
-    /** The scripts this page's bundle left out of itself: the list its own build wrote beside it, else the one older builds kept in the site option. */
+    
     private function read_no_content_excludes()
     {
         $stored = json_decode((string) @file_get_contents($this->no_content_excludes_file()), true);
@@ -184,6 +197,9 @@ class wps_ic_combine_js
 
     public function maybe_do_combine($html)
     {
+        if ((string) $this->urlKey === '') {
+            return $html;
+        }
         if ($this->combine_exists() && !$this->wpc_combine_is_stale()) {
             $this->no_content_excludes = $this->read_no_content_excludes();
             return $this->replace($html);
@@ -256,7 +272,7 @@ class wps_ic_combine_js
             return;
         }
         $file = $this->dependency_manifest_file();
-        $temp = $file . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
+        $temp = $file . '.tmp.' . wpc_host_call('getmypid') . '.' . substr(md5(uniqid('', true)), 0, 8);
         if (wpc_fs_put($temp, $json) === false || !@rename($temp, $file)) {
             @unlink($temp);
         }
@@ -479,18 +495,18 @@ class wps_ic_combine_js
         return preg_replace('/<\/body>/', $footer_links . '</body>', $html);
     }
 
-    // v7.10.659 — twin of combine_css::wpc_looks_like_html_doc (B1). A real script is never
-    // an HTML DOCUMENT; match document markers near the start only, so JS with `<` in a string
-    // or comparison is not misflagged.
+    
+    
+    
     public function wpc_looks_like_html_doc($s)
     {
         if (!is_string($s) || $s === '') {
             return false;
         }
-        // START-anchored: an error page BEGINS with the doctype or a document root tag; valid
-        // JS/CSS never does. Matching those markers anywhere in the first 512 bytes would
-        // misflag legitimate JS that carries `<body`/`<html` inside a string
-        // (document.write("<body ...">), innerHTML assignments) — a common, real false positive.
+        
+        
+        
+        
         $head = strtolower(ltrim($s));
         return strncmp($head, '<!doctype html', 14) === 0
             || strncmp($head, '<html', 5) === 0
@@ -505,19 +521,19 @@ class wps_ic_combine_js
             $url = 'https:' . $url;
         }
 
-        $data = wp_remote_get($url, array('timeout' => (int) apply_filters('wpc_combine_fetch_timeout', 3)));
+        $data = wpc_asset_fetch_get($url, ['timeout' => (int) apply_filters('wpc_combine_fetch_timeout', 3)]);
 
 
         if (is_wp_error($data)) {
             return false;
         }
 
-        // v7.10.659 (B1 js_stub twin) — this path had NO response-code check at all, so a source
-        // script fetched as a 404, or a server answering a missing .js with its HTML error
-        // template at 200 (soft-404), was concatenated straight into the combined JS bundle,
-        // where markup is a syntax error that breaks EVERY script on the page. Reject non-200
-        // and any HTML-document response; the caller then leaves that script un-combined
-        // (fail-open) rather than poisoning the bundle.
+        
+        
+        
+        
+        
+        
         if ((int) wp_remote_retrieve_response_code($data) !== 200) {
             return false;
         }
@@ -570,10 +586,10 @@ class wps_ic_combine_js
         }
 
 
-        //$url = preg_replace('/\?.*/', '', $url);
+        
 
-        //$path = wp_make_link_relative($url);
-        //$path = ltrim($path, '/');
+        
+        
 
 
         if (strpos($url, '?') !== false) {
@@ -608,6 +624,9 @@ class wps_ic_combine_js
 
     public function setup_dirs()
     {
+        if ((string) $this->urlKey === '') {
+            return;
+        }
         mkdir(WPS_IC_COMBINE . $this->urlKey . '/js', 0777, true);
     }
 

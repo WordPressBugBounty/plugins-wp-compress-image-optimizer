@@ -1,9 +1,17 @@
 <?php
-
-
 /**
- * Class - Templates
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/templates.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
 class wps_ic_templates extends wps_ic {
 
 

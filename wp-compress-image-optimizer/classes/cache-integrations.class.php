@@ -1,14 +1,25 @@
 <?php
-//This file has to be self-contained, include everything used
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/cache-integrations.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+
 include_once __DIR__ . '/../traits/url_key.php';
 include_once __DIR__ . '/../defines.php';
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
-    include_once __DIR__ . '/../addons/cache/wpc-shim.php';
+    include __DIR__ . '/../addons/cache/wpc-shim.php';
+}
+if (!function_exists('wpc_crit_keep_stores') && is_file(__DIR__ . '/../addons/cache/wpc-keep.php')) {
+    include_once __DIR__ . '/../addons/cache/wpc-keep.php';
 }
 
 class wps_ic_cache_integrations
 {
-    // Tracks what has been purged in the current request to avoid duplicate purges.
+    
     private static $purged = ['all' => false, 'keys' => []];
     private static $variantIndex = null;
 
@@ -67,11 +78,11 @@ class wps_ic_cache_integrations
         return true;
     }
 
-    /**
-     * Crit invalidation for the callers in this class and the ones that hold only an instance of
-     * it. The rule and the modes are wpc_crit_invalidate()'s; this only resolves it when warm.php
-     * is not loaded, in which case there is no crit pipeline to invalidate.
-     */
+    
+
+
+
+
     public static function invalidateCritical($scope, $reason, $mode)
     {
         if (!function_exists('wpc_crit_invalidate')) {
@@ -106,7 +117,7 @@ class wps_ic_cache_integrations
         update_option(WPS_IC_OPTIONS, $options);
 
 
-        // The next connect provisions this key's zone, whatever the database held.
+        
         wpc_v2_identity_clear();
 
         self::purgeCombinedFiles(false);
@@ -144,9 +155,9 @@ class wps_ic_cache_integrations
             } elseif (!wpc_settings_save_keep_bundles()) {
                 self::removeDirectory($cache_dir);
             }
-            // The parked-CSS bundles under critical/combined/ are not deleted here: every
-            // site-wide caller sits beside a purge that may be serve-stale, and a stale copy
-            // links them. wpc_delete_combined_bundles() owns that delete (defines.php).
+            
+            
+            
         } elseif (!wpc_settings_save_keep_bundles()) {
             self::removeDirectory($cache_dir . $url_key);
         }
@@ -156,9 +167,9 @@ class wps_ic_cache_integrations
         if (class_exists('wps_ic_asset_version')) { wps_ic_asset_version::reset(); }
 
         if (!class_exists('wps_ic_log') && defined('WPS_IC_DIR')) {
-            @include_once WPS_IC_DIR . 'classes/log.class.php';
+            @(include_once WPS_IC_DIR . 'classes/log.class.php');
         }
-        // Logging must never fatal a purge (customer receipt: deactivate-path E_ERROR).
+        
         if (class_exists('wps_ic_log')) {
             $log = new wps_ic_log();
             $log->logCachePurging($oldOptions, $options, 'purgeCombinedFiles');
@@ -311,11 +322,11 @@ class wps_ic_cache_integrations
         return $cursor === [];
     }
 
-    /**
-     * Removes the files under $path that were last written more than $seconds ago, and the folders
-     * that are left empty; newer files stay. A link is not followed. Bounded: 5 s and 20000 entries
-     * a call, the rest waits for the next one. Answers how many files it removed.
-     */
+    
+
+
+
+
     public static function removeFilesOlderThan($path, $seconds)
     {
         $path = rtrim((string) $path, '/');
@@ -374,7 +385,7 @@ class wps_ic_cache_integrations
         if ($url_key === '') {
             return;
         }
-        // Deduplicate: skip if this url_key (or full site) was already purged in this request
+        
         if ($url_key === false) {
             if (self::$purged['all'] && $purge_mode !== 'render-flip') {
                 return;
@@ -403,18 +414,18 @@ class wps_ic_cache_integrations
             self::$purged['keys'][$url_key] = true;
         }
 
-        // Allow integrations to modify parameters
-        $url_key = apply_filters('wps_ic_purge_all_url_key', $url_key, $critSave); //If set to false purge all cache
-        $varnish = apply_filters('wps_ic_purge_all_varnish', $varnish, $url_key); //Allow enabling/disabling varnish purge
+        
+        $url_key = apply_filters('wps_ic_purge_all_url_key', $url_key, $critSave); 
+        $varnish = apply_filters('wps_ic_purge_all_varnish', $varnish, $url_key); 
         $purgeJS = apply_filters('wps_ic_purge_all_purge_js', $purgeJS);
 
-        // Change CSS Hash
+        
         $oldOptions = $options = get_option(WPS_IC_OPTIONS);
 
         if (class_exists('wps_ic_asset_version')) { wps_ic_asset_version::reset(); }
 
         if (!class_exists('wps_ic_log') && defined('WPS_IC_DIR')) {
-            @include_once WPS_IC_DIR . 'classes/log.class.php';
+            @(include_once WPS_IC_DIR . 'classes/log.class.php');
         }
         if (class_exists('wps_ic_log')) {
             $log = new wps_ic_log();
@@ -423,7 +434,7 @@ class wps_ic_cache_integrations
 
         update_option(WPS_IC_OPTIONS, $options);
 
-        // Purge internal cache files (preserve content-addressed optimized CSS/JS on plugin update)
+        
         if (self::purgeCacheFiles($url_key, $preserve_assets, $purge_mode) === false) {
             if ($url_key === false) {
                 self::$purged['all'] = false;
@@ -433,7 +444,7 @@ class wps_ic_cache_integrations
             return false;
         }
 
-        // Action hook for all integrations to clear their cache
+        
         wpc_purge_foreign_caches($url_key, 'integrations');
 
         if (wpc_settings_save_active()) {
@@ -444,20 +455,20 @@ class wps_ic_cache_integrations
 
     public static function finishPurge($url_key, $varnish, $critSave, $purgeJS, $confirmed = false)
     {
-        // v7.22.16 — WP ENGINE IS A CACHE LAYER TOO. sproduce.com: plugin updated to 7.22.14,
-        // origin rendering crit + measured lane, yet PSI (and every visitor) got the 7.21.28
-        // copy for a day — WPE's page cache (x-cacheable: YES:86400) and the edge in front of
-        // it never heard our update/land/purge-all. The settings-save path already flushes
-        // WpeCommon; purgeAll never did. Site-wide: varnish + memcached (+cdn) flush, throttled
-        // 60s so a purge storm cannot hammer the platform API. Per-URL: WPE's own post purge
-        // when the key resolves to a post (WPE purges on post save itself, so a miss is safe).
+        
+        
+        
+        
+        
+        
+        
         $ok = self::wpc_purge_wp_engine($url_key, $confirmed);
 
         if ($varnish) {
             $ok = self::purgeVarnish(0, ($url_key === false), '', $confirmed) && $ok;
         }
 
-        // Final action hook after all purges
+        
         if ($ok || !$confirmed) {
             do_action('wps_ic_purge_all_complete', $url_key, $varnish, $critSave, $purgeJS);
         }
@@ -506,10 +517,10 @@ class wps_ic_cache_integrations
         }
     }
 
-    /**
-     * Deletes crit files; it is not an invalidation. A removal goes through wpc_crit_invalidate()
-     * in 'wipe' mode, which raises the removal epoch before it calls this.
-     */
+    
+
+
+
     public static function purgeCriticalFiles($url_key = false)
     {
         if ($url_key === '') {
@@ -558,11 +569,11 @@ class wps_ic_cache_integrations
     public static function wipeCriticalPreservingStores($dir)
     {
         $dir  = rtrim((string) $dir, '/');
-        // combined/ holds the parked-CSS bundles the stored page copies link. A crit wipe runs
-        // beside a purge that may keep those copies to serve stale (the nuclear Purge Critical,
-        // removeCriticalFiles('all') on a menu or theme save), so it is not the call that may
-        // delete them; wpc_delete_combined_bundles() is (defines.php).
-        $keep = (array) apply_filters('wpc_crit_wipe_preserve', ['used-css', 'inv2', '.kicklocks', 'sidecar', 'combined']);
+        
+        
+        
+        
+        $keep = (array) apply_filters('wpc_crit_wipe_preserve', wpc_crit_keep_stores());
         if (empty($keep)) {
             self::removeDirectory($dir);
             return;
@@ -580,10 +591,10 @@ class wps_ic_cache_integrations
                 continue;
             }
             if (is_dir($p)) {
-                // Page dirs are emptied via the keep-list, NOT deleted: tpl.txt/url.txt are
-                // PAGE IDENTITY, and the purge-all wholesale delete was the true tpl_key
-                // regression (post-purge redispatch read an empty tpl → dispatched keyless →
-                // service echoed None → used-css store never marked done → refetch churn).
+                
+                
+                
+                
                 self::removeFiles($p);
                 foreach ((array) @glob($p . '/*', GLOB_ONLYDIR) as $wpc_s1) {
                     if (@is_link($wpc_s1)) {
@@ -600,12 +611,12 @@ class wps_ic_cache_integrations
         }
     }
 
-    /**
-     * Deletes the files directly in $path except the page's identity files; directories, and
-     * what is under them, stay. A symbolic link in $path is removed itself (a link to a
-     * directory stays, like a directory); $path itself a link is left alone and nothing is
-     * deleted through it.
-     */
+    
+
+
+
+
+
     public static function removeFiles($path)
     {
         $keep = (array) apply_filters('wpc_crit_purge_preserve', ['tpl.txt', 'url.txt', 'used_tpl.txt', 'page.html_gzip', 'page_mobile.html_gzip', 'page_dropped.txt', 'page_mobile_dropped.txt',
@@ -620,7 +631,10 @@ class wps_ic_cache_integrations
                 if (!is_file($file) || in_array(basename($file), $keep, true)) {
                     continue;
                 }
-                // The park record keeps the page's removal epoch through every wipe.
+                if (basename($file) === 'plan_retired.txt') {
+                    continue;
+                }
+                
                 if (basename($file) === 'gen_fails.json' && function_exists('wpc_crit_park_reset')) {
                     wpc_crit_park_reset($path);
                     continue;
@@ -630,7 +644,7 @@ class wps_ic_cache_integrations
         }
     }
 
-    // TODO: Maybe it will cause errors with non SSL sites?
+    
 
     public static function purgeBreeze()
     {
@@ -654,8 +668,8 @@ class wps_ic_cache_integrations
 
         if (!$url_key) {
             $is_soft = function_exists('wpc_purge_is_soft') && wpc_purge_is_soft($purge_mode);
-            // Ask the coalescer before logging, so a purge folded into another one's window is
-            // receipted once, as purge-local-all-coalesced, not also as a hard purge-local-all.
+            
+            
             if (!$is_soft && $purge_mode !== 'render-flip' && function_exists('wpc_purge_all_should_coalesce') && wpc_purge_all_should_coalesce()) {
                 return true;
             }
@@ -672,7 +686,7 @@ class wps_ic_cache_integrations
                 }
                 return true;
             }
-            $keep = array_merge(['css', 'js', 'wpc-cflog.php'], wpc_flag_entries());
+            $keep = wpc_cache_root_keep();
             if (wpc_settings_save_active()) {
                 if (!wpc_cache_retire_entries($cache_dir, $keep)) {
                     wpc_settings_save_purge_failed('integration');
@@ -699,14 +713,14 @@ class wps_ic_cache_integrations
         return true;
     }
 
-    /**
-     * The page's logged-in variants (<32 hex>/<key>, <32 hex>/<key><separator>...) and cookie
-     * variants (<key><separator>...); the separator is in no page key, so a sibling page is never
-     * matched. One walk of the cache root and of each signed-in folder keeps the names that hold
-     * the separator and the list of signed-in folders, for a second after the walk ends plus the
-     * time the walk took, five seconds at most (variantIndexForget() drops it); <32 hex>/<key> is
-     * asked of the disk per call, so what is kept does not grow with the pages each visitor has.
-     */
+    
+
+
+
+
+
+
+
     public static function variantFolders($url_key)
     {
         $url_key = (string) $url_key;
@@ -732,9 +746,9 @@ class wps_ic_cache_integrations
         }));
     }
 
-    /**
-     * Drops the kept listing of the cache root and the signed-in folders (variantFolders()).
-     */
+    
+
+
     public static function variantIndexForget()
     {
         self::$variantIndex = null;
@@ -796,38 +810,21 @@ class wps_ic_cache_integrations
         }
     }
 
-    public static function staleMarkVariantFolders($url_key)
+    public static function staleMarkVariantFolders($url_key, $retire = false)
     {
         $marked = 0;
         if (!class_exists('wps_cacheHtml') || !method_exists('wps_cacheHtml', 'wpc_stale_mark_page_dir')) {
             return $marked;
         }
         foreach (self::variantFolders($url_key) as $variant_dir) {
-            $marked += wps_cacheHtml::wpc_stale_mark_page_dir($variant_dir);
+            $marked += wps_cacheHtml::wpc_stale_mark_page_dir($variant_dir, $retire);
         }
         return $marked;
     }
 
     public static function wpc_purgeCF($return = false)
     {
-        return false; // dead lane — never wired (audit-confirmed); heavy body skipped
-
-        $cfSettings = get_option(WPS_IC_CF);
-
-        if (!empty($cfSettings)) {
-            $zone = $cfSettings['zone'];
-            $cfapi = new WPC_CloudflareAPI($cfSettings['token']);
-            if ($cfapi) {
-                $cfapi->purgeCache($zone);
-                sleep(3);
-            }
-        }
-
-        if ($return) {
-            return true;
-        }
-
-        wp_send_json_success();
+        return false; 
     }
 
     public static function purgeVarnish($post_id = 0, $full_site = false, $url = '', $confirmed = false)
@@ -861,16 +858,16 @@ class wps_ic_cache_integrations
         }
 
 
-        // Filter the HTTP protocol (scheme) for Varnish purge
+        
         $scheme = apply_filters('wps_ic_varnish_purge_scheme', isset($parseUrl['scheme']) ? $parseUrl['scheme'] : 'http');
 
-        //Filter the Varnish purge method
+        
         $x_purge_method = apply_filters('wps_ic_varnish_purge_method', $x_purge_method);
 
-        //Filter the regex pattern for Varnish purge
+        
         $regex = apply_filters('wps_ic_varnish_purge_regex', $regex);
 
-        //Filter the headers to send with the Varnish purge request
+        
         $headers = apply_filters(
             'wps_ic_varnish_purge_headers',
             [
@@ -878,7 +875,7 @@ class wps_ic_cache_integrations
                 'X-Purge-Method' => $x_purge_method
             ]
         );
-        //Filter the arguments passed to the Varnish purge request
+        
         $args = apply_filters(
             'wps_ic_varnish_purge_request_args',
             [
@@ -896,7 +893,7 @@ class wps_ic_cache_integrations
 
         $varnish_ips = apply_filters('wps_ic_varnish_ips', []);
 
-        // If no IPs specified, use empty string to use the host
+        
         if (empty($varnish_ips)) {
             $varnish_ips = [''];
         } elseif (is_string($varnish_ips)) {
@@ -904,11 +901,11 @@ class wps_ic_cache_integrations
         }
 
 
-        // Rule: a PURGE goes out only when a Varnish is known to be in front of this site; see
-        // varnishInFront(). Observed failure (staging, 2026-09-27): with no Varnish in front, every
-        // purge sent `PURGE /.*` to the site's host and to 127.0.0.1, both reached the plugin's own
-        // advanced-cache drop-in, which answered each with a stored copy and wrote
-        // `nonget-refused {what: hit-kick|rewarm, method: PURGE}`, 9 times in 4 minutes.
+        
+        
+        
+        
+        
         $varnishReason = self::varnishInFront($varnish_ips);
         if ($varnishReason === '') {
             if (function_exists('wpc_belt_receipt')) {
@@ -917,14 +914,14 @@ class wps_ic_cache_integrations
             return $confirmed;
         }
 
-        // Loopback fallback, but never blindly. Three receipted problems with appending a bare
-        // 127.0.0.1 (busy: `worst: https://127.0.0.1/.* 5002ms`, 9 calls / 9520ms in one request):
-        //  1. the check was an EXACT match, so a host integration that already declares
-        //     127.0.0.1:8080 (Cloudways) did not match and a SECOND, wrong entry was added;
-        //  2. $args carries no 'timeout', so WP's 5s default applies — and 'blocking' => false
-        //     does not help because cURL still blocks through connect. TLS to loopback :443 with
-        //     no listener therefore costs the full 5s, on every purge;
-        //  3. the failure was never remembered, so each purge paid it again.
+        
+        
+        
+        
+        
+        
+        
+        
         $wpc_lb_has = false;
         foreach ($varnish_ips as $wpc_lb_ip) {
             if (is_string($wpc_lb_ip) && strpos($wpc_lb_ip, '127.0.0.1') !== false) {
@@ -938,18 +935,18 @@ class wps_ic_cache_integrations
             $varnish_ips[] = '127.0.0.1';
         }
 
-        // Send purge request to each Varnish IP
+        
         $ok = true;
         foreach ($varnish_ips as $ip) {
             $host = !empty($ip) ? $ip : $parseUrl['host'];
             $purge_url_main = $scheme . '://' . $host . $parseUrl['path'];
 
-            /**
-             * Filter the final purge URL
-             * @param string $purge_url_full Full URL with regex pattern
-             * @param string $purge_url_main Main purge URL without additions
-             * @param string $regex          Regex string
-             */
+            
+
+
+
+
+
             $purge_url = apply_filters(
                 'wps_ic_varnish_purge_url',
                 $purge_url_main . $regex,
@@ -960,11 +957,11 @@ class wps_ic_cache_integrations
             $ipArgs = $args;
             $wpc_is_lb = (is_string($ip) && strpos($ip, '127.0.0.1') !== false);
             if ($wpc_is_lb) {
-                // TLS to the loopback IP can never match the site cert — the Host header (set
-                // above) is what routes it inside nginx/Varnish.
+                
+                
                 $ipArgs['sslverify'] = false;
-                // A Varnish on localhost answers in single-digit ms. Anything slower means nothing
-                // is listening, so cap the wait instead of inheriting WP's 5s default.
+                
+                
                 $ipArgs['timeout'] = max(1, (int) apply_filters('wpc_varnish_loopback_timeout', 2));
             }
 
@@ -974,9 +971,10 @@ class wps_ic_cache_integrations
                 if ($confirmed && !($optional_loopback && $ip === '127.0.0.1') && !wpc_settings_save_http_ok($wpc_pr)) {
                     $ok = false;
                 }
-                // Remember a dead loopback so the next purge does not pay for it again. Only the
-                // auto-appended bare IP is ever written off — a user-configured host stays.
+                
+                
                 if ($wpc_is_lb && $ip === '127.0.0.1' && function_exists('set_transient')
+                    && !(function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($wpc_pr))
                     && (is_wp_error($wpc_pr) || (microtime(true) - $wpc_lb_t0) > 1.5)) {
                     set_transient('wpc_varnish_lb_dead', 1,
                         (int) apply_filters('wpc_varnish_lb_dead_ttl', 1800));
@@ -998,14 +996,14 @@ class wps_ic_cache_integrations
     }
 
 
-    /**
-     * Why this site is known to have a Varnish in front of it, or '' when it is not known:
-     * 'configured' when a host integration or the site's own code named the Varnish addresses
-     * (the wps_ic_varnish_ips filter: Cloudways when its Varnish is on, DreamPress, Flywheel,
-     * o2switch, WP Serveur), 'seen' when a request through a Varnish reached this site in the last
-     * 30 days (observeVarnishFront(): Varnish adds X-Varnish, and usually Via, to every request it
-     * passes to the origin). The filter wpc_varnish_in_front answers for a site neither covers.
-     */
+    
+
+
+
+
+
+
+
     public static function varnishInFront($varnishIps)
     {
         $reason = '';
@@ -1024,11 +1022,11 @@ class wps_ic_cache_integrations
         return function_exists('apply_filters') ? (string) apply_filters('wpc_varnish_in_front', $reason) : $reason;
     }
 
-    /**
-     * Records that a request reached this site through a Varnish (the X-Varnish request header, or
-     * a Via header naming varnish). Written at most once a day, so the verdict costs one option
-     * read per request and no write while it is current.
-     */
+    
+
+
+
+
     public static function observeVarnishFront()
     {
         $via = isset($_SERVER['HTTP_VIA']) ? strtolower((string) $_SERVER['HTTP_VIA']) : '';
@@ -1047,13 +1045,13 @@ class wps_ic_cache_integrations
     private static $purgedUrls = [];
 
 
-    /** Whether the service turned the retire of a page's own copies when it becomes excluded off for this site (policy.off_exclude_retires_copy). The one reader. */
+    
     public static function excludeRetireOff()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_exclude_retires_copy') === 1;
     }
 
-    /** Whether the post is live: a draft, pending or private post owns no static-mirror folder. */
+    
     public static function postIsPublished($post_id)
     {
         if ($post_id === 'home') {
@@ -1063,7 +1061,7 @@ class wps_ic_cache_integrations
         return is_object($post) && isset($post->post_status) && $post->post_status === 'publish';
     }
 
-    /** The page that has just become excluded loses its own copies in every local layer and its edge copy is queued; no other page is touched. $visitor: a render's own request, which removes only this plugin's copies and queues the edge purge, runs no other plugin's purge, and, with no $url, no static-mirror folder (the key is a query page's own). An unpublished page, or an address with a query, owns no mirror folder: only its store copies under its own key go. */
+    
     public static function retireExcludedPage($url_key, $url = '', $context = 'excluded-page', $visitor = false, $published = true)
     {
         if (self::excludeRetireOff() || !is_string($url_key) || $url_key === '') {
@@ -1086,7 +1084,7 @@ class wps_ic_cache_integrations
         return true;
     }
 
-    /** Keeps the list of page keys whose own Advanced Cache setting is off (wpc-excluded-page-keys), which the serve reads without WordPress's rewrite rules; rebuilt when the set of pages changes. */
+    
     public static function syncExcludedPageKeys()
     {
         if (self::excludeRetireOff() || !class_exists('wps_ic_url_key') || !function_exists('get_option') || !function_exists('get_permalink')) {
@@ -1117,6 +1115,11 @@ class wps_ic_cache_integrations
         return true;
     }
 
+    public static function purgedLayers($url_key)
+    {
+        return isset(self::$purgedUrls[$url_key]) && is_array(self::$purgedUrls[$url_key]) ? self::$purgedUrls[$url_key] : [];
+    }
+
     public static function purgeUrlHtml($url_key, $url = '', $opts = [])
     {
         $opts   = array_merge(['context' => '', 'warm' => true, 'varnish' => true], is_array($opts) ? $opts : []);
@@ -1128,8 +1131,8 @@ class wps_ic_cache_integrations
             return self::$purgedUrls[$url_key];
         }
 
-        // Resolve + validate the URL. sanitizeSameHostUrl is the security boundary: everything
-        // below feeds wp_remote requests / CDN purge APIs, so only same-host URLs ever pass.
+        
+        
         $clean = '';
         if (class_exists('wps_ic_url_key')) {
             if (!empty($url) && method_exists('wps_ic_url_key', 'sanitizeSameHostUrl')) {
@@ -1147,15 +1150,16 @@ class wps_ic_cache_integrations
         }
 
 
-        $rebuildable = !empty($opts['warm']) && $clean !== ''
+        $rebuildable = empty($opts['hard']) && !empty($opts['warm']) && $clean !== ''
             && function_exists('wpc_warm_url_queue')
             && function_exists('wpc_cache_first_enabled') && wpc_cache_first_enabled();
         $swap = $rebuildable && function_exists('wpc_cache_phase_on') && wpc_cache_phase_on('p2')
             && function_exists('wpc_p2_landing_context') && wpc_p2_landing_context($opts['context'])
             && function_exists('wpc_p2_hold') && wpc_p2_hold($url_key, $clean, $opts['context']);
-        $rebuild = $rebuildable && ($swap || apply_filters('wpc_build_before_purge', false));
+        $kill = function_exists('wpc_land_kill_context') && wpc_land_kill_context($opts['context']);
+        $rebuild = $rebuildable && ($swap || (!$kill && apply_filters('wpc_build_before_purge', false)));
 
-        // 1. Local hashed page cache. Rebuild mode: leave in place — the warm overwrite replaces it.
+        
         if ($rebuild) {
             $layers['local'] = 'rebuild';
             self::purgeVariantFolders($url_key);
@@ -1169,7 +1173,7 @@ class wps_ic_cache_integrations
         }
 
         if ($clean === '') {
-            // Map miss (older install, hand-cleared crit dir): local-only and STOP. Never full-purge.
+            
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('url-map-miss', $url_key, '', ['context' => $opts['context']]);
             }
@@ -1177,8 +1181,8 @@ class wps_ic_cache_integrations
             return $layers;
         }
 
-        // 2. Static URI-mirror (zero-PHP serve tree — a DIFFERENT tree than the hashed slug dir;
-        //    purgeCacheFiles can't reach it). Self-gates on the Advanced Cache toggle.
+        
+        
         try {
             if ($rebuild) {
                 $layers['mirror'] = 'rebuild';
@@ -1196,7 +1200,7 @@ class wps_ic_cache_integrations
             $layers = array_merge($layers, self::purgeExternalLayers($clean, $url_key, $opts));
         }
 
-        // 8. Re-warm so the next visitor HITs an optimized page instead of paying the render.
+        
         if (!empty($opts['warm']) && function_exists('wpc_warm_url_queue')) {
             wpc_warm_url_queue($clean, $opts['context']);
         }
@@ -1241,7 +1245,7 @@ class wps_ic_cache_integrations
         return $layers;
     }
 
-    /** Seconds after a rebuild-mode landing purge before the second wave looks at the copy (also how long a swap may stay open). */
+    
     public static function landSecondWaveDelay($url_key)
     {
         if (function_exists('get_transient') && get_transient('wpc_land_ready_' . md5((string) $url_key)) === 'crit_only') {
@@ -1250,17 +1254,20 @@ class wps_ic_cache_integrations
         return 75;
     }
 
-    /**
-     * The layers in front of the local copy: Varnish, Cloudflare HTML, the third-party page
-     * caches, the full-only ones, and the extension hook. purgeUrlHtml runs them at once; a
-     * landing under policy cache_p2 runs them when the new copy has been stored
-     * (wpc_p2_external), so none of them can fetch the old page from this origin and keep it.
-     */
+    
+
+
+
+
+
     public static function purgeExternalLayers($clean, $url_key, array $opts)
     {
         $layers = [];
+        $context = (string) ($opts['context'] ?? '');
+        $inline = !empty($opts['inline']);
+        $planSignal = $inline && $context === 'crit-plan-signal';
 
-        // 3. Varnish by URL — non-blocking PURGE; a 4xx/405 on non-Varnish hosts is harmless.
+        
         if (!empty($opts['varnish'])) {
             try {
                 $layers['varnish'] = (bool) self::purgeVarnish(0, false, $clean);
@@ -1269,18 +1276,21 @@ class wps_ic_cache_integrations
             }
         }
 
-        // 4. Cloudflare HTML-only, scoped (≤30 files/call; no-op when CF isn't connected; never
-        //    purge_everything). Both slash forms — CF purge-by-URL is exact-match.
+        
+        
 
 
         try {
-            if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'purgeEdgeHtmlUrls')) {
+            if (isset($opts['cf']) && $opts['cf'] === false) {
+                $layers['cf'] = 'batch';
+            } elseif (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'purgeEdgeHtmlUrls')) {
                 $forms   = [$clean];
                 $forms[] = (substr($clean, -1) === '/') ? rtrim($clean, '/') : $clean . '/';
-                $bypass = strpos((string) ($opts['context'] ?? ''), 'crit') === 0
-                    && (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_cf_purge_claim') !== 1);
-                wps_ic_cache::purgeEdgeHtmlUrls(array_filter($forms), !empty($opts['inline']), $bypass);
-                $layers['cf'] = !empty($opts['inline']) ? 'sent' : 'queued';
+                $bypass = $planSignal
+                    || (strpos($context, 'crit') === 0
+                        && (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_cf_purge_claim') !== 1));
+                wps_ic_cache::purgeEdgeHtmlUrls(array_filter($forms), $inline, $bypass, $context);
+                $layers['cf'] = $inline ? 'sent' : 'queued';
             }
         } catch (\Throwable $e) {
             $layers['cf'] = false;
@@ -1289,29 +1299,30 @@ class wps_ic_cache_integrations
             return $layers;
         }
 
-        // 5. Third-party page caches that support per-URL purging (full-only ones are coalesced below).
+        
         $third_party_layers = self::purgeThirdPartyUrl($clean);
         $layers = array_merge($layers, $third_party_layers);
 
-        // 6. Full-only local page caches (no per-URL API): bounded coalesced full purge —
-        //    skipping any cache the per-page adapters above already handled (hit-rate law).
-        $layers['fullonly'] = self::maybeFullPurgeFullOnlyLayers(array_keys(array_filter($third_party_layers)), isset($opts['context']) ? (string) $opts['context'] : '');
+        
+        
+        $layers['fullonly'] = self::maybeFullPurgeFullOnlyLayers(array_keys(array_filter($third_party_layers)),
+            $context, $planSignal);
 
-        // 7. Extensibility — deliberately NOT the legacy wps_ic_purge_all_cache hook (its listeners
+        
 
         do_action('wps_ic_purge_url_html', $clean, $url_key, isset($opts['context']) ? $opts['context'] : '');
 
         return $layers;
     }
 
-    /**
-     * Per-URL purges for third-party page caches that expose one. Every call is existence-guarded
-     * and Throwable-wrapped: co-installed plugins change APIs, and a purge helper must never fatal.
-     */
+    
+
+
+
     private static function purgeThirdPartyUrl($url)
     {
         $out = [];
-        try { // WP Rocket
+        try { 
             if (function_exists('rocket_clean_files')) {
                 rocket_clean_files($url);
                 $out['rocket'] = true;
@@ -1319,7 +1330,7 @@ class wps_ic_cache_integrations
         } catch (\Throwable $e) {
             $out['rocket'] = false;
         }
-        try { // W3 Total Cache
+        try { 
             if (function_exists('w3tc_flush_url')) {
                 w3tc_flush_url($url);
                 $out['w3tc'] = true;
@@ -1327,7 +1338,7 @@ class wps_ic_cache_integrations
         } catch (\Throwable $e) {
             $out['w3tc'] = false;
         }
-        try { // WP Super Cache
+        try { 
             if (function_exists('wpsc_delete_url_cache')) {
                 wpsc_delete_url_cache($url);
                 $out['wpsc'] = true;
@@ -1335,31 +1346,31 @@ class wps_ic_cache_integrations
         } catch (\Throwable $e) {
             $out['wpsc'] = false;
         }
-        try { // LiteSpeed Cache plugin (official per-URL API)
+        try { 
             if (defined('LSCWP_V') || class_exists('\LiteSpeed\Purge')) {
                 function_exists('wpc_litespeed_purge_url') ? wpc_litespeed_purge_url($url) : do_action('litespeed_purge_url', $url);
                 $out['litespeed'] = true;
             } elseif (!headers_sent() && !empty($_SERVER['SERVER_SOFTWARE'])
                 && stripos($_SERVER['SERVER_SOFTWARE'], 'litespeed') !== false) {
-                // LiteSpeed SERVER cache without the plugin: the documented response-header directive.
+                
                 $path = (string) parse_url($url, PHP_URL_PATH);
                 if ($path !== '') {
                     header('X-LiteSpeed-Purge: ' . $path, false);
                     $out['litespeed'] = true;
                 }
             }
-            // BOTH mechanisms are response-header transports — useless from background lanes
-            // (detached land callbacks, cron, collectors), where the clean URL then serves a
-            // stale LS HIT that never runs PHP (hawkeye receipt 2026-07-20). The purge-ping is
-            // the no-cron primary: one non-blocking cache-miss loopback whose OWN response
-            // carries the purge directive for the clean path.
+            
+            
+            
+            
+            
             if (function_exists('wpc_ls_purge_ping')) {
                 $out['ls_ping'] = (bool) wpc_ls_purge_ping($url);
             }
         } catch (\Throwable $e) {
             $out['litespeed'] = false;
         }
-        try { // WP Cloudflare Super Page Cache (swcfpc) — its listener takes an array of URLs
+        try { 
             if (has_action('swcfpc_purge_cache')) {
                 do_action('swcfpc_purge_cache', [$url]);
                 $out['swcfpc'] = true;
@@ -1367,7 +1378,7 @@ class wps_ic_cache_integrations
         } catch (\Throwable $e) {
             $out['swcfpc'] = false;
         }
-        try { // Kinsta edge — per-URL when available (same pattern as criticalCss-v2 initCritical)
+        try { 
             if (isset($GLOBALS['kinsta_cache']) && !empty($GLOBALS['kinsta_cache']->kinsta_cache_purge)
                 && method_exists($GLOBALS['kinsta_cache']->kinsta_cache_purge, 'purge_url')) {
                 $GLOBALS['kinsta_cache']->kinsta_cache_purge->purge_url($url);
@@ -1377,12 +1388,12 @@ class wps_ic_cache_integrations
             $out['kinsta'] = false;
         }
 
-        // Per-PAGE adapters for caches previously stuck in the full-only pool (hit-rate law:
-        // a land costs ONE page's cache, never the site's). Every call existence-guarded —
-        // a wrong/renamed API is a silent no-op and the plugin stays in the full-only pool.
+        
+        
+        
         $post_id = 0;
-        // The url→post_id resolve is a DB query — only pay it when one of the five
-        // per-page-adapter caches is actually installed (most of the fleet has none).
+        
+        
         $has_page_adapters = defined('WPHB_VERSION') || function_exists('wpfc_clear_post_cache_by_id')
             || is_callable(['comet_cache', 'clearPost'])
             || is_callable(['Swift_Performance_Cache', 'clear_post_cache'])
@@ -1398,28 +1409,28 @@ class wps_ic_cache_integrations
         } catch (\Throwable $e) {
         }
         if ($post_id > 0) {
-            try { // Hummingbird — the same action WITH a post id is per-page
+            try { 
                 if (defined('WPHB_VERSION')) {
                     do_action('wphb_clear_page_cache', $post_id);
                     $out['wphb_page'] = true;
                 }
             } catch (\Throwable $e) {
             }
-            try { // WP Fastest Cache
+            try { 
                 if (function_exists('wpfc_clear_post_cache_by_id')) {
                     wpfc_clear_post_cache_by_id($post_id);
                     $out['wpfc_page'] = true;
                 }
             } catch (\Throwable $e) {
             }
-            try { // Comet Cache
+            try { 
                 if (is_callable(['comet_cache', 'clearPost'])) {
                     call_user_func(['comet_cache', 'clearPost'], $post_id);
                     $out['comet_page'] = true;
                 }
             } catch (\Throwable $e) {
             }
-            try { // Swift Performance (name varied across versions — try both, guarded)
+            try { 
                 if (is_callable(['Swift_Performance_Cache', 'clear_post_cache'])) {
                     call_user_func(['Swift_Performance_Cache', 'clear_post_cache'], $post_id);
                     $out['swift_page'] = true;
@@ -1430,7 +1441,7 @@ class wps_ic_cache_integrations
             } catch (\Throwable $e) {
             }
         }
-        try { // WP-Optimize — per-URL API when present
+        try { 
             if (is_callable(['WPO_Page_Cache', 'delete_cache_by_url'])) {
                 call_user_func(['WPO_Page_Cache', 'delete_cache_by_url'], $url);
                 $out['wpo_page'] = true;
@@ -1440,11 +1451,11 @@ class wps_ic_cache_integrations
         return $out;
     }
 
-    /**
-     * The active integrations whose purge_cache(false) empties a whole page cache and which have no
-     * per-URL purge in purgeThirdPartyUrl, by short key => class. SiteGround and Pantheon are left
-     * out while the host_cache_purge lane is on and detects them.
-     */
+    
+
+
+
+
     private static function activeFullOnlyIntegrations()
     {
         $classes = [
@@ -1486,19 +1497,19 @@ class wps_ic_cache_integrations
         return $active;
     }
 
-    /**
-     * Page caches with NO per-URL API (they'd otherwise pin the stale crit-less HTML for their full
-     * TTL): a coalesced full purge, at most once per window (default 10 min) — bounded blast instead
-     * of today's full purge on EVERY crit-land. Calls mirror the in-repo integrations/*.php exactly.
-     * Opt out: add_filter('wpc_purge_fullonly_on_crit', '__return_false').
-     */
-    private static function maybeFullPurgeFullOnlyLayers($handled = [], $context = '')
+    
+
+
+
+
+
+    private static function maybeFullPurgeFullOnlyLayers($handled = [], $context = '', $bypassCoalesce = false)
     {
         if (!apply_filters('wpc_purge_fullonly_on_crit', true)) {
             return 'off';
         }
         $handled = is_array($handled) ? $handled : [];
-        // A cache whose per-page adapter just ran is NOT full-only for this land.
+        
         $need = [
             'breeze'  => (class_exists('Breeze_PurgeCache') || defined('BREEZE_VERSION')),
             'wphb'    => defined('WPHB_VERSION') && !in_array('wphb_page', $handled, true),
@@ -1514,10 +1525,10 @@ class wps_ic_cache_integrations
         }
         $need = array_filter($need);
         if (empty($need)) {
-            return 'scoped'; // everything present was handled per-page — zero full purges
+            return 'scoped'; 
         }
         $lock = stripos((string) $context, 'crit') === 0 ? 'wpc_fullonly_purge_lock_crit' : 'wpc_fullonly_purge_lock';
-        if (get_transient($lock)) {
+        if (!$bypassCoalesce && get_transient($lock)) {
             return 'coalesced';
         }
         set_transient($lock, 1, max(60, (int) apply_filters('wpc_fullonly_purge_window', 600)));

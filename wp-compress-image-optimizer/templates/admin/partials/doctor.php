@@ -1,13 +1,21 @@
 <?php
-/*
- * The doctor's card in the Debug tab: one card per compartment, filled from admin-ajax wpc_doctor.
- *
- * The Debug tab body renders on every settings page, hidden or not, so this partial prints markup
- * only and reads nothing: no report is asked for until a button is pressed (assets/js/admin/
- * doctor.js). The inputs carry no name, so saving the settings form never submits them. In the
- * agency portal the page is the client site's (view-site/<apikey>): the apikey travels with each
- * request and the ajax handler forwards it to that site.
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 if (!defined('ABSPATH')) {
     exit;
 }

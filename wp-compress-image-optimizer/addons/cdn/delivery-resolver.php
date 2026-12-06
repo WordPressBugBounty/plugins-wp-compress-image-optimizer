@@ -1,4 +1,14 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cdn/delivery-resolver.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+
 
 if (!defined('ABSPATH')) exit;
 
@@ -9,28 +19,28 @@ class WPC_Delivery_Resolver
     const TIER_PICTURE  = 2;
     const TIER_JPEG     = 3;
 
-    /** Cached resolution state: ['sig'=>string,'verify'=>array,'at'=>int,'fails'=>int]. */
+    
     const STATE_OPTION = 'wpc_delivery_state';
     const OBSERVED_TIER_OPTION = 'wpc_delivery_observed_tier';
-    /** Re-verify after this many seconds even if the signature is unchanged. */
-    const VERIFY_TTL = 43200; // 12h
-    /**
-     * Demote-hysteresis: a proven clean-URL tier must not fall back to <picture> on a single
-     * failed re-verify — those are usually transient (cold POP, loopback 502, probe timeout) and
-     * the visitor never sees them. Keep serving the last verified-good tier through this many
-     * CONSECUTIVE failures before demoting. Promote fast, demote slow.
-     */
+    
+    const VERIFY_TTL = 43200; 
+    
+
+
+
+
+
     const VERIFY_FAIL_GRACE = 3;
-    // Cold-miss (no-200 = OTF rendition not warm yet) re-verify attempts before settling to picture.
+    
     const VERIFY_COLD_GRACE = 6;
-    /**
-     * The plugin-update window purges the zone and re-warms it, so probes taken inside it measure
-     * a half-empty edge, not this site's delivery. Written by the window's end handler; the
-     * resolver stays off the wire until UPDATE_WINDOW_GRACE seconds past it.
-     */
+    
+
+
+
+
     const UPDATE_WINDOW_OPTION = 'wpc_update_window_until';
     const UPDATE_WINDOW_END_OPTION = 'wpc_update_window_ended';
-    const UPDATE_WINDOW_GRACE = 300;
+    const UPDATE_WINDOW_GRACE = 60;
 
     const ZONE_READY_OPTION = 'wpc_zone_ready';
     const ZONE_READY_EVENT = 'wpc_zone_ready_probe';
@@ -41,16 +51,16 @@ class WPC_Delivery_Resolver
     const ZONE_READY_SERVED_OPTION = 'wpc_zone_ready_served';
     private static $zone_ready_ignored = false;
 
-    /** The ONE user-facing control: 'auto' (best — AVIF→WebP→JPEG) | 'webp' | 'off'. Default auto. */
+    
     const NEXTGEN_OPTION = 'wpc_nextgen';
-    /** Advanced, optional: force a mechanism — 'auto' | 'picture' | 'htaccess' | 'cdn'. */
+    
     const OVERRIDE_OPTION = 'wpc_delivery_override';
-    /**
-     * Byte-source opt-in — decouples "edge negotiates" from "CDN serves bytes". When '1' AND a
-     * zone/CNAME exists but live-cdn is OFF, the resolver still promotes TIER_CDN_EDGE with
-     * redirect_target='origin': the edge does only the per-Accept 302, the local origin serves
-     * the bytes (no CDN bandwidth). Default off → inert (edge stays gated on cdn_on).
-     */
+    
+
+
+
+
+
     const EDGE_ORIGIN_OPTION = 'wpc_edge_origin_bytes';
 
     public static function tier_name($tier)
@@ -102,7 +112,7 @@ class WPC_Delivery_Resolver
         ] + self::landed_counts();
     }
 
-    /** @return array{landed:int|null, images:int|null} images whose local variants landed (the set the origin <picture> reads), out of the library's optimizable images */
+    
     public static function landed_counts()
     {
         global $wpdb;
@@ -120,22 +130,22 @@ class WPC_Delivery_Resolver
     }
 
 
-    //  PURE CORE — no IO, no globals. The brain. Fully unit-testable.
+    
 
 
-    /**
-     * Classify an image by its leading magic bytes. $head = raw bytes (>= 12 recommended).
-     * @return 'avif'|'webp'|'jpeg'|'png'|'gif'|'unknown'
-     */
+    
+
+
+
     public static function classify_format($head)
     {
         if (!is_string($head) || $head === '') return 'unknown';
         $hex = strtoupper(bin2hex(substr($head, 0, 16)));
         if (strncmp($hex, 'FFD8FF', 6) === 0) return 'jpeg';
         if (strncmp($hex, '89504E47', 8) === 0) return 'png';
-        if (strncmp($hex, '47494638', 8) === 0) return 'gif';                       // GIF8
-        if (strncmp($hex, '52494646', 8) === 0 && strpos($hex, '57454250') !== false) return 'webp'; // RIFF…WEBP
-        // ISO-BMFF: bytes 4..7 = 'ftyp', then a brand. AVIF brands: avif / avis / mif1 / msf1.
+        if (strncmp($hex, '47494638', 8) === 0) return 'gif';                       
+        if (strncmp($hex, '52494646', 8) === 0 && strpos($hex, '57454250') !== false) return 'webp'; 
+        
         if (strpos($hex, '66747970') !== false) {
             foreach (['61766966', '61766973', '6D696631', '6D736631'] as $brand) {
                 if (strpos($hex, $brand) !== false) return 'avif';
@@ -160,13 +170,13 @@ class WPC_Delivery_Resolver
         return (strpos($d, 'got-png') !== false) || (strpos($d, 'got-jpeg') !== false) || (strpos($d, 'got-jpg') !== false);
     }
 
-    /**
-     * Does this probe's answer contradict the Accept it was sent with? The legacy probe advertises
-     * no next-gen format, so webp/avif back from it is the edge replaying a cached object for every
-     * Accept — an edge state (a zone mid-purge and re-warm after a plugin upgrade is the one that
-     * bit us), not a statement about this site's negotiation. Such a verdict gets retried; it never
-     * becomes a TTL-long negative.
-     */
+    
+
+
+
+
+
+
     public static function probe_contradicts_accept($probe_class, $format)
     {
         return $probe_class === 'legacy' && ($format === 'webp' || $format === 'avif');
@@ -183,8 +193,8 @@ class WPC_Delivery_Resolver
         if (isset($probes['legacy']['cf_cache']) && in_array($probes['legacy']['cf_cache'], ['hit', 'miss', 'expired', 'stale', 'updating', 'revalidated'], true)) {
             $out['cf_cached'] = true;
         }
-        // Note the interim-AVIF signal (additive — does NOT change pass/fail). Lets the UI
-        // distinguish "edge is generating AVIF in the background" from a genuine miss.
+        
+        
         foreach (['avif', 'webp', 'legacy'] as $pc) {
             if (isset($probes[$pc]['avif_source']) && strpos((string) $probes[$pc]['avif_source'], 'pending') !== false) {
                 $out['pending_orch'] = true; break;
@@ -215,15 +225,15 @@ class WPC_Delivery_Resolver
             foreach (['avif', 'webp', 'legacy'] as $cls) {
                 $p = isset($probes[$cls]) ? $probes[$cls] : null;
                 $code = is_array($p) ? (int) (isset($p['code']) ? $p['code'] : 0) : 0;
-                // Accept a direct 200 (e.g. legacy .jpg served inline) OR a 3xx negotiate redirect.
+                
                 $ok_code = ($code === 200) || ($code >= 300 && $code < 400);
                 if (!is_array($p) || !$ok_code) {
                     $out['classes'][$cls] = 'no-200-no-redirect';
                     $out['detail'] = $cls . ':no-200-no-redirect (302-negotiate)';
                     return $out;
                 }
-                // Reject a same-URL redirect (Location == request URL, sans query/fragment):
-                // an edge that 302s a URL to itself loops the browser.
+                
+                
                 if ($code >= 300 && $code < 400) {
                     $loc = isset($p['location']) ? preg_replace('/[?#].*$/', '', (string) $p['location']) : '';
                     $req = isset($p['url']) ? preg_replace('/[?#].*$/', '', (string) $p['url']) : '';
@@ -276,7 +286,7 @@ class WPC_Delivery_Resolver
             }
             if (!empty($p['vary'])) $vary_seen = true;
         }
-        // Must improve with capability: avif class should not serve a WORSE format than webp class.
+        
         $rank = ['avif' => 3, 'webp' => 2, 'jpeg' => 1, 'png' => 1, 'unknown' => 0];
         if (($rank[$out['classes']['avif']] ?? 0) < ($rank[$out['classes']['webp']] ?? 0)) {
             $out['detail'] = 'avif-class-worse-than-webp';
@@ -293,7 +303,7 @@ class WPC_Delivery_Resolver
             $is_cf    = ($cfc_w !== '' && is_array($cf_set_w) && !empty($cf_set_w['settings']['cdn']));
             if ($distinct_fmts > 1 && !$is_cf) {
                 $vary_seen = true;
-                $out['vary_via'] = 'content-type'; // Bunny strips Vary:Accept; per-Accept Content-Type is the witness
+                $out['vary_via'] = 'content-type'; 
             }
         }
         $out['vary'] = $vary_seen;
@@ -429,8 +439,8 @@ class WPC_Delivery_Resolver
             if (is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['ok']) && self::redirect_target_ready($rt, $verify_merged['cdn'])) {
                 return self::result(self::TIER_CDN_EDGE, 'cdn-edge verified', $warnings, $rt);
             }
-            // Verified edge, but redirect_target='origin' needs a Mode-B edge this probe didn't
-            // prove → can't origin-redirect yet; fall through (safe).
+            
+            
             if ($rt === 'origin' && is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['ok']) && empty($verify_merged['cdn']['mode_b'])) {
                 $warnings[] = 'edge_origin_needs_mode_b';
             } elseif (is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['cf_url_keyed'])) {
@@ -443,7 +453,7 @@ class WPC_Delivery_Resolver
             if (is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['pending_orch'])) $warnings[] = 'cdn_pending_orch';
         }
 
-        // TIER 1 — origin .htaccess negotiation. Same promote-on-proof rule.
+        
         if ($caps_merged['is_apache'] && $caps_merged['htaccess_writable']) {
             if (is_array($verify_merged['htaccess']) && !empty($verify_merged['htaccess']['ok'])) {
                 return self::result(self::TIER_HTACCESS, 'htaccess negotiation verified', $warnings);
@@ -452,15 +462,15 @@ class WPC_Delivery_Resolver
             else $warnings[] = 'htaccess_pending_verify';
         }
 
-        // TIER 2 — <picture>. Universal, needs no verification. The next-gen floor.
+        
         if ($caps_merged['has_variants'] && $caps_merged['picture_allowed']) {
             return self::result(self::TIER_PICTURE, 'picture (universal, browser-picks)', $warnings);
         }
 
-        // TIER 3 — optimized jpg/png. Guard against SILENT next-gen loss.
+        
         if ($caps_merged['has_variants'] && !$caps_merged['picture_allowed']) {
-            // Variants exist but the only universal path (picture) is disabled and no verified
-            // clean-URL path is available → visitors get jpg-only. Never silent — warn loudly.
+            
+            
             $warnings[] = 'next_gen_disabled_jpeg_only';
         } elseif (!$caps_merged['generate_webp']) {
             $warnings[] = 'next_gen_not_generated';
@@ -477,29 +487,29 @@ class WPC_Delivery_Resolver
         return ['tier' => $tier, 'tier_name' => self::tier_name($tier), 'reason' => $reason, 'warnings' => $warnings, 'redirect_target' => $redirect_target];
     }
 
-    /**
-     * Is the CDN edge usable for negotiation? True when byte-serving CDN is on, OR a zone exists
-     * and the edge-origin opt-in is set (the "negotiate at the edge, serve bytes from origin"
-     * decouple). Inert by default (opt-in off → same as the cdn_on-only gate).
-     */
+    
+
+
+
+
     private static function edge_usable($caps)
     {
         if (!empty($caps['cdn_on'])) return true;
         return !empty($caps['edge_available']) && !empty($caps['edge_origin_opt_in']);
     }
 
-    /**
-     * Is the CDN-edge tier closed? True while Cloudflare delivers the images directly and no Vary
-     * for Images witness was read back. A forced cdn or edge override, the soft-degrade and the
-     * automatic edge all ask this one question.
-     */
+    
+
+
+
+
     private static function edge_blocked_by_cloudflare($caps)
     {
         return !empty($caps['cf_unkeyed']) && self::edge_usable($caps);
     }
 
 
-    /** Where the edge tier serves bytes: 'samehost' (CDN/CF serves) or 'origin' (origin serves). */
+    
     private static function edge_redirect_target($caps)
     {
         return !empty($caps['cdn_on']) ? 'samehost' : 'origin';
@@ -522,12 +532,12 @@ class WPC_Delivery_Resolver
         return $av ? 'avif' : 'webp';
     }
 
-    /**
-     * The legacy keys to WRITE for a chosen ceiling, so every existing reader stays correct.
-     * 'picture_webp' stays on whenever next-gen is on (the universal fallback the resolver leans
-     * on). 'modern_image_delivery' is intentionally NOT set here — it's mechanism-owned by the
-     * resolver, so we leave its stored value untouched for its existing readers.
-     */
+    
+
+
+
+
+
     public static function settings_for_ceiling($ceiling)
     {
         switch ($ceiling) {
@@ -548,11 +558,11 @@ class WPC_Delivery_Resolver
         if (isset($s[self::NEXTGEN_OPTION]) && $s[self::NEXTGEN_OPTION] !== '') {
             $m = strtolower((string) $s[self::NEXTGEN_OPTION]);
             if ($m === 'auto') return 'avif';
-            if ($m === 'webp') return 'webp';   // DELIBERATE webp-only pin — honored forever
+            if ($m === 'webp') return 'webp';   
             if ($m === 'off')  return 'off';
         }
-        // Unset: next-gen ON ⇒ 'avif', OFF ⇒ 'off' (derived from generate_webp). NOT
-        // ceiling_from_settings() — see the docblock (that was the de-sync root cause).
+        
+        
         $gw = !empty($s['generate_webp']) && (string) $s['generate_webp'] === '1';
         return $gw ? 'avif' : 'off';
     }
@@ -806,7 +816,7 @@ class WPC_Delivery_Resolver
         return self::ceiling_widens_nextgen($s);
     }
 
-    /** The advanced mechanism override; 'auto' (resolver decides) unless explicitly forced. */
+    
     public static function override_mechanism($settings)
     {
         $s = is_array($settings) ? $settings : [];
@@ -830,20 +840,20 @@ class WPC_Delivery_Resolver
         return $mode;
     }
 
-    /**
-     * May a response the Apache block negotiated by Accept (x.jpg answered with the .webp or .avif
-     * body) enter a shared cache? 'shared-ok' or 'private'; $why names the input that decided it.
-     *
-     * Rule: 'shared-ok' only when the edge is known to key the body by Accept: the owner of the
-     * site switched the opt-out on (their CDN honours Vary: Accept), or this plugin set Cloudflare's
-     * "Vary for Images" on the connected zone and read it back (wps_ic_cf_rules::converge, the
-     * witness option). Everything else is 'private'. Observed failure: Cloudflare ignores
-     * Vary: Accept without Vary for Images, so a webp body cached under a .jpg URL reached Safari 15
-     * as a broken image (7.21.34); the private floor that fixed it makes every negotiated body a
-     * Cloudflare BYPASS (ticket 12001), which is why the two ways out are explicit.
-     * The block writer (wps_ic_htaccess::syncWebpReplace) is the one caller that turns this into
-     * headers; the settings save, the agency relay and the Cloudflare converge all reach it there.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function negotiated_cache_policy(&$why = null, &$inputs = null)
     {
         $settings = function_exists('get_option') && defined('WPS_IC_SETTINGS') ? wpc_delivery_read_option($inputs, WPS_IC_SETTINGS) : [];
@@ -860,11 +870,11 @@ class WPC_Delivery_Resolver
         return 'private';
     }
 
-    /**
-     * The zone this site is connected to has Vary for Images, as the last converge read it back.
-     * A witness for another zone (the site was reconnected elsewhere) or with no connection left
-     * proves nothing about the edge in front of the site now. WPC_CF_VARY_IMAGES_OFF ignores it.
-     */
+    
+
+
+
+
     public static function cf_vary_images_witnessed(&$inputs = null)
     {
         if (defined('WPC_CF_VARY_IMAGES_OFF') && WPC_CF_VARY_IMAGES_OFF) return false;
@@ -883,7 +893,7 @@ class WPC_Delivery_Resolver
 
     const CF_VARY_WITNESS_MAX_AGE = 345600;
 
-    /** Stable signature of the inputs that affect tiering → re-verify when it changes. */
+    
     public static function env_signature($caps)
     {
         $parts = self::env_signature_parts($caps);
@@ -891,7 +901,7 @@ class WPC_Delivery_Resolver
         return substr(md5(wp_json_encode($parts)), 0, 16);
     }
 
-    /** The form of the signature a verdict carries when it names no image host. */
+    
     public static function env_signature_stored_form($caps)
     {
         $c = is_array($caps) ? $caps : [];
@@ -930,7 +940,7 @@ class WPC_Delivery_Resolver
         return $parts;
     }
 
-    /** The stored verdict, re-stamped when it carries a prior signature of the same environment. */
+    
     private static function state_for_signature($state, $caps, $sig)
     {
         if (!is_array($state) || !isset($state['sig']) || array_key_exists('sig_version', $state)) {
@@ -954,10 +964,10 @@ class WPC_Delivery_Resolver
     }
 
 
-    //  IO LAYER — capability detection + live loopback probes. Thin; smoke-tested.
+    
 
 
-    /** Gather environment capabilities (no network). */
+    
     public static function gather_capabilities(&$stored_settings = null, &$inputs = null)
     {
         self::capture_server_software();
@@ -965,7 +975,7 @@ class WPC_Delivery_Resolver
         $settings = $stored_settings;
         if (!is_array($settings)) $settings = [];
         $host = function_exists('parse_url') ? (string) parse_url(self::site_url(), PHP_URL_HOST) : '';
-        // ONE control drives format: ceiling = off | webp | avif. Mechanism is resolver-owned.
+        
         $ceiling = self::effective_ceiling($settings, $inputs);
         $nextgen_on = ($ceiling !== 'off');
         return [
@@ -1006,29 +1016,28 @@ class WPC_Delivery_Resolver
         return $allowed;
     }
 
-    /**
-     * Does Cloudflare deliver the images directly with nothing saying its edge keys a body by Accept
-     * (negotiated_cache_policy: the owner's opt-out or the Vary for Images witness)? The one answer
-     * behind the capability cf_unkeyed; whoever turns a single URL's format into one body per
-     * Accept asks it too (wps_rewriteLogic::wpc_single_url_format).
-     */
+    
+
+
+
+
+
     public static function cf_edge_closed(&$inputs = null)
     {
         return self::cf_delivers_images($inputs) && self::negotiated_cache_policy($why, $inputs) !== 'shared-ok';
     }
 
-    /** Do the images ride the Cloudflare cname: Cloudflare's CDN switch on and a cname stored (defines.php, loaded by every lane). */
+    
     private static function cf_delivers_images(&$inputs = null)
     {
         return function_exists('wpc_cf_cname_emit_host') && wpc_cf_cname_emit_host($inputs) !== '';
     }
 
-    /** The host the image URLs are emitted on ('' when none is configured). */
+    
     private static function image_cdn_host(&$inputs)
     {
-        if (!class_exists('WPC_Negotiated_Delivery') && defined('WPS_IC_DIR')
-            && @file_exists(WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php')) {
-            require_once WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php';
+        if (!class_exists('WPC_Negotiated_Delivery', false) && defined('WPS_IC_DIR') && function_exists('wpc_plugin_dependency_load')) {
+            wpc_plugin_dependency_load('addons/cdn/negotiated-delivery.php', 'class', 'WPC_Negotiated_Delivery');
         }
         return (class_exists('WPC_Negotiated_Delivery') && method_exists('WPC_Negotiated_Delivery', 'cdn_host'))
             ? (string) WPC_Negotiated_Delivery::cdn_host($inputs) : '';
@@ -1040,11 +1049,11 @@ class WPC_Delivery_Resolver
         return false;
     }
 
-    /**
-     * Is a CDN edge available for NEGOTIATION (independent of byte-serving)? True when a Bunny
-     * zone name or custom CNAME is configured — what makes "edge negotiates, origin serves bytes"
-     * possible with live-cdn off.
-     */
+    
+
+
+
+
     private static function is_edge_available(&$inputs)
     {
         if (!function_exists('get_option')) return false;
@@ -1087,19 +1096,19 @@ class WPC_Delivery_Resolver
             }
         }
         $sw = strtolower($software);
-        // LiteSpeed honors .htaccess/mod_rewrite, so it counts as "apache-like" here.
+        
         if (strpos($sw, 'apache') !== false || strpos($sw, 'litespeed') !== false || strpos($sw, 'lsws') !== false) {
             return true;
         }
-        // Some hosts hide SERVER_SOFTWARE; presence of apache_get_modules is a positive signal.
+        
         if (function_exists('apache_get_modules')) return true;
         return false;
     }
 
-    /** Persist SERVER_SOFTWARE from a real web request so CLI/cron can detect the server. */
+    
     private static function capture_server_software()
     {
-        if (empty($_SERVER['SERVER_SOFTWARE'])) return;                 // CLI/cron → nothing to capture
+        if (empty($_SERVER['SERVER_SOFTWARE'])) return;                 
         if (defined('WP_CLI') && WP_CLI) return;
         if (!function_exists('get_option') || !function_exists('update_option')) return;
         $sw = (string) $_SERVER['SERVER_SOFTWARE'];
@@ -1115,22 +1124,23 @@ class WPC_Delivery_Resolver
         return is_writable(rtrim($root, '/\\'));
     }
 
-    /**
-     * Probe one URL with a given Accept header. Returns a normalized result the PURE
-     * evaluators understand. Uses wp_remote_get (honors WP HTTP stack / proxies).
-     */
+    
+
+
+
     public static function probe($url, $accept)
     {
         $res = ['code' => 0, 'ctype' => '', 'vary' => false, 'fmt' => 'unknown', 'error' => '', 'avif_source' => '', 'location' => '', 'natural_mode' => false, 'url' => (string) $url];
         if (!function_exists('wp_remote_get')) { $res['error'] = 'no-http'; return $res; }
-        $resp = wp_remote_get($url, [
+        $resp = wpc_tls_request('wp_remote_get', $url, [
             'timeout'     => 5,
             'redirection' => 0,
-            'sslverify'   => false,
+            'sslverify'   => wpc_tls_loopback_sslverify($url),
             'headers'     => ['Accept' => $accept],
         ]);
         if (function_exists('is_wp_error') && is_wp_error($resp)) {
             $res['error'] = $resp->get_error_message();
+            $res['refused'] = function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($resp);
             return $res;
         }
         $res['code']  = (int) wp_remote_retrieve_response_code($resp);
@@ -1161,10 +1171,10 @@ class WPC_Delivery_Resolver
         return $res;
     }
 
-    /**
-     * Classify image format by URL extension (for 302-negotiate redirect targets,
-     * where there's no body to sniff). Strips any query string first.
-     */
+    
+
+
+
     private static function classify_format_by_ext($url)
     {
         $u = strtolower((string) $url);
@@ -1182,9 +1192,10 @@ class WPC_Delivery_Resolver
         return is_string($path) && in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'webp', 'avif'], true);
     }
 
-    /** Run the live verifications for whichever optimistic tiers are applicable. */
-    public static function run_verifications($caps, &$inputs = null)
+    
+    public static function run_verifications($caps, &$inputs = null, &$refused = false)
     {
+        $refused = false;
         $verify = ['cdn' => null, 'htaccess' => null];
         $test = self::pick_test_image($inputs);
         if (!$test) return $verify;
@@ -1197,14 +1208,20 @@ class WPC_Delivery_Resolver
 
 
             if (self::edge_redirect_target(is_array($caps) ? $caps : []) === 'origin') {
-                // Mode-B (edge-origin): constant tokens make the edge 302-negotiate per-request (stable key).
+                
                 $probe_url .= (strpos($probe_url, '?') === false ? '?' : '&') . '_wpc_m=r&_redirect_target=origin';
             }
-            $verify['cdn'] = self::evaluate_cdn_probes([
+            $cdn_probes = [
                 'avif'   => self::probe($probe_url, 'image/avif,image/webp,*/*'),
                 'webp'   => self::probe($probe_url, 'image/webp,*/*'),
                 'legacy' => self::probe($probe_url, 'image/*,*/*'),
-            ], $inputs);
+            ];
+            foreach ($cdn_probes as $cdn_probe) {
+                if (!empty($cdn_probe['refused'])) {
+                    $refused = true;
+                }
+            }
+            $verify['cdn'] = self::evaluate_cdn_probes($cdn_probes, $inputs);
 
 
             if (empty($test['local_variant']) && is_array($verify['cdn']) && !empty($verify['cdn']['ok'])) {
@@ -1215,18 +1232,20 @@ class WPC_Delivery_Resolver
             }
         }
         if (!empty($caps['is_apache']) && !empty($caps['htaccess_writable']) && !empty($test['origin_jpg_url'])) {
-            $verify['htaccess'] = self::evaluate_htaccess_probes(
-                self::probe($test['origin_jpg_url'], 'image/webp,*/*'),
-                self::probe($test['origin_jpg_url'], 'image/jpeg')
-            );
+            $ht_webp = self::probe($test['origin_jpg_url'], 'image/webp,*/*');
+            $ht_jpeg = self::probe($test['origin_jpg_url'], 'image/jpeg');
+            if (!empty($ht_webp['refused']) || !empty($ht_jpeg['refused'])) {
+                $refused = true;
+            }
+            $verify['htaccess'] = self::evaluate_htaccess_probes($ht_webp, $ht_jpeg);
         }
         return $verify;
     }
 
-    /**
-     * Find one real attachment that has the sibling files we need to probe against.
-     * Returns ['origin_jpg_url'=>…, 'cdn_webp_url'=>…] or null. Best-effort, cached per request.
-     */
+    
+
+
+
     public static function pick_test_image(&$inputs = null)
     {
         static $cache = false;
@@ -1243,9 +1262,8 @@ class WPC_Delivery_Resolver
     {
         if (!function_exists('get_posts')) return null;
 
-        if (!class_exists('WPC_Negotiated_Delivery') && defined('WPS_IC_DIR')
-            && @file_exists(WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php')) {
-            require_once WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php';
+        if (!class_exists('WPC_Negotiated_Delivery', false) && defined('WPS_IC_DIR') && function_exists('wpc_plugin_dependency_load')) {
+            wpc_plugin_dependency_load('addons/cdn/negotiated-delivery.php', 'class', 'WPC_Negotiated_Delivery');
         }
 
 
@@ -1292,8 +1310,8 @@ class WPC_Delivery_Resolver
             if (!self::cdn_probe_url_negotiable($cdn_webp)) $cdn_webp = '';
 
 
-            // The swapped-name twins are asked of their owner, which withholds one a same-stem rival
-            // source makes no one's (ticket 12192); the double-extension names carry their source.
+            
+            
             $has_local = file_exists($file . '.webp') || file_exists($file . '.avif')
                       || wpc_nextgen_variant_exists($file, 'webp')
                       || wpc_nextgen_variant_exists($file, 'avif');
@@ -1330,17 +1348,16 @@ class WPC_Delivery_Resolver
     }
 
 
-    /**
-     * Up to $limit probe candidates, newest first. One un-landed upload must never be able to
-     * decide the whole site's delivery — the verify passes if ANY candidate serves next-gen.
-     */
+    
+
+
+
     public static function pick_real_image_probes($limit = 3)
     {
         $out = [];
         if (!function_exists('get_posts')) return $out;
-        if (!class_exists('WPC_Negotiated_Delivery') && defined('WPS_IC_DIR')
-            && @file_exists(WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php')) {
-            require_once WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php';
+        if (!class_exists('WPC_Negotiated_Delivery', false) && defined('WPS_IC_DIR') && function_exists('wpc_plugin_dependency_load')) {
+            wpc_plugin_dependency_load('addons/cdn/negotiated-delivery.php', 'class', 'WPC_Negotiated_Delivery');
         }
         if (!class_exists('WPC_Negotiated_Delivery') || !method_exists('WPC_Negotiated_Delivery', 'build_probe_url')) {
             return $out;
@@ -1401,7 +1418,7 @@ class WPC_Delivery_Resolver
         $path = rtrim((string) $ud['basedir'], '/\\') . '/wpc-selftest.png';
         $url  = rtrim((string) $ud['baseurl'], '/')   . '/wpc-selftest.png';
         if (@file_exists($path) && @filesize($path) > 0) return ['path' => $path, 'url' => $url];
-        // Generate it. GD is a WP requirement on virtually all hosts; if absent, fall back to a real image.
+        
         if (!function_exists('imagecreatetruecolor') || !function_exists('imagepng')) return false;
         if (!@is_writable((string) $ud['basedir'])) return false;
         $w = 400; $h = 300;
@@ -1419,14 +1436,14 @@ class WPC_Delivery_Resolver
     }
 
 
-    //  ORCHESTRATION — cache, re-verify on signature change, public API.
+    
 
 
-    /**
-     * The resolved delivery tier for THIS site (cached). Safe-by-default: if the cache is stale
-     * or the optimistic tiers aren't yet verified, returns the universal fallback and schedules
-     * a verify, so we never serve via an unproven path.
-     */
+    
+
+
+
+
     public static function resolve($force = false)
     {
         $r = self::resolve_verbose($force);
@@ -1453,15 +1470,15 @@ class WPC_Delivery_Resolver
             && isset($state['sig']) && $state['sig'] === $sig
             && isset($state['at']) && (self::now() - (int) $state['at']) < self::VERIFY_TTL;
 
-        // A verification inside the update window (or the grace after its end purge) reads an edge
-        // that is being emptied and re-warmed, not this site's delivery: a probe minutes after an
-        // upgrade answered webp on all three Accept variants and pinned the verdict false for the
-        // whole TTL, dropping every page to <picture>. Keep the last verdict, verify afterwards.
+        
+        
+        
+        
         if (($force || !$fresh) && self::update_window_settles_at($inputs) > self::now()) {
             self::schedule_verify_after_update_window();
-            // A probe inside the update window reads an edge our own purge is emptying, so the
-            // last verdict is kept and the verification moves past the window. Sampled: every
-            // request in the window takes this branch.
+            
+            
+            
             if (function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('resolver-verify-held', ['why' => 'update-window', 'until' => (string) self::update_window_settles_at()], true);
             }
@@ -1470,32 +1487,39 @@ class WPC_Delivery_Resolver
         } elseif ($force || !$fresh) {
 
 
+            $verify_refused = false;
             $is_cron      = defined('DOING_CRON') && DOING_CRON;
             $cold_pending = is_array($state) && isset($state['sig']) && $state['sig'] === $sig && !empty($state['cold']);
             if ($force || (self::can_verify_inline() && ($is_cron || !$cold_pending))) {
-                $fresh_verify = self::run_verifications($caps, $inputs);
-                // Demote-hysteresis: don't drop a proven tier on a single failed probe.
-                $persist = self::persist_after_verify($sig, $state, $fresh_verify);
-                $persist['sig_version'] = 1;
-                $persist['ihost'] = isset($caps['image_host']) ? (string) $caps['image_host'] : '';
-                $verify  = $persist['verify'];
-                if ($inputs !== null && self::has_verification($verify)) {
-                    $plain = wpc_image_plain_resolve('stored_inputs');
-                    $settled = wpc_delivery_context_settled() && $state_settled && $plain !== null
-                        && self::fingerprint_stored_inputs(array_merge($inputs, $plain['options'])) !== null;
-                    if (!$settled || (!empty($state['fp_unsettled']) && $verify !== $fresh_verify)) {
-                        $persist['fp_unsettled'] = true;
-                    } else {
-                        unset($persist['fp_unsettled']);
+                $fresh_verify = self::run_verifications($caps, $inputs, $verify_refused);
+                if ($verify_refused) {
+                    self::schedule_verify();
+                    $verify = (is_array($state) && isset($state['sig']) && $state['sig'] === $sig && isset($state['verify']))
+                        ? $state['verify'] : ['cdn' => null, 'htaccess' => null];
+                } else {
+                    
+                    $persist = self::persist_after_verify($sig, $state, $fresh_verify);
+                    $persist['sig_version'] = 1;
+                    $persist['ihost'] = isset($caps['image_host']) ? (string) $caps['image_host'] : '';
+                    $verify  = $persist['verify'];
+                    if ($inputs !== null && self::has_verification($verify)) {
+                        $plain = wpc_image_plain_resolve('stored_inputs');
+                        $settled = wpc_delivery_context_settled() && $state_settled && $plain !== null
+                            && self::fingerprint_stored_inputs(array_merge($inputs, $plain['options'])) !== null;
+                        if (!$settled || (!empty($state['fp_unsettled']) && $verify !== $fresh_verify)) {
+                            $persist['fp_unsettled'] = true;
+                        } else {
+                            unset($persist['fp_unsettled']);
+                        }
                     }
-                }
-                $decided = self::resolve_tier_from($caps, $verify, $override);
-                $persist['tier'] = $decided['tier'];
-                $persist['reason'] = (string) $decided['reason'];
-                $persist['warnings'] = array_values(array_filter((array) $decided['warnings'], 'is_string'));
-                $persist['cf_unkeyed'] = !empty($caps['cf_unkeyed']);
-                if (function_exists('update_option')) {
-                    update_option(self::STATE_OPTION, $persist, false);
+                    $decided = self::resolve_tier_from($caps, $verify, $override);
+                    $persist['tier'] = $decided['tier'];
+                    $persist['reason'] = (string) $decided['reason'];
+                    $persist['warnings'] = array_values(array_filter((array) $decided['warnings'], 'is_string'));
+                    $persist['cf_unkeyed'] = !empty($caps['cf_unkeyed']);
+                    if (function_exists('update_option')) {
+                        update_option(self::STATE_OPTION, $persist, false);
+                    }
                 }
             } else {
                 self::schedule_verify();
@@ -1507,9 +1531,9 @@ class WPC_Delivery_Resolver
         }
 
         $out = self::resolve_tier_from($caps, $verify, $override);
-        // A forced cdn/edge override is accepted on the orchestrator's witness although the
-        // canary failed: the canary probes m:0/a: on the zapwp host, not what the page emits.
-        // Sampled: the stored verdict answers the same on every request.
+        
+        
+        
         if (!empty($out['warnings']) && function_exists('wpc_render_belt_note')) {
             foreach ((array) $out['warnings'] as $warning) {
                 if (is_string($warning) && strpos($warning, '_orch_witness_soft_degrade') !== false) {
@@ -1870,10 +1894,9 @@ class WPC_Delivery_Resolver
     {
         $res = ['code' => 0, 'ctype' => '', 'len' => 0, 'body' => ''];
         if (!function_exists('wp_remote_get')) return $res;
-        $resp = wp_remote_get($url, [
+        $resp = wpc_tls_request('wp_remote_get', $url, [
             'timeout'             => 5,
             'redirection'         => 0,
-            'sslverify'           => function_exists('wpc_service_sslverify') ? wpc_service_sslverify($url) : false,
             'limit_response_size' => 8192,
             'headers'             => ['Accept' => '*/*'],
         ]);
@@ -1973,7 +1996,7 @@ class WPC_Delivery_Resolver
         $claim = 'wpc_zone_ready_front_' . (int) $state['seen_at'] . '_';
         if (!add_option($claim . $window, $now, '', 'no')) return false;
         if ($window > 0) delete_option($claim . ($window - 1));
-        @ignore_user_abort(true);
+        @wpc_host_call('ignore_user_abort', true);
         $settled = self::zone_ready_lane();
         if ($settled) delete_option($claim . $window);
         return $settled;
@@ -2068,9 +2091,9 @@ class WPC_Delivery_Resolver
                     'inconclusive' => 1,
                 ];
             }
-            // Cold miss (no-200 = the rendition is not warm yet) and a self-contradicting probe set
-            // both describe the edge's state, not this site's: pending, with a short retry, never a
-            // 12h negative that drops every page to <picture>.
+            
+            
+            
             $cdn_cold_miss = is_array($fcdn) && array_key_exists('ok', $fcdn) && $fcdn['ok'] === false
                 && ((isset($fcdn['detail']) && strpos((string) $fcdn['detail'], 'no-200') !== false)
                     || !empty($fcdn['inconsistent']));
@@ -2085,7 +2108,7 @@ class WPC_Delivery_Resolver
                         'cold'   => $cold,
                     ];
                 }
-                // Stayed cold across VERIFY_COLD_GRACE re-verifies → genuinely unservable; fall through.
+                
             }
         }
 
@@ -2094,8 +2117,8 @@ class WPC_Delivery_Resolver
 
             $prior_cdn_ok = isset($prior_state['verify']['cdn']['ok']) && $prior_state['verify']['cdn']['ok'] === true;
             $prior_ht_ok  = isset($prior_state['verify']['htaccess']['ok']) && $prior_state['verify']['htaccess']['ok'] === true;
-            // A self-contradicting probe set is not a failure of the proven tier — it is the edge
-            // answering from cache regardless of Accept — so it must not spend a demote credit.
+            
+            
             $cdn_failed = isset($fresh_verify['cdn']) && is_array($fresh_verify['cdn'])
                 && array_key_exists('ok', $fresh_verify['cdn']) && $fresh_verify['cdn']['ok'] === false
                 && empty($fresh_verify['cdn']['inconsistent']);
@@ -2116,10 +2139,10 @@ class WPC_Delivery_Resolver
                 ];
             }
 
-            // Conclusive failure of the proven clean-URL tier.
+            
             $fails = (int) (isset($prior_state['fails']) ? $prior_state['fails'] : 0) + 1;
             if ($fails < self::VERIFY_FAIL_GRACE) {
-                // Hold last-good; keep 'at' stale so we keep re-verifying soon (not after the TTL).
+                
                 return [
                     'sig'    => $sig,
                     'verify' => $prior_state['verify'],
@@ -2128,11 +2151,11 @@ class WPC_Delivery_Resolver
                     'held'   => 1,
                 ];
             }
-            // Confirmed broken across VERIFY_FAIL_GRACE consecutive PROBED checks → accept demotion.
+            
             return ['sig' => $sig, 'verify' => $fresh_verify, 'at' => self::now(), 'fails' => $fails];
         }
 
-        // Passing re-verify, first proof, or real env change → take fresh, reset the counter.
+        
         return ['sig' => $sig, 'verify' => $fresh_verify, 'at' => self::now(), 'fails' => 0];
     }
 
@@ -2152,17 +2175,17 @@ class WPC_Delivery_Resolver
         }
     }
 
-    /**
-     * The timestamp from which probes measure the site again: the end of an open update window,
-     * or UPDATE_WINDOW_GRACE past the end purge of the one that just closed. 0 when neither ran
-     * recently, which is the normal state.
-     */
+    
+
+
+
+
     public static function update_window_settles_at(&$inputs = null)
     {
         if (!function_exists('get_option')) return 0;
         $settles_at = 0;
         $window_until = (int) wpc_delivery_read_option($inputs, self::UPDATE_WINDOW_OPTION, 0);
-        // A value further out than any legitimate open is corrupt state, not a window.
+        
         if ($window_until > self::now() && $window_until < self::now() + 3600) {
             $settles_at = $window_until + self::UPDATE_WINDOW_GRACE;
         }
@@ -2173,7 +2196,7 @@ class WPC_Delivery_Resolver
         return $settles_at;
     }
 
-    /** Move the pending verification past the update window instead of burning it inside one. */
+    
     private static function schedule_verify_after_update_window()
     {
         if (!function_exists('wp_next_scheduled') || !function_exists('wp_schedule_single_event')) return;
@@ -2195,7 +2218,7 @@ class WPC_Delivery_Resolver
         return wpc_settings_save_queue('delivery-verify');
     }
 
-    /** Cron/manual hook target: force a fresh verification + cache write. */
+    
     public static function cron_verify()
     {
         $pending = get_option('wpc_settings_delivery_verify');
@@ -2240,7 +2263,7 @@ if (function_exists('add_action')) {
         add_action('update_option_' . $wpc_zr_option, ['WPC_Delivery_Resolver', 'zone_ready_wake'], 10, 0);
     }
     unset($wpc_zr_option);
-    // Overdue single event: spawn on admin visits, throttled.
+    
     add_action('admin_init', function () {
         if (function_exists('wpc_settings_save_request') && wpc_settings_save_request()) {
             return;

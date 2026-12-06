@@ -1,16 +1,30 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-callback.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include __DIR__ . '/../cache/wpc-shim.php';
+}
 
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-// Every handler in this file authenticates through the shared inbound verifier; the file carries
-// that dependency itself so a suite (or any include) that loads it alone gets a working handler.
-require_once __DIR__ . '/v2-inbound.php';
-if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
-    include_once __DIR__ . '/../cache/wpc-shim.php';
+
+
+if (!is_file(__DIR__ . '/v2-inbound.php')) {
+    if (function_exists('wpc_plugin_dependency_load')) {
+        wpc_plugin_dependency_load('addons/v2/v2-inbound.php', 'callable', 'wpc_v2_inbound_verify');
+    }
+    return;
 }
+require_once __DIR__ . '/v2-inbound.php';
 
 if (!function_exists('wpc_v2_register_callback_route')) {
 
@@ -19,14 +33,14 @@ function wpc_v2_register_callback_route()
     register_rest_route('wpc/v2', '/bg_swap', [
         'methods'             => 'POST',
         'callback'            => 'wpc_v2_handle_bg_swap',
-        'permission_callback' => '__return_true', // HMAC handles auth
+        'permission_callback' => '__return_true', 
     ]);
 
 
     register_rest_route('wpc/v2', '/bg_swap_single', [
         'methods'             => 'POST',
         'callback'            => 'wpc_v2_handle_bg_swap_single',
-        'permission_callback' => '__return_true', // HMAC handles auth
+        'permission_callback' => '__return_true', 
     ]);
 
 
@@ -42,15 +56,15 @@ function wpc_v2_register_callback_route()
     register_rest_route('wpc/v2', '/fetch-variant', [
         'methods'             => 'POST',
         'callback'            => 'wpc_v2_handle_fetch_variant',
-        'permission_callback' => '__return_true', // HMAC handles auth
+        'permission_callback' => '__return_true', 
     ]);
 }
 add_action('rest_api_init', 'wpc_v2_register_callback_route');
 
 
 if (!function_exists('wpc_v2_dest_ext_ok')) {
-    // Destination allowlist: variant bytes only ever land under image extensions —
-    // a polyglot passing magic checks must still never gain an executable name
+    
+    
     function wpc_v2_dest_ext_ok($path)
     {
         return (bool) preg_match('/\\.(webp|avif|jpe?g|png|gif)$/i', (string) $path);
@@ -62,11 +76,11 @@ function wpc_v2_handle_provisioned_ping(WP_REST_Request $request)
     $body_raw = (string) $request->get_body();
     $sig      = (string) $request->get_header('X-WPC-Sig');
 
-    // AUTH — same HMAC contract as /v2/config (apikey-keyed, 60s replay window). The GET probe is public;
-    // this mutating branch is not.
-    // Rule: every inbound write verifies the signature by its `ok` field. Observed: the array
-    // return was negated, and a non-empty array is truthy, so any non-empty X-WPC-Sig passed and
-    // could write wpc_v2_orch_nav_<zone> (review 2026-09-26, B-F1).
+    
+    
+    
+    
+    
     $verify = wpc_v2_inbound_verify('healthcheck-ping', $sig, $body_raw);
     if (empty($verify['ok'])) {
         return new WP_REST_Response(['ok' => false, 'error' => $verify['reason'] === 'bad-signature' ? 'bad_signature' : $verify['reason']], $verify['status']);
@@ -87,33 +101,33 @@ function wpc_v2_handle_provisioned_ping(WP_REST_Request $request)
         return new WP_REST_Response(['ok' => true, 'action' => 'noop', 'reason' => 'provisioned_false'], 200);
     }
 
-    // Nothing is suppressed on an environment change any more, so a provisioned ping has
-    // nothing to un-suppress: the nav witness above is all it carries.
+    
+    
     return new WP_REST_Response(['ok' => true, 'action' => 'noop', 'reason' => 'already_provisioned'], 200);
 }
 
-/**
- * The status the variants host answers a HEAD with, for the healthcheck's debug block. The answer
- * is kept ten minutes (wpc_v2_hc_egress); only an authenticated caller (a signed request or an
- * administrator) makes the request again before then.
- */
+
+
+
+
+
 function wpc_v2_healthcheck_egress($refresh)
 {
     $held = get_transient('wpc_v2_hc_egress');
     if (!$refresh && is_array($held) && array_key_exists('v', $held)) {
         return $held['v'];
     }
-    $r_eg = wp_remote_head('https://' . wpc_v2_variants_host() . '/', ['timeout' => 5, 'sslverify' => false]);
+    $r_eg = wpc_tls_request('wp_remote_head', 'https://' . wpc_v2_variants_host() . '/', ['timeout' => 5]);
     $value = is_wp_error($r_eg) ? ('ERR: ' . substr($r_eg->get_error_message(), 0, 80)) : (int) wp_remote_retrieve_response_code($r_eg);
     set_transient('wpc_v2_hc_egress', ['v' => $value], 10 * MINUTE_IN_SECONDS);
     return $value;
 }
 
-/**
- * Whether this healthcheck request may start work on the site: an administrator, a request
- * carrying a valid X-WPC-Sig (the service holds the key), or the plugin's own cron. Everyone
- * else is handed the status and nothing else happens.
- */
+
+
+
+
+
 function wpc_v2_healthcheck_authorized(WP_REST_Request $request)
 {
     if (function_exists('current_user_can') && current_user_can('manage_options')) {
@@ -147,7 +161,7 @@ function wpc_v2_handle_healthcheck(WP_REST_Request $request)
         $plugin_version = 'unknown';
     }
 
-    // The usual carriers (self-loopback / wp-cron / Heartbeat) are unreliable
+    
 
 
     $hc_authed = wpc_v2_healthcheck_authorized($request);
@@ -157,7 +171,7 @@ function wpc_v2_handle_healthcheck(WP_REST_Request $request)
         $hc_force   = (bool) get_option('wpc_v2_force_provision', false);
         $hc_cfc     = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
         $hc_cfver   = get_option('wpc_cf_cname_verified');
-        // The site's own cname probe promotes only under WPC_CF_CNAME_GATE_LEGACY.
+        
         $hc_cf_pend = ($hc_cfc !== '' && $hc_cfver !== '1' && $hc_cfver !== 1
             && function_exists('wpc_cf_cname_gate_legacy') && wpc_cf_cname_gate_legacy());
         if (($hc_force || $hc_cf_pend) && function_exists('get_transient') && !get_transient('wpc_v2_hc_fire_bk')) {
@@ -177,10 +191,10 @@ function wpc_v2_handle_healthcheck(WP_REST_Request $request)
         WPC_Delivery_Resolver::resolve(true);
     }
 
-    // Capability flag — true iff this plugin has both prereqs for lazy_cdn:
+    
 
 
-    // Either missing → LS should treat customer as plugin_unsupported.
+    
     $supports_lazy_cdn = function_exists('wpc_v2_handle_bg_swap_single')
         && function_exists('wpc_v2_invalidate_splash_count');
 
@@ -202,7 +216,7 @@ function wpc_v2_handle_healthcheck(WP_REST_Request $request)
     $supports_batch = function_exists('wpc_v2_handle_bg_swap_batch');
 
 
-    // HMAC is verified against exactly one key (wpc_v2_get_apikey), so on zones
+    
 
 
     $apikey_fp = '';
@@ -213,10 +227,50 @@ function wpc_v2_handle_healthcheck(WP_REST_Request $request)
         }
     }
 
-    // An anonymous caller is handed the version and the capability flags only. The self-heal, reverify,
-    // origin-probe and asset-probe legs run for an authorized caller alone (wpc_v2_healthcheck_authorized)
-    // once the service turns the cohort hc_auth_legs on for the site; until then they run as they always did.
-    // The site's wpc_hc_full_anon filter widens the answer, never the legs.
+    
+    
+    
+    
+    $hc_probe = (static function () use ($hc_legs) {
+
+
+        if (!$hc_legs) {
+            return null;
+        }
+        if ((string) get_option('wpc_v2_cf_asset_mime_ok', '') === '1') {
+            return false;
+        }
+        if (get_transient('wpc_v2_cf_asset_mime_retry') !== false) {
+            return false;
+        }
+        $cf_hc = !empty($_SERVER['HTTP_CF_RAY']) || !empty($_SERVER['HTTP_CF_VISITOR']) || get_option('wpc_v2_cf_assets_seen', 0);
+
+
+        $cf_cname_hc  = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
+        $cf_set_hc    = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
+        $cf_cdn_on_hc = is_array($cf_set_hc) && !empty($cf_set_hc['settings']['cdn']);
+        $zone_hc = ($cf_cname_hc !== '' && $cf_cdn_on_hc)
+            ? $cf_cname_hc
+            : (trim((string) get_option('ic_custom_cname', '')) ?: (string) get_option('ic_cdn_zone_name', ''));
+        if (!$cf_hc || $zone_hc === '') {
+            return false;
+        }
+        $r_hc  = wpc_tls_request('wp_remote_get', 'https://' . $zone_hc . '/wp-includes/css/dist/block-library/style.min.css', ['timeout' => 3, 'redirection' => 2, 'limit_response_size' => 8192]);
+        $ct_hc = is_wp_error($r_hc) ? '' : strtolower((string) wp_remote_retrieve_header($r_hc, 'content-type'));
+        $ok_hc = ((int) wp_remote_retrieve_response_code($r_hc) === 200) && (strpos($ct_hc, 'text/css') === 0);
+        
+        $pv_hc = is_wp_error($r_hc) ? '' : (string) wp_remote_retrieve_header($r_hc, 'x-cdn-version');
+        if ($pv_hc !== '') { set_transient('wpc_v2_cf_pod_version', $pv_hc, 12 * HOUR_IN_SECONDS); }
+
+
+        if ($ok_hc) {
+            update_option('wpc_v2_cf_asset_mime_ok', '1', true);
+            delete_transient('wpc_v2_cf_asset_mime_retry');
+        } else {
+            set_transient('wpc_v2_cf_asset_mime_retry', '0', 2 * HOUR_IN_SECONDS);
+        }
+        return $ct_hc !== '' ? $ct_hc : 'fetch_error';
+    })();
     $hc_full = (bool) apply_filters('wpc_hc_full_anon', $hc_authed);
     $hc_pull = ($hc_full && function_exists('wpc_v2_pull_state_report')) ? wpc_v2_pull_state_report() : [];
     if ($hc_full) {
@@ -240,54 +294,15 @@ function wpc_v2_handle_healthcheck(WP_REST_Request $request)
 
 
         'pull_enabled'            => function_exists('wpc_v2_pull_enabled') ? (bool) wpc_v2_pull_enabled() : false,
-        // Read-only remote debug surface. Each field was a blind spot that cost
+        
 
 
-        'debug' => [
-            // The asset probe's only call site was frontend-only while its gate
-            // was admin-only — a dead path. The healthcheck now RUNS the probe
+        'debug' => !$hc_full ? null : [
+            
+            
 
 
-            'asset_probe_ran_now' => (static function () use ($hc_legs) {
-
-
-                if (!$hc_legs) {
-                    return null;
-                }
-                if ((string) get_option('wpc_v2_cf_asset_mime_ok', '') === '1') {
-                    return false;
-                }
-                if (get_transient('wpc_v2_cf_asset_mime_retry') !== false) {
-                    return false;
-                }
-                $cf_hc = !empty($_SERVER['HTTP_CF_RAY']) || !empty($_SERVER['HTTP_CF_VISITOR']) || get_option('wpc_v2_cf_assets_seen', 0);
-
-
-                $cf_cname_hc  = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
-                $cf_set_hc    = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
-                $cf_cdn_on_hc = is_array($cf_set_hc) && !empty($cf_set_hc['settings']['cdn']);
-                $zone_hc = ($cf_cname_hc !== '' && $cf_cdn_on_hc)
-                    ? $cf_cname_hc
-                    : (trim((string) get_option('ic_custom_cname', '')) ?: (string) get_option('ic_cdn_zone_name', ''));
-                if (!$cf_hc || $zone_hc === '') {
-                    return false;
-                }
-                $r_hc  = wp_remote_get('https://' . $zone_hc . '/wp-includes/css/dist/block-library/style.min.css', ['timeout' => 3, 'sslverify' => false, 'redirection' => 2, 'limit_response_size' => 8192]);
-                $ct_hc = is_wp_error($r_hc) ? '' : strtolower((string) wp_remote_retrieve_header($r_hc, 'content-type'));
-                $ok_hc = ((int) wp_remote_retrieve_response_code($r_hc) === 200) && (strpos($ct_hc, 'text/css') === 0);
-                // Capture the pod version for the webp-immediate floor.
-                $pv_hc = is_wp_error($r_hc) ? '' : (string) wp_remote_retrieve_header($r_hc, 'x-cdn-version');
-                if ($pv_hc !== '') { set_transient('wpc_v2_cf_pod_version', $pv_hc, 12 * HOUR_IN_SECONDS); }
-
-
-                if ($ok_hc) {
-                    update_option('wpc_v2_cf_asset_mime_ok', '1', true);
-                    delete_transient('wpc_v2_cf_asset_mime_retry');
-                } else {
-                    set_transient('wpc_v2_cf_asset_mime_retry', '0', 2 * HOUR_IN_SECONDS);
-                }
-                return $ct_hc !== '' ? $ct_hc : 'fetch_error';
-            })(),
+            'asset_probe_ran_now' => $hc_probe,
             'mode'                 => function_exists('wpc_get_optimization_mode') ? (string) wpc_get_optimization_mode() : '?',
             'nd_active'            => class_exists('WPC_Negotiated_Delivery') && method_exists('WPC_Negotiated_Delivery', 'is_active') && WPC_Negotiated_Delivery::is_active(),
 
@@ -381,7 +396,7 @@ function wpc_v2_handle_fetch_variant(WP_REST_Request $request)
         return wpc_v2_respond(400, ['error' => 'no_path']);
     }
 
-    // Normalise + reject anything dangerous BEFORE touching the filesystem.
+    
     $path = preg_replace('/[?#].*$/', '', $path);
     $path = rawurldecode($path);
     if (strpos($path, "\0") !== false
@@ -389,7 +404,7 @@ function wpc_v2_handle_fetch_variant(WP_REST_Request $request)
         || preg_match('#^[a-z][a-z0-9+.\-]*://#i', $path)) {
         return wpc_v2_respond(400, ['error' => 'bad_path']);
     }
-    // Image-variant extensions ONLY — never echo .php/.env/etc.
+    
     if (!preg_match('/\.(avif|webp|jpe?g|png|gif)$/i', $path)) {
         return wpc_v2_respond(415, ['error' => 'unsupported_ext']);
     }
@@ -403,15 +418,14 @@ function wpc_v2_handle_fetch_variant(WP_REST_Request $request)
     if ($realbase === false) {
         return wpc_v2_respond(500, ['error' => 'no_basedir']);
     }
-    // Map the (full-or-relative) uploads path to a disk path under the real basedir.
-    $baseurl_path = (is_array($ud) && !empty($ud['baseurl'])) ? (string) parse_url((string) $ud['baseurl'], PHP_URL_PATH) : '';
-    $rel = $path;
-    if ($baseurl_path !== '' && strpos($rel, $baseurl_path) === 0) {
-        $rel = substr($rel, strlen($baseurl_path));
+    
+    
+    $rel = wpc_uploads_rel($path);
+    if ($rel === '') {
+        $rel = ltrim($path, '/');
     }
-    $rel  = ltrim($rel, '/');
     $real = realpath($realbase . '/' . $rel);
-    // Must exist AND resolve STRICTLY under the uploads basedir (blocks traversal + symlink escape).
+    
     if ($real === false
         || strpos($real, $realbase . DIRECTORY_SEPARATOR) !== 0
         || !is_file($real) || !is_readable($real)) {
@@ -427,7 +441,7 @@ function wpc_v2_handle_fetch_variant(WP_REST_Request $request)
                'jpeg' => 'image/jpeg', 'png' => 'image/png', 'gif' => 'image/gif'];
     $ctype  = isset($ctypes[$ext]) ? $ctypes[$ext] : 'application/octet-stream';
 
-    // Stream raw bytes, bypassing WP's JSON serializer (which would corrupt the binary).
+    
     if (!headers_sent()) {
         status_header(200);
         header('Content-Type: ' . $ctype);
@@ -443,25 +457,25 @@ function wpc_v2_handle_fetch_variant(WP_REST_Request $request)
     exit;
 }
 
-/**
- * Main handler. WP_REST_Request → WP_REST_Response (always JSON).
- */
 
-// v7.10.649 — CVE-2026-18518 (link 3: ARBITRARY FILE WRITE). The callback accepted a
-// caller-supplied `filename`, passed it only through basename(), and never bound it to
-// the validated `format` — so format=jpeg + filename=shell.php wrote PHP into uploads.
-// The extension is now DERIVED FROM THE FORMAT, never from the caller: a supplied name
-// contributes its stem only, and any name that cannot be made safe is discarded so the
-// caller falls back to server-side derivation. Fail-closed by construction.
+
+
+
+
+
+
+
+
+
 if (!function_exists('wpc_v2_write_bare_name_alias')) {
-    // v7.21.275 — THE FULL KEEPS THE FULL NAME. The AVIF/WebP lane ships every variant
-    // dims-named ({base}-WxH), so a bare {base}.avif never existed on disk: bare css urls
-    // 404'd the moment the CDN turned off, and local Accept-negotiation (whose rewrite
-    // conds test exactly the bare name) was structurally dead. When a stored variant's
-    // dims equal the attachment's full dims, the same bytes also land under the bare
-    // name. Managed, not orphaned: restore's {base}*.avif glob deletes it, re-optimize
-    // overwrites it (no is_file skip — a stale bare must refresh), the ext allowlist and
-    // atomic store belts apply.
+    
+    
+    
+    
+    
+    
+    
+    
     function wpc_v2_write_bare_name_alias($imageID, $dest, $format, $raw)
     {
         try {
@@ -517,27 +531,27 @@ if (!function_exists('wpc_v2_safe_variant_filename')) {
         if (function_exists('sanitize_file_name')) {
             $name = sanitize_file_name($name);
         }
-        // Strip ONLY the trailing extension — attachment names legitimately contain dots
-        // (photo.2023.jpg), and collapsing at the first dot would rename real variants and
-        // break every later lookup. Then refuse any REMAINING dot-segment that is
-        // executable: Apache's multi-extension handling can run shell.php.jpg as PHP, so
-        // the danger is an executable segment anywhere, not just in final position.
+        
+        
+        
+        
+        
         $dot = strrpos($name, '.');
         $stem = ($dot === false) ? $name : substr($name, 0, $dot);
-        // A caller whose OWN extension is executable is an attack, not a quirk: refuse
-        // rather than silently rewriting it to a safe name.
+        
+        
         $given = ($dot === false) ? '' : strtolower(substr($name, $dot + 1));
         $stem = preg_replace('/[^A-Za-z0-9_.\-]/', '', (string) $stem);
         $stem = trim((string) $stem, '.');
-        if ($stem === '' || strlen($stem) > 180 || strpos($stem, '..') !== false) {
+        if ($stem === '' || strlen($stem) > 180 || wpc_path_has_dot_segment($stem)) {
             return '';
         }
         $bad = ['php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'phar', 'phps',
             'cgi', 'pl', 'py', 'rb', 'sh', 'asp', 'aspx', 'jsp', 'js', 'html', 'htm', 'htaccess'];
-        // Compare with trailing underscores stripped: sanitize_file_name() runs BEFORE this
-        // and neuters a middle "php" to "php_", which then no longer matched the list —
-        // shell.php.webp was stored as shell.php_.webp. Inert (the final extension governs,
-        // and it was verified served as image/webp), but the name has no business existing.
+        
+        
+        
+        
         if ($given !== '' && in_array(rtrim($given, '_'), $bad, true)) {
             return '';
         }
@@ -546,11 +560,12 @@ if (!function_exists('wpc_v2_safe_variant_filename')) {
                 return '';
             }
         }
-        return $stem . '.' . $ext;
+        $safe = $stem . '.' . $ext;
+        return wpc_v2_journal_filename_unsafe($safe) ? '' : $safe;
     }
 
-    // Last belt at the write site: whatever produced the name, the destination must
-    // carry an allowlisted image extension or nothing is written.
+    
+    
     function wpc_v2_is_dest_ext_allowed($dest)
     {
         $e = strtolower((string) pathinfo((string) $dest, PATHINFO_EXTENSION));
@@ -572,7 +587,7 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
     $ct      = (string) $request->get_header('content_type');
     $clen    = (string) $request->get_header('content_length');
     $body_peek = $request->get_body();
-    error_log(sprintf(
+    wpc_trace_log(sprintf(
         '[WPC V2BgSwap ENTRY] body_len=%d content_type=%s content_length=%s sig_present=%s body_head=%s',
         strlen((string) $body_peek),
         $ct,
@@ -580,26 +595,26 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
         $sig_hdr !== '' ? 'yes' : 'no',
         substr((string) $body_peek, 0, 200)
     ));
-    // v7.21.349 — DIAGNOSTIC (removable): the land receipt in the fetchable log — closes
-    // the admit -> dispatch -> land loop for remote triage (eleven-ecu dead-queue class).
+    
+    
     if (function_exists('wpc_cache_first_log')) {
         wpc_cache_first_log('media-land-rx', '', '', ['len' => strlen((string) $body_peek), 'sig' => $sig_hdr !== '' ? 1 : 0]);
     }
 
-    // Raw body (NOT $request->get_json_params() — we need exact bytes for HMAC).
+    
     $body_raw = $body_peek;
     if (!is_string($body_raw) || $body_raw === '') {
         return wpc_v2_respond(400, ['error' => 'empty_body']);
     }
 
-    // 1. The inbound verifier: size, signature (write scope), fetch host, inline bytes.
+    
     $sig_header = (string) $request->get_header('x_wpc_sig');
     $hmac_check = wpc_v2_inbound_verify('bg_swap', $sig_header, $body_raw, ['scope' => 'write', 'auth_status' => 401]);
     if (!$hmac_check['ok']) {
         return wpc_v2_respond($hmac_check['status'], ['error' => $hmac_check['status'] === 401 ? 'auth' : $hmac_check['reason'], 'reason' => $hmac_check['detail']]);
     }
 
-    // 2. Parse + validate shape
+    
     $body = json_decode($body_raw, true);
     if (!is_array($body)) {
         return wpc_v2_respond(400, ['error' => 'invalid_json']);
@@ -637,11 +652,14 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
 
 
     if (get_transient('wpc_v2_callbacks_blocked_' . $imageID) !== false) {
-        error_log(sprintf(
+        wpc_trace_log(sprintf(
             '[WPC V2BgSwap restored_reject] imageID=%d size=%s fmt=%s job=%s',
             $imageID, $size_label, $format,
             $job_id !== '' ? substr($job_id, 0, 8) : '-'
         ));
+        if (function_exists('wpc_v2_hourly_receipt')) {
+            wpc_v2_hourly_receipt('bgswap-restored-reject', 'bgswap_receipt_bgswap-restored-reject_single', ['imageID' => (int) $imageID, 'lane' => 'single']);
+        }
         return wpc_v2_respond(410, ['error' => 'image_restored', 'imageID' => $imageID]);
     }
 
@@ -649,17 +667,24 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
     if ($job_id !== '') {
         $pending = get_transient('wpc_v2_pending_' . $imageID);
         if (is_array($pending) && !empty($pending['jobId']) && (string) $pending['jobId'] !== $job_id) {
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC V2BgSwap stale_job] imageID=%d cb_job=%s pending_job=%s size=%s fmt=%s',
                 $imageID, substr($job_id, 0, 8), substr((string) $pending['jobId'], 0, 8),
                 $size_label, $format
             ));
+            if (function_exists('wpc_v2_hourly_receipt')) {
+                wpc_v2_hourly_receipt('bgswap-stale-job', 'bgswap_receipt_bgswap-stale-job_single', ['imageID' => (int) $imageID, 'lane' => 'single']);
+            }
             return wpc_v2_respond(410, ['error' => 'stale_job', 'cb_jobId' => $job_id, 'pending_jobId' => (string) $pending['jobId']]);
         }
     }
 
 
-    // 3. Per-format no-improvement signal (parallels v1 noImprovement branch).
+    if (function_exists('wpc_v2_variant_identity_grid_complete')) {
+        wpc_v2_variant_identity_grid_complete($imageID, wpc_v2_variant_claim($body));
+    }
+
+    
     if (!empty($body['noImprovement'])) {
         $reason = isset($body['reason']) ? sanitize_text_field((string) $body['reason']) : 'no_improvement';
         wpc_v2_record_no_improvement($imageID, $size_label, $format, $reason, $body);
@@ -669,7 +694,7 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
 
 
     if (isset($body['bumped']) && (string) $body['bumped'] === 'source_already_optimal') {
-        error_log(sprintf(
+        wpc_trace_log(sprintf(
             '[WPC V2BgSwap source_already_optimal] imageID=%d size=%s fmt=%s job=%s',
             $imageID, $size_label, $format,
             $job_id !== '' ? substr($job_id, 0, 8) : '-'
@@ -679,11 +704,11 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
         return wpc_v2_respond(200, ['ok' => true, 'kind' => 'source_already_optimal']);
     }
 
-    // The file name is needed only to write bytes, so it is derived after the two no-bytes
-    // answers above. Found (t1619 V6, 2026-09-28): derived first, a size-floor POST (no bytes,
-    // `filename: null`, orchestrator v3.24.143 (I)) for a size the attachment metadata does not
-    // list answered 400 filename_derive_failed, and on any answer but {ok:true|kind} the service
-    // sends the larger bytes it withheld (lib/sizeFloor.js postNoImprovement).
+    
+    
+    
+    
+    
     if ($filename === '') {
         $abs_parent_for_name = get_attached_file($imageID);
         if (!$abs_parent_for_name) {
@@ -695,11 +720,11 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
         }
     }
 
-    // Timing boundary: above is HMAC + parse + validate; below is write work.
+    
     $write_start_t = microtime(true);
 
-    // 4. Resolve bytes — inline base64 OR fetchUrl (pull mode for oversized
-    // variants, or unconditionally when the service is in pull mode).
+    
+    
     if ($b64 !== '') {
         $raw = base64_decode($b64, true);
         if ($raw === false) {
@@ -714,7 +739,7 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
         if (!is_string($raw) || $raw === '') {
             return wpc_v2_respond(502, ['error' => 'fetch_url_empty']);
         }
-        // Pull-mode integrity checks (when the service supplies them).
+        
         if ($expected_size > 0 && strlen($raw) !== $expected_size) {
             return wpc_v2_respond(502, ['error' => 'fetch_url_size_mismatch', 'got' => strlen($raw), 'expected' => $expected_size]);
         }
@@ -729,20 +754,20 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
         return wpc_v2_respond(400, ['error' => 'invalid_image_bytes']);
     }
 
-    // 5. Atomic disk write (temp + rename)
+    
     $abs_parent = get_attached_file($imageID);
     if (!$abs_parent) {
         return wpc_v2_respond(500, ['error' => 'parent_file_missing']);
     }
     $dest_dir = dirname($abs_parent);
     $dest     = $dest_dir . '/' . $filename;
-    // v7.10.649 — final belt: nothing without an allowlisted image extension is ever
-    // written, regardless of which path produced $filename.
+    
+    
     if (!wpc_v2_is_dest_ext_allowed($dest)) {
         return wpc_v2_respond(400, ['error' => 'invalid_filename']);
     }
 
-    // Idempotency fast-path: same bytes already on disk → 200 immediately.
+    
     if (file_exists($dest) && filesize($dest) === strlen($raw) && hash_file('sha256', $dest) === hash('sha256', $raw)) {
         if (function_exists('wpc_v2_landed_receipt')) {
             wpc_v2_landed_receipt($imageID, $size_label, $format, $dest, 'bg_swap', $job_id);
@@ -763,21 +788,28 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
         return wpc_v2_respond(410, ['error' => 'image_restored', 'imageID' => $imageID]);
     }
     if (empty($store_result['ok'])) {
-        error_log(sprintf(
+        wpc_trace_log(sprintf(
             '[WPC V2Callback] %s imageID=%d size_label=%s format=%s bytes=%d dest_tail=%s msg=%s',
             (string) $store_result['error'], (int) $imageID, (string) $size_label, (string) $format,
             strlen($raw), substr($dest, -60), (string) $store_result['msg']
         ));
+        
+        if (function_exists('wpc_v2_lazy_fail_note')) {
+            wpc_v2_lazy_fail_note('bgswap_' . (string) $store_result['error'], 'imageID=' . (int) $imageID);
+        }
         return wpc_v2_respond(500, ['error' => (string) $store_result['error']]);
     }
 
 
     if (!@chmod($dest, 0644)) {
         $err = error_get_last();
-        error_log(sprintf(
+        wpc_trace_log(sprintf(
             '[WPC V2Callback] chmod_failed imageID=%d dest_tail=%s msg=%s (may still be served if umask/inherited perms OK)',
             (int) $imageID, substr($dest, -60), $err['message'] ?? '-'
         ));
+        if (function_exists('wpc_v2_hourly_receipt')) {
+            wpc_v2_hourly_receipt('bgswap-chmod-failed', 'bgswap_receipt_bgswap-chmod-failed_single', ['imageID' => (int) $imageID, 'lane' => 'single']);
+        }
     }
     if (function_exists('wpc_v2_write_bare_name_alias')) {
         wpc_v2_write_bare_name_alias($imageID, $dest, $format, $raw);
@@ -788,10 +820,10 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
         wpc_v2_enqueue_landed_purge($dest);
     }
 
-    // Timing boundary: next is the ic_local_variants merge under GET_LOCK.
+    
     $t_after_write = microtime(true);
 
-    // 6. Merge into ic_local_variants under GET_LOCK
+    
     $variant_key = wpc_v2_variant_key($size_label, $format);
     $upload_dir  = wp_get_upload_dir();
 
@@ -827,7 +859,7 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
     if (isset($body['telemetry']) && is_array($body['telemetry'])) {
         $entry['telemetry'] = $body['telemetry'];
     }
-    // The owner merges the entry and writes the set's best saving in the same locked step.
+    
     wps_ic_image_variants::record($imageID, [$variant_key => $entry], 'bg-swap');
     $t_after_merge = microtime(true);
 
@@ -846,17 +878,17 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
         && wpc_v2_use_eager_compressed_flip();
 
     if ($eager && $current_status !== 'compressed') {
-        // Merge helper so expected_variants survives the status write.
+        
         wpc_v2_ic_compressing_set_status($imageID, 'compressed');
 
 
         delete_transient('wps_ic_compress_' . $imageID);
         $current_status = 'compressed';
-        error_log('[WPC V2BgSwap eager_flip] imageID=' . $imageID . ' status flipped to compressed on size=' . $size_label . ' fmt=' . $format);
+        wpc_trace_log('[WPC V2BgSwap eager_flip] imageID=' . $imageID . ' status flipped to compressed on size=' . $size_label . ' fmt=' . $format);
     }
 
-    // First bytes landed → clear the "warming" flag if the announce-driven flip
-    // set one. The UI's "Finalizing…" pill crossfades out on the next tick.
+    
+    
     if (get_transient('wpc_v2_warming_' . $imageID) !== false) {
         delete_transient('wpc_v2_warming_' . $imageID);
     }
@@ -899,7 +931,7 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
         ? ($t_handler_end - $t_after_merge) * 1000
         : 0.0;
 
-    error_log(sprintf(
+    wpc_trace_log(sprintf(
         '[WPC V2BgSwap ACK] imageID=%d size=%s fmt=%s parent=%s bytes=%d orig=%d savings=%d%% q=%s butter=%.2f t_from_click_ms=%d total_ms=%d job=%s',
         $imageID, $size_label, $format,
         $is_parent ? 'Y' : 'N',
@@ -916,7 +948,7 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
 
     $inbound_to_complete_ms = ($t_handler_end - $request_arrival_t) * 1000;
 
-    error_log(sprintf(
+    wpc_trace_log(sprintf(
         '[wpc_v2_bg_swap_timing] imageID=%d variant=%s codec=%s bytes_in=%d clock_skew_ms=%s bootstrap_ms=%.1f write_ms=%.1f merge_ms=%.1f recompute_ms=%.1f total_handler_ms=%.1f inbound_to_complete_ms=%.1f',
         $imageID,
         $size_label,
@@ -931,7 +963,7 @@ function wpc_v2_handle_bg_swap(WP_REST_Request $request)
         max(0.0, $inbound_to_complete_ms)
     ));
 
-    // Record AIMD timing (single-variant callback type).
+    
     if (function_exists('wpc_v2_record_handler_timing')) {
         wpc_v2_record_handler_timing('single', max(0.0, $inbound_to_complete_ms));
     }
@@ -953,6 +985,7 @@ function wpc_v2_record_no_improvement($imageID, $size_label, $format, $reason, a
     wps_ic_image_variants::record($imageID, [$variant_key => [
         'bg_no_improvement'      => true,
         'no_improvement_reason'  => (string) $reason,
+        'identity_mismatch_reason' => $reason === 'identity_mismatch' ? (string) ($body['identity_mismatch_reason'] ?? '') : '',
         'baseline_kb'            => isset($body['baselineKb']) ? (float) $body['baselineKb'] : 0.0,
         'widen_alt_kbs'          => isset($body['widenAltKbs']) && is_array($body['widenAltKbs']) ? $body['widenAltKbs'] : [],
         'phase_b_v2'             => true,
@@ -965,8 +998,8 @@ function wpc_v2_remove_pending($imageID, $size_label, $format)
     $payload = get_transient('wpc_v2_pending_' . $imageID);
     if (!is_array($payload)) return false;
 
-    // Nested schema is { jobId, pending: { key => {parent} } }. The legacy shape
-    // was { key => true } at top level — detect and migrate it in place.
+    
+    
     if (!isset($payload['pending']) || !is_array($payload['pending'])) {
         $payload = [
             'jobId'       => '',
@@ -985,7 +1018,7 @@ function wpc_v2_remove_pending($imageID, $size_label, $format)
             wpc_v2_ic_compressing_set_status($imageID, 'compressed');
             delete_transient('wps_ic_compress_' . $imageID);
         }
-        // Drain complete. Discard the whole transient (including jobId) — no
+        
 
         delete_transient('wpc_v2_pending_' . $imageID);
 
@@ -1010,12 +1043,12 @@ function wpc_v2_ic_compressing_set_status($imageID, $new_status)
     update_post_meta($imageID, 'ic_compressing', $existing);
 }
 
-/**
- * Store the expected variant count in ic_compressing.expected_variants — the
- * ground truth bulk's is_completed gate compares against. Called at dispatch;
- * prep_v2_optimize refines it later if Phase A's actual list differs (e.g.
- * smart-lazy filtered some widths out).
- */
+
+
+
+
+
+
 function wpc_v2_ic_compressing_set_expected($imageID, $expected_variants)
 {
     $imageID = (int) $imageID;
@@ -1036,8 +1069,8 @@ function wpc_v2_compute_expected_variants($imageID, $format_count = 3)
     if (!is_array($meta)) return 0;
     $subsizes = is_array($meta['sizes'] ?? null) ? $meta['sizes'] : [];
     $subsize_count = count($subsizes);
-    // Defensive: don't double-count if some plugin synthesizes a 'scaled' or
-    // 'original' key inside $meta['sizes'].
+    
+    
     $has_scaled_in_subsizes   = isset($subsizes['scaled']);
     $has_original_in_subsizes = isset($subsizes['original']);
     $slots = $subsize_count
@@ -1058,18 +1091,18 @@ function wpc_v2_variant_key($size_label, $format)
 
 function wpc_v2_cleanup_stale_compressing()
 {
-    // Heartbeat/autosave ajax must never pay for this scan
+    
     if (wp_doing_ajax()) return;
 
-    // Throttle: once per 5 min (transient fast path, durable option belt)
+    
     if (get_transient('wpc_v2_stale_cleanup_lock')) return;
     $last_cleanup_at = (int) get_option('wpc_v2_stale_cleanup_at');
     if (time() - $last_cleanup_at < 5 * MINUTE_IN_SECONDS) return;
     update_option('wpc_v2_stale_cleanup_at', time(), false);
     set_transient('wpc_v2_stale_cleanup_lock', 1, 5 * MINUTE_IN_SECONDS);
 
-    // Query meta directly — WP_Query on a serialized meta value is fragile, so
-    // grep the literal status strings. Cap 50 rows per pass.
+    
+    
     global $wpdb;
     $rows = $wpdb->get_results(
         "SELECT post_id, meta_value
@@ -1093,11 +1126,11 @@ function wpc_v2_cleanup_stale_compressing()
         $time   = (int)    ($ic['time']   ?? 0);
         if ($status !== 'queueing' && $status !== 'optimizing') continue;
 
-        // 10-min floor — anything younger may still be legitimately in-flight.
+        
         if ($time > 0 && ($now - $time) < (10 * MINUTE_IN_SECONDS)) continue;
 
-        // Variants landed since dispatch → the eager-flip just hasn't run yet;
-        // heartbeat owns the transition. Skip.
+        
+        
         $variants = get_post_meta($imageID, 'ic_local_variants', true);
         if (is_array($variants) && !empty($variants)) continue;
 
@@ -1125,48 +1158,7 @@ function wpc_v2_respond($status, array $body)
 
 function wpc_v2_derive_variant_filename($abs_path, $imageID, $size_label, $format)
 {
-    $ext = ($format === 'jpeg' || $format === 'jpg') ? 'jpg' : strtolower($format);
-
-    // `scaled` — WP attached file IS the scaled file. Use its basename.
-    if ($size_label === 'scaled' || $size_label === '') {
-        $base = basename($abs_path);
-        $dot  = strrpos($base, '.');
-        if ($dot === false) return '';
-        return substr($base, 0, $dot) . '.' . $ext;
-    }
-
-
-    if ($size_label === 'original') {
-        $orig_path = function_exists('wp_get_original_image_path')
-            ? wp_get_original_image_path($imageID)
-            : $abs_path;
-        if (!$orig_path) $orig_path = $abs_path;
-        $base = basename($orig_path);
-        $dot  = strrpos($base, '.');
-        if ($dot === false) return '';
-        return substr($base, 0, $dot) . '.' . $ext;
-    }
-
-
-    if (preg_match('/^\d{2,4}x\d{2,4}$/', (string) $size_label)) {
-        $orig_p = ($imageID > 0 && function_exists('wp_get_original_image_path'))
-            ? wp_get_original_image_path((int) $imageID) : '';
-        if (!$orig_p) $orig_p = $abs_path;
-        $b_a = basename($orig_p);
-        $d_a = strrpos($b_a, '.');
-        $stem_a = preg_replace('/-scaled$/', '', $d_a === false ? $b_a : substr($b_a, 0, $d_a));
-        return $stem_a . '-' . $size_label . '.' . $ext;
-    }
-
-    // Sub-size — use the WP-registered filename, swap extension if non-JPEG.
-    $meta = wp_get_attachment_metadata($imageID);
-    if (!is_array($meta) || empty($meta['sizes'][$size_label]['file'])) {
-        return '';
-    }
-    $sub = (string) $meta['sizes'][$size_label]['file'];
-    $dot = strrpos($sub, '.');
-    if ($dot === false) return $sub . '.' . $ext;
-    return substr($sub, 0, $dot) . '.' . $ext;
+    return wpc_v2_variant_filename($imageID, $size_label, $format);
 }
 
 
@@ -1175,7 +1167,7 @@ function wpc_v2_register_callback_batch_route()
     register_rest_route('wpc/v2', '/bg_swap_batch', [
         'methods'             => 'POST',
         'callback'            => 'wpc_v2_handle_bg_swap_batch',
-        'permission_callback' => '__return_true', // HMAC over batch body handles auth
+        'permission_callback' => '__return_true', 
     ]);
 }
 add_action('rest_api_init', 'wpc_v2_register_callback_batch_route');
@@ -1184,17 +1176,17 @@ add_action('rest_api_init', 'wpc_v2_register_callback_batch_route');
 function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
 {
     $entry_t = microtime(true);
-    // AIMD: capture the FPM accept moment for inbound_to_complete_ms.
+    
     $request_arrival_t = isset($_SERVER['REQUEST_TIME_FLOAT'])
         ? (float) $_SERVER['REQUEST_TIME_FLOAT']
         : $entry_t;
     $body_raw = $request->get_body();
 
-    // Confirm the bootstrap-skip fired. If WPC_IS_BG_SWAP isn't defined here the
-    // URL detector missed this route and we're eating ~5s of plugin init/batch.
+    
+    
     $bootstrap_skip = (defined('WPC_IS_BG_SWAP') && WPC_IS_BG_SWAP);
 
-    // HMAC verify over the BATCH body (not per-item).
+    
     $sig_header = (string) $request->get_header('x_wpc_sig');
     $hmac_check = wpc_v2_inbound_verify('bg_swap_batch', $sig_header, (string) $body_raw, ['scope' => 'write', 'auth_status' => 401]);
     if (!$hmac_check['ok']) {
@@ -1223,40 +1215,46 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
     $clockSkewMs  = $serverTime > 0 ? (int) round(($entry_t * 1000) - $serverTime) : null;
     $flushReason  = isset($body['flush_reason']) ? sanitize_key((string) $body['flush_reason']) : '';
 
-    // Wrapper-level fallbacks used when variant entries omit them — the JW pod
-    // batch shape puts sizeLabel + originalSize + filename on the wrapper.
+    
+    
     $wrap_size   = isset($body['sizeLabel']) ? sanitize_key((string) $body['sizeLabel']) : '';
     $wrap_orig   = isset($body['originalSize']) ? (int) $body['originalSize'] : 0;
     $wrap_parent = !empty($body['parent']);
     $wrap_fname  = isset($body['filename']) ? $body['filename'] : null;
 
-    // Restored-image guard (same as the single endpoint). If the user hit
-    // Restore mid-flight, the whole batch is rejected en bloc.
+    
+    
     if (get_transient('wpc_v2_callbacks_blocked_' . $imageID) !== false) {
-        error_log(sprintf(
+        wpc_trace_log(sprintf(
             '[WPC V2BgSwapBatch restored_reject] imageID=%d variants=%d job=%s',
             $imageID, $variant_n,
             $jobId !== '' ? substr($jobId, 0, 8) : '-'
         ));
+        if (function_exists('wpc_v2_hourly_receipt')) {
+            wpc_v2_hourly_receipt('bgswap-restored-reject', 'bgswap_receipt_bgswap-restored-reject_batch', ['imageID' => (int) $imageID, 'lane' => 'batch']);
+        }
         return wpc_v2_respond(410, ['error' => 'image_restored', 'imageID' => $imageID]);
     }
 
-    // Stale-job check at batch level — the whole batch shares one jobId. If
-    // it's stale, every variant in the batch is rejected together.
+    
+    
     if ($jobId !== '') {
         $pending = get_transient('wpc_v2_pending_' . $imageID);
         if (is_array($pending) && !empty($pending['jobId']) && (string) $pending['jobId'] !== $jobId) {
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC V2BgSwapBatch stale_job] imageID=%d batch_job=%s pending_job=%s variants=%d',
                 $imageID, substr($jobId, 0, 8), substr((string) $pending['jobId'], 0, 8), $variant_n
             ));
+            if (function_exists('wpc_v2_hourly_receipt')) {
+                wpc_v2_hourly_receipt('bgswap-stale-job', 'bgswap_receipt_bgswap-stale-job_batch', ['imageID' => (int) $imageID, 'lane' => 'batch']);
+            }
             return wpc_v2_respond(410, ['error' => 'stale_job', 'cb_jobId' => $jobId, 'pending_jobId' => (string) $pending['jobId']]);
         }
     }
 
 
     $t_after_validate = microtime(true);
-    $entries_to_merge = [];   // [variant_key => entry]
+    $entries_to_merge = [];   
     $results          = [];
     $any_drain_complete = false;
     $persisted_count = $rejected_count = $duplicate_count = 0;
@@ -1281,15 +1279,18 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
                 continue;
             }
             if ((!empty($v['fetchUrl']) && is_string($v['fetchUrl'])) || (!empty($v['bytesUrl']) && is_string($v['bytesUrl']))) {
-                error_log(sprintf('[WPC V2BgSwapBatch journal_full] imageID=%d variants=%d job=%s', $imageID, $variant_n, $jobId !== '' ? substr($jobId, 0, 8) : '-'));
+                wpc_trace_log(sprintf('[WPC V2BgSwapBatch journal_full] imageID=%d variants=%d job=%s', $imageID, $variant_n, $jobId !== '' ? substr($jobId, 0, 8) : '-'));
+                if (function_exists('wpc_v2_lazy_fail_note')) {
+                    wpc_v2_lazy_fail_note('bgswap_journal_full', 'imageID=' . (int) $imageID);
+                }
                 return wpc_v2_respond(503, ['error' => 'journal_full', 'retry_after' => 30]);
             }
         }
     }
 
     if (!$defer_pulls_to_drain && function_exists('wpc_v2_parallel_pull')) {
-        // Path A: inline pull (only when journal off — handler must have bytes
-        // before responding because there is no drain to fetch them later).
+        
+        
         $pull_meta    = [];
         foreach ($variants as $idx => $v) {
             if (!is_array($v) || !empty($v['bytesB64'])) continue;
@@ -1310,7 +1311,7 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
             $t_pull_start = microtime(true);
             $pulled_bytes = wpc_v2_parallel_pull($pulls_needed, $pull_meta);
             $pull_ms = (microtime(true) - $t_pull_start) * 1000;
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[wpc_v2_pull] imageID=%d jobId=%s pulled=%d/%d wall_ms=%.1f mode=inline',
                 $imageID,
                 $jobId !== '' ? substr($jobId, 0, 8) : '-',
@@ -1343,8 +1344,12 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
             continue;
         }
         if ($fmt === 'jpg') $fmt = 'jpeg';
+        if (function_exists('wpc_v2_variant_identity_grid_complete')) {
+            wpc_v2_variant_identity_grid_complete($imageID, wpc_v2_variant_claim($body));
+            wpc_v2_variant_identity_grid_complete($imageID, wpc_v2_variant_claim($v));
+        }
 
-        // No-improvement signal — record + remove from pending, no disk write.
+        
         if (!empty($v['noImprovement']) || (isset($v['bumped']) && (string) $v['bumped'] === 'source_already_optimal')) {
             $reason = !empty($v['noImprovement'])
                 ? (isset($v['reason']) ? sanitize_text_field((string) $v['reason']) : 'no_improvement')
@@ -1355,6 +1360,7 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
                     'format'     => $fmt,
                     'type'       => 'no_improvement',
                     'reason'     => $reason,
+                    'identity_mismatch_reason' => (string) ($v['identity_mismatch_reason'] ?? ''),
                     'baselineKb' => isset($v['baselineKb']) ? (float) $v['baselineKb'] : 0.0,
                 ];
             } else {
@@ -1399,8 +1405,8 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
             $fetch_url = (string) $v['bytesUrl'];
         }
 
-        // PATH B short-circuit — build pending_bytes entry, skip the rest of
-        // the bytes-resolution + disk-write + entries_to_merge dance entirely.
+        
+        
         if ($defer_pulls_to_drain && $fetch_url !== '' && $b64 === '') {
             $expected_size   = isset($v['bytesSize'])   ? (int) $v['bytesSize']     : 0;
             $expected_sha256 = isset($v['bytesSha256']) ? (string) $v['bytesSha256'] : '';
@@ -1484,8 +1490,8 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
             continue;
         }
 
-        // Atomic disk write (temp + rename). Idempotency fast-path: same bytes
-        // already on disk → record as duplicate, mark pending removed, skip merge.
+        
+        
         $abs_parent = get_attached_file($imageID);
         if (!$abs_parent) {
             $results[] = ['ok' => false, 'kind' => 'rejected', 'error' => 'parent_file_missing', 'sizeLabel' => $sz, 'format' => $fmt];
@@ -1518,8 +1524,8 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
             continue;
         }
 
-        // Log silent disk-write failures in the batch path (same rationale
-        // as the single-variant path).
+        
+        
         $store_result = wpc_v2_store_bytes($raw, $dest, ['variant' => ['id' => $imageID, 'size' => $sz, 'fmt' => $fmt, 'src' => 'bg_swap_batch', 'job' => $jobId, 'claim' => wpc_v2_variant_claim($v)]]);
         if (!empty($store_result['settled'])) {
             if (!empty($store_result['drain_complete'])) {
@@ -1530,27 +1536,33 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
             continue;
         }
         if (empty($store_result['ok'])) {
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC V2Batch] %s imageID=%d sz=%s fmt=%s bytes=%d dest_tail=%s msg=%s',
                 (string) $store_result['error'], (int) $imageID, (string) $sz, (string) $fmt,
                 strlen($raw), substr($dest, -60), (string) $store_result['msg']
             ));
+            if (function_exists('wpc_v2_lazy_fail_note')) {
+                wpc_v2_lazy_fail_note('bgswap_' . (string) $store_result['error'], 'imageID=' . (int) $imageID);
+            }
             $results[] = ['ok' => false, 'kind' => 'rejected', 'error' => (string) $store_result['error'], 'sizeLabel' => $sz, 'format' => $fmt];
             $rejected_count++;
             continue;
         }
         if (!@chmod($dest, 0644)) {
             $err = error_get_last();
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC V2Batch] chmod_failed imageID=%d dest_tail=%s msg=%s',
                 (int) $imageID, substr($dest, -60), $err['message'] ?? '-'
             ));
+            if (function_exists('wpc_v2_hourly_receipt')) {
+                wpc_v2_hourly_receipt('bgswap-chmod-failed', 'bgswap_receipt_bgswap-chmod-failed_batch', ['imageID' => (int) $imageID, 'lane' => 'batch']);
+            }
         }
         if (function_exists('wpc_v2_write_bare_name_alias')) {
             wpc_v2_write_bare_name_alias($imageID, $dest, $fmt, $raw);
         }
 
-        // Build entry. originalSize: per-variant > wrapper (JW batch puts it on wrapper).
+        
         $orig_size = isset($v['originalSize']) ? (int) $v['originalSize']
                     : (isset($v['orig_size']) ? (int) $v['orig_size'] : $wrap_orig);
         $kb        = isset($v['kb']) ? (float) $v['kb'] : 0.0;
@@ -1569,8 +1581,8 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
             'skipped'           => false,
             'savings'           => $savings,
             'bg_upgraded'       => time(),
-            // Per-variant ms timestamp — preserves the variant-stream cursor
-            // (since_ms) the bulk heartbeat uses to dedupe.
+            
+            
             'bg_upgraded_ms'    => (int) round(microtime(true) * 1000),
             'bg_t_from_click_ms' => $from_click_ms,
             'kb_reported'       => $kb,
@@ -1610,8 +1622,8 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
         }
 
 
-        // The bytes are on disk; with the journal on, their entry reaches the set when the
-        // journal drains, so the card gets the provisional figure now.
+        
+        
         wps_ic_image_variants::note_provisional_savings($imageID, $fmt, $orig_size, strlen($raw));
 
         $results[] = ['ok' => true, 'kind' => 'persisted', 'sizeLabel' => $sz, 'format' => $fmt, 'bytes' => strlen($raw)];
@@ -1660,7 +1672,7 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
                     (string) $je['sizeLabel'],
                     (string) $je['format'],
                     (string) ($je['reason'] ?? 'no_improvement'),
-                    ['baselineKb' => (float) ($je['baselineKb'] ?? 0)]
+                    ['baselineKb' => (float) ($je['baselineKb'] ?? 0), 'identity_mismatch_reason' => (string) ($je['identity_mismatch_reason'] ?? '')]
                 );
             }
         }
@@ -1668,7 +1680,10 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
     $t_after_merge = microtime(true);
 
     if ($use_journal && !$journal_written && !empty($pathb_pending)) {
-        error_log(sprintf('[WPC V2BgSwapBatch journal_write_failed] imageID=%d variants=%d job=%s', $imageID, count($pathb_pending), $jobId !== '' ? substr($jobId, 0, 8) : '-'));
+        wpc_trace_log(sprintf('[WPC V2BgSwapBatch journal_write_failed] imageID=%d variants=%d job=%s', $imageID, count($pathb_pending), $jobId !== '' ? substr($jobId, 0, 8) : '-'));
+        if (function_exists('wpc_v2_lazy_fail_note')) {
+            wpc_v2_lazy_fail_note('bgswap_journal_write_failed', 'imageID=' . (int) $imageID);
+        }
         return wpc_v2_respond(503, ['error' => 'journal_write_failed', 'retry_after' => 30]);
     }
 
@@ -1684,15 +1699,15 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
 
 
             delete_transient('wps_ic_compress_' . $imageID);
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC V2BgSwap eager_flip] imageID=%d batched first-variant flip (batch_size=%d job=%s)',
                 $imageID,
                 $persisted_count,
                 $jobId !== '' ? substr($jobId, 0, 8) : '-'
             ));
         }
-        // First bytes have landed → clear the "warming" flag if the
-        // announce-driven flip set one. JS pill crossfades out on next tick.
+        
+        
         if (get_transient('wpc_v2_warming_' . $imageID) !== false) {
             delete_transient('wpc_v2_warming_' . $imageID);
         }
@@ -1705,7 +1720,7 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
 
     $t_handler_end = microtime(true);
     $total_ms      = ($t_handler_end - $entry_t) * 1000;
-    $bootstrap_ms  = 0; // The plugin's WPC_IS_BG_SWAP early-return makes this
+    $bootstrap_ms  = 0; 
 
 
     $validate_ms   = ($t_after_validate - $entry_t) * 1000;
@@ -1713,11 +1728,11 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
     $merge_ms      = ($t_after_merge - $t_after_loop) * 1000;
     $recompute_ms  = ($t_handler_end - $t_after_merge) * 1000;
 
-    // AIMD: inbound_to_complete_ms includes FPM queue wait.
+    
     $inbound_to_complete_ms = ($t_handler_end - $request_arrival_t) * 1000;
 
 
-    error_log(sprintf(
+    wpc_trace_log(sprintf(
         '[wpc_v2_bg_swap_batch_timing] imageID=%d jobId=%s variant_count=%d persisted=%d rejected=%d duplicates=%d drain_complete=%s flush_reason=%s clock_skew_ms=%s bootstrap_skip=%s validate_ms=%.1f loop_ms=%.1f merge_ms=%.1f recompute_ms=%.1f total_handler_ms=%.1f inbound_to_complete_ms=%.1f cap=%d journal=%s journal_entries=%d pull_ms=%.1f pulled=%d pending_pull=%d',
         $imageID,
         $jobId !== '' ? substr($jobId, 0, 8) : '-',
@@ -1743,7 +1758,7 @@ function wpc_v2_handle_bg_swap_batch(WP_REST_Request $request)
         $pending_pull_count
     ));
 
-    // Record AIMD timing (batch callback type).
+    
     if (function_exists('wpc_v2_record_handler_timing')) {
         wpc_v2_record_handler_timing('batch', max(0.0, $inbound_to_complete_ms));
     }
@@ -1780,7 +1795,7 @@ function wpc_v2_register_announce_route()
     register_rest_route('wpc/v2', '/bg_swap_announce', [
         'methods'             => 'POST',
         'callback'            => 'wpc_v2_handle_bg_swap_announce',
-        'permission_callback' => '__return_true', // HMAC over batch body handles auth
+        'permission_callback' => '__return_true', 
     ]);
 }
 add_action('rest_api_init', 'wpc_v2_register_announce_route');
@@ -1789,17 +1804,17 @@ add_action('rest_api_init', 'wpc_v2_register_announce_route');
 function wpc_v2_handle_bg_swap_announce(WP_REST_Request $request)
 {
     $entry_t  = microtime(true);
-    // AIMD: capture the FPM accept moment for inbound_to_complete_ms.
+    
 
     $request_arrival_t = isset($_SERVER['REQUEST_TIME_FLOAT'])
         ? (float) $_SERVER['REQUEST_TIME_FLOAT']
         : $entry_t;
     $body_raw = $request->get_body();
 
-    // Confirm bootstrap-skip — must be 'yes', else the URL naming is wrong.
+    
     $bootstrap_skip = (defined('WPC_IS_BG_SWAP') && WPC_IS_BG_SWAP);
 
-    // HMAC verify over the batch body (same scheme as bg_swap + bg_swap_batch).
+    
     $sig_header = (string) $request->get_header('x_wpc_sig');
     $hmac_check = wpc_v2_inbound_verify('bg_swap_announce', $sig_header, (string) $body_raw, ['auth_status' => 401]);
     if (!$hmac_check['ok']) {
@@ -1829,22 +1844,28 @@ function wpc_v2_handle_bg_swap_announce(WP_REST_Request $request)
 
 
     if (get_transient('wpc_v2_callbacks_blocked_' . $imageID) !== false) {
-        error_log(sprintf(
+        wpc_trace_log(sprintf(
             '[WPC V2BgSwapAnnounce restored_reject] imageID=%d items=%d job=%s',
             $imageID, $item_n,
             $jobId !== '' ? substr($jobId, 0, 8) : '-'
         ));
+        if (function_exists('wpc_v2_hourly_receipt')) {
+            wpc_v2_hourly_receipt('bgswap-restored-reject', 'bgswap_receipt_bgswap-restored-reject_announce', ['imageID' => (int) $imageID, 'lane' => 'announce']);
+        }
         return wpc_v2_respond(410, ['error' => 'image_restored', 'imageID' => $imageID]);
     }
 
-    // Stale-job check (batch-level — whole notify shares one jobId).
+    
     if ($jobId !== '') {
         $pending = get_transient('wpc_v2_pending_' . $imageID);
         if (is_array($pending) && !empty($pending['jobId']) && (string) $pending['jobId'] !== $jobId) {
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC V2BgSwapAnnounce stale_job] imageID=%d announce_job=%s pending_job=%s items=%d',
                 $imageID, substr($jobId, 0, 8), substr((string) $pending['jobId'], 0, 8), $item_n
             ));
+            if (function_exists('wpc_v2_hourly_receipt')) {
+                wpc_v2_hourly_receipt('bgswap-stale-job', 'bgswap_receipt_bgswap-stale-job_announce', ['imageID' => (int) $imageID, 'lane' => 'announce']);
+            }
             return wpc_v2_respond(410, ['error' => 'stale_job', 'cb_jobId' => $jobId, 'pending_jobId' => (string) $pending['jobId']]);
         }
     }
@@ -1886,7 +1907,7 @@ function wpc_v2_handle_bg_swap_announce(WP_REST_Request $request)
         $item_ok      = isset($item['ok']) ? (bool) $item['ok'] : true;
         $item_no_impr = !empty($item['noImprovement']);
         if (!$item_ok && !$item_no_impr) {
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC V2BgSwapAnnounce spec_violation] imageID=%d job=%s sizeLabel=%s format=%s ok=false_without_noImprovement',
                 $imageID, $jobId !== '' ? substr($jobId, 0, 8) : '-', $sz, $fmt
             ));
@@ -1963,8 +1984,8 @@ function wpc_v2_handle_bg_swap_announce(WP_REST_Request $request)
                 ];
             }
         }
-        // Seed ic_savings BEFORE the flip so the first poll to see
-        // status=compressed already has the real % from ic_savings.
+        
+        
         if ($best_announced !== null) {
             $announced_opt = $best_announced['bytes'] > 0
                 ? $best_announced['bytes']
@@ -1978,7 +1999,7 @@ function wpc_v2_handle_bg_swap_announce(WP_REST_Request $request)
             delete_transient('wps_ic_compress_' . $imageID);
             set_transient('wpc_v2_warming_' . $imageID, 1, 90);
             $eager_flip_done = true;
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC V2BgSwapAnnounce eager_flip] imageID=%d announce-driven first-flip (items=%d job=%s)',
                 $imageID, $announced_count,
                 $jobId !== '' ? substr($jobId, 0, 8) : '-'
@@ -1986,8 +2007,8 @@ function wpc_v2_handle_bg_swap_announce(WP_REST_Request $request)
         }
     }
 
-    // Transient TTL is 5 minutes (covers a long bulk's worst-case lifetime).
-    // Written LAST so a concurrent poll never sees chips-before-flip.
+    
+    
     set_transient('wpc_v2_announced_' . $imageID, $announced, 5 * MINUTE_IN_SECONDS);
 
 
@@ -1997,11 +2018,11 @@ function wpc_v2_handle_bg_swap_announce(WP_REST_Request $request)
 
     $t_handler_end = microtime(true);
     $total_ms = ($t_handler_end - $entry_t) * 1000;
-    // AIMD: inbound_to_complete_ms includes FPM queue wait.
+    
     $inbound_to_complete_ms = ($t_handler_end - $request_arrival_t) * 1000;
 
 
-    error_log(sprintf(
+    wpc_trace_log(sprintf(
         '[wpc_v2_bg_swap_announce_timing] imageID=%d jobId=%s item_count=%d announced=%d discarded=%d rejected=%d clock_skew_ms=%s bootstrap_skip=%s total_handler_ms=%.1f inbound_to_complete_ms=%.1f cap=%d',
         $imageID,
         $jobId !== '' ? substr($jobId, 0, 8) : '-',
@@ -2016,7 +2037,7 @@ function wpc_v2_handle_bg_swap_announce(WP_REST_Request $request)
         function_exists('wpc_v2_ac_get_cap') ? wpc_v2_ac_get_cap('announce') : 0
     ));
 
-    // Record AIMD timing (announce callback type).
+    
     if (function_exists('wpc_v2_record_handler_timing')) {
         wpc_v2_record_handler_timing('announce', max(0.0, $inbound_to_complete_ms));
     }
@@ -2040,10 +2061,10 @@ function wpc_v2_resolve_imageid_from_origin_path($origin_path)
     $origin_path = ltrim((string) $origin_path, '/');
     if ($origin_path === '') return 0;
 
-    // Strip query string / fragment if any made it through.
+    
     $origin_path = (string) strtok($origin_path, '?#');
 
-    // Cache key: md5 of normalized path. 1h TTL.
+    
     $cache_key = 'wpc_v2_path2id_' . md5($origin_path);
     $cached = get_transient($cache_key);
     if ($cached !== false) {
@@ -2058,8 +2079,8 @@ function wpc_v2_resolve_imageid_from_origin_path($origin_path)
         $origin_path
     ));
 
-    // If not found via exact match, try without -scaled suffix (some lookup
-    // patterns might pass the -scaled.jpg attached file URL).
+    
+    
     if ($id <= 0 && strpos($origin_path, '-scaled.') !== false) {
         $unscaled = preg_replace('/-scaled(\.[^.]+)$/', '$1', $origin_path);
         $id = (int) $wpdb->get_var($wpdb->prepare(
@@ -2080,21 +2101,21 @@ function wpc_v2_resolve_sizelabel_from_dims($imageID, $width, $height, $requeste
     $width = (int) $width;
     $height = (int) $height;
 
-    // Tie-breaker: requested filename contains -scaled → scaled label.
+    
     if ($requested_path !== '' && preg_match('/-scaled\.[^.]+$/i', $requested_path)) {
         return 'scaled';
     }
 
     $meta = wp_get_attachment_metadata($imageID);
     if (empty($meta['sizes']) || !is_array($meta['sizes'])) {
-        // No registered sub-sizes — could be original.
+        
         if ((int) ($meta['width'] ?? 0) === $width && (int) ($meta['height'] ?? 0) === $height) {
             return 'original';
         }
         return 'lazy-' . $width . 'x' . $height;
     }
 
-    // Primary: exact (width, height) match.
+    
     $matches = [];
     foreach ($meta['sizes'] as $label => $info) {
         if ((int) ($info['width'] ?? 0) === $width && (int) ($info['height'] ?? 0) === $height) {
@@ -2105,7 +2126,7 @@ function wpc_v2_resolve_sizelabel_from_dims($imageID, $width, $height, $requeste
         return (string) array_key_first($matches);
     }
 
-    // Multi-match tie-breaker via requested_path filename.
+    
     if (count($matches) > 1 && $requested_path !== '') {
         $req_base = pathinfo($requested_path, PATHINFO_FILENAME);
         foreach ($matches as $label => $info) {
@@ -2117,19 +2138,19 @@ function wpc_v2_resolve_sizelabel_from_dims($imageID, $width, $height, $requeste
         return (string) array_key_first($matches);
     }
 
-    // No exact match. If matches the un-scaled attachment dims, it's 'original'.
+    
     if ((int) ($meta['width'] ?? 0) === $width && (int) ($meta['height'] ?? 0) === $height) {
         return 'original';
     }
 
-    // Synthetic fallback for non-standard widths.
+    
     return 'lazy-' . $width . 'x' . $height;
 }
 
-/**
- * Telemetry capture for lazy_cdn callbacks. Uses the same FPM telemetry
- * transient pipeline as the heartbeat/batch streams.
- */
+
+
+
+
 function wpc_v2_record_lazy_cdn_outcome($outcome, $arrival_t, array $meta = [])
 {
     if (!function_exists('wpc_v2_telemetry_record')) return;
@@ -2166,10 +2187,10 @@ function wpc_v2_handle_bg_swap_single(WP_REST_Request $request)
     $bytes_url      = isset($body['bytes_url'])      ? (string) $body['bytes_url']      : '';
     $original_size  = isset($body['original_size'])  ? (int) $body['original_size']     : 0;
 
-    // Normalize format alias.
+    
     if ($format === 'jpg') $format = 'jpeg';
 
-    // Required fields.
+    
     if ($origin_path === '' || $width <= 0 || $height <= 0 || $bytes_url === ''
         || !in_array($format, ['jpeg', 'webp', 'avif', 'png'], true)) {
         wpc_v2_record_lazy_cdn_outcome('missing_fields', $arrival_t, [
@@ -2179,14 +2200,14 @@ function wpc_v2_handle_bg_swap_single(WP_REST_Request $request)
         return wpc_v2_respond(400, ['error' => 'missing_required_fields']);
     }
 
-    // Path traversal safety. Hard reject anything fishy in origin_path.
-    if (strpos($origin_path, '..') !== false
+    
+    if (wpc_path_has_dot_segment($origin_path)
         || strpos($origin_path, "\0") !== false
         || strpos($origin_path, '://') !== false
         || strpos($origin_path, '\\') !== false
         || preg_match('#^/#', $origin_path)) {
         wpc_v2_record_lazy_cdn_outcome('path_traversal_rejected', $arrival_t, ['origin_path' => $origin_path]);
-        error_log('[WPC LazyCDNCallback] path_traversal_rejected origin_path=' . $origin_path);
+        wpc_trace_log('[WPC LazyCDNCallback] path_traversal_rejected origin_path=' . $origin_path);
         return wpc_v2_respond(400, ['error' => 'invalid_origin_path']);
     }
 
@@ -2213,15 +2234,15 @@ function wpc_v2_handle_bg_swap_single(WP_REST_Request $request)
             'hinted'         => $hinted_imageID,
             'imageID_source' => $imageID_source,
         ]);
-        // 410 Gone → Local Service should stop retrying for this attachment.
+        
         return wpc_v2_respond(410, ['error' => 'unknown_image', 'origin_path' => $origin_path]);
     }
 
-    // Resolve sizeLabel.
+    
     $sizeLabel = wpc_v2_resolve_sizelabel_from_dims($imageID, $width, $height, $requested_path);
     $resolution_ms = (int) round((microtime(true) - $resolution_start) * 1000);
 
-    // Idempotency check. If variant already on disk + bg_upgraded=Y, skip.
+    
     $variant_key = ($format === 'jpeg') ? $sizeLabel : ($sizeLabel . '-' . $format);
     $existing = get_post_meta($imageID, 'ic_local_variants', true);
     if (is_array($existing) && !empty($existing[$variant_key]['bg_upgraded'])) {
@@ -2233,11 +2254,10 @@ function wpc_v2_handle_bg_swap_single(WP_REST_Request $request)
             'imageID' => $imageID, 'sizeLabel' => $sizeLabel, 'format' => $format]);
     }
 
-    // Pull bytes.
+    
     $pull_start = microtime(true);
     $resp = wpc_v2_pull_remote_get($bytes_url, [
         'timeout'   => 30,
-        'sslverify' => apply_filters('https_local_ssl_verify', false),
     ]);
     $pull_ms = (int) round((microtime(true) - $pull_start) * 1000);
     if (is_wp_error($resp)) {
@@ -2263,23 +2283,23 @@ function wpc_v2_handle_bg_swap_single(WP_REST_Request $request)
         ]);
         return wpc_v2_respond(503, ['error' => 'empty_body']);
     }
-    // The pulled bytes pass the same image check as every other landing. Observed: this route
-    // wrote whatever the bytes_url answered (review 2026-09-26, B-F2).
+    
+    
     if (!wpc_v2_inbound_image_ok($bytes, $format, $imageID, 'bg_swap_single')) {
         wpc_v2_record_lazy_cdn_outcome('not_image', $arrival_t, ['image_id' => $imageID]);
         return wpc_v2_respond(422, ['error' => 'invalid_image_bytes']);
     }
 
-    // Construct output filename per WP convention.
+    
     $original_filename = basename($origin_path);
     $base = preg_replace('/\.[^.]+$/', '', $original_filename);
-    // Strip -scaled if present in original_path (we want the un-suffixed base).
+    
     $base = preg_replace('/-scaled$/', '', $base);
     $ext = ($format === 'jpeg') ? 'jpg' : $format;
     if (!preg_match('/^(webp|avif|jpe?g|png|gif)$/i', (string) $ext)) {
         return wpc_v2_respond(400, ['error' => 'bad_format']);
     }
-    // For 'original' sizeLabel, no WxH suffix.
+    
     if ($sizeLabel === 'original') {
         $output_filename = $base . '.' . $ext;
     } elseif ($sizeLabel === 'scaled') {
@@ -2288,14 +2308,14 @@ function wpc_v2_handle_bg_swap_single(WP_REST_Request $request)
         $output_filename = $base . '-' . $width . 'x' . $height . '.' . $ext;
     }
 
-    // Output path. Same dir as the original.
+    
     $upload_dir = wp_get_upload_dir();
     $rel_dir = dirname($origin_path);
     $rel_dir = ($rel_dir === '.' || $rel_dir === '') ? '' : trailingslashit($rel_dir);
     $output_path = trailingslashit($upload_dir['basedir']) . $rel_dir . $output_filename;
     $output_url  = trailingslashit($upload_dir['baseurl'])  . $rel_dir . $output_filename;
 
-    // Disk write — atomic via temp+rename.
+    
     $write_start = microtime(true);
     $store_result = wpc_v2_store_bytes($bytes, $output_path, ['variant' => ['id' => $imageID, 'size' => $sizeLabel, 'fmt' => $format, 'src' => 'bg_swap_single', 'job' => (string) ($body['jobId'] ?? ''), 'claim' => wpc_v2_variant_claim($body)]]);
     if (!empty($store_result['settled'])) {
@@ -2310,7 +2330,7 @@ function wpc_v2_handle_bg_swap_single(WP_REST_Request $request)
             'image_id' => $imageID, 'imageID_source' => $imageID_source,
             'output_path' => $output_path,
         ]);
-        error_log('[WPC LazyCDNCallback] ' . (string) $store_result['error'] . ' imageID=' . $imageID . ' path=' . $output_path);
+        wpc_trace_log('[WPC LazyCDNCallback] ' . (string) $store_result['error'] . ' imageID=' . $imageID . ' path=' . $output_path);
         return wpc_v2_respond(503, ['error' => 'disk_' . (string) $store_result['error']]);
     }
     $write_ms = (int) round((microtime(true) - $write_start) * 1000);
@@ -2351,7 +2371,7 @@ function wpc_v2_handle_bg_swap_single(WP_REST_Request $request)
     ]);
 }
 
-// Invalidate the image_id resolution cache on attachment delete.
+
 add_action('delete_attachment', function ($attachment_id) {
     $file = get_post_meta($attachment_id, '_wp_attached_file', true);
     if ($file) {

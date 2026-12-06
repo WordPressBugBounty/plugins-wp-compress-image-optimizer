@@ -1,68 +1,79 @@
 <?php
 /**
- * Is a variant a picture of the file it stands for? The one owner of that question.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-variant-identity.php
  *
- * A next-gen sibling ({base}.avif / {base}.webp) or an in-place jpeg/png replaces the file the
- * page links; the bytes may not be a picture of that file at all. The write doors ask here
- * before landing (wpc_v2_store_bytes, the lazy-CDN ingest) and the sweep asks again of what
- * already landed. The answer is one of three:
- *
- *   match       the picture is the file's (a 16x16 luminance fingerprint within the threshold under
- *               one of the eight orientations, or an exact source hash when nothing can decode)
- *   mismatch    a different picture or a different shape: aspect differs, or the fingerprint is
- *               farther than the threshold. Only this refuses or deletes.
- *   unverified  the question cannot be answered here: no source on disk, a decoder missing, an
- *               image over the pixel or memory guard, a CMYK source, a transparent source against
- *               a flattened variant. A variant that is unverified lands as before.
- *
- * Observed failure (www.warriortreeservicessc.com, ticket 12192, 2026-10-02): three gallery
- * images showed another site's photos. The AVIF siblings this plugin had written beside the
- * originals were a different picture (3,4: 2026-09-15, 5: 2026-10-02); the CDN's fresh encode of
- * the same PNG was right and delivery preferred the site's own copy. Nothing between the service
- * and the disk asked whether the bytes were a picture of the file.
- *
- * A SUB-SIZE WORDPRESS GENERATED (a `-WxH` name with a file at that stem that has those dimensions and an image it was
- * cut from beside it) is held to a stricter rule than any other destination: the variant has that file's
- * dimensions (within a pixel of rounding), and is the same crop of the picture, which is a fingerprint distance of
- * wpc_v2_variant_identity_size_threshold() at most, in the file's own orientation. WordPress decides the shape of its
- * sizes; a variant of another shape or another crop is never a better copy of that file, whatever format it is in.
- *
- * FIELDS THE SERVICE MAY SEND WITH ANY LANDING (bg_swap single and batch, pull-manifest and
- * lazy-CDN entries, direct entry, Phase A parents; an announce lands nothing and is not read).
- * Both are optional; one that is malformed is ignored, and neither is trusted for anything but
- * what is written here.
- *
- *   variantGrid (alias variant_grid) -- the 16x16 luminance grid of the variant being sent, for a
- *     server that cannot decode it (AVIF on PHP below 8.1, or without libavif).
- *       encoding   standard base64 (RFC 4648 with padding) of EXACTLY 256 bytes: 16 rows of 16
- *                  bytes, row-major, row 0 = top of the picture, column 0 = left; any other length
- *                  or a non-base64 string is ignored.
- *       pixels     decode the variant to 8-bit sRGB(A) as it is sent (EXIF orientation not applied:
- *                  the grid is of the pixels as stored); composite any alpha onto opaque WHITE
- *                  (255,255,255).
- *       resample   the WHOLE picture to 16x16, no crop and no aspect preservation: cell (row r,
- *                  column c) is the area average (box filter) of the pixels its rectangle
- *                  [c*W/16, (c+1)*W/16) x [r*H/16, (r+1)*H/16) covers, edge pixels weighted by the
- *                  fraction covered, on the 8-bit values (no gamma conversion). Reference: GD
- *                  imagecopyresampled onto a 16x16 truecolor image filled white (wpc_v2_variant_identity_gd_grid).
- *                  It must average the whole area: bilinear, bicubic or nearest sampling of a large
- *                  reduction reads sparse pixels and lands 20 to 40 levels away on a 768 px photo
- *                  (measured), which the receiver reads as a different picture. Check an
- *                  implementation against the reference: a mean absolute difference of 3 or less on
- *                  photographs is fine, the receiver's threshold is 15.
- *       luma       byte = round(0.299 * R + 0.587 * G + 0.114 * B) of the resampled cell, 0 to 255.
- *     Used only when the variant cannot be decoded here and the local file it stands for can: the
- *     grid is compared with that file's own grid under the eight orientations (WordPress rotates
- *     sub-sizes by EXIF, the grid is of the stored pixels); farther than the threshold refuses the
- *     landing (settled, as any mismatch), within it accepts. When the variant can be decoded here
- *     the grid is ignored and our own decode wins; a grid that disagrees with our decode beyond the
- *     threshold leaves a `variant-grid-disagrees` receipt (the service's grid is wrong).
- *
- *   sourceSha256 (alias source_sha256), sourceSize (alias source_bytes) -- sha256 (hex) and byte
- *     length of the source file the variant was encoded from. A hash that equals a local candidate
- *     (the file the name stands for, or its parent) settles a variant nothing could decode. It
- *     never refuses and never overrules a decode.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 if (!defined('ABSPATH')) {
     exit;
@@ -70,50 +81,50 @@ if (!defined('ABSPATH')) {
 
 if (!function_exists('wpc_v2_variant_identity')) {
 
-    /**
-     * The fingerprint distance (mean absolute luminance difference of the 16x16 grids, 0 to 255)
-     * above which a variant is a different picture. Measured 2026-10-02 on the ticket's own files:
-     * the right pairs read 0.14 to 0.19, the wrong ones 43.5 to 60.5 (best of eight orientations),
-     * and the nearest two different photos of that site 28.1.
-     */
+    
+
+
+
+
+
     function wpc_v2_variant_identity_threshold()
     {
         $t = 15.0;
         return function_exists('apply_filters') ? (float) apply_filters('wpc_variant_identity_threshold', $t) : $t;
     }
 
-    /**
-     * The fingerprint distance above which a variant of a sub-size WordPress generated is another crop of the
-     * picture. Measured 2026-10-03: the service's own WebP and AVIF of the same crop read 0.15 to 0.45 against
-     * WordPress's file; this plugin's re-encodes of one crop (q20 to q90, JPEG, WebP, AVIF, 100 to 1000 px) read
-     * at most 3.8; a crop moved 5 % of the image reads 11.0 and over, the whole picture squeezed into a square 17
-     * and over.
-     */
+    
+
+
+
+
+
+
     function wpc_v2_variant_identity_size_threshold()
     {
         $t = 6.0;
         return function_exists('apply_filters') ? (float) apply_filters('wpc_variant_identity_size_threshold', $t) : $t;
     }
 
-    /** Pixels a variant's width or height may differ from the dimensions of the WordPress file it replaces (rounding: 683.4 px is 683 or 684). */
+    
     function wpc_v2_variant_identity_size_slack()
     {
         return 1;
     }
 
-    /** Pixels above which an image is not decoded here (the memory guard's hard ceiling). */
+    
     function wpc_v2_variant_identity_max_pixels()
     {
         return 25000000;
     }
 
-    /** Image extensions the check applies to. */
+    
     function wpc_v2_variant_identity_exts()
     {
         return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'];
     }
 
-    /** The kill switch: WPC_VARIANT_IDENTITY_OFF or the filter answering false, and every variant reads unverified. */
+    
     function wpc_v2_variant_identity_on()
     {
         if (defined('WPC_VARIANT_IDENTITY_OFF') && WPC_VARIANT_IDENTITY_OFF) {
@@ -122,14 +133,14 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_variant_identity_on', true) : true;
     }
 
-    /**
-     * What the library sweep does: 'run' (today's behaviour, the default), 'dry' (walks and journals what it would
-     * remove, touches no file, queues no purge, keeps its own state) or 'off'. The kill switch above wins; then the
-     * filter wpc_variant_identity_sweep_mode; then the option of the same name, read from the autoloaded set first and,
-     * with $deep (the default), by get_option otherwise, so a value stored without autoload is honoured; without $deep
-     * the autoloaded set is all that is read, which costs no query. An unrecognised value is 'dry'. The write door's
-     * identity check does not read this.
-     */
+    
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_sweep_mode($deep = true)
     {
         if (!wpc_v2_variant_identity_on()) {
@@ -156,7 +167,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return 'dry';
     }
 
-    /** True while a sweep run is in dry mode; the run sets it for its duration and clears it on every exit. */
+    
     function wpc_v2_variant_identity_sweep_dry($set = null)
     {
         static $dry = false;
@@ -166,24 +177,24 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $dry;
     }
 
-    /** The option that holds the sweep's state: the live one, or the dry run's own so a dry run never marks the live sweep done. */
+    
     function wpc_v2_variant_identity_sweep_state_key()
     {
         return wpc_v2_variant_identity_sweep_dry() ? 'wpc_variant_identity_sweep_dry' : 'wpc_variant_identity_sweep';
     }
 
-    /** The option that holds the sweep's place inside an attachment, live or dry. */
+    
     function wpc_v2_variant_identity_sweep_part_key()
     {
         return wpc_v2_variant_identity_sweep_dry() ? 'wpc_variant_identity_sweep_dry_part' : 'wpc_variant_identity_sweep_part';
     }
 
-    /**
-     * What this server can decode, probed once per request by a real round trip (a 2x2 image
-     * through the encoder and back through the decoder), never by a function name alone: GD decodes
-     * AVIF only from PHP 8.1 on a libavif build, and Imagick only with a heif delegate.
-     * Answers ['gd', 'avif', 'webp', 'imagick'] booleans.
-     */
+    
+
+
+
+
+
     function wpc_v2_variant_identity_decoders()
     {
         static $caps = null;
@@ -231,14 +242,14 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $caps;
     }
 
-    /** The decoders as the request sees them: the probe, then the filter an operator (or a test) uses to take one away. */
+    
     function wpc_v2_variant_identity_decoders_seen()
     {
         $caps = wpc_v2_variant_identity_decoders();
         return function_exists('apply_filters') ? (array) apply_filters('wpc_variant_identity_decoders', $caps) + $caps : $caps;
     }
 
-    /** Frees a GD image on the runtimes where it is a resource (PHP 8 frees the object itself). */
+    
     function wpc_v2_variant_identity_free(&$image)
     {
         if (PHP_VERSION_ID < 80000 && is_resource($image) && function_exists('imagedestroy')) {
@@ -247,7 +258,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         $image = null;
     }
 
-    /** The format a byte string says it is: avif, webp, jpeg, png, gif or ''. */
+    
     function wpc_v2_variant_identity_format($bytes)
     {
         $head = substr((string) $bytes, 0, 16);
@@ -269,7 +280,41 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return '';
     }
 
-    /** memory_limit in bytes; 0 when unlimited. */
+    
+    function wpc_v2_variant_identity_gd_fatal()
+    {
+        $fatal = defined('GD_BUNDLED') && GD_BUNDLED && PHP_VERSION_ID < 80100;
+        return function_exists('apply_filters') ? (bool) apply_filters('wpc_variant_identity_gd_fatal', $fatal) : $fatal;
+    }
+
+    
+    function wpc_v2_variant_identity_can_verify($format)
+    {
+        $caps = wpc_v2_variant_identity_decoders_seen();
+        $format = strtolower((string) $format);
+        if ($format === 'avif' || $format === 'webp') {
+            return !empty($caps[$format]) && !wpc_v2_variant_identity_gd_fatal();
+        }
+        return in_array($format, ['jpeg', 'jpg', 'png', 'gif', 'jpeg_png'], true) && (!empty($caps['gd']) || !empty($caps['imagick']));
+    }
+
+    
+    function wpc_v2_variant_identity_grid_complete($id, array $claim)
+    {
+        if (($claim['grid_complete'] ?? null) !== 336 || (int) $id <= 0 || !class_exists('wps_ic_image_variants')) {
+            return 0;
+        }
+        return wps_ic_image_variants::clear_identity_mismatches((int) $id);
+    }
+
+    
+    function wpc_v2_variant_identity_gd_may_decode($bytes, $format = null)
+    {
+        $format = $format === null ? wpc_v2_variant_identity_format($bytes) : $format;
+        return !(($format === 'webp' || $format === 'avif') && wpc_v2_variant_identity_gd_fatal());
+    }
+
+    
     function wpc_v2_variant_identity_memory_limit()
     {
         $raw = trim((string) @ini_get('memory_limit'));
@@ -288,7 +333,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return (int) $n;
     }
 
-    /** Whether one decoded image of $w x $h fits in what the request has left. */
+    
     function wpc_v2_variant_identity_fits($w, $h)
     {
         $limit = wpc_v2_variant_identity_memory_limit();
@@ -299,7 +344,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $need <= ($limit - (int) memory_get_usage());
     }
 
-    /** The 16x16 luminance grid of a GD image composited on a solid grey: 256 floats, row major. */
+    
     function wpc_v2_variant_identity_gd_grid($image, $background)
     {
         $cell = @imagecreatetruecolor(16, 16);
@@ -320,7 +365,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $grid;
     }
 
-    /** The grids of a GD image on white, black and mid grey (the last only matters for a transparent source). */
+    
     function wpc_v2_variant_identity_gd_print($image)
     {
         if (!imageistruecolor($image) && function_exists('imagepalettetotruecolor')) {
@@ -339,7 +384,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['w' => $w, 'h' => $h, 'g' => $grids];
     }
 
-    /** The same grids through Imagick, for what GD cannot decode. */
+    
     function wpc_v2_variant_identity_imagick_print($bytes)
     {
         $im = new Imagick();
@@ -388,10 +433,10 @@ if (!function_exists('wpc_v2_variant_identity')) {
         }
     }
 
-    /**
-     * The fingerprint of a byte string: ['ok' => true, 'w', 'h', 'g' => [255 => grid, 0 => grid,
-     * 128 => grid]] or ['ok' => false, 'reason' => ...] where it cannot be taken.
-     */
+    
+
+
+
     function wpc_v2_variant_identity_print($bytes)
     {
         $bytes = (string) $bytes;
@@ -413,7 +458,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
             if (!wpc_v2_variant_identity_fits($w, $h)) {
                 return ['ok' => false, 'reason' => 'memory'];
             }
-            $gd_decodes = $caps['gd'] && ($format === 'avif' ? $caps['avif'] : ($format === 'webp' ? $caps['webp'] : true));
+            $gd_decodes = $caps['gd'] && ($format === 'avif' ? $caps['avif'] : ($format === 'webp' ? $caps['webp'] : true)) && wpc_v2_variant_identity_gd_may_decode($bytes, $format);
             if ($gd_decodes) {
                 $image = @imagecreatefromstring($bytes);
                 if ($image) {
@@ -431,7 +476,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['ok' => false, 'reason' => ($format === 'avif' || $format === 'webp') && !$caps[$format] ? 'no-decoder' : 'undecodable'];
     }
 
-    /** One grid under one of the eight orientations (k: low two bits are quarter turns, bit 2 a mirror first). */
+    
     function wpc_v2_variant_identity_orient(array $grid, $k)
     {
         $rows = [];
@@ -468,20 +513,20 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $sum / count($a);
     }
 
-    /** Whether a print has meaningful transparency (its white and black composites differ). */
+    
     function wpc_v2_variant_identity_has_alpha(array $print)
     {
         return wpc_v2_variant_identity_mad($print['g'][255], $print['g'][0]) > 1.5;
     }
 
-    /**
-     * Compares two prints: the source's and the variant's. $strict says the source is the file the
-     * variant's own name stands for; a source inferred from the parent's name (non-strict) can be a
-     * crop, so a differing aspect there is unverified, never a mismatch. $size says the source is a
-     * sub-size WordPress generated: the picture is compared in the file's own orientation against
-     * wpc_v2_variant_identity_size_threshold(), and a picture beyond it is a mismatch with reason `size-crop`.
-     * Answers ['verdict', 'reason', 'distance'].
-     */
+    
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_compare(array $source, array $variant, $strict, $size = false)
     {
         $threshold = $size ? wpc_v2_variant_identity_size_threshold() : wpc_v2_variant_identity_threshold();
@@ -526,14 +571,14 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['verdict' => 'mismatch', 'reason' => $size ? 'size-crop' : 'picture', 'distance' => $best];
     }
 
-    /**
-     * The file WordPress generated for the sub-size a destination names, when it is on disk: $dest ends
-     * `-WxH.ext`, a file at that stem has those dimensions (within the slack) and the image it was cut from
-     * (`{base}` or `{base}-scaled`) is beside it. Where that image is a jpg, jpeg, png or gif the file is the one
-     * of that kind at the stem; where it is a webp or avif (and no other kind is beside it: a webp beside a png is
-     * this plugin's bare-name alias) the one of that kind. Answers ['path', 'w', 'h'] (the dimensions as the file
-     * has them) or null.
-     */
+    
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_wp_size($dest)
     {
         $dest = (string) $dest;
@@ -578,7 +623,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return null;
     }
 
-    /** Whether $w x $h is not the aspect of an $image_w x $image_h image, within the size slack either way: a crop, not a fit. */
+    
     function wpc_v2_aspect_is_crop($w, $h, $image_w, $image_h)
     {
         $w = (int) $w; $h = (int) $h; $image_w = (int) $image_w; $image_h = (int) $image_h;
@@ -589,7 +634,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return abs($h - (int) round($w * $image_h / $image_w)) > $slack && abs($w - (int) round($h * $image_w / $image_h)) > $slack;
     }
 
-    /** The EXIF orientation of a JPEG file (1 to 8), read from its APP1 segment; 1 when there is none. */
+    
     function wpc_v2_variant_identity_jpeg_orientation($path)
     {
         $fh = @fopen((string) $path, 'rb');
@@ -630,7 +675,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return 1;
     }
 
-    /** Whether a sub-size of $w x $h is a crop of the image it was cut from ($parent, as displayed: EXIF orientation 5 to 8 turns it): true, false, or null when the image's dimensions cannot be read. */
+    
     function wpc_v2_variant_identity_is_crop($w, $h, $parent)
     {
         $info = @getimagesize((string) $parent);
@@ -645,7 +690,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return wpc_v2_aspect_is_crop($w, $h, $pw, $ph);
     }
 
-    /** The width and height of every `ispe` box in an AVIF header: [[w, h], ...], or [] (not an AVIF, or a rotated one). */
+    
     function wpc_v2_variant_identity_avif_dims($bytes)
     {
         $head = substr((string) $bytes, 0, 65536);
@@ -666,12 +711,12 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $dims;
     }
 
-    /**
-     * Whether the variant bytes have the dimensions of the WordPress file ($size: ['w', 'h'] as
-     * wpc_v2_variant_identity_wp_size() answers them), read from the header without decoding. Answers null
-     * when they do (or when the header cannot be read: that is no evidence), or the mismatch verdict with
-     * reason `size-shape`.
-     */
+    
+
+
+
+
+
     function wpc_v2_variant_identity_shape($bytes, array $size)
     {
         $info = @getimagesizefromstring((string) $bytes);
@@ -688,13 +733,13 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['verdict' => 'mismatch', 'reason' => 'size-shape', 'distance' => null];
     }
 
-    /**
-     * Whether WordPress cut the sub-size $label out of its image (a hard crop) rather than scaling the image to fit
-     * a box: the envelope's `crop` for that size. The registered size says (wp_get_registered_image_subsizes(), where
-     * the thumbnail's is the thumbnail_crop option), and so does the file already generated: an entry whose width and
-     * height are not the image's aspect was cropped, whatever the size is registered as now. $info is the entry of
-     * the attachment metadata's `sizes`, $meta the metadata.
-     */
+    
+
+
+
+
+
+
     function wpc_v2_subsize_crop($label, array $info, $meta)
     {
         $registered = function_exists('wp_get_registered_image_subsizes') ? (array) wp_get_registered_image_subsizes() : [];
@@ -711,13 +756,13 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return wpc_v2_aspect_is_crop($w, $h, $image_w, $image_h);
     }
 
-    /**
-     * Files a variant at $dest may stand for, from the destination path alone (no WordPress): the
-     * same-name file of another extension, the file itself for an in-place jpeg/png, and, for a
-     * -WxH name with no file of its own, the parent file the name derives from. A sub-size WordPress
-     * generated (wpc_v2_variant_identity_wp_size) is always the strict source of its own name and carries
-     * its dimensions as `size`. Answers ['path' => ..., 'strict' => bool, 'size'? => ['w', 'h']] or null.
-     */
+    
+
+
+
+
+
+
     function wpc_v2_variant_identity_source($dest)
     {
         $dest = (string) $dest;
@@ -743,7 +788,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return empty($parents) ? null : ['path' => $parents[0], 'strict' => false];
     }
 
-    /** The parent files a -WxH (or -scaled) name derives from, as they exist on disk. */
+    
     function wpc_v2_variant_identity_parents($dest)
     {
         $dest = (string) $dest;
@@ -763,7 +808,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $found;
     }
 
-    /** The local candidate (a strict source or a parent) whose bytes are the ones the claim names, or ''. */
+    
     function wpc_v2_variant_identity_claim_hit(array $claim, $dest, $source)
     {
         static $hashes = [];
@@ -797,7 +842,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return '';
     }
 
-    /** The raw value of a claim field under either spelling, from the delivery or its `tags`. */
+    
     function wpc_v2_variant_claim_field($from, array $names)
     {
         foreach ([$from, isset($from['tags']) && is_array($from['tags']) ? $from['tags'] : []] as $where) {
@@ -810,7 +855,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return null;
     }
 
-    /** The 256 luminance bytes of a variantGrid field, or null when it is not exactly that. */
+    
     function wpc_v2_variant_grid_bytes($encoded)
     {
         if (!is_string($encoded) || $encoded === '' || strlen($encoded) > 400) {
@@ -823,7 +868,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return array_values(unpack('C*', $raw));
     }
 
-    /** See wpc_v2_variant_claim(): ['sha256', 'size', 'grid' => 256 ints], each only when well formed. */
+    
     function wpc_v2_variant_claim_parse($from)
     {
         if (!is_array($from)) {
@@ -836,6 +881,10 @@ if (!function_exists('wpc_v2_variant_identity')) {
             $size = wpc_v2_variant_claim_field($from, ['sourceSize', 'source_bytes']);
             $claim['size'] = is_numeric($size) ? (int) $size : 0;
         }
+        $complete = wpc_v2_variant_claim_field($from, ['gridComplete']);
+        if ($complete === 336 || $complete === '336') {
+            $claim['grid_complete'] = 336;
+        }
         $grid = wpc_v2_variant_grid_bytes(wpc_v2_variant_claim_field($from, ['variantGrid', 'variant_grid']));
         if ($grid !== null) {
             $claim['grid'] = $grid;
@@ -843,11 +892,14 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $claim;
     }
 
-    /** The well-formed claim fields under their canonical names (what a journal entry carries to the drain). */
+    
     function wpc_v2_variant_claim_wire_fields($from)
     {
         $claim = wpc_v2_variant_claim_parse($from);
         $wire = [];
+        if (isset($claim['grid_complete'])) {
+            $wire['gridComplete'] = 336;
+        }
         if (!empty($claim['sha256'])) {
             $wire['sourceSha256'] = $claim['sha256'];
             $wire['sourceSize'] = (int) $claim['size'];
@@ -858,15 +910,15 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $wire;
     }
 
-    /**
-     * The verdict of the service's grid against the local source's: the source is a print
-     * (wpc_v2_variant_identity_print), the grid is 256 ints. The grid is of the variant composited
-     * on white, so the source is compared on white too, under the eight orientations. It carries no
-     * dimensions, so a source inferred from the parent's name (non-strict) answers only when the
-     * -WxH in the name has the parent's aspect (otherwise the variant may be a WordPress crop), and
-     * a transparent source never refuses (the service's ground is not known to be white). $size says
-     * the source is a sub-size WordPress generated: one orientation, the size threshold, reason `size-crop`.
-     */
+    
+
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_grid_verdict(array $source, array $grid, $strict, $dest, $size = false)
     {
         if (!$strict) {
@@ -895,21 +947,21 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['verdict' => 'mismatch', 'reason' => $size ? 'size-crop' : 'grid', 'distance' => $best];
     }
 
-    /** Pixels from which a source's fingerprint is kept between requests (below it a decode costs less than the rows). */
+    
     function wpc_v2_variant_identity_persist_pixels()
     {
         $n = 2000000;
         return function_exists('apply_filters') ? (int) apply_filters('wpc_variant_identity_persist_pixels', $n) : $n;
     }
 
-    /** The key a source's fingerprint is kept under: path, size and mtime, so an edited file starts afresh. */
+    
     function wpc_v2_variant_identity_fp_key($path)
     {
         clearstatcache(true, $path);
         return 'wpc_vi_fp_' . md5($path . '|' . (int) @filesize($path) . '|' . (int) @filemtime($path));
     }
 
-    /** A print as 768 bytes (the three grids, rounded) and its size: what a transient keeps. */
+    
     function wpc_v2_variant_identity_fp_pack(array $print)
     {
         $bytes = [];
@@ -921,7 +973,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['w' => (int) $print['w'], 'h' => (int) $print['h'], 'g' => base64_encode(pack('C*', ...$bytes))];
     }
 
-    /** The print a transient kept, or null when it is not one. */
+    
     function wpc_v2_variant_identity_fp_unpack($stored)
     {
         if (!is_array($stored) || empty($stored['w']) || empty($stored['h']) || !isset($stored['g']) || !is_string($stored['g'])) {
@@ -936,13 +988,13 @@ if (!function_exists('wpc_v2_variant_identity')) {
             'g' => [255 => array_slice($all, 0, 256), 0 => array_slice($all, 256, 256), 128 => array_slice($all, 512, 256)]];
     }
 
-    /** The most fingerprints the store keeps (about 1 KB each); the oldest write goes first. */
+    
     function wpc_v2_variant_identity_fp_cap()
     {
         return 24;
     }
 
-    /** The print kept for a source in the one option, or null when none (or older than seven days). */
+    
     function wpc_v2_variant_identity_fp_get($path)
     {
         if (!function_exists('get_option')) {
@@ -956,7 +1008,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return wpc_v2_variant_identity_fp_unpack($store[$key]);
     }
 
-    /** Keeps a source's print in the one option (autoload off): at most wpc_v2_variant_identity_fp_cap() entries, none older than seven days. */
+    
     function wpc_v2_variant_identity_fp_put($path, array $print)
     {
         if (!function_exists('get_option') || !function_exists('update_option')) {
@@ -980,13 +1032,13 @@ if (!function_exists('wpc_v2_variant_identity')) {
         update_option('wpc_variant_identity_fp', $store, false);
     }
 
-    /**
-     * The fingerprint of a local file. Memoised for the request and, for a large source, kept in the
-     * bounded option wpc_variant_identity_fp: a 24 MP original decodes once, not on every
-     * signed write and again in the sweep. The memory guard stays in wpc_v2_variant_identity_print().
-     * The sweep passes $persist false: it visits each attachment once, and on a library of 100k a row
-     * per large source would leave that many wp_options rows behind (it still reads a kept one).
-     */
+    
+
+
+
+
+
+
     function wpc_v2_variant_identity_file_print($path, $persist = true)
     {
         static $memo = [];
@@ -1015,17 +1067,17 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $print;
     }
 
-    /**
-     * Is $bytes (headed for $dest) a picture of the file $dest stands for?
-     *
-     * @param string $bytes The variant bytes.
-     * @param string $dest  Absolute destination path (a file there, or not yet).
-     * @param array  $claim wpc_v2_variant_claim() of the delivery, or [].
-     * @param bool   $persist_source false keeps a large source's fingerprint from being stored (the sweep).
-     * @param bool   $size_rule false leaves the sub-size rule out (the sweep judges what landed by its own threshold).
-     * @return array ['verdict' => match|mismatch|unverified, 'reason' => string, 'distance' => float|null,
-     *                'source' => basename|'', 'claim' => hit|miss|none, 'grid' => none|used|agrees|disagrees|ignored]
-     */
+    
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_variant_identity($bytes, $dest, array $claim = [], $persist_source = true, $size_rule = true)
     {
         static $memo = [];
@@ -1051,7 +1103,7 @@ if (!function_exists('wpc_v2_variant_identity')) {
             }
             $out['source'] = basename($source !== null ? $source['path'] : $hit);
 
-            $memo_key = md5($bytes) . '|' . $dest . '|' . ($source !== null ? $source['path'] . '|' . (int) @filemtime($source['path']) . '|' . (int) @filesize($source['path']) : '') . '|' . $out['claim'] . '|' . (empty($claim['grid']) ? '' : md5(implode(',', $claim['grid']))) . '|' . implode(',', array_map('intval', wpc_v2_variant_identity_decoders_seen())) . '|' . ($wp_size !== null ? 'size' : '');
+            $memo_key = md5($bytes) . '|' . $dest . '|' . ($source !== null ? $source['path'] . '|' . (int) @filemtime($source['path']) . '|' . (int) @filesize($source['path']) : '') . '|' . $out['claim'] . '|' . (empty($claim['grid']) ? '' : md5(implode(',', $claim['grid']))) . '|' . implode(',', array_map('intval', wpc_v2_variant_identity_decoders_seen())) . '|' . (int) wpc_v2_variant_identity_gd_fatal() . '|' . ($wp_size !== null ? 'size' : '');
             if (isset($memo[$memo_key])) {
                 return $memo[$memo_key];
             }
@@ -1110,10 +1162,10 @@ if (!function_exists('wpc_v2_variant_identity')) {
         }
     }
 
-    /**
-     * Whether a landing is refused: a mismatch always, and for an entry accepted only because its
-     * host matched the *.zapwp.com wildcard (a zone this site cannot name) anything but a match.
-     */
+    
+
+
+
     function wpc_v2_variant_identity_refused(array $identity, $foreign_host = '')
     {
         if (($identity['verdict'] ?? '') === 'mismatch') {
@@ -1122,12 +1174,12 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $foreign_host !== '' && ($identity['verdict'] ?? '') !== 'match';
     }
 
-    /**
-     * A receipt for an act that corrects what the service delivered (a landing refused, a file
-     * removed): through wpc_belt_receipt, not sampled (each line is the evidence), one line per
-     * request per event. A request that refuses several variants leaves the first as its line; the
-     * counter option below counts them all.
-     */
+    
+
+
+
+
+
     function wpc_v2_variant_identity_belt($event, array $fields, $key)
     {
         if (function_exists('wpc_belt_receipt')) {
@@ -1139,10 +1191,10 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return true;
     }
 
-    /**
-     * The receipt and the counter of a refused landing: `variant-identity {verdict, distance, ext,
-     * reason, src, claim, grid, host?}` and the option the healthcheck reads (wpc_v2_variant_identity_report).
-     */
+    
+
+
+
     function wpc_v2_variant_identity_refuse(array $identity, $dest, $via, array $extra = [])
     {
         $ext = strtolower((string) pathinfo((string) $dest, PATHINFO_EXTENSION));
@@ -1157,25 +1209,27 @@ if (!function_exists('wpc_v2_variant_identity')) {
         ] + $extra;
         wpc_v2_variant_identity_belt('variant-identity', $fields, basename((string) $dest));
         wpc_v2_variant_identity_count('refused', $via, [
-            't' => time(), 'file' => basename((string) $dest), 'src' => (string) $via,
+            't' => time(), 'src' => (string) $via, 'ext' => $ext,
             'verdict' => (string) ($identity['verdict'] ?? ''), 'distance' => $identity['distance'] ?? null,
+            'reason' => ($identity['reason'] ?? '') === 'size-unverified' ? 'no_grid'
+                : (($identity['grid'] ?? '') === 'used' && isset($identity['distance']) ? 'grid_distance' : 'other'),
         ]);
     }
 
-    /**
-     * The one writer of the sweep's state (cursor, counts, histogram, done): the arm and each run store it here,
-     * the healthcheck block (wpc_v2_variant_identity_report) reads it. Autoloaded: the arm reads it every request.
-     */
+    
+
+
+
     function wpc_v2_variant_identity_sweep_save(array $state, $dry = null)
     {
         update_option($dry === null ? wpc_v2_variant_identity_sweep_state_key() : ($dry ? 'wpc_variant_identity_sweep_dry' : 'wpc_variant_identity_sweep'), $state, true);
     }
 
-    /**
-     * The one writer of the sweep's place inside an attachment it stopped in the middle of (the attachment,
-     * the last sibling checked, the hashes it removed, the siblings it kept that are not a match); null
-     * deletes it. Not autoloaded: only a sweep run reads it.
-     */
+    
+
+
+
+
     function wpc_v2_variant_identity_sweep_part_save($part)
     {
         if ($part === null) {
@@ -1185,53 +1239,127 @@ if (!function_exists('wpc_v2_variant_identity')) {
         update_option(wpc_v2_variant_identity_sweep_part_key(), $part, false);
     }
 
-    /**
-     * The one writer of the purge cadence (last purge, files removed since): the sweep's note, flush and arm
-     * store it here. Not autoloaded: it is read only when a purge is asked.
-     */
+    
+
+
+
     function wpc_v2_variant_identity_purge_save(array $state)
     {
         update_option('wpc_variant_identity_purge', $state, false);
     }
 
-    /** Adds one to a counter of the stats option; $last (when given) replaces the last-refusal record. */
+    
+    function wpc_v2_variant_identity_window(array $stats, $now)
+    {
+        $window = [];
+        $first = intdiv((int) $now, 3600) * 3600 - 167 * 3600;
+        foreach ((array) ($stats['_window'] ?? []) as $t => $counts) {
+            if ((int) $t < $first || (int) $t > $now || !is_array($counts)) {
+                continue;
+            }
+            $hour = intdiv((int) $t, 3600) * 3600;
+            foreach ($counts as $key => $count) {
+                if (is_array($count)) {
+                    foreach ($count as $name => $n) {
+                        $window[$hour][$key][$name] = (int) ($window[$hour][$key][$name] ?? 0) + (int) $n;
+                    }
+                } else {
+                    $window[$hour][$key] = (int) ($window[$hour][$key] ?? 0) + (int) $count;
+                }
+            }
+        }
+        ksort($window, SORT_NUMERIC);
+        return $window;
+    }
+
+    
+    function wpc_v2_variant_identity_stats()
+    {
+        global $wpdb;
+        if (isset($wpdb) && isset($wpdb->options) && is_callable([$wpdb, 'get_var'])) {
+            $raw = $wpdb->get_var("SELECT option_value FROM {$wpdb->options} WHERE option_name = 'wpc_variant_identity' LIMIT 1");
+            if (is_string($raw) && strlen($raw) > 262144) {
+                $stats = ['reset_reason' => 'oversized_legacy', 'reset_at' => time()];
+                delete_option('wpc_variant_identity');
+                update_option('wpc_variant_identity', $stats, false);
+                return $stats;
+            }
+        }
+        $stats = function_exists('get_option') ? get_option('wpc_variant_identity', []) : [];
+        return is_array($stats) ? $stats : [];
+    }
+
+    
     function wpc_v2_variant_identity_count($counter, $via = '', array $last = [], $by = 1)
     {
         if (!function_exists('get_option') || !function_exists('update_option')) {
             return;
         }
-        $stats = get_option('wpc_variant_identity', []);
-        $stats = is_array($stats) ? $stats : [];
-        $stats[$counter] = (isset($stats[$counter]) ? (int) $stats[$counter] : 0) + (int) $by;
-        if ($via !== '' && $counter === 'refused') {
-            $by_src = isset($stats['by_src']) && is_array($stats['by_src']) ? $stats['by_src'] : [];
-            $by_src[(string) $via] = (isset($by_src[(string) $via]) ? (int) $by_src[(string) $via] : 0) + 1;
-            $stats['by_src'] = $by_src;
+        $stats = wpc_v2_variant_identity_stats();
+        $now = time();
+        $window = wpc_v2_variant_identity_window($stats, $now);
+        $hour = intdiv($now, 3600) * 3600;
+        $bucket = isset($window[$hour]) ? $window[$hour] : [];
+        $stats[$counter] = (int) ($stats[$counter] ?? 0) + (int) $by;
+        $bucket[$counter] = (int) ($bucket[$counter] ?? 0) + (int) $by;
+        foreach (['by_src' => $via, 'by_reason' => (string) ($last['reason'] ?? 'other')] as $key => $value) {
+            if ($counter !== 'refused' || $value === '') {
+                continue;
+            }
+            $stats[$key] = isset($stats[$key]) && is_array($stats[$key]) ? $stats[$key] : [];
+            $bucket[$key] = isset($bucket[$key]) && is_array($bucket[$key]) ? $bucket[$key] : [];
+            $stats[$key][$value] = (int) ($stats[$key][$value] ?? 0) + (int) $by;
+            $bucket[$key][$value] = (int) ($bucket[$key][$value] ?? 0) + (int) $by;
         }
         if (!empty($last)) {
             $stats['last'] = $last;
         }
+        if (isset($stats['last']) && is_array($stats['last'])) {
+            $stats['last'] = array_intersect_key($stats['last'], array_flip(['t', 'src', 'ext', 'verdict', 'distance', 'reason']));
+        }
+        $window[$hour] = $bucket;
+        $stats['_window'] = $window;
         update_option('wpc_variant_identity', $stats, false);
     }
 
-    /**
-     * What the healthcheck shows: whether this server can verify avif and webp (and through which
-     * decoder), the threshold, the refusal and sweep counters, and the sweep's cursor.
-     */
+    
+
+
+
     function wpc_v2_variant_identity_report()
     {
         $caps = wpc_v2_variant_identity_decoders_seen();
-        $stats = function_exists('get_option') ? get_option('wpc_variant_identity', []) : [];
+        $stats = wpc_v2_variant_identity_stats();
+        $recent = ['refused' => 0, 'swept' => 0, 'grid_disagrees' => 0, 'by_src' => [], 'by_reason' => []];
+        foreach (wpc_v2_variant_identity_window($stats, time()) as $bucket) {
+            foreach (['refused', 'swept', 'grid_disagrees'] as $key) {
+                $recent[$key] += (int) ($bucket[$key] ?? 0);
+            }
+            foreach (['by_src', 'by_reason'] as $key) {
+                foreach ((array) ($bucket[$key] ?? []) as $name => $count) {
+                    $recent[$key][$name] = (int) ($recent[$key][$name] ?? 0) + (int) $count;
+                }
+            }
+        }
+        unset($stats['_window']);
+        if (isset($stats['last']) && is_array($stats['last'])) {
+            $stats['last'] = array_intersect_key($stats['last'], array_flip(['t', 'src', 'ext', 'verdict', 'distance', 'reason']));
+        }
         $sweep = function_exists('get_option') ? get_option('wpc_variant_identity_sweep', []) : [];
         $sweep_dry = function_exists('get_option') ? get_option('wpc_variant_identity_sweep_dry', []) : [];
+        if (is_array($sweep)) { unset($sweep['walk']); }
+        if (is_array($sweep_dry)) { unset($sweep_dry['walk']); }
         return [
             'on'        => wpc_v2_variant_identity_on(),
             'mode'      => wpc_v2_variant_identity_sweep_mode(),
             'threshold' => wpc_v2_variant_identity_threshold(),
-            'can_verify' => ['avif' => (bool) $caps['avif'], 'webp' => (bool) $caps['webp'], 'jpeg_png' => (bool) $caps['gd'] || (bool) $caps['imagick']],
+            'can_verify' => ['avif' => wpc_v2_variant_identity_can_verify('avif'), 'webp' => wpc_v2_variant_identity_can_verify('webp'), 'jpeg_png' => wpc_v2_variant_identity_can_verify('jpeg_png')],
+            'gd_bundled' => defined('GD_BUNDLED') && (bool) GD_BUNDLED,
+            'gd_fatal'  => wpc_v2_variant_identity_gd_fatal(),
             'decoders'  => ['gd' => (bool) $caps['gd'], 'imagick' => (bool) $caps['imagick']],
             'php'       => PHP_VERSION,
-            'stats'     => is_array($stats) ? $stats : [],
+            'stats'     => $stats,
+            'stats_7d'  => $recent,
             'sweep'     => is_array($sweep) ? $sweep : [],
             'sweep_dry' => is_array($sweep_dry) ? $sweep_dry : [],
         ];
@@ -1240,38 +1368,38 @@ if (!function_exists('wpc_v2_variant_identity')) {
 
 if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
 
-    /** The WP-cron hook of the library sweep. */
+    
     function wpc_v2_variant_identity_sweep_hook()
     {
         return 'wpc_variant_identity_sweep';
     }
 
-    /** The WP-cron hook of the coalesced hard purge the sweep asks for. */
+    
     function wpc_v2_variant_identity_purge_hook()
     {
         return 'wpc_variant_identity_purge';
     }
 
-    /**
-     * The distance at which the sweep deletes. The write door refuses at the threshold (15: a refusal
-     * is cheap); the sweep removes a file that landed, so it waits for 20. Honest re-encodes of the
-     * ticket's source read up to 12.2 (an unsharp mask and q20 9.9, contrast +15 12.2, a 12 px shift
-     * 10.6), the nearest different photo 28.1 and the wrong files 43 and over. Between the two it
-     * reports and deletes nothing.
-     */
+    
+
+
+
+
+
+
     function wpc_v2_variant_identity_sweep_threshold()
     {
         $t = 20.0;
         return function_exists('apply_filters') ? (float) apply_filters('wpc_variant_identity_sweep_threshold', $t) : $t;
     }
 
-    /** The attachment types the sweep walks: the formats a next-gen sibling is made from. Never a WebP or AVIF upload. */
+    
     function wpc_v2_variant_identity_sweep_mimes()
     {
         return ['image/jpeg', 'image/png', 'image/gif'];
     }
 
-    /** Where a distance falls in the healthcheck's histogram. */
+    
     function wpc_v2_variant_identity_hist_bucket($distance)
     {
         foreach ([1 => '<1', 5 => '1-5', 10 => '5-10', 15 => '10-15', 20 => '15-20', 30 => '20-30', 45 => '30-45'] as $edge => $name) {
@@ -1282,12 +1410,12 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return '45+';
     }
 
-    /**
-     * Next-gen siblings of an attachment that exist on disk: the attached file, the original, every
-     * size and the full-dimension names, minus every file WordPress itself holds for the attachment
-     * (the attached file, the original image and each size in its metadata): a sibling is something
-     * this plugin wrote, never something the library owns.
-     */
+    
+
+
+
+
+
     function wpc_v2_variant_identity_sweep_candidates($attachment_id)
     {
         $file = function_exists('get_attached_file') ? (string) get_attached_file($attachment_id) : '';
@@ -1339,11 +1467,11 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return array_keys($found);
     }
 
-    /**
-     * The original a double-extension twin belongs to: `<name>.<ext>.webp` or `.avif` (WebP Express, EWWW and
-     * other converters name the twin after the whole file name) with `<name>.<ext>` on disk, ext a jpg, jpeg, png
-     * or gif in any case. '' for every other name. Such a file is its original's, never a stray.
-     */
+    
+
+
+
+
     function wpc_v2_variant_identity_double_ext_owner($path)
     {
         $path = (string) $path;
@@ -1353,11 +1481,11 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return @is_file($m[1]) ? $m[1] : '';
     }
 
-    /**
-     * Whether a file is one WordPress holds for an attachment of its own: the path is some
-     * attachment's `_wp_attached_file`, or it is a size or the -scaled copy of one that is (a WebP or
-     * AVIF upload beside a PNG of the same name). A file that is never unlinked.
-     */
+    
+
+
+
+
     function wpc_v2_variant_identity_sweep_referenced($path)
     {
         global $wpdb;
@@ -1388,19 +1516,19 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return !empty($hit);
     }
 
-    /**
-     * Checks one attachment's next-gen siblings, in path order. A sibling that is a different picture
-     * by at least the sweep threshold is removed: the file, its twin-byte count, the zone copies (the
-     * purge queue), the variant-set entry the renderer reads and the service's stored copy (the forget
-     * queue); a sibling with the same bytes as a removed one (the bare-name alias) goes with it unless
-     * its own source vouches for it. A mismatch below the threshold is reported and kept.
-     * $spent, when given, is asked before each sibling once $decoded counts a read: when it answers
-     * true the attachment stops before that sibling and the answer carries 'resume' (the last sibling
-     * checked, the hashes removed, the non-matching siblings kept), which a later call passes back as
-     * $resume to go on after that sibling with the same alias rule. The alias pass runs when the last
-     * sibling has been checked.
-     * Answers ['checked', 'deleted' => [paths], 'files' => [name:distance], 'reported', 'unverified', 'protected', 'hist' => [bucket => n]] (+ 'resume').
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_sweep_attachment($attachment_id, &$decoded, $spent = null, array $resume = [])
     {
         if (function_exists('get_post_mime_type') && !in_array((string) get_post_mime_type($attachment_id), wpc_v2_variant_identity_sweep_mimes(), true)) {
@@ -1409,13 +1537,13 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return wpc_v2_variant_identity_sweep_files((int) $attachment_id, wpc_v2_variant_identity_sweep_candidates($attachment_id), $decoded, $spent, $resume);
     }
 
-    /**
-     * The per-file loop both passes of the sweep share: the attachment pass hands it one attachment's siblings
-     * ($owner_id the attachment), the walk of the uploads tree one directory's candidates ($owner_id 0: files no
-     * attachment owns). Same verdict, threshold, alias rule, removal and answer as wpc_v2_variant_identity_sweep_attachment
-     * describes; the set entries and the service's copy are forgotten only for an attachment (a file no attachment owns
-     * has neither).
-     */
+    
+
+
+
+
+
+
     function wpc_v2_variant_identity_sweep_files($owner_id, array $candidates, &$decoded, $spent = null, array $resume = [])
     {
         $attachment_id = (int) $owner_id;
@@ -1497,29 +1625,29 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return $result;
     }
 
-    /**
-     * Where the sweep keeps what it takes out of uploads: <uploads>/wpc-variant-quarantine/, with each file at its
-     * path under uploads ('' when uploads cannot be resolved: nothing is moved). Not under wp-content/cache/wp-cio:
-     * a hard purge of the page cache deletes everything there but css, js and the log, and on the rig purge site
-     * (2026-10-23) the first quarantined file was gone after the plugin install's hard purge. The walk of the
-     * uploads tree skips it (wpc-*).
-     */
+    
+
+
+
+
+
+
     function wpc_v2_variant_identity_quarantine_dir()
     {
         $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : [];
         return !empty($up['basedir']) ? rtrim(str_replace('\\', '/', (string) $up['basedir']), '/') . '/wpc-variant-quarantine' : '';
     }
 
-    /** The two files the quarantine's root keeps beside what it holds: the deny file and the empty index. */
+    
     function wpc_v2_variant_identity_quarantine_guard_names()
     {
         return ['.htaccess', 'index.html'];
     }
 
-    /**
-     * The deny file (Apache 2.2 and 2.4) and the empty index of the quarantine's root, written when either is
-     * missing and never over one that is there.
-     */
+    
+
+
+
     function wpc_v2_variant_identity_quarantine_guard($root)
     {
         $root = rtrim((string) $root, '/\\');
@@ -1541,22 +1669,22 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    /** Days a quarantined file is kept before a sweep run prunes it. */
+    
     function wpc_v2_variant_identity_quarantine_days()
     {
         return 30;
     }
 
-    /**
-     * Moves $path (a file under uploads) into the quarantine at its path under uploads and stamps it with the
-     * time of the move (a rename keeps the variant's own time, and a variant a year old would be pruned by the
-     * next run). A rename first; where it fails (another filesystem, Windows over an existing name) a copy and an
-     * unlink; where both fail the file stays where it was. A name already in the quarantine is kept and the new
-     * one gets the time as a suffix. Answers true only when the file left uploads and its bytes are in the
-     * quarantine.
-     * Rule: a removal never destroys a file (Denis, 2026-10-23, ticket 12192: "download and save any images you
-     * delete just in case"): a wrong verdict, or a picture the customer wants back, is recoverable for 30 days.
-     */
+    
+
+
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_quarantine_move($path)
     {
         if (!function_exists('wp_get_upload_dir') || wpc_v2_variant_identity_quarantine_dir() === '') {
@@ -1590,12 +1718,12 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return true;
     }
 
-    /**
-     * Unlinks quarantined files older than wpc_v2_variant_identity_quarantine_days(), at most $cap a run, and
-     * answers how many. Receipt `variant-identity-quarantine-pruned {pruned}` when it unlinked any. Asked by every
-     * sweep run and, once the sweep is done, by the daily event wpc_v2_variant_identity_quarantine_tick queues. The
-     * root's deny file and index are never pruned and are written again when missing.
-     */
+    
+
+
+
+
+
     function wpc_v2_variant_identity_quarantine_prune($cap = 200)
     {
         $root = wpc_v2_variant_identity_quarantine_dir();
@@ -1626,7 +1754,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return $pruned;
     }
 
-    /** True for the deny file and the index at the quarantine's root (not for a file of the same name below it). */
+    
     function wpc_v2_variant_identity_quarantine_is_guard($root, $path)
     {
         $root = rtrim(str_replace('\\', '/', (string) $root), '/');
@@ -1639,7 +1767,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return false;
     }
 
-    /** True while the quarantine holds a file other than its own deny file and index. */
+    
     function wpc_v2_variant_identity_quarantine_has_files()
     {
         $root = wpc_v2_variant_identity_quarantine_dir();
@@ -1658,20 +1786,20 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return false;
     }
 
-    /** The WP-cron hook of the finished sweep's quarantine prune. */
+    
     function wpc_v2_variant_identity_quarantine_hook()
     {
         return 'wpc_variant_identity_quarantine';
     }
 
-    /**
-     * The prune of a finished sweep (sweep runs prune while one is running, and none is queued once it is done).
-     * Runs when the state's `qdue` has passed: prunes, then queues itself a day on (five minutes on when the cap
-     * left old files) while the quarantine still holds a file, and marks the state `qclear` when it holds none,
-     * which ends the series; a re-armed sweep starts a state without it. Asked by the quarantine hook, by the arm
-     * (which queues the first one for a done sweep that has neither `qdue` nor `qclear`) and by a sweep event that
-     * fires after the sweep is done.
-     */
+    
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_quarantine_tick()
     {
         if (wpc_v2_variant_identity_sweep_mode() !== 'run' || !function_exists('get_option')) {
@@ -1699,11 +1827,11 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         wpc_v2_variant_identity_sweep_save($state);
     }
 
-    /**
-     * Takes one wrong sibling out of uploads into the quarantine (wpc_v2_variant_identity_quarantine_move) and
-     * queues the zone purge for it. Answers true when the file left uploads, false when it is not ours to remove
-     * (some attachment's own file) or it could not be moved (it then stays where it was).
-     */
+    
+
+
+
+
     function wpc_v2_variant_identity_sweep_remove($attachment_id, $path, array $identity, $size)
     {
         if (wpc_v2_variant_identity_sweep_referenced($path)) {
@@ -1745,7 +1873,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return true;
     }
 
-    /** After a removal: the set entries that pointed at the file, and the service's stored copy of the image. */
+    
     function wpc_v2_variant_identity_sweep_forget($attachment_id, array $paths)
     {
         if (wpc_v2_variant_identity_sweep_dry()) {
@@ -1772,13 +1900,13 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    /**
-     * The stored pages link the removed siblings in their <picture> sources and would 404 them, so a
-     * removal is followed by a hard purge of the stored pages: at most one an hour (a sweep that
-     * removes files for days must not clear the page cache for days). The count of files removed
-     * since the last purge is kept; a purge asked inside the hour is scheduled for its end.
-     * Receipt `variant-identity-purge {deleted}`.
-     */
+    
+
+
+
+
+
+
     function wpc_v2_variant_identity_purge_note($deleted)
     {
         if ((int) $deleted <= 0) {
@@ -1813,7 +1941,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    /** Adds one answer of wpc_v2_variant_identity_sweep_files() to the sweep's counters and the purge cadence. */
+    
     function wpc_v2_variant_identity_sweep_tally(array &$state, array $one)
     {
         foreach (['checked', 'reported', 'unverified', 'protected'] as $key) {
@@ -1830,16 +1958,16 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    /** Depth of the walk below uploads: 2026/10 is two directories deep, sites/2/2026/10 four. */
+    
     function wpc_v2_variant_identity_sweep_walk_depth()
     {
         return 4;
     }
 
-    /**
-     * The directories under $base . $rel the walk enters, in name order: plain directories (no link), never one
-     * of the plugin's own stores (wpc-*, cache, rig-zips) or a hidden one, and nothing below the walk's depth.
-     */
+    
+
+
+
     function wpc_v2_variant_identity_sweep_subdirs($base, $rel)
     {
         if ($rel !== '' && substr_count($rel, '/') + 1 >= wpc_v2_variant_identity_sweep_walk_depth()) {
@@ -1860,7 +1988,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return $out;
     }
 
-    /** The directory the walk enters after $rel (depth first, name order), or null at the end of the tree. */
+    
     function wpc_v2_variant_identity_sweep_next_dir($base, $rel)
     {
         $children = wpc_v2_variant_identity_sweep_subdirs($base, $rel);
@@ -1881,7 +2009,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return null;
     }
 
-    /** A file's stem without its size (-WxH) and -scaled: the name every file of one image shares. */
+    
     function wpc_v2_variant_identity_bare_stem($name)
     {
         $name = (string) $name;
@@ -1890,13 +2018,13 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return (string) preg_replace('/(-\d+x\d+)?(-scaled)?$/', '', $stem);
     }
 
-    /**
-     * The bare stems of the attachments whose file is in the directory $rel under uploads: one query for the
-     * directory (every `_wp_attached_file` under its path), never one per file. A next-gen file of such a stem is
-     * the attachment pass's to check (or an upload of its own), not the walk's. Null when the database cannot be
-     * asked: the walk then leaves the directory alone, as the removal leaves a file it cannot place
-     * (wpc_v2_variant_identity_sweep_referenced).
-     */
+    
+
+
+
+
+
+
     function wpc_v2_variant_identity_sweep_owned_stems($rel)
     {
         global $wpdb;
@@ -1924,19 +2052,19 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return $stems;
     }
 
-    /**
-     * The second pass of the sweep: a walk of the uploads tree, directory by directory (depth first, name order),
-     * for the AVIF/WebP files no attachment owns that have a source beside them (wpc_v2_variant_identity_source):
-     * those are checked with the attachment pass's own loop (wpc_v2_variant_identity_sweep_files, owner 0). A file
-     * with no source is never read (a WebP original copied in alone). The cursor is ($state['walk']: dir, file);
-     * a run that spends its file cap inside a directory stores its place there (the part option, as the attachment
-     * pass does) and the next run goes on at the next file. The time budget is asked between directories, the file
-     * cap before each read. Answers the run's summary; $state['done'] is set when the walk passes the last directory.
-     *
-     * Observed failure (warriortreeservicessc.com, ticket 12192, 2026-10-23): the gallery (2023/12/1.png to 80.png,
-     * every size) was copied in from a template site as files, with no attachment row, so the attachment pass never
-     * saw its 160 AVIF/WebP siblings; 40 of them were pictures of the deleted same-name .jpg.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_sweep_walk(array &$state, &$decoded, $spent, $time_spent)
     {
         $summary = ['walked' => 0, 'deleted' => 0, 'files' => [], 'stopped_in' => '', 'done' => 0];
@@ -2017,21 +2145,21 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return $summary;
     }
 
-    /**
-     * One cron run of the library sweep, in two passes. The attachment pass: attachments after the stored cursor,
-     * in id order, until the time budget or the decode cap is spent. The budget is asked before each file is read
-     * (one read a run always happens), so a run stops inside an attachment when that is where it is spent: the
-     * cursor stays before that attachment and its place inside it is stored
-     * (wpc_v2_variant_identity_sweep_part_save) for the next run to go on from. When it passes the last attachment
-     * ($state['attachments_done']) the same run goes on with the walk of the uploads tree
-     * (wpc_v2_variant_identity_sweep_walk) for what no attachment owns. The next run is queued before any work
-     * (WordPress has taken this event off the schedule), so a run that dies mid-loop leaves its successor, and the
-     * cursor is stored after each attachment that did work (and every 25 others), so the successor resumes there.
-     * A run that finds the server under pressure (wpc_under_pressure) reads nothing and leaves the queued run to try
-     * again (`variant-identity-sweep-deferred`, at most once an hour). Each pass a run works in writes one
-     * `variant-identity-sweep` summary with its `pass` (attachments|files); `done` there says that pass reached its
-     * end. The run whose walk passes the last directory marks the sweep done and unschedules it.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_sweep_run()
     {
         $mode = wpc_v2_variant_identity_sweep_mode();
@@ -2046,7 +2174,7 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    /** The body of one sweep run: live against the live state, or dry against the dry run's own. */
+    
     function wpc_v2_variant_identity_sweep_pass()
     {
         global $wpdb;
@@ -2177,24 +2305,24 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    /**
-     * What the sweep looks for, as a number: raised only when a release teaches it to look at something the earlier
-     * sweep did not (the walk of the uploads tree was the second), never for a release that leaves it alone. A state
-     * without `v` was written by the sweep of 7.26.20, which is version 1.
-     */
+    
+
+
+
+
     if (!defined('WPC_V2_VARIANT_IDENTITY_SWEEP_VERSION')) {
         define('WPC_V2_VARIANT_IDENTITY_SWEEP_VERSION', 1);
     }
 
-    /**
-     * Arms the sweep once per site: the first request after the update that carries it finds no
-     * state, stores the cursor at 0 and queues the first run. The purge cadence starts open (last 0), so the
-     * first removal purges the stored pages at once and the hourly cap starts from that purge. A finished sweep
-     * leaves its state (done) and is never armed again here (wpc_v2_variant_identity_sweep_rearm does it when
-     * the sweep version rises), and gets the daily quarantine prune queued
-     * (wpc_v2_variant_identity_quarantine_tick). A sweep that is not done, has nothing scheduled and has not
-     * run for an hour (a run that died took its event with it) is queued again.
-     */
+    
+
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_sweep_arm()
     {
         if (!function_exists('get_option') || !function_exists('wp_schedule_single_event') || !function_exists('wp_next_scheduled')) {
@@ -2239,10 +2367,10 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         wp_schedule_single_event(max(time() + 60, (int) (is_array($state) ? ($state['qdue'] ?? 0) : 0)), wpc_v2_variant_identity_quarantine_hook());
     }
 
-    /**
-     * What the arm has to do for a mode, from stored state alone and without writing: 'init' (no state yet), 'requeue'
-     * (not done, nothing scheduled, silent for an hour), 'quarantine' (done, the daily prune not queued) or '' (nothing).
-     */
+    
+
+
+
     function wpc_v2_variant_identity_sweep_arm_action($mode)
     {
         $state = get_option($mode === 'dry' ? 'wpc_variant_identity_sweep_dry' : 'wpc_variant_identity_sweep', null);
@@ -2259,15 +2387,15 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return '';
     }
 
-    /**
-     * Arms the sweep again when its version has risen (WPC_V2_VARIANT_IDENTITY_SWEEP_VERSION against the `v` its
-     * state carries); asked by the plugin's upgrade pass (wps_ic::checkPluginVersion, the one place a version change
-     * is noticed), on every version change, and a no-op unless the sweep's own logic changed. A sweep that finished
-     * or is still running at the current version is left as it is, cursors and counts included. A state without `v`
-     * is version 1. A site with no sweep yet is armed by its first request (wpc_v2_variant_identity_sweep_arm).
-     * The purge cadence opens (last 0) with the files still waiting for a purge kept.
-     * Receipt `variant-identity-sweep-armed {why: plugin-update}`.
-     */
+    
+
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_sweep_rearm()
     {
         if (!function_exists('get_option') || !function_exists('wp_schedule_single_event') || !function_exists('wp_next_scheduled')) {
@@ -2289,11 +2417,11 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    // Rule: the hooks are left out only on the direct-entry lane (api/v2/_shared.php defines SHORTINIT true before it
-    // loads WordPress). WordPress core defines SHORTINIT on every request (false unless a script set it first,
-    // wp-includes/default-constants.php), so the earlier `!defined('SHORTINIT')` was false everywhere and none of the
-    // three was ever registered: the sweep shipped in 7.25.02 and never ran on any site (warriortreeservicessc.com,
-    // ticket 12192: healthcheck `sweep: []`, no sweep receipt in four days across the update).
+    
+    
+    
+    
+    
     if (function_exists('add_action') && !(defined('SHORTINIT') && SHORTINIT)) {
         add_action(wpc_v2_variant_identity_sweep_hook(), 'wpc_v2_variant_identity_sweep_run');
         add_action(wpc_v2_variant_identity_purge_hook(), 'wpc_v2_variant_identity_purge_flush');

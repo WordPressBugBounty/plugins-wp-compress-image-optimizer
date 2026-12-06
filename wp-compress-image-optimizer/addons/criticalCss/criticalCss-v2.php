@@ -1,6 +1,14 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/criticalCss/criticalCss-v2.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
-    include_once __DIR__ . '/../cache/wpc-shim.php';
+    include __DIR__ . '/../cache/wpc-shim.php';
 }
 
 if (!class_exists('wps_ic_url_key')) {
@@ -9,9 +17,9 @@ if (!class_exists('wps_ic_url_key')) {
 
 
 if (!function_exists('wpc_crit_meta_write')) {
-    // Mixed-tree belt: the canonical atomic writer lives in defines.php — a partial
-    // deploy (FTP truncation, stale defines.php) degrades to a plain write here,
-    // never a fatal (law 10). Complete trees never reach this definition.
+    
+    
+    
     function wpc_crit_meta_write($path, $value)
     {
         try {
@@ -35,39 +43,39 @@ class wps_criticalCss
     public $lastPointer = [];
     public $landRefusal = '';
     public $withheldWhy = '';
-    /**
-     * Normalize a URL to use the public-facing hostname from home_url().
-     * On reverse proxy / Kinsta sites, HTTP_HOST and get_permalink() return the
-     * origin hostname. This rewrites it to the public domain so keys match.
-     * On normal sites (HTTP_HOST === home_url host), returns URL unchanged.
-     */
+    
+
+
+
+
+
     private function normalizeUrl($url) {
         $homeUrl = rtrim(home_url(), '/');
         $homeHost = parse_url($homeUrl, PHP_URL_HOST);
         $httpHost = $_SERVER['HTTP_HOST'] ?? '';
 
         if (!$homeHost || !$httpHost || $httpHost === $homeHost) {
-            // Same host — no proxy, return as-is (99% of sites)
+            
             if (strpos($url, 'http') !== 0 && strpos($url, '/') === 0) {
                 return $homeUrl . $url;
             }
             return $url;
         }
 
-        // Proxy detected: HTTP_HOST differs from home_url host
+        
         $parsed = parse_url($url);
 
         if (!empty($parsed['scheme']) && !empty($parsed['host'])) {
-            // Full URL with scheme
+            
             if ($parsed['host'] === $homeHost) {
 
                 return $url;
             }
-            // Wrong host → replace with home_url
+            
             return $homeUrl . ($parsed['path'] ?? '/') . (!empty($parsed['query']) ? '?' . $parsed['query'] : '');
         }
 
-        // No scheme (e.g. "origin.host.com/path") → strip origin hostname, prepend home_url
+        
         $path = $url;
         if (strpos($path, $httpHost) === 0) {
             $path = substr($path, strlen($httpHost));
@@ -108,12 +116,12 @@ class wps_criticalCss
                 && !@file_exists(WPS_IC_CRITICAL . $this->urlKey . '/critical_desktop.css')) {
                 parse_str((string) substr((string) strstr($url, '?'), 1), $queryParams);
                 $contentParamDenylist = apply_filters('wpc_content_param_denylist', ['p', 'page_id', 's', 'cat', 'tag', 'm', 'paged', 'attachment_id', 'preview', 'preview_id', 'preview_nonce', 'elementor-preview', 'lang', 'product', 'post_type', 'name', 'author', 'currency', 'add-to-cart', 'orderby', 'min_price', 'max_price']);
-                // A parameter WordPress itself reads as a content selector (pagename, category_name,
-                // attachment, year ...) renders ANOTHER page under this path, so it never borrows:
-                // /?pagename=sitemap answers 200 with the sitemap page, and with the homepage's
-                // folder borrowed that page was painted and judged with the homepage's crit
-                // (hawkeye.design, 2026-09-24). The list is WordPress's own, with every plugin's
-                // additions.
+                
+                
+                
+                
+                
+                
                 $contentQueryVars = (isset($GLOBALS['wp']) && is_object($GLOBALS['wp']) && !empty($GLOBALS['wp']->public_query_vars))
                     ? (array) $GLOBALS['wp']->public_query_vars : [];
                 $paramsSafe = !empty($queryParams);
@@ -173,8 +181,8 @@ class wps_criticalCss
     public function generateCriticalCSS($postID = 0)
     {
 
-        // The branch below resolves the front page for 'home' / falsy / 0, so the method must
-        // not be guarded on a non-empty $postID: 0 is its own default argument.
+        
+        
         if ($postID === 'home' || !$postID || $postID == 0) {
             $url = wpc_home_page_url();
         } else {
@@ -188,7 +196,7 @@ class wps_criticalCss
         $url_key = $this->url_key_class->setup($url);
 
         if ($this->criticalExists()) {
-            // Nothing
+            
         } else {
             $url = rtrim($url, '?');
             $this->initCritical($postID, $url, $url_key, 'meta');
@@ -219,13 +227,13 @@ class wps_criticalCss
         return $state['blocker'] === '' ? $state['paths'] : false;
     }
 
-    /**
-     * Why the crit of $urlKey would not be inlined on a render now: '' when nothing blocks it, else
-     * 'crit-off' (Critical CSS is off for the page), 'bypass-window' (inside a hard purge's window),
-     * 'epoch-floor' (below the generator epoch the service advertised), 'desktop-not-css' or
-     * 'mobile-not-css' (the stored file is an HTML document), 'desktop-missing' or 'mobile-missing'.
-     * Writes no receipt and no file.
-     */
+    
+
+
+
+
+
+
     public static function inlineBlocker($urlKey)
     {
         $urlKey = ltrim((string) $urlKey, '/');
@@ -240,23 +248,23 @@ class wps_criticalCss
         return $state['blocker'];
     }
 
-    /**
-     * The one answer to "is this page's crit usable": ['blocker' => '' or the code inlineBlocker
-     * names, 'paths' => the desktop and mobile locations criticalExists returns].
-     */
+    
+
+
+
     private static function inlineState($urlKey, $returnDir, $log)
     {
-        // v7.10.391 zero-dark purge: stale artifacts inside a hard-purge bypass window
-        // resolve as absent — every lane degrades to the ordinary critless render.
+        
+        
         if (function_exists('wpc_crit_bypass_active') && wpc_crit_bypass_active($urlKey)) {
             return ['blocker' => 'bypass-window', 'paths' => []];
         }
 
-        // v7.10.524 — GENERATOR EPOCH GATE. Artifacts were keyed on the template hash alone,
-        // so a service-side correctness fix could never reach one already on disk: it looked
-        // exactly like the bug was never fixed. Same shape as the bypass above — below the
-        // advertised floor resolves as ABSENT, and the existing refetch path does the rest.
-        // Fails OPEN: floor 0 (the shipped default) or an unreadable stamp changes nothing.
+        
+        
+        
+        
+        
         $epochMin = (int) get_option('wpc_crit_epoch_min', 0);
         if ($epochMin > 0 && defined('WPS_IC_CRITICAL')) {
             $epochFile = WPS_IC_CRITICAL . $urlKey . '/crit_epoch.txt';
@@ -288,12 +296,12 @@ class wps_criticalCss
             }
 
 
-            // v7.10.546 — ALWAYS expose the disk paths under explicit keys, whatever $returnDir
-            // says. The default is FALSE, so a caller that omits it silently receives URLs; feed
-            // one to file_get_contents/filemtime and PHP opens a NETWORK stream on
-            // default_socket_timeout, following redirects. That cost this site 18-42s per render
-            // and was invisible to http_n, the FPM slowlog and PROCESSLIST simultaneously.
-            // A filesystem call can now ask for a path by name and never get a URL by omission.
+            
+            
+            
+            
+            
+            
             $return['desktop_path'] = $desktopFilePath;
             $return['dir']          = dirname($desktopFilePath) . '/';
             if ($returnDir) {
@@ -331,9 +339,9 @@ $return['mobile_path'] = $mobileFilePath;
         if (function_exists('is_404') && function_exists('did_action') && did_action('template_redirect') && is_404()) {
             return true;
         }
-        // v7.10.530 — attachment/search/feed pages were minting a crit dir each (19,955 files on
-        // the flagship vs 20 page-cache entries). Same did_action guard: conditionals are only
-        // meaningful once the query is resolved.
+        
+        
+        
         if (function_exists('did_action') && did_action('template_redirect')
             && function_exists('wpc_is_low_value_page') && wpc_is_low_value_page()) {
             return true;
@@ -345,7 +353,7 @@ $return['mobile_path'] = $mobileFilePath;
             return false;
         }
 
-        // Normalize URL + recompute key so ALL downstream code uses the public domain
+        
         $url = $this->normalizeUrl($url);
         $url_key = $this->url_key_class->setup($url);
         if ((string) $url_key === '') {
@@ -355,8 +363,8 @@ $return['mobile_path'] = $mobileFilePath;
             return false;
         }
 
-        // A generation nobody will consume is pure waste: every dispatch lane funnels
-        // through here, so the consume-side switch gates the gen side at the choke point
+        
+        
         if (apply_filters('wpc_gen_requires_consume', true) && empty($_GET['forceCritical'])
             && !(function_exists('wp_doing_ajax') && wp_doing_ajax()
                 && function_exists('current_user_can') && current_user_can('manage_options'))) {
@@ -368,9 +376,9 @@ $return['mobile_path'] = $mobileFilePath;
             }
         }
 
-        // The .530 guard above is gated on template_redirect, so off the render path
-        // (admin-ajax Rebuild, cron, CLI) it never ran and attachment permalinks minted a
-        // crit dir each. Same intent, resolved from the URL. Render path keeps the query test.
+        
+        
+        
         if (!(function_exists('did_action') && did_action('template_redirect'))
             && function_exists('wpc_url_is_low_value') && wpc_url_is_low_value($url)) {
             if (function_exists('wpc_cache_first_log')) {
@@ -383,11 +391,11 @@ $return['mobile_path'] = $mobileFilePath;
             wps_ic_url_key::persistKeyUrl($url_key, $url);
         }
 
-        // Poll /status for any in-flight request for this URL
+        
         $uuid_key    = 'wpc_critical_uuid_' . $url_key;
         $pendingUuid = get_transient($uuid_key);
 
-        // Fallback: if object cache (Redis) lost the transient, read directly from DB
+        
         if (!$pendingUuid) {
             global $wpdb;
             $dbVal = $wpdb->get_var($wpdb->prepare(
@@ -403,11 +411,11 @@ $return['mobile_path'] = $mobileFilePath;
         if (!$pendingUuid && defined('WPS_IC_CRITICAL')) {
             $wpc_uf = WPS_IC_CRITICAL . $url_key . '/uuid.txt';
             if (@is_readable($wpc_uf)) {
-                // IDENTITY BELT (service receipt: /compare-2/ crit, ZERO dispatches in their
-                // requests table): a dispatch writes uuid.txt WITH dispatch_ts.txt; a land
-                // writes it with land_uuid.txt. A uuid with NO dispatch stamp was never
-                // dispatched for THIS page — storm-borrowed foreign state; trusting it
-                // re-lands another page's crit forever. Unlink; a real dispatch re-mints.
+                
+                
+                
+                
+                
                 if (!@is_readable(WPS_IC_CRITICAL . $url_key . '/dispatch_ts.txt')) {
                     @unlink($wpc_uf);
                     if (function_exists('wpc_cache_first_log')) {
@@ -415,8 +423,8 @@ $return['mobile_path'] = $mobileFilePath;
                     }
                 } elseif ((time() - (int) @filemtime($wpc_uf)) > 6 * 3600
                     && !@is_readable(WPS_IC_CRITICAL . $url_key . '/land_uuid.txt')) {
-                    // A2: TTL — a uuid older than 6h whose gen never landed is dead weight
-                    // pinning /status polls on artifacts that may have expired server-side.
+                    
+                    
                     @unlink($wpc_uf);
                 } else {
                     $wpc_disk_uuid = preg_replace('/[^A-Za-z0-9-]/', '', trim((string) @file_get_contents($wpc_uf)));
@@ -428,16 +436,16 @@ $return['mobile_path'] = $mobileFilePath;
         }
 
 
-        // Visitor renders may carry at most ONE 3s poll per URL per minute — under a cold-cache
-        // convoy every queued render otherwise pays this inline, and 2s renders become 60s queues.
-        // Background lanes (cron/ajax/warm) poll freely; they hold one budgeted worker.
+        
+        
+        
         $wpc_background_lane = (function_exists('wp_doing_ajax') && wp_doing_ajax())
             || (defined('DOING_CRON') && DOING_CRON)
             || wpc_warm_request();
         if ($pendingUuid && !$wpc_background_lane) {
-            // Visitor renders carry ZERO artifact HTTP; background lanes own the poll.
-            // Site-wide kick budget: post-update every URL is pending — per-URL gates alone
-            // fan one loopback per URL into an FPM stampede.
+            
+            
+            
             if (function_exists('wpc_pipeline_admission_ok') && !wpc_pipeline_admission_ok()) {
                 $pendingUuid = false;
             } elseif (!get_transient('wpc_stpoll_' . md5($url_key)) && !get_transient('wpc_kick_budget30')) {
@@ -475,8 +483,8 @@ $return['mobile_path'] = $mobileFilePath;
                             'via'     => 'status',
                             'epoch'   => isset($data['epoch']) ? $data['epoch'] : null,
 
-                            // Root of "manifest emitted but never consumed": both callers built this
-                            // array by hand and dropped delay_url, so the stash+fetch never armed.
+                            
+                            
                             'delay_url' => !empty($data['delay_url']) ? $data['delay_url'] : '',
 
 
@@ -495,8 +503,8 @@ $return['mobile_path'] = $mobileFilePath;
                             $wpc_poll_fonts = (!empty($data['fonts']) && is_array($data['fonts'])) ? $data['fonts'] : [];
                             if (empty($wpc_poll_fonts) && !empty($data['fonts_url'])) {
                                 if (defined('WPS_IC_CRITICAL')) { wpc_crit_meta_write(rtrim(WPS_IC_CRITICAL, '/') . '/' . $url_key . '/fonts_url.txt', trim((string) $data['fonts_url'])); }
-                                // Inline fetch only in background lanes; visitor renders leave the
-                                // stashed fonts_url.txt to the cron repull.
+                                
+                                
                                 if ($wpc_background_lane) {
                                     $wpc_ff = wp_remote_get((string) $data['fonts_url'], ['timeout' => 6]);
                                     if (!is_wp_error($wpc_ff) && wp_remote_retrieve_response_code($wpc_ff) === 200) {
@@ -524,12 +532,12 @@ $return['mobile_path'] = $mobileFilePath;
 
                         $pageUrlKey = (new wps_ic_url_key())->setup($url);
 
-                        // The land decided whether the page's bytes changed (saveCriticalCss): a
-                        // re-land of the same crit, or one it refused, purges nothing here either.
+                        
+                        
                         $landLeftServedAlone = is_array($saveResult) && isset($saveResult['purged']) && !$saveResult['purged'];
 
                         if ($landLeftServedAlone) {
-                            // The copies already serve these bytes.
+                            
                         } elseif (function_exists('wpc_cache_first_enabled') && wpc_cache_first_enabled()
                             && method_exists('wps_ic_cache_integrations', 'purgeUrlHtml')) {
                             function_exists('wpc_land_purge_coalesced') ? wpc_land_purge_coalesced($pageUrlKey, $url, 'crit-land-poll') : wps_ic_cache_integrations::purgeUrlHtml($pageUrlKey, $url, ['context' => 'crit-land-poll']);
@@ -538,7 +546,7 @@ $return['mobile_path'] = $mobileFilePath;
 
                             wps_ic_cache_integrations::purgeCacheFiles($pageUrlKey);
 
-                            // 2. Kinsta edge cache — per-URL if available, full if not
+                            
                             if (isset($GLOBALS['kinsta_cache']) && !empty($GLOBALS['kinsta_cache']->kinsta_cache_purge)) {
                                 if (method_exists($GLOBALS['kinsta_cache']->kinsta_cache_purge, 'purge_url')) {
                                     $GLOBALS['kinsta_cache']->kinsta_cache_purge->purge_url($url);
@@ -547,7 +555,7 @@ $return['mobile_path'] = $mobileFilePath;
                                 }
                             }
 
-                            // 3. Other hosts (WP Engine, SiteGround, Cloudflare, Varnish, etc.)
+                            
                             wpc_purge_foreign_caches($pageUrlKey, 'crit-v2');
                         }
 
@@ -556,13 +564,13 @@ $return['mobile_path'] = $mobileFilePath;
                         return false;
                     }
 
-                    // A generation the service answers as removed, refused, unknown or failed will
-                    // never land (wpc_gen_status_gone reads the answer): it is forgotten once (wpc_gen_forget_gone: uuid.txt too, or the disk
-                    // fallback above re-reads it and every later ask polls it again) and nothing
-                    // is sent for it here. An automatic ask stops: the page's next real visit asks
-                    // afresh. It used to dispatch again in the same call, and the not-found branch
-                    // kicked as well, so a never-made uuid read as superseded fed the next
-                    // never-made uuid (staging, 2026-09-27). A click still dispatches below.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     $goneAnswer = function_exists('wpc_gen_status_gone') ? wpc_gen_status_gone($data, (string) $url_key, (string) $pendingUuid) : '';
                     if ($goneAnswer !== '') {
                         $droppedNow = wpc_gen_forget_gone((string) $url_key, (string) $pendingUuid, $goneAnswer);
@@ -593,14 +601,14 @@ $return['mobile_path'] = $mobileFilePath;
         }
 
 
-        // A HUMAN CLICK IS NOT A KICK — the initCritical twin of the .98 fix. An admin-ajax
-        // POST never carries ?forceCritical; it declares intent through the
-        // wpc_critical_generate_forced global, which the kick lane honours ($wpc_forced_by_human at
-        // generateCriticalAjax) and these guards did not. So the forced regen that Remove
-        // Critical CSS fires was swallowed here by the park / cooldown / serve-hold / running
-        // transient, and click 2 of the button dispatched nothing at all
-        // (land-cooldown-deferred {path:initCritical}, staging 2026-09-17). Single-flight below
-        // is left on purpose: it is the double-click shield, not a deferral.
+        
+        
+        
+        
+        
+        
+        
+        
         $wpc_force_requested = !empty($_GET['forceCritical']) || !empty($GLOBALS['wpc_critical_generate_forced']);
 
         if (!$wpc_force_requested && function_exists('wpc_gen_landless_parked') && wpc_gen_landless_parked((string) $url_key)) {
@@ -624,19 +632,19 @@ $return['mobile_path'] = $mobileFilePath;
             return true;
         }
 
-        $transient_name = 'wpc_critical_key_' . $url_key; // Safe, short, unique.
+        $transient_name = 'wpc_critical_key_' . $url_key; 
         $critTransient = get_transient($transient_name);
 
         if (!empty($critTransient) && !$wpc_force_requested) {
-            // Die, already running!
+            
             return true;
         }
 
 
         if (apply_filters('wpc_gen_single_flight', true) && empty($_GET['forceCritical'])) {
-            // flock front: add_option is check-then-insert (racy under true simultaneity, and
-            // the transient fast-shed above dies with the object cache) — the file lock is the
-            // atomic gate that caps concurrent gen work at 1 per URL. Held for the request.
+            
+            
+            
             if (defined('WPS_IC_CRITICAL')) {
                 static $wpc_genlk = [];
                 $wpc_lkf = rtrim(WPS_IC_CRITICAL, '/') . '/.genlock-' . md5((string) $url_key) . '.lock';
@@ -650,15 +658,15 @@ $return['mobile_path'] = $mobileFilePath;
                             }
                             return true;
                         }
-                        $wpc_genlk[$wpc_lkf] = $wpc_fh; // held until process exit releases it
+                        $wpc_genlk[$wpc_lkf] = $wpc_fh; 
                     }
                 }
             }
-            // A forced (human) call is shielded only from the same person's double click: its
-            // own 15 s mark. The page's 120 s single-flight is the automatic lanes' own; an
-            // automatic dispatch holding it must not swallow the click (P-R3: the Remove click's
-            // inline forced dispatch). The forced call takes the 120 s mark too, so the automatic
-            // lanes still stand back from it.
+            
+            
+            
+            
+            
             $wpc_sf = 'wpc_gen_sf_' . $url_key;
             $wpc_sf_human = 'wpc_gen_sf_human_' . $url_key;
             if ($wpc_force_requested) {
@@ -688,8 +696,8 @@ $return['mobile_path'] = $mobileFilePath;
             }
         }
 
-        // The body is built only once the dispatch helper has admitted this POST: the corpus
-        // fetch below is the expensive half of a dispatch.
+        
+        
         $wpc_build_init = function ($uuid) use ($url, $url_key, $postID, $transient_name) {
             set_transient($transient_name, true, 60 * 5);
 
@@ -707,7 +715,7 @@ $return['mobile_path'] = $mobileFilePath;
             if (is_array($wpc_v3set) && !empty($wpc_v3set['delay-js-v2']) && $wpc_v3set['delay-js-v2'] == '1'
                 && (!isset($wpc_v3set['delay-js-v3']) || $wpc_v3set['delay-js-v3'] != '0')
                 && apply_filters('wpc_delay_manifest_capability', true)) {
-                // Read by the service at server.js:15727 (req.body.capabilities); a key not listed here has no reader.
+                
                 $args['capabilities'] = ['delay_manifest' => 1, 'consolidated_callback' => 1, 'delay_inline' => 1, 'lcp_inline' => 1];
             }
             if (function_exists('wpc_bg_mobile_edge_rung_capability')) {
@@ -739,14 +747,14 @@ $return['mobile_path'] = $mobileFilePath;
                 $wpc_dtk = wpc_dispatch_tpl_key($url_key);
                 if ($wpc_dtk !== '') { $args['tpl_key'] = $wpc_dtk; }
             }
-            // (Phase B per-page cache) content-version for the service's lcp/oversized cache — singular
-            // posts/pages only (helper omits homepage/archive/dynamic). Inert until Phase B reads it.
+            
+            
             if (function_exists('wpc_dispatch_post_mtime') && apply_filters('wpc_send_post_modified', true)) {
                 $wpc_pm = wpc_dispatch_post_mtime($postID, $url);
                 if ($wpc_pm !== '') { $args['post_modified'] = $wpc_pm; }
             }
-            // visitor (human|bot) + views_24h let the service defer first-ever inner URLs nobody is
-            // looking at; the homepage always generates.
+            
+            
             if (function_exists('wpc_visitor_kind') && apply_filters('wpc_send_visitor_fields', true)) {
                 $args['visitor']   = wpc_visitor_kind((string) $url_key);
                 $args['views_24h'] = function_exists('wpc_views_24h') ? wpc_views_24h((string) $url_key) : 0;
@@ -763,7 +771,7 @@ $return['mobile_path'] = $mobileFilePath;
 
             return [
                 'args'      => $args,
-                // fire-and-forget: the answer arrives by callback, webhook or the collector
+                
                 'transport' => ['timeout' => 2, 'blocking' => false],
                 'receipt'   => [
                     'caps'     => isset($args['capabilities']) && is_array($args['capabilities']) ? implode(',', array_keys($args['capabilities'])) : '',
@@ -773,8 +781,8 @@ $return['mobile_path'] = $mobileFilePath;
             ];
         };
 
-        // Force is decided inside the dispatch by who asked (wpc_gen_force_for_class): a human
-        // click forces, so a debounced /generate cannot answer it with the EXISTING crit_uuid.
+        
+        
         $wpc_dispatch = wpc_gen_dispatch((string) $url_key, 'initCritical', $wpc_build_init);
         if (!$wpc_dispatch['sent']) {
             if (!empty($wpc_dispatch['built'])) {
@@ -783,7 +791,7 @@ $return['mobile_path'] = $mobileFilePath;
             return true;
         }
 
-        // B2: dispatch owns its pickup — collection must never depend on future traffic.
+        
         if (function_exists('wpc_crit_collector_arm')) {
             wpc_crit_collector_arm((string) $url_key);
         }
@@ -792,17 +800,17 @@ $return['mobile_path'] = $mobileFilePath;
     }
 
 
-    /**
-     * The saved corpus a dispatch carries: the page's saved
-     * copy as html (wpc_saved_page_read), the handset copy as html_mobile when it differs, and css,
-     * the sheets that page links read from disk, complete or absent, and saved_at, the epoch of the
-     * oldest copy sent, each copy's epoch the one read with it. A copy that is stale
-     * (wpc_saved_page_stale: the post it renders was edited after it was written, or it links a
-     * generated sheet that is gone) is not sent, and the stale copies are dropped in one call to
-     * wpc_saved_page_drop. With phone_only_corpus on, a current handset copy without a desktop
-     * copy admits a URL-only request, carrying no corpus. Otherwise the dispatch door holds a
-     * body without desktop html ('no-page'). Receipt: push-corpus.
-     */
+    
+
+
+
+
+
+
+
+
+
+
     private function wpc_push_corpus(array $args, $urlKey)
     {
         $urlKey = ltrim((string) $urlKey, '/');
@@ -966,7 +974,7 @@ $return['mobile_path'] = $mobileFilePath;
         return $args;
     }
 
-    /** Seconds the corpus may spend fetching sheets from other hosts: 5 for a waiting admin, 15 for background lanes, 1.5 for a visitor's request. */
+    
     private function wpc_push_timeout()
     {
         $humanAdminAjax = function_exists('wp_doing_ajax') && wp_doing_ajax()
@@ -978,7 +986,7 @@ $return['mobile_path'] = $mobileFilePath;
     }
 
 
-    // ?apiGenerateCritical/?apiPreload endpoints — every one holds an FPM worker for the full
+    
 
 
     public function sendCriticalUrl($realUrl = '', $postID = 0, $timeout = 20)
@@ -1070,11 +1078,11 @@ $return['mobile_path'] = $mobileFilePath;
                 break;
             }
 
-            // The service answers an unknown or expired uuid with HTTP 404 {"error":"Results not found"}
-            // and no status. Read as complete, that stored NULL scores as a finished result, which
-            // stops every later poll and leaves the card on "Analyzing performance..." for good
-            // (centralmotelgi.com.au, 2026-10-07). The run is lost: drop its uuid so the next
-            // first-run cycle dispatches a fresh one, and store nothing.
+            
+            
+            
+            
+            
             $statusGiven = isset($data['status']);
             $psiStatus = $statusGiven ? (string) $data['status'] : 'complete';
             if ((int) wp_remote_retrieve_response_code($results) === 404 || isset($data['error'])
@@ -1091,7 +1099,7 @@ $return['mobile_path'] = $mobileFilePath;
                 break;
             }
 
-            // Parse Desktop
+            
             $parsedData['desktop']['before']['performanceScore'] = $data['desktop']['beforeScore'] ?? null;
             $parsedData['desktop']['after']['performanceScore'] = $data['desktop']['afterScore'] ?? null;
 
@@ -1104,7 +1112,7 @@ $return['mobile_path'] = $mobileFilePath;
             $parsedData['desktop']['before']['ttfb'] = $data['desktop']['beforeTTFB'] ?? null;
             $parsedData['desktop']['after']['ttfb'] = $data['desktop']['afterTTFB'] ?? null;
 
-            // Parse Mobile
+            
             $parsedData['mobile']['before']['performanceScore'] = $data['mobile']['beforeScore'] ?? null;
             $parsedData['mobile']['after']['performanceScore'] = $data['mobile']['afterScore'] ?? null;
 
@@ -1119,8 +1127,8 @@ $return['mobile_path'] = $mobileFilePath;
 
             $this->debugPageSpeed(print_r($parsedData,true));
 
-            // A complete answer without four numeric scores is not a result either: storing it is
-            // what pinned the card on the spinner. Same handling as a lost run.
+            
+            
             $scoresPresent = is_numeric($parsedData['desktop']['before']['performanceScore'])
                 && is_numeric($parsedData['desktop']['after']['performanceScore'])
                 && is_numeric($parsedData['mobile']['before']['performanceScore'])
@@ -1157,7 +1165,7 @@ $return['mobile_path'] = $mobileFilePath;
         }
     }
 
-    /** Drop the stashed PageSpeed uuid when it names the run that was just found lost. */
+    
     private function forgetPsiUuid($uuid)
     {
         if ((string) get_transient('wpc_psi_uuid') === (string) $uuid) {
@@ -1234,19 +1242,21 @@ $return['mobile_path'] = $mobileFilePath;
         $interactive = function_exists('wp_doing_ajax') && wp_doing_ajax()
             && !wpc_warm_request()
             && function_exists('current_user_can') && current_user_can('manage_options');
-        // v7.10.524 — SAME DEAD HOST, SECOND CALLER. .515 bounded and breakered the assets
-        // call in criticalCss.php (v1) and I called it done; the CDN team pointed out v2 is
-        // the file actually loaded. The timeout here was already sane (.508: 45s interactive /
-        // 12s background) but without the breaker EVERY attempt re-pays it against a host that
-        // black-holes — DNS resolves, the connect never completes. One shared breaker key, so
-        // whichever file is loaded, one failure silences both for 15 minutes.
+        
+        
+        
+        
+        
+        
         if (get_transient('wpc_v1_assets_down515')) {
             return false;
         }
-        $call = wp_remote_post(self::$API_ASSETS_URL, ['timeout' => (int) apply_filters('wpc_gen_dispatch_timeout', $interactive ? 45 : 12), 'body' => $args, 'sslverify' => false, 'user-agent' => WPS_IC_API_USERAGENT]);
+        $call = wpc_tls_request('wp_remote_post', self::$API_ASSETS_URL, ['timeout' => (int) apply_filters('wpc_gen_dispatch_timeout', $interactive ? 45 : 12), 'body' => $args, 'user-agent' => WPS_IC_API_USERAGENT]);
 
         if (is_wp_error($call)) {
-            set_transient('wpc_v1_assets_down515', 1, (int) apply_filters('wpc_v1_assets_breaker_s', 900));
+            if ($call->get_error_code() !== 'wpc_net_breaker') {
+                set_transient('wpc_v1_assets_down515', 1, (int) apply_filters('wpc_v1_assets_breaker_s', 900));
+            }
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('v2-assets-unreachable', '', '', ['err' => substr((string) $call->get_error_message(), 0, 80)]);
             }
@@ -1275,24 +1285,24 @@ $return['mobile_path'] = $mobileFilePath;
         }
     }
 
-    /**
-     * Dispatch one generation for this page. $via names the caller in the gen-dispatch receipt
-     * ('warm-home' for the warm lanes' explicit homepage step); it decides nothing.
-     *
-     * Returns what the dispatch came to, for the ajax answer of a click:
-     *   ['sent' => false, 'refused' => why]                      nothing left for the service
-     *   ['sent' => true, 'uuid', 'answer' => wpc_gen_answer(), 'landed' => bool]
-     * A click's answer must carry the real outcome (staging 2026-09-24 06:53: Generate was
-     * answered 429 domain_capped and the handler answered a bare {"success":true}); automatic
-     * callers ignore the value.
-     */
+    
+
+
+
+
+
+
+
+
+
+
     public function generateCriticalAjax($sync = false, $via = 'generateCriticalAjax')
     {
-        // A HUMAN CLICK IS NOT A KICK. The Regenerate button declares intent via
-        // wpc_critical_generate_forced; an admin-ajax POST never carries ?forceCritical. Declared
-        // human intent bypasses the kick-path guards (the click would otherwise be swallowed by
-        // backoff/parked/cooldown/single-flight and re-serve a crit whose artifacts were already
-        // deleted); single-flight keeps a 15s double-click shield.
+        
+        
+        
+        
+        
         $wpc_forced_by_human = !empty($_GET['forceCritical']) || !empty($GLOBALS['wpc_critical_generate_forced']);
         if (!$wpc_forced_by_human && function_exists('wpc_gen_backoff_active') && wpc_gen_backoff_active()) {
             if (function_exists('wpc_cache_first_log')) {
@@ -1344,14 +1354,14 @@ $return['mobile_path'] = $mobileFilePath;
             }
         }
 
-        // "Is an admin watching?" cannot be inferred from wp_doing_ajax() + a capability: the
-        // repull kick IS admin-ajax carrying the admin's cookie. Only the human-initiated paths
-        // declare it (the Regenerate button and apiGenerateCritical); they wait up to 45s for
-        // the ack. Everything else — repull kicks, render kicks, warm loopbacks, cron — is
-        // background and must never park a worker for long: the artifact lands via
-        // callback/webhook regardless, so 5s is enough to read a refusal. A timeout is counted
-        // as a generation in progress (wpc_gen_answer): the service decides a refusal before it
-        // renders, so an answer that has not come in 5 s is a render under way.
+        
+        
+        
+        
+        
+        
+        
+        
         $wpc_interactive = !empty($GLOBALS['wpc_critical_generate_forced'])
             && function_exists('wp_doing_ajax') && wp_doing_ajax()
             && !wpc_warm_request()
@@ -1364,10 +1374,10 @@ $return['mobile_path'] = $mobileFilePath;
             if (is_array($wpc_options) && !empty($wpc_options['api_key'])) {
                 $args['apikey'] = (string) $wpc_options['api_key'];
             }
-            // Operator "Pull Latest" (resync) → sync=1 tells the service to SKIP its template
-            // cache and grind a genuinely fresh gen carrying every current-schema field. Threaded
-            // per-dispatch from the redispatch lane — NEVER a shared transient (that leaked onto
-            // visitor kicks).
+            
+            
+            
+            
             if ($sync) {
                 $args['sync'] = 1;
             }
@@ -1376,7 +1386,7 @@ $return['mobile_path'] = $mobileFilePath;
             if (is_array($delay_settings) && !empty($delay_settings['delay-js-v2']) && $delay_settings['delay-js-v2'] == '1'
                 && (!isset($delay_settings['delay-js-v3']) || $delay_settings['delay-js-v3'] != '0')
                 && apply_filters('wpc_delay_manifest_capability', true)) {
-                // Read by the service at server.js:15727 (req.body.capabilities); a key not listed here has no reader.
+                
                 $args['capabilities'] = ['delay_manifest' => 1, 'consolidated_callback' => 1, 'delay_inline' => 1, 'lcp_inline' => 1];
             }
             if (function_exists('wpc_bg_mobile_edge_rung_capability')) {
@@ -1402,21 +1412,21 @@ $return['mobile_path'] = $mobileFilePath;
             if (function_exists('wpc_atf_faces_apply_capability')) {
                 wpc_atf_faces_apply_capability($args);
             }
-            // tpl_key rides every dispatch we have one for, so the service's observation cache
-            // covers delay/fonts-only sites, not just used-css ones.
+            
+            
             if (empty($args['tpl_key']) && !empty($this->urlKey) && function_exists('wpc_dispatch_tpl_key')
                 && apply_filters('wpc_send_tpl_key_always', true)) {
                 $wpc_dtk = wpc_dispatch_tpl_key($this->urlKey);
                 if ($wpc_dtk !== '') { $args['tpl_key'] = $wpc_dtk; }
             }
-            // Content-version: no $postID in the ajax path, so the helper resolves the URL to a
-            // post id (url_to_postid → 0 for homepage/archive → omitted).
+            
+            
             if (function_exists('wpc_dispatch_post_mtime') && apply_filters('wpc_send_post_modified', true)) {
                 $post_mtime = wpc_dispatch_post_mtime(0, urldecode($this->serverRequest));
                 if ($post_mtime !== '') { $args['post_modified'] = $post_mtime; }
             }
-            // visitor (human|bot) + views_24h let the service defer first-ever inner URLs nobody
-            // is looking at; the homepage always generates.
+            
+            
             if (function_exists('wpc_visitor_kind') && apply_filters('wpc_send_visitor_fields', true)) {
                 $args['visitor']   = wpc_visitor_kind((string) $this->urlKey);
                 $args['views_24h'] = function_exists('wpc_views_24h') ? wpc_views_24h((string) $this->urlKey) : 0;
@@ -1450,15 +1460,15 @@ $return['mobile_path'] = $mobileFilePath;
         $body = $wpc_dispatch['body'];
 
 
-        // A dispatch that got no usable ack (code=0/5xx, empty body) must NOT hold the full
-        // 120s single-flight lock — an admin waiting on a fresh purge needs to retry within
-        // ~20s. Backdate the lock instead of clearing it (clearing would
-        // let every visitor hammer a down backend); success clears it fully in saveCriticalCss.
+        
+        
+        
+        
         $dispatch_code = is_wp_error($call) ? 0 : (int) wp_remote_retrieve_response_code($call);
         if ($wpc_interactive && !empty($this->urlKey) && ($dispatch_code === 0 || $dispatch_code >= 500) && strlen((string) $body) < 32) {
             $fail_lock_key = 'wpc_gen_sf_' . $this->urlKey;
             if (get_option($fail_lock_key) !== false) {
-                update_option($fail_lock_key, time() - 100); // ~20s until the <120s gate releases
+                update_option($fail_lock_key, time() - 100); 
             }
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('gen-lock-shortened', (string) $this->urlKey, '', ['code' => $dispatch_code]);
@@ -1468,18 +1478,18 @@ $return['mobile_path'] = $mobileFilePath;
 
         $body = trim((string) $body);
         $dispatchAck = $body !== '' && $body[0] === '{' ? json_decode($body, true) : null;
-        // The envelope carries the artifact path the bare answer used to be.
+        
         if (is_array($dispatchAck) && !empty($dispatchAck['artifact']) && is_string($dispatchAck['artifact'])) {
             $body = trim($dispatchAck['artifact']);
         }
-        // The JSON ack names the generation the service is really working on: our own uuid on a
-        // fresh answer, the pointer's on a reused one, pending_uuid on a 429 render_pending. The
-        // poll must track THAT uuid — one the service never minted polls forever. Only the poll's
-        // pointers move here: the dispatch was recorded once by the door (wpc_gen_dispatch_stamp,
-        // and the served uuid in the same record). Re-stamping dispatch_ts.txt here made the
-        // corpus pushed with the dispatch read as older than the dispatch, and the land of the
-        // served generation dropped land_corpus.txt as 'stale' (greenvalleytint /services/
-        // 2026-09-24 09:11:23 UTC), switching corpus-drift detection off for the page.
+        
+        
+        
+        
+        
+        
+        
+        
         $serviceUuid = '';
         foreach (['pending_uuid', 'crit_uuid', 'uuid'] as $ackKey) {
             if (is_array($dispatchAck) && !empty($dispatchAck[$ackKey])) {
@@ -1519,8 +1529,8 @@ $return['mobile_path'] = $mobileFilePath;
             $this->saveCriticalCss($this->urlKey, $body);
         }
 
-        // B2: no sync land in the ack (fast-ack / timeout / still grinding) → the dispatch owns
-        // its pickup; this lane is already a background worker.
+        
+        
         $dispatchLanded = false;
         if (!empty($this->urlKey) && defined('WPS_IC_CRITICAL')) {
             $collectDir = rtrim(WPS_IC_CRITICAL, '/') . '/' . $this->urlKey . '/';
@@ -1539,10 +1549,10 @@ $return['mobile_path'] = $mobileFilePath;
         ];
     }
 
-    // DB-free storage pointer: resolves crit_uuid without any service DB when we hold no uuid.
-    // The key is whatever wpc_crit_pointer_key() computes — the service's own canonicalisation
-    // (latest-artifacts.js canonicalizeForKey), which folds the trailing slash on a non-root
-    // path. Building it by hand here asked for a pointer object no inner page ever had.
+    
+    
+    
+    
     private function pullRefused($urlKey, $uuid, $uuidSource, $why, array $ptr = [])
     {
         $uuid = preg_replace('/[^a-f0-9-]/i', '', (string) $uuid);
@@ -1584,9 +1594,9 @@ $return['mobile_path'] = $mobileFilePath;
             $u = (string) wps_ic_url_key::getUrlFromKey($urlKey);
         }
         if ($u === '' && function_exists('home_url')) {
-            // A8 law, pointer edition (staging.wpcompress.com /pricing receipt): the home
-            // fallback ONLY for the home key — for any other key it resolved the HOMEPAGE
-            // pointer and landed home crit into subpage dirs. Unresolvable key = no pull.
+            
+            
+            
             if (ltrim((string) (new wps_ic_url_key())->setup(home_url('/')), '/') === ltrim((string) $urlKey, '/')) {
                 $u = home_url('/');
             } else {
@@ -1596,8 +1606,8 @@ $return['mobile_path'] = $mobileFilePath;
                 return '';
             }
         }
-        // url.txt is stored SCHEME-LESS; the helper accepts that (brightvibes receipt: artifacts
-        // on the shelf, pointer never GET, because parse_url without a scheme yields no host).
+        
+        
         $ptr = wpc_crit_pointer_url($apikey, $u);
         if ($ptr === '') {
             return '';
@@ -1623,12 +1633,12 @@ $return['mobile_path'] = $mobileFilePath;
             $this->pullRefused($urlKey, preg_replace('/[^a-f0-9-]/i', '', (string) ($j['crit_uuid'] ?? '')), 'pointer', 'key_mismatch', ['pull_refused' => !empty($j['pull_refused']) ? 1 : 0, 'at' => (int) ($j['at'] ?? 0)]);
             return '';
         }
-        // v7.10.524 — capture the service's generator epoch floor. Two dials by the crit
-        // team's design, and theirs is better than the single integer I proposed: CRIT_EPOCH
-        // stamps every artifact, CRIT_EPOCH_MIN invalidates, and the floor ships at 0 so it is
-        // inert. Bump the stamp, let natural regeneration carry it, THEN raise the floor —
-        // collapsing them would invalidate the whole fleet in one step, and crit is ~82% of
-        // their render cost. We only ever read the floor; we never invent one.
+        
+        
+        
+        
+        
+        
         if (isset($j['crit_epoch_min'])) {
             $epochFloor = (int) $j['crit_epoch_min'];
             if ($epochFloor !== (int) get_option('wpc_crit_epoch_min', 0)) {
@@ -1641,10 +1651,10 @@ $return['mobile_path'] = $mobileFilePath;
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('crit-pointer-resolve', (string) $urlKey, '', ['ready' => (int) ($j['ready'] ?? 0)]);
         }
-        // The pointer body is storagePointerWrite (crit-push server.js:2063-2087) and carries
-        // exactly: v, url_key, crit_uuid, obs_uuid, lcp_uuid, has_used_css, ready, bundle_url,
-        // bundle_gen, bundle_complete, crit_epoch, crit_epoch_min, at. near_expiry, expired and
-        // artifacts{} ride /v2/latest, never this object, and are handled in wpc_lcp_repull_handler.
+        
+        
+        
+        
         $this->lastPointer = [
             'obs' => preg_replace('/[^a-f0-9-]/i', '', (string) ($j['obs_uuid'] ?? '')),
             'sha' => (isset($j['rest_sha256']) && is_array($j['rest_sha256'])) ? $j['rest_sha256'] : [],
@@ -1662,10 +1672,10 @@ $return['mobile_path'] = $mobileFilePath;
         return preg_replace('/[^a-f0-9-]/i', '', (string) ($j['crit_uuid'] ?? ''));
     }
 
-    // DB-free landing: artifact URLs are derivable from the uuid alone
-    // (critical-css-mc.b-cdn.net/{uuid:0:4}/{uuid}-{device}.css), and saveCriticalCss pulls
-    // them straight from Bunny CDN — no /status, no service DB. Immune to the admission-DB
-    // outage class: if the gen finished its grind, the files exist regardless of DB state.
+    
+    
+    
+    
     public function pullDerivedArtifacts($urlKey = '', $uuid = '', $force = false, $rev = 0, array $channel = [])
     {
         if (empty($urlKey)) {
@@ -1675,7 +1685,7 @@ $return['mobile_path'] = $mobileFilePath;
             return false;
         }
         $cd = rtrim(WPS_IC_CRITICAL, '/') . '/' . $urlKey . '/';
-        // stale.txt = serve-stale copy on disk; a replacement pull must overwrite it.
+        
         if (@is_file($cd . 'stale.txt')) {
             $force = true;
             if (function_exists('wpc_crit_purge_stale_home') && wpc_crit_purge_stale_home((string) $urlKey)) {
@@ -1684,17 +1694,17 @@ $return['mobile_path'] = $mobileFilePath;
         }
         if (!$force && @filesize($cd . 'critical_desktop.css') > 64 && @filesize($cd . 'critical_mobile.css') > 64) {
             $this->pullRefused($urlKey, (string) ($this->lastPointer['crit_uuid'] ?? ''), 'pointer', 'pull_not_forced_files_present');
-            return true; // already landed
+            return true; 
         }
-        // Where the uuid came from, for the service's judgement before the land and its receipt:
-        // the caller (an announce), the static storage pointer, or the page's own held dispatch.
+        
+        
         $uuidSource = (isset($channel['via']) && $channel['via'] === 'pointer') ? 'pointer' : 'caller';
         if (empty($uuid)) {
             $uuidSource = 'held';
             $uuid = (string) get_transient('wpc_critical_uuid_' . $urlKey);
             if ($uuid === '') {
-                // IDENTITY BELT: a disk uuid without this dir's own dispatch stamp is
-                // storm-borrowed foreign state — never pull by it (initCritical twin).
+                
+                
                 if (@is_readable($cd . 'dispatch_ts.txt')) {
                     $uuid = trim((string) @file_get_contents($cd . 'uuid.txt'));
                 } elseif (@is_readable($cd . 'uuid.txt')) {
@@ -1707,38 +1717,38 @@ $return['mobile_path'] = $mobileFilePath;
         }
         $uuid = preg_replace('/[^a-f0-9-]/i', '', (string) $uuid);
         if (strlen($uuid) < 8) {
-            // No uuid in hand (census-miss / lost pointer) — resolve via the DB-free storage
-            // pointer (/latest/{sha1(apikey)[:16]}/{sha1(url_key)[:16]}.json, v3.61.0+).
+            
+            
             $uuid = $this->fetchLatestPointerUuid($urlKey);
             $uuidSource = 'pointer';
             if (strlen($uuid) < 8) {
                 return false;
             }
         }
-        // Forced pull of a uuid that already landed (and isn't stale-marked) is a no-op —
-        // UNLESS the announce carries a HIGHER wire_rev than we landed (v7.21.156, crit-team
-        // receipt: proof-trim rewrote the artifact post-upload under the same uuid; the
-        // re-announce with wire_rev=2 was ACK'd and skipped here, so a corrected verdict
-        // could never reach a page through the announce path). Same-uuid immutability is
-        // being restored service-side (announce held until trim settles); this is the belt.
-        if ($force && !@is_file($cd . 'stale.txt')
+        
+        
+        
+        
+        
+        
+        if ($force && ($channel['via'] ?? '') !== 'amendment' && !@is_file($cd . 'stale.txt')
             && @filesize($cd . 'critical_desktop.css') > 64 && @filesize($cd . 'critical_mobile.css') > 64
             && trim((string) @file_get_contents($cd . 'land_uuid.txt')) === $uuid
             && (int) $rev <= max(1, (int) @file_get_contents($cd . 'land_rev.txt'))) {
             return true;
         }
-        // Serve-stale regen intent with no newer ack (dispatch timeout ate the uuid): the
-        // POINTER decides — a fresh publish (pointer ≠ landed) collects anyway; only when
-        // the pointer still names the landed artifact is there truly nothing new to land.
+        
+        
+        
         if (@is_file($cd . 'stale.txt') && trim((string) @file_get_contents($cd . 'land_uuid.txt')) === $uuid) {
             $pointerUuid = $this->fetchLatestPointerUuid($urlKey);
             if ($pointerUuid === '' || $pointerUuid === $uuid) {
-                // v7.10.682 — MOOT-STALE SELF-HEAL. The pointer CONFIRMS the landed artifact is
-                // the latest published AND no dispatch is in flight: this stale mark can never be
-                // satisfied (the rebuild-press outage shape: stale-marked, the follow-up dispatch
-                // died, and every kick refused right here for ~70 minutes while pages rendered
-                // critless). The landed artifact IS current — clear the mark so serving resumes,
-                // and arm ONE redispatch so the regen intent still lands fresh in the background.
+                
+                
+                
+                
+                
+                
                 if ($pointerUuid === $uuid
                     && (time() - (int) @file_get_contents($cd . 'dispatch_ts.txt')) > (int) apply_filters('wpc_stale_moot_after_s', 600)) {
                     @unlink($cd . 'stale.txt');
@@ -1756,34 +1766,34 @@ $return['mobile_path'] = $mobileFilePath;
             $uuid = $pointerUuid;
             $uuidSource = 'pointer';
         }
-        // NOT backoff-gated: these are CDN GETs (the artifacts' shelf), not backend calls —
-        // the breaker stops dispatch, never pickup (brightvibes receipt: artifacts waited
-        // on the shelf while a failed re-gen's backoff blocked collection)
+        
+        
+        
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
             return $this->pullRefused($urlKey, $uuid, $uuidSource, 'under_pressure');
         }
-        // The CDN shelf and the storage pointer are static objects: they serve any uuid, and no
-        // service-side removal can refuse a pull from them. Removal is the service's decision,
-        // so every land this site starts from them asks the service's /status first (with the
-        // site's apikey and removal epochs) and lands nothing it answers as removed, nothing while
-        // it cannot be asked, and nothing while it has not acknowledged this site's last removal.
-        // A webhook delivery is the service's own push and is not asked again. The plugin
-        // compares no epoch.
+        
+        
+        
+        
+        
+        
+        
         $askService = ($channel['via'] ?? '') !== 'webhook';
         if ($askService && $this->serviceWithholdsGeneration((string) $urlKey, $uuid, $uuidSource, $channel, $cd)) {
             return $this->pullRefused($urlKey, $uuid, $uuidSource, $this->withheldWhy);
         }
         $askedUuid = $uuid;
         $base = (function_exists('wpc_crit_artifact_href') ? wpc_crit_artifact_href($uuid, '') : 'https://critical-css-mc.b-cdn.net/' . substr($uuid, 0, 4) . '/' . $uuid);
-        // HEAD first — cheap existence probe while the gen may still be grinding.
-        // ?t= cache-bust throughout (joint spec v2 S3): Bunny edge may negative-cache a
-        // premature 404, and a repeat-probing collector would otherwise never see the 200.
+        
+        
+        
         $cacheBust = '?t=' . time();
         $head = wp_remote_head($base . '-mobile.css' . $cacheBust, ['timeout' => 3, 'user-agent' => WPS_IC_API_USERAGENT]);
         if (is_wp_error($head) || (int) wp_remote_retrieve_response_code($head) !== 200) {
-            // A2 (incident report 2026-07-20): a held uuid can be EXPIRED server-side while a
-            // newer publish exists — the pointer twin is authoritative; a dead uuid must
-            // never block collection (staging b8ef631a loop: dead uuid rehydrated forever).
+            
+            
+            
             $pointerUuidAfterMiss = $this->fetchLatestPointerUuid($urlKey);
             if ($pointerUuidAfterMiss === '' || $pointerUuidAfterMiss === $uuid) {
                 return $this->pullRefused($urlKey, $pointerUuidAfterMiss !== '' ? $pointerUuidAfterMiss : $uuid, $pointerUuidAfterMiss !== '' ? 'pointer' : $uuidSource, 'mobile_head_miss');
@@ -1802,14 +1812,17 @@ $return['mobile_path'] = $mobileFilePath;
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('crit-db-free-pull', (string) $urlKey, '', ['uuid' => substr($uuid, 0, 8)]);
         }
-        // $channel names who delivered this generation (via) and the epoch it reported, for the
-        // land receipt only.
+        
+        
         $this->landRefusal = '';
         $saved = $this->saveCriticalCss($urlKey, array_intersect_key($channel, ['via' => 1, 'epoch' => 1]) + [
             'url'  => ['desktop' => $base . '-desktop.css' . $cacheBust, 'mobile' => $base . '-mobile.css' . $cacheBust],
             'uuid' => $uuid,
             'wire_rev' => (int) $rev,
         ], 'meta');
+        if (($channel['via'] ?? '') === 'amendment' && ($saved['critical-css'] ?? '') !== 'success') {
+            return $this->pullRefused($urlKey, $uuid, $uuidSource, $this->saveRefusalWhy($saved));
+        }
         if (trim((string) @file_get_contents($cd . 'land_uuid.txt')) !== $uuid) {
             $this->pullRefused($urlKey, $uuid, $uuidSource, $this->saveRefusalWhy($saved));
         }
@@ -1841,21 +1854,21 @@ $return['mobile_path'] = $mobileFilePath;
         return $landedDesktop;
     }
 
-    /**
-     * May this site land $uuid for $urlKey from a static object (the CDN shelf, the storage
-     * pointer)? Those objects serve any uuid and no removal can refuse a pull from them, so the
-     * site takes nothing from them while the service cannot vouch for it. True = withheld:
-     *
-     *   unacked-removal     this site raised a removal epoch the service has not acknowledged
-     *                       (wpc_crit_removal_unacked): the pointer may still name the removed
-     *                       generation, and nothing has told the service to withdraw it.
-     *   status-unreachable  /status did not answer.
-     *   superseded          the service answered the generation as removed (serviceRemovedGeneration).
-     *
-     * The first two write `crit-land-withheld {uuid, why, via}`. The page keeps what it has; the
-     * next pointer tick, kick or collect asks again. An answer carrying the generation's epoch
-     * fills $channel['epoch'] for the land receipt.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     private function serviceWithholdsGeneration($urlKey, $uuid, $source, array &$channel, $critDir)
     {
         $why = '';
@@ -1877,18 +1890,18 @@ $return['mobile_path'] = $mobileFilePath;
         return true;
     }
 
-    /**
-     * Ask the service's /status (with the apikey and the removal epochs) whether it removed $uuid
-     * for $urlKey. null = no answer; false = not removed; true = removed: the held uuid and its
-     * pending entry are dropped, `crit-land-refused-superseded {uuid, via, epoch_min}` is written,
-     * and when $uuid is the generation on disk the page's crit is wiped, because the service has
-     * withdrawn what the page serves.
-     *
-     * Removed means an explicit epoch_superseded answer. not_found, or any other answer, is not a
-     * removal. Nor is a superseded answer that names no generation epoch for a uuid this site
-     * dispatched itself ($source 'held'): that is the service not having recorded the generation
-     * yet, and a removal forgets every held uuid, so a held one was dispatched after it.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     private function serviceRemovedGeneration($urlKey, $uuid, $source, array &$channel, $critDir)
     {
         $statusAnswer = wp_remote_get(wpc_crit_service_read_url('/status', ['uuid' => $uuid], $urlKey), ['timeout' => 3]);
@@ -1920,7 +1933,7 @@ $return['mobile_path'] = $mobileFilePath;
         }
         if (trim((string) @file_get_contents($critDir . 'land_uuid.txt')) === $uuid && function_exists('wpc_crit_invalidate')) {
             wpc_crit_invalidate($urlKey, 'service-removed', 'wipe');
-            // The page's stored copies inline the withdrawn crit: they go with it.
+            
             if (function_exists('wpc_land_purge_coalesced')) {
                 wpc_land_purge_coalesced($urlKey, '', 'crit-service-removed');
             }
@@ -1928,19 +1941,25 @@ $return['mobile_path'] = $mobileFilePath;
         return true;
     }
 
-    /**
-     * The service said this page's current generation is gone (/v2/latest answered removed). The
-     * answer names no uuid, so the generation on disk is asked about by name, and when the service
-     * answers it as removed the page's crit is wiped (serviceRemovedGeneration). Anything else
-     * leaves the page as it is. True when the page's crit was wiped.
-     */
-    public function dropWithdrawnGeneration($urlKey)
+    
+
+
+
+
+
+    public function dropWithdrawnGeneration($urlKey, array $latestNotFound = [])
     {
         if (empty($urlKey) || !defined('WPS_IC_CRITICAL')) {
             return false;
         }
         $critDir = rtrim(WPS_IC_CRITICAL, '/') . '/' . $urlKey . '/';
-        $landedUuid = preg_replace('/[^a-f0-9-]/i', '', trim((string) @file_get_contents($critDir . 'land_uuid.txt')));
+        $landedUuid = (string) @file_get_contents($critDir . 'land_uuid.txt');
+        if (array_key_exists('withdrawn_uuid', $latestNotFound)
+            && ($latestNotFound['withdrawn_uuid'] !== $landedUuid
+                || preg_match('/\A[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\z/i', $landedUuid) !== 1)) {
+            return false;
+        }
+        $landedUuid = preg_replace('/[^a-f0-9-]/i', '', trim($landedUuid));
         if (strlen($landedUuid) < 8) {
             return false;
         }
@@ -1948,7 +1967,7 @@ $return['mobile_path'] = $mobileFilePath;
         return $this->serviceRemovedGeneration((string) $urlKey, $landedUuid, 'landed', $channel, $critDir) === true;
     }
 
-    /** Whether a land argument names the two stylesheets of a generation: url.desktop and url.mobile, both http(s) addresses. */
+    
     private static function landShapeOk($json)
     {
         if (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_land_shape') === 1) {
@@ -1991,10 +2010,10 @@ $return['mobile_path'] = $mobileFilePath;
             $json = json_decode($CSS, true);
         }
 
-        // EVERY land comes through here (the /status collect, the DB-free derived pull, the
-        // service callback and the v1 meta lane). Identity, in order: the field the caller sent,
-        // the artifact URL itself ({uuid:0:4}/{uuid}-{device}.css — the /status collect sends no
-        // uuid field at all), then the dispatch transient.
+        
+        
+        
+        
         $wpc_landing_uuid = !empty($json['uuid']) ? (string) $json['uuid'] : '';
         if ($wpc_landing_uuid === '' && !empty($json['url']['desktop']) && is_string($json['url']['desktop'])
             && preg_match('#/([A-Za-z0-9-]{8,})-(?:desktop|mobile|combined)\.css#i', (string) $json['url']['desktop'], $wpc_uidm)) {
@@ -2003,10 +2022,10 @@ $return['mobile_path'] = $mobileFilePath;
         if ($wpc_landing_uuid === '' && function_exists('get_transient')) {
             $wpc_landing_uuid = (string) get_transient('wpc_critical_uuid_' . $urlKey);
         }
-        // Removal is the service's: it never hands out a generation below the site's or the
-        // page's removal epoch, so nothing here refuses a land. The epoch the channel reported
-        // is recorded; one below what this site raised is the contract failing, and is logged
-        // for the service to answer for — the land goes ahead.
+        
+        
+        
+        
         $wpc_land_via = !empty($json['via']) ? (string) $json['via'] : (!empty($json['lcp_src']) ? (string) $json['lcp_src'] : (string) $type);
         $wpc_land_epoch = (isset($json['epoch']) && is_numeric($json['epoch'])) ? (int) $json['epoch'] : null;
         if ($wpc_land_epoch !== null && function_exists('wpc_cache_first_log')) {
@@ -2024,17 +2043,17 @@ $return['mobile_path'] = $mobileFilePath;
             }
         }
 
-        // A generation lands once. The callback, the webhook, the collector and the pointer can
-        // all deliver the same uuid; a second delivery of nothing new would re-download,
-        // re-write and re-purge the key for bytes already on disk. Nothing new means: the uuid
-        // land_uuid.txt names, no higher wire revision, not a reannounce (the service re-offers a
-        // generation it rewrote in place, or one it saw the page serve other bytes for), no stale
-        // mark, and none of the derived fields a later channel can carry that an earlier one did
-        // not (manifests, used-css, fonts, LCP).
+        
+        
+        
+        
+        
+        
+        
         $wpc_landed_uuid = trim((string) @file_get_contents($critical_path . 'land_uuid.txt'));
         $wpc_landing_clean = preg_replace('/[^A-Za-z0-9-]/', '', (string) $wpc_landing_uuid);
         $wpc_landing_rev = (int) (isset($json['wire_rev']) ? $json['wire_rev'] : (isset($json['rev']) ? $json['rev'] : 1));
-        $wpc_landing_reannounce = isset($json['ready']) && (string) $json['ready'] === 'reannounce';
+        $wpc_landing_reannounce = $wpc_land_via === 'amendment' || (isset($json['ready']) && (string) $json['ready'] === 'reannounce');
         $wpc_landing_carries = false;
         foreach (['delay_url', 'lcp_url', 'used_css_url', 'tpl_key', 'prescriptions_url', 'fonts', 'fonts_url', 'crit_combined', 'crit_combined_url'] as $wpc_field) {
             if (!empty($json[$wpc_field])) { $wpc_landing_carries = true; }
@@ -2056,12 +2075,12 @@ $return['mobile_path'] = $mobileFilePath;
             return ['critical-css' => 'duplicate', 'purged' => 0];
         }
 
-        // A land never replaces a newer generation of ours with an older one. Two generations of
-        // one page can both be in flight (a Remove's forced dispatch and its redispatch), and each
-        // is delivered more than once (webhook, callback, pointer, collect); an older one arriving
-        // after the newer one landed would flip the page back and purge its copy each time. The
-        // order is the site's own dispatch order; a generation this site has no record of (one the
-        // service started, or one dispatched before a park reset) lands as it always has.
+        
+        
+        
+        
+        
+        
         if (function_exists('wpc_gen_dispatched_before') && wpc_gen_dispatched_before((string) $urlKey, $wpc_landing_clean, $wpc_landed_uuid)) {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('crit-land-older-skipped', (string) $urlKey, (string) $pageUrl, [
@@ -2082,18 +2101,24 @@ $return['mobile_path'] = $mobileFilePath;
             echo $json['hostname'];
         }
 
-        $desktop = wp_remote_get($json['url']['desktop'], ['headers' => ['user-agent' => WPS_IC_API_USERAGENT]]);
-
-        $mobile = wp_remote_get($json['url']['mobile'], ['headers' => ['user-agent' => WPS_IC_API_USERAGENT]]);
+        $artifactArgs = ['headers' => ['user-agent' => WPS_IC_API_USERAGENT]];
+        if ($wpc_land_via === 'manifest') {
+            $artifactHosts = wpc_crit_artifact_hosts();
+            $desktop = wpc_asset_fetch_get($json['url']['desktop'], $artifactArgs, $artifactHosts);
+            $mobile = wpc_asset_fetch_get($json['url']['mobile'], $artifactArgs, $artifactHosts);
+        } else {
+            $desktop = wp_remote_get($json['url']['desktop'], $artifactArgs);
+            $mobile = wp_remote_get($json['url']['mobile'], $artifactArgs);
+        }
 
 
         $wpc_land_fail = function ($why, $detail, $side) use ($urlKey, $pageUrl) {
             $this->landRefusal = 'fetch_fail_' . $side . '_' . $why;
-            // A3 (incident report 2026-07-20): a per-URL land failure (404/wrong-type = THIS
-            // artifact) must never arm the SITE-WIDE backoff — one stale-uuid page halted
-            // every URL's generation for the whole staging site. Only 'fetch' (CDN itself
-            // unreachable — genuinely global) escalates globally; the per-URL landless park
-            // and the scheduled repull below already own the per-page consequence.
+            
+            
+            
+            
+            
             if ($why === 'fetch' && function_exists('wpc_gen_note_failure')) {
                 wpc_gen_note_failure('land-' . $why, (string) $urlKey);
             }
@@ -2138,7 +2163,7 @@ $return['mobile_path'] = $mobileFilePath;
         if (!file_exists($critical_path)) {
             mkdir($critical_path, 0777, true);
         }
-        // What the page serves before this land, for the purge decision below.
+        
         $servedFingerprint = function () use ($critical_path) {
             $desktopCss = (string) @file_get_contents($critical_path . 'critical_desktop.css');
             $mobileCss = (string) @file_get_contents($critical_path . 'critical_mobile.css');
@@ -2150,7 +2175,7 @@ $return['mobile_path'] = $mobileFilePath;
         $servedBefore = $servedFingerprint();
         $servedWasStale = @is_file($critical_path . 'stale.txt');
         foreach ([['critical_desktop.css', wp_remote_retrieve_body($desktop)], ['critical_mobile.css', wp_remote_retrieve_body($mobile)]] as $wpc_w) {
-            $wpc_tmp = $critical_path . $wpc_w[0] . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 6);
+            $wpc_tmp = $critical_path . $wpc_w[0] . '.tmp.' . wpc_host_call('getmypid') . '.' . substr(md5(uniqid('', true)), 0, 6);
             if (wpc_crit_meta_write($wpc_tmp, $wpc_w[1]) !== false) {
                 if (!@rename($wpc_tmp, $critical_path . $wpc_w[0])) {
                     @unlink($wpc_tmp);
@@ -2163,11 +2188,11 @@ $return['mobile_path'] = $mobileFilePath;
             }
         }
 
-        // The render PREFERS critical_combined.css, but only the callback JSON path ever
-        // wrote it — pull-landed sites served a stale combined forever (hawkeye receipt:
-        // fresh device files on disk, page still inlining the old combined). Combined must
-        // never outlive the device files it wraps: refresh from the shelf when published,
-        // remove when not — the two-blob wrap serves as the fallback.
+        
+        
+        
+        
+        
         $wpc_combined_css = '';
         if (!empty($json['url']['desktop']) && is_string($json['url']['desktop'])) {
             $wpc_combined_url = str_replace('-desktop.css', '-combined.css', (string) $json['url']['desktop']);
@@ -2215,12 +2240,12 @@ $return['mobile_path'] = $mobileFilePath;
             }
         }
 
-        // Check if file really exists and file size is bigger than 5
-        // v7.10.554 — a LANDING clears the landless counter, and one variant is a landing.
-        // The clear used to sit inside the desktop-AND-mobile pair check, so a desktop-only gen
-        // (or a racing mobile write) left gen_fails incrementing forever despite success:
-        // receipted as n:2 on the flagship while crit-land fired. The counter asks "did this
-        // dispatch produce anything?" - the pair check answers "did it produce both?".
+        
+        
+        
+        
+        
+        
         if (function_exists('wpc_gen_landed')
             && ((@filesize($critical_path . 'critical_desktop.css') > 5)
                 || (@filesize($critical_path . 'critical_mobile.css') > 5))) {
@@ -2235,8 +2260,8 @@ $return['mobile_path'] = $mobileFilePath;
                 if ($type == 'meta') {
                     update_post_meta(sanitize_title($urlKey), 'wpc_critical_css', $critical_path . 'critical.css');
                 }
-                // Dropped the 'wps_critical_css_<key>' option write: autoload=yes, one
-                // permanent row per URL, zero readers. Purge Critical CSS cleans old rows.
+                
+                
 
                 $jobStatus['critical-css'] = 'success';
 
@@ -2248,22 +2273,22 @@ $return['mobile_path'] = $mobileFilePath;
                     wpc_land_cooldown_stamp($urlKey);
                 }
 
-                // B7 land receipt: dispatch→land seconds is the SLO's plugin half.
-                // land_uuid.txt = what actually landed (uuid.txt is overwritten at dispatch,
-                // so it cannot serve as the landed marker — webhook dedupe reads this).
+                
+                
+                
                 $wpc_dispatch_ts = (int) @file_get_contents($critical_path . 'dispatch_ts.txt');
                 wpc_crit_meta_write($critical_path . 'land_ts.txt', (string) time());
-                // THE ARTIFACT NAMES THE CORPUS IT WAS BUILT FROM, paired by the generation uuid
-                // (the rule is on wpc_crit_corpus_land); a land it refuses claims no corpus, and no
-                // corpus is silence at render, never a drift. land-saved says how it paired.
+                
+                
+                
                 $corpusPairing = wpc_crit_corpus_land($critical_path, (string) $wpc_uid_fresh);
                 if ($corpusPairing['why'] !== '' && function_exists('wpc_cache_first_log')) {
                     wpc_cache_first_log('crit-land-corpus-unknown', (string) $urlKey, '', ['why' => $corpusPairing['why']]);
                 }
                 @unlink($critical_path . 'dom_ids54.txt');
-                // The epoch travels INSIDE the css (/*wpc-epoch:N*/, v3.116.1 — it survives the
-                // combiner). Persist it next to the artifact so freshness is a property of the
-                // artifact itself, not of anything we can lose. Absent = pre-epoch gen = 0.
+                
+                
+                
                 $wpc_crit_epoch = 0;
                 foreach (['critical_desktop.css', 'critical_mobile.css', 'critical_combined.css'] as $wpc_epoch_file) {
                     $wpc_epoch_head = (string) @file_get_contents($critical_path . $wpc_epoch_file, false, null, 0, 128);
@@ -2284,11 +2309,11 @@ $return['mobile_path'] = $mobileFilePath;
                 }
 
 
-                // A land purges the page's copies only when it changed what the page serves. The
-                // same crit bytes landed again (a status or sync re-land of the generation on disk,
-                // or a re-delivery with artifacts) purged a copy written the same second on a test
-                // site, so the next visit rendered live instead of hitting the file. A page that was
-                // stale-marked is always purged: its copies were rendered in the stale shape.
+                
+                
+                
+                
+                
                 $landChangedServed = $servedWasStale || $servedBefore === '' || $servedFingerprint() !== $servedBefore;
                 $jobStatus['purged'] = $landChangedServed ? 1 : 0;
                 if (function_exists('wpc_cache_first_log')) {
@@ -2314,6 +2339,9 @@ $return['mobile_path'] = $mobileFilePath;
                             wpc_landing_check_arm($urlKey, 'crit-land');
                         }
                     }
+                }
+                if (function_exists('wpc_plan_accept_land')) {
+                    wpc_plan_accept_land($critical_path, $landChangedServed);
                 }
                 $wpc_mirror_purged = $landChangedServed && function_exists('wpc_land_purge_mirror') ? wpc_land_purge_mirror($urlKey, $pageUrl) : [];
                 if ($wpc_mirror_purged) {
@@ -2350,9 +2378,9 @@ $return['mobile_path'] = $mobileFilePath;
                 }
 
 
-                // AUTO-100 §4: prescriptions ride the land. URL meta from the callback when
-                // present (else /v2/latest artifacts{} lands it); fetch + poll-#2 arm in one
-                // helper — the +45s repull leg is the miss backstop.
+                
+                
+                
                 if (!empty($json['prescriptions_url']) && is_string($json['prescriptions_url'])
                     && preg_match('#^https?://#i', trim($json['prescriptions_url']))) {
                     wpc_crit_meta_write($critical_path . 'prescriptions_url.txt', trim($json['prescriptions_url']));
@@ -2362,8 +2390,8 @@ $return['mobile_path'] = $mobileFilePath;
                 }
 
 
-                // .470: record the echo BEFORE the pointer test — "asked and got nothing" is
-                // exactly the case with no used_css_url, so gating on one loses the other.
+                
+                
                 if (function_exists('wpc_used_css_echo_note')) {
                     wpc_used_css_echo_note('callback', $json);
                 }
@@ -2518,7 +2546,7 @@ $return['mobile_path'] = $mobileFilePath;
 
 }
 
-// PSI results poll — bounded event chain replacing the in-request sleep(30) loop
+
 if (!function_exists('has_action') || !has_action('wpc_psi_poll')) {
     add_action('wpc_psi_poll', function ($urlKey, $uuid) {
         if (function_exists('wpc_psi_poll_run')) {

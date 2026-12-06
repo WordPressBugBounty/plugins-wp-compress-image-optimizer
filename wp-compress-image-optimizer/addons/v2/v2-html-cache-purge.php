@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-html-cache-purge.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 
 if (!defined('ABSPATH')) {
@@ -6,11 +14,11 @@ if (!defined('ABSPATH')) {
 }
 
 if (!function_exists('wpc_v2_should_purge_html')) {
-    /**
-     * Kill-switch / gating. Default: enabled when picture_avif or
-     * picture_webp is on (the picture sources benefit from cache purge);
-     * disabled otherwise (no picture HTML → no stale URLs).
-     */
+    
+
+
+
+
     function wpc_v2_should_purge_html($image_id)
     {
         $image_id = (int) $image_id;
@@ -20,7 +28,7 @@ if (!function_exists('wpc_v2_should_purge_html')) {
         $picture_active = (!empty($settings['picture_avif']) && $settings['picture_avif'] == '1')
                        || (!empty($settings['picture_webp']) && $settings['picture_webp'] == '1');
 
-        // When picture is off, the stale-HTML problem doesn't apply.
+        
         if (!$picture_active) return false;
 
         return (bool) apply_filters('wpc_v2_html_purge_enabled', true, $image_id);
@@ -59,7 +67,7 @@ if (!function_exists('wpc_v2_discover_referencing_posts')) {
             }
         }
 
-        // 2. Featured-image meta. Single integer compare — fast.
+        
         $thumb_ids = $wpdb->get_col($wpdb->prepare(
             "SELECT post_id FROM {$wpdb->postmeta}
               WHERE meta_key = '_thumbnail_id'
@@ -144,11 +152,11 @@ if (!function_exists('wpc_v2_discover_referencing_posts')) {
 
         $post_ids = array_keys($post_ids);
 
-        // Extension point for ACF image fields, custom post builders,
-        // theme-emitted markup that doesn't use the wp-image-N class, etc.
+        
+        
         $post_ids = apply_filters('wpc_v2_referencing_posts', $post_ids, $image_id);
 
-        // Final sanitize.
+        
         $post_ids = array_values(array_unique(array_filter(array_map('intval', (array) $post_ids))));
 
         set_transient($cache_key, $post_ids, 300);
@@ -157,10 +165,10 @@ if (!function_exists('wpc_v2_discover_referencing_posts')) {
 }
 
 if (!function_exists('wpc_v2_fire_clean_post_cache_cascade')) {
-    /**
-     * Per-post cache invalidation cascade. Each step is independent and
-     * silently no-ops if the target plugin isn't installed.
-     */
+    
+
+
+
     function wpc_v2_fire_clean_post_cache_cascade($post_id, $mode = null)
     {
         $post_id = (int) $post_id;
@@ -181,7 +189,7 @@ if (!function_exists('wpc_v2_fire_clean_post_cache_cascade')) {
                     '[WPC HtmlPurge] wps_ic_cache::removeHtmlCacheFiles failed post_id=%d msg=%s',
                     $post_id, $e->getMessage()
                 ));
-                // Fall through to minimal fallback below.
+                
             }
         }
 
@@ -194,11 +202,11 @@ if (!function_exists('wpc_v2_fire_clean_post_cache_cascade')) {
 }
 
 if (!function_exists('wpc_v2_purge_page_within_budget')) {
-    /**
-     * One page's cascade inside this request's page budget (wpc_v2_landed_pages_budget): 'purged', 'memo'
-     * when this request already purged the page as hard as asked, or 'queued' once the budget is spent
-     * (wpc_landed_pages_pending, taken by wpc_landed_pages_drain).
-     */
+    
+
+
+
+
     function wpc_v2_purge_page_within_budget($post_id, $mode = null)
     {
         $post_id = (int) $post_id;
@@ -255,14 +263,14 @@ if (!function_exists('wpc_v2_purge_html_for_attachment')) {
         if (get_transient($throttle_key)) {
             return false;
         }
-        // Set throttle BEFORE doing work, so concurrent callbacks race-safe.
+        
         set_transient($throttle_key, 1, $throttle_seconds);
 
         $post_ids = wpc_v2_discover_referencing_posts($image_id);
         if (empty($post_ids)) {
 
 
-            error_log(sprintf(
+            wpc_trace_log(sprintf(
                 '[WPC HtmlPurge] source=%s image_id=%d no_referencing_posts',
                 (string) $source, $image_id
             ));
@@ -284,11 +292,11 @@ if (!function_exists('wpc_v2_purge_html_for_attachment')) {
             }
         }
 
-        // Extension hook for customer integrations (Cloudflare API purge,
-        // custom CDN purge, multisite-network-wide purge, etc.).
+        
+        
         do_action('wpc_variant_landed_purge_html', $image_id, $post_ids, $source);
 
-        error_log(sprintf(
+        wpc_trace_log(sprintf(
             '[WPC HtmlPurge] source=%s image_id=%d posts_purged=%d posts_queued=%d throttle_s=%d',
             (string) $source, $image_id, $purged, $queued, $throttle_seconds
         ));
@@ -298,17 +306,17 @@ if (!function_exists('wpc_v2_purge_html_for_attachment')) {
 }
 
 if (!function_exists('wpc_v2_purge_html_for_attachment_deferred')) {
-    /**
-     * Defer the purge to shutdown so we don't add latency to the callback.
-     * Uses fastcgi_finish_request when available so the encoder gets its
-     * 200 ACK immediately while we do the cache work in the background.
-     */
+    
+
+
+
+
     function wpc_v2_purge_html_for_attachment_deferred($image_id, $source = 'unknown')
     {
         $image_id = (int) $image_id;
         if ($image_id <= 0) return;
 
-        // Capture for closure.
+        
         $captured_id = $image_id;
         $captured_src = (string) $source;
 
@@ -322,8 +330,8 @@ if (!function_exists('wpc_v2_purge_html_for_attachment_deferred')) {
 }
 
 
-// Test-only AJAX endpoint — apikey-gated. Lets us verify the cascade
-// manually before relying on Phase B callback wiring. Mirrors the other
+
+
 
 
 if (!function_exists('wpc_v2_ajax_lazy_test_purge_html')) {
@@ -338,7 +346,7 @@ if (!function_exists('wpc_v2_ajax_lazy_test_purge_html')) {
             wp_send_json_error(['msg' => 'image_id required'], 400);
         }
 
-        // Force-clear throttle for testing.
+        
         delete_transient('wpc_html_purge_throttle_' . $image_id);
         delete_transient('wpc_html_purge_posts_' . $image_id);
 
@@ -353,9 +361,9 @@ if (!function_exists('wpc_v2_ajax_lazy_test_purge_html')) {
         ]);
     }
 }
-// v7.21.112 — same QA-harness gate as v2-lazy-test-setup.php (WPC_LAZY_TEST_ENDPOINTS,
-// default off): this test purge endpoint shares the bare-api_key test gate and has no
-// production caller. Registered only when the test constant/filter is enabled.
+
+
+
 if ((defined('WPC_LAZY_TEST_ENDPOINTS') && WPC_LAZY_TEST_ENDPOINTS)
     || (function_exists('apply_filters') && apply_filters('wpc_lazy_test_endpoints', false))) {
     add_action('wp_ajax_wpc_v2_lazy_test_purge_html',        'wpc_v2_ajax_lazy_test_purge_html');

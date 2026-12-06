@@ -1,7 +1,19 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-sized-trigger.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+
 if (!defined('ABSPATH')) exit;
 
-require_once __DIR__ . '/v2-sized-spool.php';
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/v2/v2-sized-spool.php', 'callable', 'wpc_sized_trigger_spool_live')) {
+    return;
+}
 
 if (!function_exists('wpc_rung_flat_graphic')) {
 
@@ -88,11 +100,40 @@ if (!function_exists('wpc_szt_refuse')) {
     }
 }
 
+if (!function_exists('wpc_szt_target')) {
+    function wpc_szt_target(array $meta, $width, $full_size)
+    {
+        $file = (string) $meta['file'];
+        return [
+            'suffix' => $full_size ? '' : wpc_v2_adaptive_variant_suffix((int) $width, $meta),
+            'subdir' => (strpos($file, '/') !== false) ? substr($file, 0, strrpos($file, '/') + 1) : '',
+            'stem'   => $full_size
+                ? preg_replace('/\.[^.]+$/', '', basename($file))
+                : preg_replace('/(-scaled)?\.[^.]+$/', '', basename($file)),
+        ];
+    }
+}
+
+if (!function_exists('wpc_szt_batch_ref')) {
+    function &wpc_szt_batch_ref()
+    {
+        static $batch = [];
+        return $batch;
+    }
+}
+
+if (!function_exists('wpc_szt_batch_count')) {
+    function wpc_szt_batch_count()
+    {
+        return count(wpc_szt_batch_ref());
+    }
+}
+
 if (!function_exists('wpc_v2_sized_trigger_queue')) {
 
     function wpc_v2_sized_trigger_queue($att, $width, $slot_w = 0, $unarmed = false, $format = '', $ask_first = false)
     {
-        static $batch = [];
+        $batch = &wpc_szt_batch_ref();
         static $guards = [];
         static $hooked = false;
 
@@ -102,7 +143,7 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
         if ($att <= 0 || $width <= 0) return false;
         if (!apply_filters('wpc_sized_trigger_enabled', true)) return wpc_szt_refuse('sized_trigger_off');
         if (!$unarmed && function_exists('wpc_sized_report_armed') && wpc_sized_report_armed()) return wpc_szt_refuse('sized_report_armed');
-        // Smart Delivery required: the DELIVERY leg (pull manifest → lazy ingest) only runs in
+        
 
         $encode_on_view = function_exists('wpc_encode_on_view_on') && wpc_encode_on_view_on();
         if (!$encode_on_view && (!function_exists('wpc_v2_get_lazy_enabled') || !wpc_v2_get_lazy_enabled())) return wpc_szt_refuse(function_exists('wpc_cdn_drives_images') && wpc_cdn_drives_images() ? 'cdn_on_lane_off' : 'cdn_off_lane_off');
@@ -111,7 +152,7 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
         $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($att) : false;
         if (!is_array($meta) || empty($meta['file']) || empty($meta['width']) || empty($meta['height'])) return wpc_szt_refuse('no_image_meta');
 
-        // CDN flag 3 — cap at the source's natural width (never upscale; collapses small-source DPR rungs).
+        
         $natural = (int) $meta['width'];
         if ($width < $natural && wpc_rung_flat_graphic($meta['file'], $natural)) return wpc_szt_refuse('flat_graphic');
         $full_size = false;
@@ -124,7 +165,8 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
 
 
         if (!function_exists('wpc_v2_adaptive_variant_suffix')) return wpc_szt_refuse('no_rung_suffix');
-        $suffix = $full_size ? '' : wpc_v2_adaptive_variant_suffix($width, $meta);
+        $target = wpc_szt_target($meta, $width, $full_size);
+        $suffix = $target['suffix'];
         if ($suffix === '' && !$full_size) return wpc_szt_refuse('no_rung_suffix');
 
 
@@ -148,13 +190,11 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
             return wpc_szt_refuse('awaiting_compress');
         }
 
-        // Skip if the avif is already on disk (idempotent, zero network).
+        
         $up = wp_get_upload_dir();
         if (empty($up['basedir']) || empty($up['baseurl'])) return wpc_szt_refuse('no_uploads_dir');
-        $subdir = (strpos($meta['file'], '/') !== false) ? substr($meta['file'], 0, strrpos($meta['file'], '/') + 1) : '';
-        $stem   = $full_size
-            ? preg_replace('/\.[^.]+$/', '', basename((string) $meta['file']))
-            : preg_replace('/(-scaled)?\.[^.]+$/', '', basename((string) $meta['file']));
+        $subdir = $target['subdir'];
+        $stem   = $target['stem'];
         $ask_format = $format !== '' ? $format : ($encode_on_view ? wpc_encode_on_view_format_now() : 'avif');
         if (wpc_sized_encode_done(rtrim($up['basedir'], '/') . '/' . $subdir . $stem . $suffix, $ask_format)) return wpc_szt_refuse('no_new_images');
 
@@ -168,11 +208,11 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
 
         if (wpc_sized_trigger_spool_room() <= count($batch)) return wpc_szt_refuse('spool_full');
 
-        // Burst guard: one trigger per (attachment, width) per 15 min.
+        
         $guard = 'wpc_szt_' . $att . '_' . $width . ($format === 'webp' ? '_webp' : '');
         if (get_transient($guard)) return wpc_szt_refuse('recently_asked');
-        // The dispatch door's gates for a rung fill (parked, callbacks waiting in the journal, a
-        // restore), asked after the cheap guards: this runs per image on a render.
+        
+        
         $gate_szt = wps_ic_image_optimize::refusal($att, 'sized-trigger');
         if ($gate_szt !== null) return wpc_szt_refuse('gate_' . $gate_szt);
 
@@ -262,7 +302,7 @@ if (!function_exists('wpc_sized_trigger_after_response')) {
         $released = function_exists('wpc_finish_request') ? wpc_finish_request() : false;
         if ($released) {
             if (function_exists('ignore_user_abort')) {
-                @ignore_user_abort(true);
+                @wpc_host_call('ignore_user_abort', true);
             }
             wpc_sized_trigger_drain();
             return;
@@ -483,6 +523,185 @@ if (!function_exists('wpc_sized_trigger_drain')) {
         return $sent;
     }
 }
+if (!defined('WPC_LANDED_HEAL_OPTION')) {
+    define('WPC_LANDED_HEAL_OPTION', 'wpc_v2_landed_heal');
+}
+
+if (!function_exists('wpc_v2_landed_heal_hold')) {
+    function wpc_v2_landed_heal_hold()
+    {
+        if (function_exists('wpc_policy_land') && wpc_policy_land() === 'off') {
+            return 'land_off';
+        }
+        if (!function_exists('wpc_v2_pull_enabled') || !wpc_v2_pull_enabled()) {
+            return 'pull_off';
+        }
+        if (function_exists('wpc_v2_is_store_broken_active') && wpc_v2_is_store_broken_active()) {
+            return 'store_broken';
+        }
+        return '';
+    }
+}
+
+if (!function_exists('wpc_v2_landed_heal_formats')) {
+    function wpc_v2_landed_heal_formats()
+    {
+        $now = function_exists('wpc_encode_on_view_format_now') ? wpc_encode_on_view_format_now() : 'off';
+        if ($now === 'avif') {
+            return ['avif', 'webp'];
+        }
+        return $now === 'webp' ? ['webp'] : [];
+    }
+}
+
+if (!function_exists('wpc_v2_landed_heal_room_full')) {
+    function wpc_v2_landed_heal_room_full()
+    {
+        return wpc_sized_trigger_spool_room() <= wpc_szt_batch_count();
+    }
+}
+
+if (!function_exists('wpc_v2_landed_heal_target')) {
+    function wpc_v2_landed_heal_target($meta, $width, $format)
+    {
+        if (!is_array($meta) || empty($meta['file']) || empty($meta['width']) || (int) $width <= 0
+            || !function_exists('wpc_v2_adaptive_variant_suffix')) {
+            return '';
+        }
+        $natural = (int) $meta['width'];
+        $full_size = (int) $width >= $natural;
+        $target = wpc_szt_target($meta, $full_size ? $natural : (int) $width, $full_size);
+        if (!$full_size && $target['suffix'] === '') {
+            return '';
+        }
+        return $target['subdir'] . $target['stem'] . $target['suffix'] . '.' . $format;
+    }
+}
+
+if (!function_exists('wpc_v2_landed_heal_tick')) {
+    function wpc_v2_landed_heal_tick()
+    {
+        global $wpdb;
+        $fresh = ['done' => 0, 'at' => 0, 'ki' => 0, 'walked' => 0, 'missing' => 0, 'reasked' => 0, 'refused' => 0, 'unmatched' => 0, 'barred' => 0, 'held' => ''];
+        add_option(WPC_LANDED_HEAL_OPTION, $fresh, '', 'no');
+        $state = get_option(WPC_LANDED_HEAL_OPTION, []);
+        $state = is_array($state) ? $state + $fresh : $fresh;
+        if (!empty($state['done']) || !class_exists('wps_ic_image_variants') || !is_object($wpdb)) {
+            return $state;
+        }
+        $hold = wpc_v2_landed_heal_hold();
+        $allowed = wpc_v2_landed_heal_formats();
+        if ($hold === '' && !$allowed) {
+            $hold = 'nextgen_off';
+        }
+        if ($hold !== '') {
+            if ($state['held'] !== $hold) {
+                $state['held'] = $hold;
+                update_option(WPC_LANDED_HEAL_OPTION, $state, false);
+                if (function_exists('wpc_cache_first_log')) {
+                    wpc_cache_first_log('landed-heal', '', '', ['held' => $hold, 'walked' => (int) $state['walked'], 'missing' => (int) $state['missing'], 'reasked' => (int) $state['reasked']]);
+                }
+            }
+            return $state;
+        }
+        $lease = WPC_LANDED_HEAL_OPTION . '_lease';
+        if (!add_option($lease, time(), '', 'no')) {
+            if ((int) get_option($lease, 0) > time() - 300) {
+                return $state;
+            }
+            update_option($lease, time(), false);
+        }
+        try {
+            $state['held'] = '';
+            $asks = max(1, (int) apply_filters('wpc_landed_heal_asks', 20));
+            $per = max(1, (int) apply_filters('wpc_landed_heal_ids', 200));
+            $ids = $wpdb->get_col($wpdb->prepare(
+                "SELECT DISTINCT post_id FROM {$wpdb->postmeta} WHERE meta_key = %s AND post_id >= %d ORDER BY post_id ASC LIMIT %d",
+                'ic_local_variants', (int) $state['at'], $per
+            ));
+            $ids = is_array($ids) ? $ids : [];
+            $uploads = wp_get_upload_dir();
+            $base = rtrim((string) $uploads['basedir'], '/') . '/';
+            $sent = 0;
+            $capped = false;
+            foreach ($ids as $id) {
+                $id = (int) $id;
+                $set = wps_ic_image_variants::get($id);
+                $keys = array_keys($set);
+                $meta = wp_get_attachment_metadata($id);
+                $count = count($keys);
+                for ($i = $id === (int) $state['at'] ? (int) $state['ki'] : 0; $i < $count; $i++) {
+                    if ($sent >= $asks) {
+                        $state['at'] = $id;
+                        $state['ki'] = $i;
+                        $capped = true;
+                        break 2;
+                    }
+                    $key = (string) $keys[$i];
+                    $entry = $set[$keys[$i]];
+                    if (!preg_match('/^.+-(avif|webp)$/', $key, $m) || !is_array($entry) || empty($entry['size'])
+                        || !empty($entry['skipped']) || !empty($entry['bg_no_improvement'])) {
+                        continue;
+                    }
+                    $state['walked']++;
+                    if (!in_array($m[1], $allowed, true)) {
+                        $state['barred']++;
+                        continue;
+                    }
+                    $path = wps_ic_image_variants::local_path($entry, $uploads);
+                    if ($path === '') {
+                        continue;
+                    }
+                    clearstatcache(true, $path);
+                    if (@is_file($path)) {
+                        continue;
+                    }
+                    $state['missing']++;
+                    if (wpc_v2_landed_heal_room_full()) {
+                        $state['walked']--;
+                        $state['missing']--;
+                        $state['at'] = $id;
+                        $state['ki'] = $i;
+                        $capped = true;
+                        break 2;
+                    }
+                    $width = (int) wps_ic_image_variants::width($id, $key, basename($path));
+                    $target = wpc_v2_landed_heal_target($meta, $width, $m[1]);
+                    if ($target === '' || $base . $target !== $path) {
+                        $state['unmatched']++;
+                        continue;
+                    }
+                    if (wpc_v2_sized_trigger_queue($id, $width, $width, true, $m[1])) {
+                        $state['reasked']++;
+                        $sent++;
+                    } elseif (wpc_v2_landed_heal_room_full()) {
+                        $state['walked']--;
+                        $state['missing']--;
+                        $state['at'] = $id;
+                        $state['ki'] = $i;
+                        $capped = true;
+                        break 2;
+                    } else {
+                        $state['refused']++;
+                    }
+                }
+                $state['at'] = $id + 1;
+                $state['ki'] = 0;
+            }
+            if (!$capped && count($ids) < $per) {
+                $state['done'] = time();
+            }
+            update_option(WPC_LANDED_HEAL_OPTION, $state, false);
+            if (!empty($state['done']) && function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('landed-heal', '', '', ['walked' => (int) $state['walked'], 'missing' => (int) $state['missing'], 'reasked' => (int) $state['reasked'], 'refused' => (int) $state['refused'], 'unmatched' => (int) $state['unmatched'], 'barred' => (int) $state['barred'], 'done' => 1]);
+            }
+            return $state;
+        } finally {
+            delete_option($lease);
+        }
+    }
+}
+
 if (function_exists('add_action')) {
     add_action(WPC_SIZED_TRIGGER_DRAIN_HOOK, 'wpc_sized_trigger_drain');
     add_action('wpc_v2_pull_cron', 'wpc_sized_trigger_drain', 20);

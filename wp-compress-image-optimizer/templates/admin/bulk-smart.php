@@ -1,5 +1,13 @@
 <?php
 
+
+
+
+
+
+
+
+
 $wpc_sd_paused = wpc_sd_state() === 'paused';
 $wpc_sd_data = wpc_sd_page_data();
 $wpc_sd_totals = $wpc_sd_data['totals'];

@@ -1,9 +1,17 @@
 <?php
-
-
 /**
- * Class - Remote Restore
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/remote_restore.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
 class wps_ic_remote_restore extends wps_ic
 {
 

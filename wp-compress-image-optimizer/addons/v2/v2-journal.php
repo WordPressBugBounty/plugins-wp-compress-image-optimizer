@@ -1,6 +1,14 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-journal.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
-    include_once __DIR__ . '/../cache/wpc-shim.php';
+    include __DIR__ . '/../cache/wpc-shim.php';
 }
 
 
@@ -17,24 +25,20 @@ function wpc_v2_rest_journal_enabled() {
 }
 
 
+if (!is_file(__DIR__ . '/v2-service.php')) {
+    if (function_exists('wpc_plugin_dependency_load')) {
+        wpc_plugin_dependency_load('addons/v2/v2-service.php', 'callable', 'wpc_v2_orchestrator_url');
+    }
+    return;
+}
 require_once __DIR__ . '/v2-service.php';
 
 function wpc_v2_journal_dir() {
-    static $cached = null;
-    if ($cached !== null) {
-        return $cached;
+    if (!function_exists('wpc_v2_journal_queue_dir')) {
+        return '';
     }
-    $dir = wpc_v2_journal_root(true);
-    if ($dir === '') {
-        $cached = '';
-        return $cached;
-    }
-    if (!is_writable($dir)) {
-        $cached = '';
-        return $cached;
-    }
-    $cached = $dir;
-    return $cached;
+    $dir = wpc_v2_journal_queue_dir(true);
+    return $dir !== '' && is_writable($dir) && is_writable(dirname($dir)) ? $dir : '';
 }
 
 
@@ -44,7 +48,7 @@ function wpc_v2_journal_write_batch($imageID, $jobId, array $entries, $flush_rea
     }
     $dir = wpc_v2_journal_dir();
     if ($dir === '') {
-        // Postmortem item p0: this was silent. The caller (pull-manifest
+        
 
 
         error_log(sprintf(
@@ -90,6 +94,7 @@ function wpc_v2_journal_write_batch($imageID, $jobId, array $entries, $flush_rea
         ));
         return false;
     }
+    @chmod($tmp, 0600);
     if (!@rename($tmp, $path)) {
         $err = error_get_last();
         error_log(sprintf(
@@ -106,21 +111,21 @@ function wpc_v2_journal_write_batch($imageID, $jobId, array $entries, $flush_rea
 function wpc_v2_journal_has_image($imageID) {
     $imageID = (int) $imageID;
     if ($imageID <= 0) return false;
-    $dir = wpc_v2_journal_dir();
+    $dir = function_exists('wpc_v2_journal_queue_dir') ? wpc_v2_journal_queue_dir(false) : '';
     if ($dir === '') return false;
     $g = wpc_glob($dir . '/*-' . $imageID . '-*.jsonl');
     return is_array($g) && !empty($g);
 }
 
-/**
- * Every journal file that carries callbacks for one image, in both name layouts: this file's
- * writer (`<ms>-<id>-<rand>.jsonl`) and the REST fast path's (`<id>-<job>-<ms>-<rand>.jsonl`,
- * api/v2/_shared.php). `.tmp` files are a write in progress and are not listed.
- */
+
+
+
+
+
 function wpc_v2_journal_image_files($imageID) {
     $imageID = (int) $imageID;
     if ($imageID <= 0) return [];
-    $dir = wpc_v2_journal_dir();
+    $dir = function_exists('wpc_v2_journal_queue_dir') ? wpc_v2_journal_queue_dir(false) : '';
     if ($dir === '') return [];
     $files = array_merge(
         (array) wpc_glob($dir . '/*-' . $imageID . '-*.jsonl'),
@@ -129,12 +134,12 @@ function wpc_v2_journal_image_files($imageID) {
     return array_values(array_unique(array_filter($files, 'is_string')));
 }
 
-/**
- * Drop the journal files of one image (a restore is a clean slate). Answers how many were
- * removed. Observed: entries left from a service 429 window, whose fetch_url no longer answers,
- * stayed after the image was restored and refused every later bulk run of it (the journal gate;
- * rig, 2026-09-26: 51 of 51 refused, 0 dispatched).
- */
+
+
+
+
+
+
 function wpc_v2_journal_drop_image($imageID) {
     $n = 0;
     foreach (wpc_v2_journal_image_files($imageID) as $f) {
@@ -145,12 +150,13 @@ function wpc_v2_journal_drop_image($imageID) {
 
 
 function wpc_v2_journal_fire_loopback_fast() {
+    if (function_exists('wpc_upgrade_in_progress') && wpc_upgrade_in_progress()) { return false; }
     if (!function_exists('wpc_v2_journal_fire_due') || !wpc_v2_journal_fire_due()) {
         return false;
     }
     $now_ms = (int) (microtime(true) * 1000);
 
-    // Canonical helper (see v2-capabilities.php).
+    
     $apikey = function_exists('wpc_v2_get_apikey') ? wpc_v2_get_apikey() : '';
     if ($apikey === '') {
         return false;
@@ -196,7 +202,7 @@ function wpc_v2_journal_fire_loopback_fast() {
         }
     }
     if (!$fp) {
-        // Mark pending so drain exit-fence or shutdown-hook catches up.
+        
         set_transient('wpc_v2_journal_pending_fire', $now_ms, 60);
         return false;
     }

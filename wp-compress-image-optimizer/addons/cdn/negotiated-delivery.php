@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cdn/negotiated-delivery.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 if (!defined('ABSPATH')) exit;
 
@@ -7,13 +15,13 @@ class WPC_Negotiated_Delivery
 
     const EMISSION_READY = true;
 
-    /** Marker so the non-image rewriters / a second pass never re-touch our output. */
+    
     const MARK = 'data-wpc-nd';
 
-    /**
-     * Per-page <img> counter for positional native-lazy injection (reset atop rewrite_buffer()).
-     * First $skipFirst images = eager (LCP region), the rest = native loading="lazy".
-     */
+    
+
+
+
     private static $img_index = 0;
 
 
@@ -21,27 +29,29 @@ class WPC_Negotiated_Delivery
 
     private static $plain = null;
 
-    /** @var wps_ic_image_sizing|null  The render's image-sizing owner for the rewrite in progress
-     *  (rewrite_buffer's argument): the width/height and `sizes` this lane writes are its answers. */
+    private static $authorCropSets = [];
+
+    
+
     private static $imageSizing = null;
 
-    /** @var wps_ic_lazy_verdict|null  The render's lazy verdict owner for the rewrite in progress
-     *  (rewrite_buffer's argument): the `loading` this lane writes is its answer. */
+    
+
     private static $lazyVerdict = null;
 
-    /** @var array  The rewrite in progress: the images the markup hides on this device. */
+    
     private static $walkDeviceHidden = [];
-    /** @var int  The <img> being rewritten: its leading-slot position in document order (0: none). */
+    
     private static $walkPosition = 0;
-    /** @var string  The <img> being rewritten: its hidden reason ('' when painted). */
+    
     private static $walkHiddenReason = '';
 
-    /**
-     * Mode-B flag. build_natural_url() appends ?_wpc_m=r&_redirect_target=origin so the edge
-     * 302-redirects each image to the customer ORIGIN (origin serves the bytes, ~99% Bunny BW). Set by
-     * the ?wpc_delivery=modeb test force OR by edge_origin_active() (resolver-proven Mode-B). The tokens
-     * are constant → one stable cache key per image.
-     */
+    
+
+
+
+
+
     private static $modeb_test = false;
 
 
@@ -70,7 +80,7 @@ class WPC_Negotiated_Delivery
                 }
             }
         }
-        // Never-configured installs (card untouched) stay inert.
+        
         return self::EMISSION_READY;
     }
 
@@ -92,13 +102,13 @@ class WPC_Negotiated_Delivery
         return $mode;
     }
 
-    /**
-     * Images-master gate. The "Images" tile is the master switch for image CDN delivery: it binds to
-     * serve[jpg] but drives ALL image formats. When OFF, image delivery stands down (served from origin)
-     * — matching the model "Images off ⇒ no images on the CDN at all". Next-Gen only decides the FORMAT
-     * when images are actually on the CDN. Pass $s to reuse an already-loaded settings copy.
-     * Only a network-admin save that chose formats apart (serve_formats_split) makes any one format enough.
-     */
+    
+
+
+
+
+
+
     public static function cdn_images_enabled($s = null)
     {
         if ($s === null) {
@@ -115,7 +125,7 @@ class WPC_Negotiated_Delivery
         return false;
     }
 
-    /** Whether images of one extension (jpg, jpeg, png, gif, svg) are delivered through the CDN. */
+    
     public static function cdn_format_enabled($ext, $s = null)
     {
         if ($s === null) {
@@ -209,7 +219,7 @@ class WPC_Negotiated_Delivery
     {
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
 
-        // Context bypasses — never rewrite in admin/ajax/cron/feed/amp/rest.
+        
         if (is_admin()) return false;
         if (defined('DOING_AJAX') && DOING_AJAX) return false;
         if (defined('DOING_CRON') && DOING_CRON) return false;
@@ -218,24 +228,24 @@ class WPC_Negotiated_Delivery
         if (function_exists('is_amp_endpoint') && is_amp_endpoint()) return false;
         if (defined('REST_REQUEST') && REST_REQUEST) return false;
 
-        // Test-mode override (runs before emission_ready so a tester can force edge on a next-gen-off
-        // site). 'edge' → on (needs a zone); any other forced mode stands this path down.
+        
+        
         $forced = self::test_force_mode();
         if ($forced === 'edge' || $forced === 'modeb') return self::cdn_host() !== '';
         if ($forced !== null)   return false;
 
-        // Images-master gate (test-mode forces above bypass it so testers can still force edge).
+        
         if (!self::cdn_images_enabled()) return false;
 
         if (!self::emission_ready()) return false;
 
-        // Emergency force-off filter (defaults true — resolver remains the real gate).
+        
         if (!apply_filters('wpc_negotiated_delivery_enabled', true)) return false;
 
 
         if (function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed()) return false;
 
-        // Activate only where the resolver has verified the CDN-edge tier for this site.
+        
         if (!class_exists('WPC_Delivery_Resolver')) return false;
         return WPC_Delivery_Resolver::resolve() === WPC_Delivery_Resolver::TIER_CDN_EDGE;
     }
@@ -245,7 +255,7 @@ class WPC_Negotiated_Delivery
     {
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
 
-        // Same context bypasses as is_active() — never rewrite in admin/ajax/cron/feed/amp/rest.
+        
         if (is_admin()) return false;
         if (defined('DOING_AJAX') && DOING_AJAX) return false;
         if (defined('DOING_CRON') && DOING_CRON) return false;
@@ -254,12 +264,12 @@ class WPC_Negotiated_Delivery
         if (function_exists('is_amp_endpoint') && is_amp_endpoint()) return false;
         if (defined('REST_REQUEST') && REST_REQUEST) return false;
 
-        // Test-mode override: 'natural' forces THIS path on; 'edge'/'legacy' stand it down.
+        
         $forced = self::test_force_mode();
         if ($forced === 'natural') return self::cdn_host() !== '';
         if ($forced !== null)      return false;
 
-        // Emergency force-off: the shared negotiated kill-filter + a jpeg-natural-specific one.
+        
         if (!apply_filters('wpc_negotiated_delivery_enabled', true)) return false;
         if (!apply_filters('wpc_jpeg_natural_enabled', true)) return false;
 
@@ -268,20 +278,20 @@ class WPC_Negotiated_Delivery
         $s = get_option(WPS_IC_SETTINGS);
         if (!is_array($s)) return false;
 
-        // Images-master gate: jpeg-natural images also stand down when image CDN is off.
+        
         if (!self::cdn_images_enabled($s)) return false;
 
-        // JPEG-natural is ONLY for the Next-Gen-OFF ceiling. webp/avif go through is_active().
+        
         if (WPC_Delivery_Resolver::effective_ceiling($s) !== 'off') return false;
 
-        // CDN must be live — clean zone URLs only make sense with the CDN actually on.
+        
         if (empty($s['live-cdn']) || (string) $s['live-cdn'] !== '1') return false;
 
-        // Respect the per-zone master kill (cdn_disabled / auto-disable) — emit ZERO CDN URLs then.
+        
         if (function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed()) return false;
 
-        // Require a PROVEN CDN edge: a zone that negotiates .webp certainly serves a plain .jpg.
-        // resolve_verbose() returns the cached verify on the front-end (no probe — never blocks a render).
+        
+        
         $v = WPC_Delivery_Resolver::resolve_verbose();
         return is_array($v) && isset($v['verify']['cdn']['ok']) && $v['verify']['cdn']['ok'] === true;
     }
@@ -292,11 +302,11 @@ class WPC_Negotiated_Delivery
         return function_exists('wpc_cdn_host') ? (string) wpc_cdn_host($inputs) : '';
     }
 
-    /**
-     * TRUE when the resolver has proven CDN-edge with redirect_target='origin' (the "Edge negotiate"
-     * radio with CDN-bytes off: the zone 302-negotiates and the ORIGIN serves the bytes — Mode-B).
-     * Drives the production token append in build_natural_url(). resolve_verbose() is front-end-cached.
-     */
+    
+
+
+
+
     public static function edge_origin_active()
     {
         if (!class_exists('WPC_Delivery_Resolver')) return false;
@@ -306,17 +316,18 @@ class WPC_Negotiated_Delivery
             && $rv['redirect_target'] === 'origin';
     }
 
-    /**
-     * Buffer-level rewrite. Rewrites each eligible <img> to a single plain <img> with .webp native URLs.
-     * Touches <img> ONLY — the caller must still run the CSS/font/JS rewriters. try/catch → on any error
-     * returns the buffer unchanged (never blank a page).
-     */
+    
+
+
+
+
     public static function rewrite_buffer($html, $imageSizing = null, $lazyVerdict = null)
     {
+        self::$authorCropSets = [];
         self::$imageSizing = ($imageSizing instanceof wps_ic_image_sizing) ? $imageSizing : null;
         self::$lazyVerdict = ($lazyVerdict instanceof wps_ic_lazy_verdict) ? $lazyVerdict : null;
         try {
-            // Page-context guards: reuse the legacy gate verbatim (single source of truth).
+            
             if (class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'dontRunif')
                 && !wps_cdn_rewrite::dontRunif()) {
                 return $html;
@@ -327,7 +338,7 @@ class WPC_Negotiated_Delivery
                 return $html;
             }
 
-            // Reset the per-page <img> counter that drives positional native-lazy injection.
+            
             self::$img_index = 0;
 
 
@@ -339,12 +350,12 @@ class WPC_Negotiated_Delivery
             self::$plain = null;
             self::$plain = self::plain_now();
 
-            // The images the markup hides on this device take no leading slot and stay lazy
-            // (rule 4). Read here, before the stashes below, the way the builders read it.
+            
+            
             self::$walkDeviceHidden = function_exists('wpc_device_hidden_image_set')
                 ? wpc_device_hidden_image_set(self::$lazyVerdict === null ? $html : self::$lazyVerdict->imageReadDocument($html), function_exists('wpc_ua_is_mobile') ? (bool) wpc_ua_is_mobile() : false) : [];
 
-            // Protect <noscript> and any pre-existing <picture> from being touched.
+            
             $picture_stash = [];
             $original = $html;
             $html = preg_replace_callback('/<noscript\b[^>]*>.*?<\/noscript>/is', function ($m) use (&$picture_stash) {
@@ -361,16 +372,16 @@ class WPC_Negotiated_Delivery
                 return $original;
             }
 
-            // The leading count is the page's first N painted images in document order, not this
-            // lane's first N (wps_ic_lazy_verdict, "one leading count for the page"): every <img>
-            // is numbered here in document order, the stashed <noscript>/<picture> ones at their
-            // placeholder, because the builder that runs later counts those too.
+            
+            
+            
+            
             $lazyVerdict = self::lazyVerdictOwner();
             if ($lazyVerdict !== null) {
                 $lazyVerdict->startDocumentWalk();
             }
 
-            // Negative lookbehind on quote: don't match <img> inside an attribute string.
+            
             $pattern = '___WPCND_(?:NOSCRIPT|PICTURE)_\d+___|(?<![\\"\'])' . wps_rewriteLogic::IMG_TAG;
             if ($lazyVerdict !== null) { $pattern = $lazyVerdict->imageScanPattern($pattern); }
             $walked = preg_replace_callback('~' . $pattern . '~i', function ($m) use ($lazyVerdict, $picture_stash) {
@@ -434,7 +445,7 @@ class WPC_Negotiated_Delivery
         }
     }
 
-    /** The render's lazy verdict owner, or the request's when the lane was called without one. */
+    
     private static function lazyVerdictOwner()
     {
         if (self::$lazyVerdict !== null) {
@@ -443,16 +454,16 @@ class WPC_Negotiated_Delivery
         return class_exists('wps_ic_lazy_verdict') ? wps_ic_lazy_verdict::forRequest() : null;
     }
 
-    /** One fetchpriority=high per page: the CDN lane's counter and rule (wps_cdn_rewrite::first_n_high_allowed) decide this lane's high too. */
+    
     private static function highWithinCap($lazyVerdict, $tag, $imageUrl)
     {
         return !class_exists('wps_cdn_rewrite') || wps_cdn_rewrite::first_n_high_allowed($lazyVerdict, $tag, $imageUrl);
     }
 
-    /**
-     * Rewrite a single <img …> to a plain <img> with .webp native URLs, or return it
-     * unchanged if it must be skipped. Reuses the legacy skip predicates (intrinsic guards).
-     */
+    
+
+
+
     private static function rewrite_one_img($tag, $readOnly = false)
     {
         $excluded = class_exists('wps_rewriteLogic') && wps_rewriteLogic::isExcludedImageTag($tag, $readOnly);
@@ -475,7 +486,7 @@ class WPC_Negotiated_Delivery
         if (strpos($tag, self::MARK) !== false) return $tag;
         if ($src === '' || (class_exists('wps_ic_lazy_verdict') && !wps_ic_lazy_verdict::isImageAddress($src))) return $tag;
 
-        // ── Intrinsic skips (render-independent; reuse legacy guards) ──────────────
+        
         if (stripos($src, 'data:') === 0) return $tag;
         if (preg_match('/\.(svg|svgz|gif|ico)(\?|$)/i', $src)) return $tag;
         $host = $host ?? self::cdn_host();
@@ -488,9 +499,9 @@ class WPC_Negotiated_Delivery
             if (isset($attrs[$k])) return $tag;
         }
         $cls = isset($attrs['class']) ? $attrs['class'] : '';
-        // An author marker or a JS lazy library's class keeps the tag out of this lane; the
-        // builders decide it. The words are this lane's own, kept beside the verdict's lists
-        // (wps_ic_lazy_verdict::NEGOTIATION_OPT_OUT_PATTERN).
+        
+        
+        
         if (class_exists('wps_ic_lazy_verdict') && wps_ic_lazy_verdict::classOptsOutOfNegotiation($cls)) return $tag;
 
         if (!$local && $source === '') return $tag;
@@ -549,7 +560,7 @@ class WPC_Negotiated_Delivery
             $src = rtrim(site_url(), '/') . '/' . $src;
         }
         $file = self::uploads_relative($src);
-        if ($file === '' || strpbrk(rawurldecode($file), "\\\0") !== false || strpos(rawurldecode($file), '..') !== false) return '';
+        if ($file === '' || strpbrk(rawurldecode($file), "\\\0") !== false || wpc_path_has_dot_segment(rawurldecode($file))) return '';
         $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : wp_upload_dir();
         $source = rtrim($up['baseurl'], '/') . '/' . $file;
         $format = strtolower((string) pathinfo($file, PATHINFO_EXTENSION));
@@ -592,9 +603,54 @@ class WPC_Negotiated_Delivery
         return wps_rewriteLogic::ownAttribute($tag, self::MARK);
     }
 
+    private static function authorCropSetKey($value)
+    {
+        $value = preg_replace('/\s+/', ' ', trim($value));
+        return preg_replace('/\s*,\s*/', ',', $value);
+    }
+
     public static function mask_metaless_urls($html, array &$held)
     {
-        if (strpos($html, self::MARK . '=') === false || !self::metaless_enabled()) {
+        $maskCropSets = self::$authorCropSets !== [] && strpos($html, self::MARK) !== false;
+        $maskMetaless = strpos($html, self::MARK . '=') !== false && self::metaless_enabled();
+        if (!$maskCropSets && !$maskMetaless) {
+            return $html;
+        }
+        $hold = static function ($value) use (&$held) {
+            $key = "\x1Fnd" . count($held) . "\x1F";
+            $held[$key] = $value;
+            return $key;
+        };
+        if ($maskCropSets) {
+            $imageCropSets = [];
+            $html = preg_replace_callback('~' . wps_rewriteLogic::openTag('img') . '~i', static function ($match) use ($hold, &$imageCropSets) {
+                $tag = $match[0];
+                if (strpos($tag, self::MARK) === false || wps_rewriteLogic::tagAttribute($tag, self::MARK) === null) {
+                    return $tag;
+                }
+                $attribute = wps_rewriteLogic::tagAttribute($tag, 'srcset');
+                $key = self::authorCropSetKey($attribute['raw'] ?? '');
+                if (!isset(self::$authorCropSets[$key])) {
+                    return $tag;
+                }
+                $imageCropSets[$key] = true;
+                return substr_replace($tag, $hold($attribute['raw']), $attribute['value_at'], strlen($attribute['raw']));
+            }, $html) ?? $html;
+            if ($imageCropSets !== [] && strpos($html, 'wpc-lcp-img-preload') !== false) {
+                $html = preg_replace_callback('~' . wps_rewriteLogic::openTag('link') . '~i', static function ($match) use ($hold, $imageCropSets) {
+                    $tag = $match[0];
+                    if (!preg_match('/^wpc-lcp-img-preload(?:-\d+)?$/D', (string) wps_rewriteLogic::ownAttribute($tag, 'id'))) {
+                        return $tag;
+                    }
+                    $attribute = wps_rewriteLogic::tagAttribute($tag, 'imagesrcset');
+                    if (!isset($imageCropSets[self::authorCropSetKey($attribute['raw'] ?? '')])) {
+                        return $tag;
+                    }
+                    return substr_replace($tag, $hold($attribute['raw']), $attribute['value_at'], strlen($attribute['raw']));
+                }, $html) ?? $html;
+            }
+        }
+        if (!$maskMetaless) {
             return $html;
         }
         if (!preg_match_all('~' . wps_rewriteLogic::openTag('img') . '~i', $html, $images)) return $html;
@@ -603,11 +659,6 @@ class WPC_Negotiated_Delivery
         $masked_images = [];
         $owned = ['src' => true, 'srcset' => true, 'data-wpc-fb' => true, self::MARK => true,
             'data-wpc-qw-src' => true, 'data-wpc-qw-srcset' => true];
-        $hold = static function ($value) use (&$held) {
-            $key = "\x1Fnd" . count($held) . "\x1F";
-            $held[$key] = $value;
-            return $key;
-        };
         foreach ($images[0] as $tag) {
             if (self::metaless_source($tag) === null) continue;
             if (isset($masked_images[$tag])) continue;
@@ -636,7 +687,7 @@ class WPC_Negotiated_Delivery
         }, $html) ?? $html;
     }
 
-    /** The image-sizing owner's dims for a page file, with or without a render owner at hand. */
+    
     private static function ownerDims($src, $class, $offersOtherRungs, $style = '')
     {
         if (self::$imageSizing !== null) {
@@ -645,8 +696,8 @@ class WPC_Negotiated_Delivery
         return class_exists('wps_ic_image_sizing') ? wps_ic_image_sizing::fileDims($src, $class, $offersOtherRungs, $style) : null;
     }
 
-    /** The image-sizing owner's `sizes` for a page file, '' when it withholds. $pageSizes is the
-     *  tag's own value ('' = none), the other device's leg of a one-leg combined answer. */
+    
+
     private static function ownerSizes($src, $tagWidth, $tagHeight, $pageSizes, $srcset = null)
     {
         $owner = (self::$imageSizing !== null) ? self::$imageSizing
@@ -690,18 +741,18 @@ class WPC_Negotiated_Delivery
         return $urls;
     }
 
-    /**
-     * Build the plain <img>. NO <picture>. src + srcset are .webp native URLs at the
-     * registered sub-sizes; the edge negotiates the real format per Accept.
-     */
+    
+
+
+
     private static function build_negotiated_img($tag, $attrs, $att, $meta, $readOnly = false, $metalessSource = '', $excluded = false)
     {
         $metaless = $metalessSource !== '';
         $owner = self::lazyVerdictOwner();
         if ($owner !== null && $owner->planKeepsLoading($tag)) { return $readOnly ? null : $tag; }
         $hardCrop = isset($attrs['src']) && class_exists('wps_ic_image_sizing') && wps_ic_image_sizing::hardCropSrc($attrs['src'], $meta);
-        // Width → -WxH .webp URL for each registered sub-size (+ the full size).
-        $entries = [];   // "url Ww"
+        
+        $entries = [];   
         $by_width = $metaless ? self::metaless_rung_urls($tag, $attrs, $metalessSource) : [];
         if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
             foreach ($meta['sizes'] as $sz) {
@@ -719,7 +770,7 @@ class WPC_Negotiated_Delivery
                 $by_width[$w] = $url;
             }
         }
-        // Full / main size (its basename = the attached file).
+        
         if (!empty($meta['width']) && !empty($meta['file'])) {
             $full = self::build_natural_url(basename((string) $meta['file']), $meta);
             if ($full !== '') $by_width[(int) $meta['width']] = $full;
@@ -760,8 +811,8 @@ class WPC_Negotiated_Delivery
                     $aw = (int) $am[1];
                     $wh = $am[1] . 'x' . $am[2];
                     if ($aw <= 0 || isset($by_width[$aw]) || isset($seen_wh[$wh]) || $base_pr === '') continue;
-                    // Same ratio rule for adaptive variants (defensive — a crop-labeled variant must
-                    // never reach a mismatched-ratio srcset).
+                    
+                    
                     if (!empty($meta['width']) && !empty($meta['height'])
                         && function_exists('wp_image_matches_ratio')
                         && !wp_image_matches_ratio($aw, (int) $am[2], (int) $meta['width'], (int) $meta['height'])) {
@@ -787,15 +838,15 @@ class WPC_Negotiated_Delivery
         }
         if (empty($by_width)) return $tag;
 
-        // IDEAL-WIDTH GENERATOR. The rungs above only advertise widths that already exist; this computes
+        
 
 
         $loading = isset($attrs['loading']) ? $attrs['loading'] : '';
 
 
-        // The capped ladder this plugin used to print into the page becomes the image's
-        // own-width ladder, on every image whatever its class (rule and customer case on
-        // wps_ic_atf_observation::fallback_sizes()). Reworked in place = INVENTED, not original-attr.
+        
+        
+        
         $retiredLadderReplaced = false;
         if (!$metaless && isset($attrs['sizes']) && $attrs['sizes'] !== '') {
             $ownWidthOrPageSizes = wps_ic_atf_observation::replace_retired_capped_ladder(
@@ -814,10 +865,10 @@ class WPC_Negotiated_Delivery
         $wpc_crit_sized = false;
 
 
-        // The measured slot comes from the image-sizing owner: the render device's leg (both legs
-        // under one breakpoint on a combined render), nothing for a file the page uses twice.
-        // This lane used to write `(max-width: 768px)` while every other writer said 767.98px, so
-        // a 768 px viewport took the mobile leg here and the desktop leg everywhere else.
+        
+        
+        
+        
         if (!$metaless && !empty($attrs['src'])) {
             $measured = self::ownerSizes((string) $attrs['src'],
                 wps_ic_image_sizing::noShrink() ? wps_ic_image_sizing::pixelValue($attrs['width'] ?? '') : (isset($attrs['width']) ? (int) preg_replace('/\D/', '', (string) $attrs['width']) : 0),
@@ -831,7 +882,7 @@ class WPC_Negotiated_Delivery
         }        $ng_cls   = isset($attrs['class']) ? (string) $attrs['class'] : '';
 
 
-        // 887-natural ads kept serving 361 in a 288 box. Let an auto-sized, non-full-bleed tag through on auto.
+        
         $ng_has_auto = isset($attrs['sizes']) && stripos((string) $attrs['sizes'], 'auto') !== false;
         $ng_confident = !preg_match('/\b(alignfull|alignwide|wp-block-cover|elementor|brz-|brxe-|et_pb)\b/i', $ng_cls)
             && (
@@ -924,9 +975,9 @@ class WPC_Negotiated_Delivery
 
 
         $nd_w_attr    = isset($attrs['width']) ? (int) preg_replace('/\D/', '', (string) $attrs['width']) : 0;
-        // The width/height this lane gives an unsized tag: the image-sizing owner's answer for the
-        // file the tag names (never the full-size meta dims on a sub-size URL). Decided once here;
-        // written once, below.
+        
+        
+        
         $pageSrc = $metaless ? $metalessSource : (string) ($attrs['src'] ?? '');
         $ownerDims = (empty($attrs['width']) && empty($attrs['height']) && $pageSrc !== '')
             ? self::ownerDims($pageSrc, isset($attrs['class']) ? (string) $attrs['class'] : '', !empty($attrs['srcset']) || !empty($attrs['data-srcset']),
@@ -938,16 +989,16 @@ class WPC_Negotiated_Delivery
         $nd_set_rs     = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : array();
         $nd_nobasis_rs = (!$metaless && !$nd_has_basis
             && self::$img_index >= 1
-            // real dims required — the lane's safety is the injected width/height anchor
+            
             && $ownerDims !== null
             && is_array($entries) && count($entries) > 1
             && is_array($nd_set_rs) && !empty($nd_set_rs['lazy-auto-sizes'])
             && !preg_match('/\b(rs|slide|lgx_app|dynamic-image|breakdance)\b/i', (isset($attrs['class']) ? (string) $attrs['class'] : ''))
             && apply_filters('wpc_nd_auto_sizes', true, $attrs));
-        // A one-rung srcset at the image's own width offers no choice — it only flips
-        // intrinsic sizing from natural to sizes-math, which re-renders CSS-auto themes
-        // at attr size (liam logo: 311px vs the theme's 152px). Plain src = tag is
-        // structurally identical to the original, so the theme renders it identically.
+        
+        
+        
+        
         reset($by_width);
         $nd_single_rung = (count($by_width) === 1)
             && ($metaless || (int) key($by_width) === $nd_w_attr || (int) key($by_width) === (int) (isset($meta['width']) ? $meta['width'] : 0));
@@ -961,23 +1012,15 @@ class WPC_Negotiated_Delivery
         if ($hardCrop && !$metaless) {
             $nd_single_rung = true;
         }
-        $out = '<img ' . self::MARK . ($metaless ? '="' . esc_attr($metalessSource) . '"' : '') . ' src="' . esc_attr($src_url) . '"';
-        if (!$nd_single_rung && ($metaless || $nd_has_basis || $nd_nobasis_rs)) {
-            $out .= ' srcset="' . esc_attr(implode(', ', $entries)) . '"';
-        }
-
-
-
-
         if (!$metaless) self::$img_index++;
-        // The lazy verdict, asked like every other writer. This lane used to keep whatever
-        // `loading` the page wrote and never read "Exclude from Lazy", so a WordPress-core
-        // loading="lazy" stayed on a leading image and a listed file stayed lazy. Its position
-        // is the tag's place among the page's leading-slot candidates in document order, taken
-        // by rewrite_buffer's walk, and its hidden reason is read with this device's hidden set:
-        // with this lane's own image count (self::$img_index) the ninth image it built on
-        // staging /pricing/ was document position 21, and nine screenshots past the page's leading
-        // count were made eager over WordPress's loading="lazy" (no longer parked by quiet-wire).
+        
+        
+        
+        
+        
+        
+        
+        
         $lazyVerdict = self::lazyVerdictOwner();
         if ($lazyVerdict !== null) {
             $lazyVerdictForTag = $lazyVerdict->forTag($tag, $pageSrc,
@@ -995,11 +1038,11 @@ class WPC_Negotiated_Delivery
         if ($nd_nobasis_rs) {
             $attrs['loading'] = 'lazy';
         }
-        // This lane's first image is fetched at high priority only when its verdict left it eager.
-        // Since the verdict asks the document position, that image can sit past the leading
-        // count; written regardless, it went out loading="lazy" fetchpriority="high", which
-        // quiet-wire never parks (a tag with fetchpriority is skipped) and the preload guess
-        // refuses (review 2026-10-09: the /pricing/ page at count 1, ProShip).
+        
+        
+        
+        
+        
         $ndPriority = null;
         $ndOffer = $lazyVerdict !== null && isset($lazyVerdictForTag) && class_exists('wps_ic_lazy_verdict') && wps_ic_lazy_verdict::firstNTrimOn();
         if (!$metaless && $lazyVerdict !== null && isset($lazyVerdictForTag) && $lazyVerdict->heroPriorityOn()) {
@@ -1032,9 +1075,9 @@ class WPC_Negotiated_Delivery
 
         if ($readOnly && !$excluded) { return ['loading' => $attrs['loading'] ?? null, 'fetchpriority' => $attrs['fetchpriority'] ?? null]; }
         $nd_sizes = '';
-        // Only sizes the ORIGINAL tag carried may take the auto prefix — on invented
-        // sizes a CSS-auto theme renders the pre-layout UA fallback (liampowermagic
-        // 3000px logo; this block re-prefixed what the LCP lane had cleaned).
+        
+        
+        
         $ndSizesFromPageAttr = false;
         if ($wpc_lcp_sizes !== '') {
             $nd_sizes = (string) $wpc_lcp_sizes;
@@ -1042,16 +1085,32 @@ class WPC_Negotiated_Delivery
             $nd_sizes = (string) $attrs['sizes'];
             $ndSizesFromPageAttr = !$retiredLadderReplaced;
         } elseif ($nd_w_attr > 0) {
-            // Width attr present: the own-width ladder (avoids 100vw over-fetch on small slots,
-            // and never caps a hero at the content column: wps_ic_atf_observation::fallback_sizes()).
+            
+            
             $nd_sizes = wps_ic_atf_observation::fallback_sizes($nd_w_attr);
         } elseif ($nd_nobasis_rs && isset($max_w) && (int) $max_w > 0) {
 
 
             $nd_sizes = (int) $max_w . 'px';
         }
-        // Assigned OUTSIDE the sizes gate — the CLS dims backfill below reads these on
-        // every path, including single-rung tags the .353 gate skips.
+        $out = '<img ' . self::MARK . ($metaless ? '="' . esc_attr($metalessSource) . '"' : '') . ' src="' . esc_attr($src_url) . '"';
+        $authorCropSet = !$metaless && $nd_sizes !== '' && class_exists('wps_ic_image_sizing')
+            ? wps_ic_image_sizing::authorCropSrcset($tag, $attrs, $meta) : '';
+        if ($authorCropSet !== '') {
+            if (class_exists('wps_cdn_rewrite') && wps_cdn_rewrite::gate_minify_html(null) === true) {
+                $authorCropSet = preg_replace('/\s+/', ' ', trim($authorCropSet));
+            }
+            $srcset = htmlspecialchars($authorCropSet, ENT_QUOTES, 'UTF-8');
+            if (!$readOnly && !$excluded) {
+                self::$authorCropSets[self::authorCropSetKey($srcset)] = true;
+            }
+            $out .= ' srcset="' . $srcset . '"';
+        } elseif (!$nd_single_rung && ($metaless || $nd_has_basis || $nd_nobasis_rs)) {
+            $out .= ' srcset="' . esc_attr(implode(', ', $entries)) . '"';
+        }
+
+        
+        
         $nd_loading = isset($attrs['loading']) ? (string) $attrs['loading'] : '';
         $nd_dw = isset($attrs['width'])  ? (int) preg_replace('/\D/', '', (string) $attrs['width'])  : 0;
         $nd_dh = isset($attrs['height']) ? (int) preg_replace('/\D/', '', (string) $attrs['height']) : 0;
@@ -1059,19 +1118,19 @@ class WPC_Negotiated_Delivery
         $nd_rh = (is_array($meta) && !empty($meta['height'])) ? (int) $meta['height'] : 0;
         if ($metaless && isset($attrs['sizes'])) {
             $out .= ' sizes="' . esc_attr($attrs['sizes']) . '"';
-        } elseif (!$metaless && $nd_sizes !== '' && !$nd_single_rung) {
+        } elseif (!$metaless && $nd_sizes !== '' && ($authorCropSet !== '' || !$nd_single_rung)) {
 
 
             $nd_set = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : array();
             $nd_auto_on = is_array($nd_set) && !empty($nd_set['lazy-auto-sizes']);
             if ($nd_loading === 'lazy'
-                // no-basis lane keeps auto: its injected real dims anchor the render, and
-                // without auto every device downloads the largest rung.
+                
+                
                 && ($ndSizesFromPageAttr || $nd_nobasis_rs)
                 && apply_filters('wpc_nd_auto_sizes', $nd_auto_on, $attrs)
 
 
-                // REAL attr dims or forgo the auto prefix (skip > break).
+                
                 && ($nd_nobasis_rs
                     || (wps_rewriteLogic::lazy_auto_aspect_safe($nd_dw, $nd_dh, $nd_rw, $nd_rh) && $nd_dw > 0 && $nd_dh > 0))
                 && stripos($nd_sizes, 'auto') === false) {
@@ -1084,11 +1143,11 @@ class WPC_Negotiated_Delivery
         $class = trim((isset($attrs['class']) ? $attrs['class'] : '') . ' wpc-nd');
         $out .= ' class="' . esc_attr($class) . '"';
 
-        // CLS backfill: a style-height-only theme <img> (no width/height attrs) is unsized
-        // and shifts on load — real dims give the browser the aspect ratio; theme CSS still
-        // wins the rendered size (linkware logo receipt: 0.18 CLS from one unsized logo).
-        // Written once: the no-basis srcset lane used to write the same pair a second time, and
-        // the tag went out with duplicate width/height attributes.
+        
+        
+        
+        
+        
         if ($ownerDims !== null) {
             $out .= ' width="' . (int) round($ownerDims['w']) . '" height="' . (int) round($ownerDims['h']) . '"';
         }
@@ -1135,7 +1194,7 @@ class WPC_Negotiated_Delivery
         $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : (function_exists('wp_upload_dir') ? wp_upload_dir() : []);
         if (empty($up['baseurl'])) return '';
 
-        // Sub-size 'file' is just a basename; prefix with the main file's year/month subdir.
+        
         $subdir = '';
         if (!empty($meta['file'])) {
             $d = dirname((string) $meta['file']);
@@ -1166,8 +1225,8 @@ class WPC_Negotiated_Delivery
             $fmt = class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_single_url_format')
                 ? wps_rewriteLogic::wpc_single_url_format($pick_ext, $zone_is_cf_direct, true, $inputs)
                 : 'webp';
-            // FALSE (KILL / unknown) → keep the proven .webp cache-key default (safe under KILL because
-            // this whole path is gated off when negotiated is_active() is false).
+            
+            
             $swap_ext = (is_string($fmt) && $fmt !== '') ? $fmt : 'webp';
             if (in_array($cur_ext, ['jpg', 'jpeg', 'png'], true) && function_exists('wpc_nextgen_rival_source') && function_exists('wpc_nextgen_url_to_path')
                 && wpc_nextgen_rival_source(wpc_nextgen_url_to_path(trailingslashit((string) $up['baseurl']) . $rel)) !== '') {
@@ -1176,8 +1235,8 @@ class WPC_Negotiated_Delivery
             $rel = preg_replace('/\.(jpe?g|png|gif|webp|avif)$/i', '.' . $swap_ext, $rel);
         }
 
-        // Build on the uploads path, but with the CDN host (not the origin host).
-        $path = parse_url($up['baseurl'], PHP_URL_PATH); // e.g. /wp-content/uploads
+        
+        $path = parse_url($up['baseurl'], PHP_URL_PATH); 
         $path = $path ? rtrim($path, '/') : '/wp-content/uploads';
 
         $url = 'https://' . $host . $path . '/' . $rel;
@@ -1192,7 +1251,7 @@ class WPC_Negotiated_Delivery
             && class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'src_hint_enabled')
             && wps_rewriteLogic::src_hint_enabled($inputs)) {
             $sh_oe  = isset($orig_ext) ? strtolower((string) $orig_ext) : '';
-            $sh_src = in_array($sh_oe, ['png', 'gif', 'webp', 'jpg', 'jpeg', 'avif'], true) ? $sh_oe : ''; // literal ext: jpg and jpeg are DISTINCT files at origin. avif: dormant, the CDN ignores it today and the lane skips avif originals (natural_lane_takes_source)
+            $sh_src = in_array($sh_oe, ['png', 'gif', 'webp', 'jpg', 'jpeg', 'avif'], true) ? $sh_oe : ''; 
             if ($sh_src !== '' && stripos($url, 'src=') === false) {
                 $url .= (strpos($url, '?') === false ? '?' : '&') . 'src=' . $sh_src;
             }
@@ -1200,11 +1259,11 @@ class WPC_Negotiated_Delivery
         return $url;
     }
 
-    /**
-     * Parse ALL attributes of a single tag → [lower-name => value]. Handles double-, single-,
-     * and unquoted values; entity-decodes first so esc_attr on re-emit doesn't double-encode.
-     * Mirrors wps_rewriteLogic::getAllTags' regex but is self-contained + side-effect-free.
-     */
+    
+
+
+
+
     private static function parse_attrs($tag)
     {
         $attrs = [];
@@ -1227,10 +1286,10 @@ class WPC_Negotiated_Delivery
         return $attrs;
     }
 
-    /**
-     * Uploads-relative path of a local URL (e.g. "2026/05/photo-768x1042.jpg"), or '' if the
-     * URL isn't under the uploads dir. Host-agnostic (compares PATHs only).
-     */
+    
+
+
+
     private static function uploads_relative($url)
     {
         if ($url === '') return '';
@@ -1244,7 +1303,7 @@ class WPC_Negotiated_Delivery
         return ltrim(substr($url_path, strlen($base_path)), '/');
     }
 
-    /** Is this URL on the local site (uploads), not an external host? */
+    
     private static function is_local($url)
     {
         $site = function_exists('site_url') ? site_url() : '';

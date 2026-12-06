@@ -1,25 +1,33 @@
 <?php
+
+
+
+
+
+
+
+
 if (!current_user_can('manage_options')) {
     return;
 }
-// Rendering this page writes nothing: the diagnostic log is armed only by the switch below
-// (wpc_diag_window_request), never by opening the settings page.
-global $wps_ic, $wpdb;
-$wpc_debug_dumps = get_option('wpc_show_hidden_menus') == 'true';   // raw dumps below only with the hidden menus on
 
-// ── v7.10.651 — CVE-2026-17608: CSRF → arbitrary option deletion (and its siblings) ──
-// The reported hole was `?delete_option=<any option>` with no nonce: one forged link
-// clicked by a logged-in admin could delete siteurl/home/active_plugins. The sweep found
-// the same shape on 9 more GET parameters here (php_development, wps_ic_debug_log,
-// optimizejs_*, ccss_debug, wps_ic_cdn_mc ...) and on unprotected POST bodies — only three
-// actions in this file were nonce-checked.
-//
-// SCOPE NOTE (why this is an explicit list and not deny-by-default): this template is
-// include_once'd unconditionally by advanced_settings_v4.php, so it executes on every
-// settings page render. A "anything unrecognised needs a nonce" guard would wp_die() on
-// that page's own parameters and forms. The list below is instead enforced by the test
-// suite, which re-derives it from this file and fails the build if a state-changing
-// parameter is ever added without being gated here.
+
+global $wps_ic, $wpdb;
+$wpc_debug_dumps = get_option('wpc_show_hidden_menus') == 'true';   
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 $gatedGetParams = ['delete_option', 'wps_ic_critical_mc', 'wps_ic_cdn_mc', 'wps_ic_delay_v2_debug',
     'optimizejs_remove', 'optimizejs_debug', 'wps_ic_debug_log', 'php_development',
     'php_debug', 'js_debug', 'ps_debug', 'ccss_debug'];
@@ -39,8 +47,8 @@ if ($gatedParamSent) {
     if (!current_user_can('manage_wpc_settings') && !current_user_can('manage_options')) {
         wp_die(esc_html__('You do not have permission to perform this action.', WPS_IC_TEXTDOMAIN), 403);
     }
-    // Pre-existing flows keep their own nonce actions; wpc_settings_save uses a custom
-    // field name, so both carriers are read.
+    
+    
     $nonceValues = [];
     foreach (['_wpnonce', 'wpc_settings_save_nonce'] as $nonceField) {
         if (!empty($_REQUEST[$nonceField])) {
@@ -72,8 +80,8 @@ if (!isset($settings['cache_refresh_time'])) {
 }
 
 if (!empty($_GET['delete_option'])) {
-    // Even past the nonce gate, only plugin-owned options are deletable — an admin
-    // mis-click can no longer remove siteurl/home/active_plugins.
+    
+    
     $optionToDelete = sanitize_text_field((string) $_GET['delete_option']);
     if (preg_match('/^(wps_ic|wpc_|ic_|wps_optimizejs|wps_critical|wps_no_content)/', $optionToDelete) && !(class_exists('wps_ic_users') && wps_ic_users::isProtectedOption($optionToDelete))) {
         delete_option($optionToDelete);
@@ -87,7 +95,7 @@ if (!empty($_GET['debug_img'])) {
     $debug = get_post_meta($imageID, 'ic_debug', true);
     if (!empty($debug)) {
         foreach ($debug as $i => $msg) {
-            echo $msg . '<br/>';
+            echo esc_html(is_scalar($msg) ? (string) $msg : print_r($msg, true)) . '<br/>';
         }
     }
     die();
@@ -144,13 +152,13 @@ if (isset($_POST['savePreloads'])) {
 
 if (!empty($_POST['preloads_lcp'])) {
 	$preloadsLcp = get_option('wps_ic_preloads', []);
-	$preloadsLcp['lcp'] = [$_POST['preloads_lcp']]; // Wrap in array
+	$preloadsLcp['lcp'] = [$_POST['preloads_lcp']]; 
 	update_option('wps_ic_preloads', $preloadsLcp);
 }
 
 if (!empty($_POST['preloadsMobile_lcp'])) {
 	$preloadsLcp = get_option('wps_ic_preloadsMobile', []);
-	$preloadsLcp['lcp'] = [$_POST['preloadsMobile_lcp']]; // Wrap in array
+	$preloadsLcp['lcp'] = [$_POST['preloadsMobile_lcp']]; 
 	update_option('wps_ic_preloadsMobile', $preloadsLcp);
 }
 
@@ -208,12 +216,12 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
                         $settings = get_option(WPS_IC_SETTINGS);
                         $settings['mcCriticalCSS'] = 'mc';
                         update_option(WPS_IC_SETTINGS, $settings);
-                        #update_option('wps_ic_critical_mc', sanitize_text_field($_GET['wps_ic_critical_mc']));
+                        
                     } else {
                         $settings = get_option(WPS_IC_SETTINGS);
                         $settings['mcCriticalCSS'] = 'api';
                         update_option(WPS_IC_SETTINGS, $settings);
-                        #delete_option('wps_ic_critical_mc');
+                        
                     }
                 }
 
@@ -341,7 +349,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
                 <?php
                 if (!empty($_GET['php_development'])) {
                     update_option('wps_ic_development', sanitize_text_field($_GET['php_development']));
-                    // fresh 24h window on every explicit toggle-on; clear the stamp on toggle-off
+                    
                     if (sanitize_text_field($_GET['php_development']) === 'true') {
                         update_option('wpc_dev_flag_seen', time(), false);
                     } else {
@@ -484,7 +492,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
                 <?php
                 $jobID = get_transient(WPS_IC_JOB_TRANSIENT);
                 if ($wpc_debug_dumps) {
-                    var_dump($jobID);
+                    echo esc_html(print_r($jobID, true));
                 }
                 ?>
             </p>
@@ -498,7 +506,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
                 <?php
                 $locate = get_option('wps_ic_geo_locate_v2');
                 if ($wpc_debug_dumps) {
-                    echo print_r($locate,true);
+                    echo esc_html(print_r($locate, true));
                 }
                 ?>
             </p>
@@ -533,7 +541,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
                     $translatedParameters['max_width'] = WPS_IC_MAXWIDTH;
                 }
 
-                echo json_encode($translatedParameters);
+                echo esc_html(json_encode($translatedParameters));
                 ?>
             </p>
         </td>
@@ -546,7 +554,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
             $sizes = get_intermediate_image_sizes();
             echo sprintf(esc_html__('Total Thumbs: %d', WPS_IC_TEXTDOMAIN), count($sizes));
             if ($wpc_debug_dumps) {
-                echo print_r($sizes, true);
+                echo esc_html(print_r($sizes, true));
             }
             ?>
         </td>
@@ -565,7 +573,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
         <td colspan="3">
             <?php
             $excluded = get_option('wps_ic_exclude_list');
-            echo print_r($excluded, true);
+            echo esc_html(print_r($excluded, true));
             ?>
         </td>
     </tr>
@@ -664,7 +672,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
         <td colspan="3">
             <button class="wps_copy_button button-primary" data-field="options" style="float:right"><?php esc_html_e('Copy text', WPS_IC_TEXTDOMAIN); ?></button>
             <textarea id="wps_options_field" style="width:100%"><?php
-                echo json_encode(get_option(WPS_IC_OPTIONS));
+                echo esc_textarea(json_encode(get_option(WPS_IC_OPTIONS)));
                 ?>
           </textarea>
         </td>
@@ -674,7 +682,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
         <td colspan="3">
             <button class="wps_copy_button button-primary" data-field="settings" style="float:right"><?php esc_html_e('Copy text', WPS_IC_TEXTDOMAIN); ?></button>
             <?php
-            echo json_encode(get_option(WPS_IC_SETTINGS));
+            echo esc_html(json_encode(get_option(WPS_IC_SETTINGS)));
             ?>
         </td>
     </tr>
@@ -759,7 +767,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
         <td colspan="3">
             <?php
             $lastLog = get_option('wps_ic_last_warmpup');
-            echo print_r($lastLog,true);
+            echo esc_html(print_r($lastLog, true));
             ?>
         </td>
     </tr>
@@ -853,7 +861,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
                 <?php wp_nonce_field('wpc_settings_save', 'wpc_settings_save_nonce'); ?>
                 <textarea name="remove_fonts" style="width:100%;height:150px;"><?php
                     $removeFonts = get_option('wps_ic_remove_fonts', []);
-                    echo implode("\n", $removeFonts);
+                    echo esc_textarea(implode("\n", (array) $removeFonts));
                     ?></textarea>
                 <input type="submit" value="<?php esc_attr_e('Save', WPS_IC_TEXTDOMAIN); ?>" class="button-primary"
                        style="float:right">
@@ -864,9 +872,9 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
 </table>
 
 <?php
-// The diagnostic log's switch. It sits below the table above on purpose: that table's first
-// nested <form> closes the settings form, so a form placed here is a form of its own and adds
-// nothing to what the settings Save submits.
+
+
+
 if ($wpc_debug_dumps) {
     $wpc_diag_until = (int) get_option('wpc_diag_until', 0);
     $wpc_diag_open = $wpc_diag_until >= time();
@@ -947,7 +955,7 @@ $wpcOverviewMeta = [
 
 <?php
 
-// End-to-end singleCompressV4 timings with source attribution.
+
 $wpcCompressStats = get_option('wpc_compress_stats', []);
 if (!is_array($wpcCompressStats)) $wpcCompressStats = [];
 $wpcCompressFleet   = isset($wpcCompressStats['fleet']) && is_array($wpcCompressStats['fleet']) ? $wpcCompressStats['fleet'] : [];
@@ -1021,7 +1029,7 @@ $wpcCompressFailed    = (int) ($wpcCompressFleet['total_compresses_failed'] ?? 0
 
 <?php
 
-// Telemetry for the restore pipeline — mirrors the ladder stats panel structure.
+
 $wpcRestoreStats = get_option('wpc_restore_stats', []);
 if (!is_array($wpcRestoreStats)) $wpcRestoreStats = [];
 $wpcRestoreFleet   = isset($wpcRestoreStats['fleet']) && is_array($wpcRestoreStats['fleet']) ? $wpcRestoreStats['fleet'] : [];
@@ -1058,8 +1066,8 @@ $wpcRestoreFailed    = (int) ($wpcRestoreFleet['total_restores_failed'] ?? 0);
         <td><strong>Source attribution</strong></td>
         <td>
             <?php
-            $sourceOrder = ['local_bkp', 'cloud_bkp', 'service', 'unknown'];
-            $sourceLabels = ['local_bkp' => 'local _bkp', 'cloud_bkp' => '/wpc-backups/', 'service' => 'service download', 'unknown' => 'unknown'];
+            $sourceOrder = ['local_bkp', 'cloud_bkp', 'unscaled', 'service', 'unknown'];
+            $sourceLabels = ['local_bkp' => 'legacy local backup', 'cloud_bkp' => '/wpc-backups/', 'unscaled' => 'local unscaled original', 'service' => 'legacy restore', 'unknown' => 'unknown'];
             $sParts = [];
             foreach ($sourceOrder as $src) {
                 $count = (int) ($wpcRestoreSources[$src] ?? 0);
@@ -1102,10 +1110,10 @@ $wpcRestoreFailed    = (int) ($wpcRestoreFleet['total_restores_failed'] ?? 0);
             console.log(field);
             var text = document.getElementById('wps_' + field + '_field');
 
-            // Copy the text inside the text field
+
             navigator.clipboard.writeText(text.value);
 
-            // Alert the copied text
+
             alert('<?php echo esc_js(__('Copied to Clipboard', WPS_IC_TEXTDOMAIN)); ?>');
         })
 
@@ -1166,11 +1174,11 @@ $wpcRestoreFailed    = (int) ($wpcRestoreFleet['total_restores_failed'] ?? 0);
     });
 </script>
 <?php
-// v7.21.123 — CF Doctor surface. The wpc_cf_doctor endpoint (end-to-end edge-purge
-// verification: connection, plain per-URL purge arm, Cache-Tag control test + crown,
-// tag emission plumbing) existed since the bypass era but had NO UI — it was only
-// reachable from the browser console, so nobody ran it and unverified zones served
-// stale HTML after crit landed (beucomply: landed crit invisible to PSI's colo).
+
+
+
+
+
 $wpc_cfdoc_cf = get_option(WPS_IC_CF);
 if (!empty($wpc_cfdoc_cf['token']) && !empty($wpc_cfdoc_cf['zone'])) :
     $wpc_cfdoc_crown = get_option('wpc_cf_purge_verified');

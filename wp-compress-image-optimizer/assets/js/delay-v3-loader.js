@@ -4,15 +4,15 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
         var cfg = window.wpcDelayV3Cfg, flags = cfg && cfg.v6;
         if (!flags || typeof flags !== "object") return;
         var on = function(key) { return +flags[key] === 1; };
-        if (!on("foldForm")/* tier2 */ && !on("menuOutcome")/* end tier2 */) return;
+        if (!on("foldForm") && !on("menuOutcome")) return;
         var nativeAdd = EventTarget.prototype.addEventListener;
         var api = window.wpcV6 = { flags: flags, promoted: [] };
-        // Decisions the helper took, for the lab and for support (window.wpcV6Evidence). Bounded.
+        
         api.note = function(kind, value) {
             var e = window.wpcV6Evidence || (window.wpcV6Evidence = { decisions: [] });
             if (e.decisions.length < 60) e.decisions.push({ kind: kind, value: value, at: Math.round(performance.now()) });
         };
-        // Rendered, in the viewport, and (hit=true) the element that answers a tap at its centre.
+        
         api.visible = function(el, hit) {
             if (!el || !el.isConnected) return false;
             var r = el.getBoundingClientRect(), s = getComputedStyle(el);
@@ -33,14 +33,14 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             return r.width > 1 && r.height > 1 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
         };
     
-        /* ---- G foldForm ------------------------------------------------------------------------------------------------------
-         * A Forminator form in the first viewport whose controls are not there yet (the script family that builds them is delayed)
-         * gets exactly that family early, through the loader's own early lane (wpcEarlyRun: one entry at a time, a thrown error puts
-         * the entry back for the normal replay, the load / DOMContentLoaded listeners it registered are flushed). Scoped to that one
-         * case: a form below the fold, a rendered form, or a page without Forminator costs nothing.                                */
+        
+
+
+
+
         var FORM_SRC = /forminator/i, FORM_BODY = /\b(?:forminatorFront|forminatorUI|forminator_form|forminatorLoadForms)\b|\.forminator(?:Front|UI)?\s*\(/i;
         var DEPS = /^(?:jquery(?:-core|-migrate)?|wp-hooks|wp-i18n|wp-util|underscore)-js(?:-(?:before|after|extra))?$/;
-        // "Rendered" means displayed, not hit-testable: a banner over a finished form must not pull its scripts.
+        
         api.needForm = function() {
             return Array.prototype.some.call(document.querySelectorAll(".forminator-custom-form"), function(form) {
                 return api.inFold(form) && !Array.prototype.some.call(form.querySelectorAll("input:not([type=hidden]),textarea,select"), function(i) { return api.visible(i); });
@@ -54,7 +54,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             });
             if (!hit.length) return [];
             var stems = hit.map(function(e) { return String(handleOf(e)).replace(/-(?:before|after|extra)$/, ""); });
-            // Family companions (-before/-after/-extra) and the core libraries they depend on, in document order.
+            
             return registry.filter(function(e) {
                 var handle = handleOf(e), src = e.src ? decode(e.src, !!e.encoded) : "";
                 return hit.indexOf(e) !== -1 || DEPS.test(handle) || /\/jquery(?:-migrate)?(?:\.min)?\.js(?:[?#]|$)/.test(src)
@@ -71,7 +71,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 api.note("form-family", family.length);
                 var ids = family.map(function(e) { return e.id; }), tries = 0;
                 var go = function() {
-                    if (h.started()) return;                                 // the gesture came first: the normal replay owns them
+                    if (h.started()) return;                                 
                     if (h.busy() || !h.ready()) { if (tries++ < 120) setTimeout(go, 50); return; }
                     h.run(ids);
                 };
@@ -79,20 +79,20 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }, function() {});
         };
     
-        /* ---- M1 menuOutcome ---- */
-        /* Stock behaviour this changes (only for a control that has EVIDENCE of a closed menu panel, see menuControl):
-         *  - M1b, a toggle the stock loader matches (Bootstrap offcanvas / collapse): the stock ladder judges the replay by the toggle's own aria-expanded / class, which an
-         *    offcanvas never changes, so it keeps clicking (8 clicks, the panel flaps, 2 of 4 end closed). The panel becoming visible now counts as "serviced": the ladder
-         *    stops. This can only remove clicks.
-         *  - M1, a control the stock selector does not match (HFE, UiCore, ...): the stock does ONE blind click 60 ms after wpc-scripts-loaded, which is lost when the page's
-         *    handler binds seconds later. That one click is deferred until a click listener is bound on the control (the loader records them in window.wpcClickBoundEls), or
-         *    a cap, then sent ONCE. No second click ever; a trusted human gesture in the meantime cancels it; a link with a real destination is never touched.
-         * Nothing here prevents a default action or cancels a navigation. */
+        
+        
+
+
+
+
+
+
+
         var MENU_CAP_MS = 8000;
-        // Bind evidence that outlives the release. The stock puts the native addEventListener back once the scripts ran, so a listener a page binds
-        // seconds later (the case this mechanism exists for) is in no record. With menuOutcome on, one pass-through wrapper is installed under the
-        // stock's patch (the stock saves it as its "native" and restores it): it notes the element a click listener is bound to and calls through.
-        // It never changes arguments, return values or the stock's own records (window.wpcClickBoundEls).
+        
+        
+        
+        
         var menuBound = typeof WeakSet === "function" ? new WeakSet() : null, menuDocClicks = 0;
         if (on("menuOutcome") && menuBound) {
             try {
@@ -110,7 +110,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 }
             } catch (e) {}
         }
-        // displayed (not hit-tested): display, visibility and opacity of the element and its ancestors up to `root` (default: the document), and a box
+        
         var shown = function(el, root) {
             for (var n = el; n && n.nodeType === 1; n = n.parentElement) {
                 var s = getComputedStyle(n);
@@ -121,8 +121,8 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             return r.width > 1 && r.height > 1;
         };
         var linksOf = function(panel) { return Array.prototype.slice.call(panel.querySelectorAll("a[href]")); };
-        // open = the panel is displayed and one of its links is in the viewport and answers a tap at its centre (an off-canvas drawer parked
-        // off-screen with a transform is displayed but closed)
+        
+        
         api.panelOpen = function(panel) { return shown(panel) && linksOf(panel).some(function(a) { return api.visible(a, true); }); };
         var explicitPanels = function(c) {
             var out = [];
@@ -138,7 +138,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             });
             return out;
         };
-        // A closed panel that is a menu: at least two links. Siblings of the control or of its first ancestors, inside the header / nav that holds the control.
+        
         var structuralPanels = function(c) {
             var out = [], scope = c.closest("header,nav,[role=navigation],[data-elementor-type=header],.elementor-location-header,#masthead,#main-header");
             if (!scope) return out;
@@ -151,17 +151,17 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }
             return out;
         };
-        // The control's own name (aria-label, title, text). A name that says something other than "menu" / "navigation" (Search, Cart, Dark mode,
-        // Close, Login) is a different control: no action. An icon with no name at all stays a candidate.
+        
+        
         var MENU_NAME = /men[uüú]|meny|меню|nav|burger|☰|≡/i;
         var otherName = function(c) {
             var names = [c.getAttribute("aria-label"), c.getAttribute("title"), c.textContent].map(function(x) { return (x || "").replace(/\s+/g, " ").trim(); }).filter(Boolean);
             return names.length > 0 && !names.some(function(x) { return MENU_NAME.test(x); });
         };
-        // The control a tap belongs to, and its menu panels, or null: no evidence, no action.
+        
         api.menuControl = function(t) {
             if (!t || !t.closest) return null;
-            if (t.closest("a[href]")) return null;                   // a link is never ours: no hold, no deferral, no click, whatever its href
+            if (t.closest("a[href]")) return null;                   
             if (t.closest("input,select,textarea,label,[contenteditable],summary,details")) return null;
             var chain = [], n = t;
             for (var i = 0; n && n !== document.body && i < 5; n = n.parentElement, i++) chain.push(n);
@@ -170,7 +170,7 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 if (c.tagName === "BUTTON" && c.form && /^(?:submit|)$/i.test(c.getAttribute("type") || "")) return null;
                 var panels = explicitPanels(c);
                 if (panels.length) {
-                    // a declared target that is not a menu (a search box, a cart, a modal) names the control's job: never fall back to a nearby menu
+                    
                     panels = panels.filter(function(p) { return linksOf(p).length >= 2; });
                     if (!panels.length) return null;
                     if (otherName(c)) return null;
@@ -181,19 +181,19 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             }
             return null;
         };
-        // At tap time (the loader stores it on its pending tap): which control, which panels, and whether one was already open.
+        
         api.menuNote = function(t) {
             if (!on("menuOutcome")) return null;
             var m = api.menuControl(t);
             return m ? { c: m.c, panels: m.panels, explicit: m.explicit, open: m.panels.some(api.panelOpen) } : null;
         };
-        // The panel became visible although it was closed at tap time: the tap was serviced (by the page itself or by a replay).
+        
         api.menuServiced = function(p) {
             var v = p && p.v6;
             return !!(on("menuOutcome") && v && !v.open && v.panels.some(api.panelOpen));
         };
-        // A click handler can reach the tapped element: a listener on it or its first ancestors (the stock's record before the release, ours after it,
-        // an onclick attribute or property, jQuery's own), or a jQuery handler delegated from an ancestor or the document whose selector matches it.
+        
+        
         api.bound = function(p) {
             var rec = window.wpcClickBoundEls, jq = window.jQuery, t = p.t, data = jq && typeof jq._data === "function" ? jq._data : null;
             for (var n = t, i = 0; n && n.nodeType === 1 && n !== document.body && i < 6; n = n.parentNode, i++) {
@@ -208,15 +208,15 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
                 var hs = ev && ev.click;
                 for (var j = 0; hs && j < hs.length; j++) {
                     var sel = hs[j].selector;
-                    if (!sel) { if (i < 6 && n.nodeType === 1 && n !== document.body && n !== document.documentElement) return true; continue; }   // direct, on the control or a near ancestor
-                    try { var hit = t.closest(sel); if (hit && (n === document || n.contains(hit))) return true; } catch (e) {}                    // delegated, its selector matches the control
+                    if (!sel) { if (i < 6 && n.nodeType === 1 && n !== document.body && n !== document.documentElement) return true; continue; }   
+                    try { var hit = t.closest(sel); if (hit && (n === document || n.contains(hit))) return true; } catch (e) {}                    
                 }
                 if (n === document) break;
             }
             return false;
         };
-        // The stock non-toggle replay, held back until it can land. Returns true when it took the tap over; go(p) then sends the stock's one click.
-        // Already bound when the stock would fire: the stock's own path, same click, same time.
+        
+        
         api.menuDefer = function(p, go, claim) {
             var v = p && p.v6;
             if (!on("menuOutcome") || !v || p.tog || !v.panels.length || v.open || !p.t || !p.t.isConnected) return false;
@@ -233,17 +233,17 @@ typeof WPC_V6 !== "undefined" && WPC_V6 && function() {
             var check = function() {
                 if (stopped) return;
                 if (!p.t.isConnected) { api.note("menu-detached", 1); stop(); return; }
-                if (api.menuServiced(p)) { api.note("menu-serviced", 1); stop(); return; }                    // the page opened it by itself: no click at all
-                if (api.bound(p)) { timer = setTimeout(fire, 120); return; }                                    // bound: one click, after a short settle
+                if (api.menuServiced(p)) { api.note("menu-serviced", 1); stop(); return; }                    
+                if (api.bound(p)) { timer = setTimeout(fire, 120); return; }                                    
                 if (performance.now() - started > MENU_CAP_MS) { fire(); return; }
                 timer = setTimeout(check, 100);
             };
             timer = setTimeout(check, 100);
             return true;
         };
-        /* ---- end M1 ---- */
+        
     
-        /* The loader calls boot() once, from the place it arms its own early lane. Everything here waits for the window load event. */
+        
         api.boot = function(h) {
             var run = function() {
                 try { api.form(h); } catch (e) { api.note("form-error", String(e && e.message).slice(0, 80)); }
@@ -278,10 +278,10 @@ window.wpcUrlActionBound = function(name) {
                 (document.head || document.documentElement).appendChild(wpcRootGuardEl);
             }
         } catch (e) {}
-        // The owned-class helper (wpc-bgl255 / wpc-css-live / wpc-js-live re-asserted against any
-        // className clobber) is defined inside this IIFE in the shipped min; the return above
-        // would skip it and fireGestureQueue would throw on the first gesture. Idempotent, so the later
-        // definition is a no-op wherever it lives.
+        
+        
+        
+        
         window.wpcOwnedRootClasses = window.wpcOwnedRootClasses || {};
         window.wpcOwnRootClass = window.wpcOwnRootClass || function(c) {
             window.wpcOwnedRootClasses[c] = 1;
@@ -300,33 +300,33 @@ window.wpcUrlActionBound = function(name) {
         } catch (e) {}
         return;
     }
-    /* ------------------------------------------------------------------------------------
-     * PRE-RENAME NAME BRIDGE — one release cycle only, delete in 7.26.
-     *
-     * The versioned loader copy under uploads/wpc-assets/ is overwritten with the CURRENT
-     * bytes on every upgrade (classes/js_delay_v3.class.php, the retro-heal): the contract is
-     * what is stable, not the bytes. So a page a third-party cache, a CDN or a visitor's disk
-     * still serves from before 7.24.10 pairs OLD markup with THIS loader — the head-top heavy
-     * embed gate, the jQuery-defer marker script, the hamburger arm script and a wpcDelayV3Cfg
-     * carrying the old key. Unbridged, that page's gate goes on pushing held iframe and script
-     * srcs into window.__wpcEmbQ40 while this loader drains __wpcHeavyEmbedQueue: no embed is
-     * ever released and the old queue stays populated for the life of the page.
-     *
-     * Each old name is republished as an accessor onto its new one, so the two are ONE
-     * property rather than two copies that drift — old markup reading or writing the old name
-     * reaches exactly what this loader reads and writes, in both directions and at any time.
-     * A value the old markup set before this line ran is carried across first. An old name
-     * that is still undefined stays undefined (the hamburger diagnostics accessor is the
-     * responder's own liveness signal, and publishing it early would stand the old arm script
-     * down on a page whose responder never armed).
-     *
-     * It sits below the CSS-only stand-down, which stays the first statement of this IIFE:
-     * a page the delay engine never ran on carries none of the markup bridged here, so there
-     * is nothing for it to reach, and everything that reads these names is below this line.
-     *
-     * Once every cache that can hold pre-7.24.10 HTML has cycled, delete this block, the two
-     * data-wpc-tap34 reads in wpcConsumePreLoaderTap, and nothing else.
-     * ---------------------------------------------------------------------------------- */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     (function wpcBridgePreRenameNames() {
         try {
             var bridge = function(oldName, newName) {
@@ -340,34 +340,34 @@ window.wpcUrlActionBound = function(name) {
                 } catch (e) { return; }
                 if (window[newName] === undefined && carried !== undefined) { window[newName] = carried; }
             };
-            // The heavy-embed gate: its queue, its released flag, its flusher, and the parked
-            // background restorer the old gate calls by name at the end of its own drain.
+            
+            
             bridge("__wpcEmbQ40", "__wpcHeavyEmbedQueue");
             bridge("__wpcEmbRel40", "__wpcHeavyEmbedsReleased");
             bridge("wpcEmbFlush40", "wpcFlushHeavyEmbeds");
             bridge("wpcBgAll41", "wpcRestoreAllParkedBackgrounds");
-            // The jQuery-defer marker: old markup mints the object at head top, this loader
-            // hangs its replay callbacks on it, and the old DOMContentLoaded handler fires them.
+            
+            
             bridge("wpcJqDef47", "wpcJqueryDeferMarker");
-            // The hamburger responder's diagnostics accessor. The old arm script reads it to
-            // decide the responder is live and stand its own capture listener down, so it must
-            // stay undefined until the responder actually arms — which the accessor preserves.
+            
+            
+            
             bridge("wpcHamState365", "wpcHamburgerState");
-            // The Elementor-heal kill switch is one wpcDelayV3Cfg key, renamed in place.
+            
             var cfg = window.wpcDelayV3Cfg;
             if (cfg && cfg.elementorHeal === undefined && cfg.ef364 !== undefined) {
                 cfg.elementorHeal = cfg.ef364;
             }
         } catch (e) {}
     })();
-    // The bodies of parked inline scripts live in a sidecar (wpcDelayV3Cfg.registryUrl), not in
-    // the document. Fetched at low priority once the page has loaded, merged into the registry
-    // entries marked ext before the replay starts; a gesture before the fetch settles waits for it.
-    // If the sidecar cannot be read, the page itself is asked for the inline form, and each entry takes
-    // the body its ext picks out: ext 2, the body of the script whose tag has the same id attribute
-    // (a handle, which nonces and order do not change; entries with one id are paired in order); a
-    // hash, the body with that hash (a script with no id); ext 1, written by an older release, the body
-    // at the entry's own id. An entry left without a body stays parked (wpcRegistryBodiesUnmatched).
+    
+    
+    
+    
+    
+    
+    
+    
     var wpcRegistryBodies = function() {
         var p = null;
         var merge = function(b, f) {
@@ -506,8 +506,9 @@ window.wpcUrlActionBound = function(name) {
             return wpcDomCall(active, owner, this, arguments);
         };
     }
-    // A keyless Maps loader (key=&) can never initialize — 365KB of dead weight some
-    // form plugins inject at runtime. Refuse the src at set-time; keyed Maps untouched.
+    var wpcOwnStyleReady = false;
+    
+    
     !function() {
         try {
             var mk = function(v) {
@@ -517,12 +518,12 @@ window.wpcUrlActionBound = function(name) {
             var legacyGate = previousFlush && !previousFlush.wpcLiveEmbedOwners;
             var create = previousCreate.wpcEmbedCreateBase || wpcDomMethod(document, "createElement", legacyGate);
             var wrapped = new WeakMap();
-            // v7.21.186 — LANE-ESCAPE BELT. A kept/deferred script can inject at runtime a src the
-            // registry already delays (Elementor's frontend pulls its own carousel engine the moment
-            // it initializes widgets), bypassing the delayed copy and landing the widget-init task in
-            // the trace. The registry is the verdict: until release, an injected script whose URL
-            // pathname equals a registry entry's pathname parks; release re-sets the real src so the
-            // injector's onload chain resolves normally. Kill: wpcDelayV3Cfg.parkEscape=0.
+            
+            
+            
+            
+            
+            
             var pp = function(v) {
                 try {
                     return new URL(String(v), document.baseURI || location.href).pathname;
@@ -638,22 +639,317 @@ window.wpcUrlActionBound = function(name) {
                     wrapped.set(el, writeSrc);
                 } catch (e) {}
             };
+            var listen = EventTarget.prototype.addEventListener, unlisten = EventTarget.prototype.removeEventListener, ownMapRead = false, ownMapValue = null;
+            var ownMapHasLinks = false, ownMapHasStyles = false;
+            var ownMap = function() {
+                if (ownMapRead) return ownMapValue;
+                var node = document.getElementById("wpc-own-map"), map = null, parsed = false;
+                if (node) try {
+                    var json = JSON.parse(node.textContent);
+                    parsed = true;
+                    if (json && typeof json === "object" && json.origin === location.origin) for (var key in json) {
+                        if (!Object.prototype.hasOwnProperty.call(json, key)) continue;
+                        var entry = json[key];
+                        if (typeof entry === "string" && entry.charAt(0) === "/") {
+                            (map = map || Object.create(null))[key] = entry;
+                            ownMapHasLinks = true;
+                        } else if (entry && entry.via === "style" && typeof entry.path === "string" && /^\/(?![\/\\])/.test(entry.path)) {
+                            (map = map || Object.create(null))[key] = entry;
+                            ownMapHasStyles = true;
+                        }
+                    }
+                } catch (z) {}
+                if (parsed || document.readyState !== "loading") {
+                    ownMapRead = true;
+                    ownMapValue = map;
+                }
+                return map;
+            };
+            var fontWatch = [], fontState = new WeakMap(), fontListening = false;
+            var fontSweep = function() {
+                for (var i = fontWatch.length - 1; i >= 0; i--) {
+                    var el = fontWatch[i].deref(), rec = el && fontState.get(el);
+                    if (!rec || !rec.live()) fontWatch.splice(i, 1);
+                }
+                if (fontWatch.length) return;
+                fontListening = false;
+                unlisten.call(document, "securitypolicyviolation", fontBlocked);
+            };
+            var fontReap = typeof FinalizationRegistry === "function" ? new FinalizationRegistry(fontSweep) : null;
+            var fontBlocked = function(ev) {
+                if (ev.disposition === "report" || ev.effectiveDirective !== "font-src") return;
+                var blocked = String(ev.blockedURI).split("?")[0];
+                for (var i = fontWatch.length - 1; i >= 0; i--) {
+                    var el = fontWatch[i].deref(), rec = el && fontState.get(el);
+                    if (rec && rec.live() && (rec.fonts.indexOf(blocked) !== -1 || rec.fonts.wide && blocked.indexOf(rec.root) === 0)) rec.back();
+                }
+                fontSweep();
+            };
+            var watchFonts = function(el, rec) {
+                fontState.set(el, rec);
+                fontWatch.push(typeof WeakRef === "function" ? new WeakRef(el) : { deref: function() { return el; } });
+                if (fontReap) fontReap.register(el, 0);
+                if (fontListening) return;
+                fontListening = true;
+                listen.call(document, "securitypolicyviolation", fontBlocked);
+            };
+            var fontsOf = function(sheet, dir) {
+                var found = [], seen = 0;
+                var walk = function(rules, base, depth) {
+                    for (var i = 0; i < rules.length; i++, seen++) {
+                        if (seen >= 5000) {
+                            found.wide = true;
+                            return;
+                        }
+                        var rule = rules[i];
+                        if (rule.type === 5) {
+                            String(rule.cssText).replace(/url\(\s*(["']?)(.*?)\1\s*\)/gi, function(all, quote, raw) {
+                                try {
+                                    var full = new URL(raw, base).href.split("#")[0].split("?")[0];
+                                    if (full.indexOf(dir) === 0) found.push(full);
+                                } catch (z) {}
+                            });
+                        } else try {
+                            var inner = rule.styleSheet || rule;
+                            if (inner.cssRules && depth < 4) walk(inner.cssRules, inner.href || base, depth + 1);
+                            else if (inner.cssRules && inner.cssRules.length) found.wide = true;
+                        } catch (z) {}
+                    }
+                };
+                try { walk(sheet.cssRules, sheet.href || dir, 0); } catch (z) {}
+                return found;
+            };
+            var wrapLink = function(el, map) {
+                if (Object.prototype.hasOwnProperty.call(el, "href")) return;
+                var href = function() { return wpcDomDescriptor(Object.getPrototypeOf(el), "href") || {}; };
+                if (!href().set) return;
+                try {
+                    var attr = wpcDomMethod(el, "setAttribute"), copy = wpcDomMethod(el, "cloneNode");
+                    var written = null, mirror = null, retried = false, settled = false;
+                    var target = function(v) {
+                        if (retried || typeof v !== "string" || typeof map[v] !== "string") return v;
+                        if (settled) return v === written && el.getAttribute("href") === mirror ? mirror : v;
+                        written = v;
+                        return mirror = location.origin + map[v];
+                    };
+                    var live = function() { return !retried && mirror !== null && el.getAttribute("href") === mirror; };
+                    var release = function() {
+                        unlisten.call(el, "error", onError, true);
+                        unlisten.call(el, "load", onLoad, true);
+                    };
+                    var back = function() {
+                        retried = true;
+                        release();
+                        href().set.call(el, written);
+                    };
+                    var onError = function(ev) {
+                        if (ev.isTrusted !== true || !live()) return;
+                        ev.stopImmediatePropagation();
+                        back();
+                    };
+                    var onLoad = function(ev) {
+                        if (ev.isTrusted !== true || !live()) return;
+                        var sheet = el.sheet, rel = el.getAttribute("rel") || "";
+                        if (/(^|\s)(preload|prefetch)(\s|$)/i.test(rel) && /^style$/i.test(el.getAttribute("as") || "") && !/(^|\s)stylesheet(\s|$)/i.test(rel)) return;
+                        if (/(^|\s)stylesheet(\s|$)/i.test(rel)) {
+                            var rules = 0;
+                            try { rules = sheet ? sheet.cssRules.length : 0; } catch (z) { rules = 1; }
+                            if (!rules) {
+                                ev.stopImmediatePropagation();
+                                back();
+                                return;
+                            }
+                        }
+                        settled = true;
+                        release();
+                        var scope = /^.*?\/k\/[0-9a-f]{16}\/[0-9a-f]{16}\//.exec(mirror), root = scope ? scope[0] : mirror.slice(0, mirror.lastIndexOf("/") + 1);
+                        if (scope) try {
+                            var path = new URL(written).pathname;
+                            if (mirror.slice(-path.length) === path) root = mirror.slice(0, -path.length) + "/";
+                        } catch (z) {}
+                        var fonts = fontsOf(sheet, root);
+                        if (fonts.length || fonts.wide) watchFonts(el, { fonts: fonts, root: root, live: live, back: back });
+                    };
+                    listen.call(el, "error", onError, true);
+                    listen.call(el, "load", onLoad, true);
+                    Object.defineProperty(el, "href", {
+                        configurable: true,
+                        get: function() { return href().get.call(el); },
+                        set: function(v) { href().set.call(el, target(v)); }
+                    });
+                    el.setAttribute = function(n, v) {
+                        if (this !== el || arguments.length < 2 || String(n).toLowerCase() !== "href") return attr.apply(this, arguments);
+                        var args = [].slice.call(arguments);
+                        args[1] = target(v);
+                        return attr.apply(this, args);
+                    };
+                    el.cloneNode = function() {
+                        var twin = copy.apply(this, arguments);
+                        if (this === el && live()) try {
+                            wrapLink(twin, map);
+                            twin.setAttribute("href", written);
+                        } catch (z) {}
+                        return twin;
+                    };
+                } catch (e) {}
+            };
+            var styleTick = typeof WeakSet === "function" ? Promise.resolve() : null, styleThen = styleTick && styleTick.then;
+            var styleState = styleTick ? 0 : 3, styles = null, styleRulesSeen = null, styleHits = null, stylePend = null, stylePending = 0, styleUntil = 0, styleClock = 0, styleTimeout = window.setTimeout, styleObserver = null, styleWatch = null, styleQueue = [];
+            var styleMutationObserver = window.MutationObserver;
+            var styleLater = function(fn) {
+                styleThen.call(styleTick, fn);
+            };
+            var styleMap = function() {
+                ownMap();
+                if (ownMapHasStyles) {
+                    styles = new WeakSet();
+                    styleRulesSeen = new WeakSet();
+                    styleHits = new WeakSet();
+                    stylePend = new WeakSet();
+                    styleState = 2;
+                } else if (ownMapRead) styleState = 3; else {
+                    styleState = 1;
+                    styleLater(function() {
+                        styleState = 0;
+                    });
+                }
+            };
+            var styleSrc = function(src, map) {
+                var parts = [], part = "", depth = 0, quote = "", out = [], hit = false, i, c, m;
+                for (i = 0; i < src.length; i++) {
+                    c = src.charAt(i);
+                    if (quote) {
+                        if (c === quote) quote = "";
+                    } else if (c === '"' || c === "'") quote = c;
+                    else if (c === "(") depth++;
+                    else if (c === ")") depth--;
+                    else if (c === "," && !depth) {
+                        parts.push(part);
+                        part = "";
+                        continue;
+                    }
+                    part += c;
+                }
+                parts.push(part);
+                for (i = 0; i < parts.length; i++) {
+                    m = /^\s*url\(\s*(?:"([^"\\]*)"|'([^'\\]*)'|([^\s"'()\\]+))\s*\)([\s\S]*)$/.exec(parts[i]);
+                    var entry = m && map[m[1] || m[2] || m[3]];
+                    if (entry && typeof entry === "object") {
+                        out.push('url("' + location.origin + entry.path + '")' + m[4]);
+                        hit = true;
+                    }
+                    out.push(parts[i]);
+                }
+                return hit ? out.join(",") : "";
+            };
+            var styleRules = function(list) {
+                for (var i = 0, hit = false; i < list.length; i++) {
+                    var rule = list[i];
+                    if (rule.type === 5) {
+                        if (styleRulesSeen.has(rule)) continue;
+                        styleRulesSeen.add(rule);
+                        var src = styleSrc(String(rule.style.getPropertyValue("src")), ownMapValue);
+                        if (src) {
+                            rule.style.setProperty("src", src);
+                            hit = true;
+                        }
+                    } else if ((rule.type === 4 || rule.type === 12 || typeof CSSLayerBlockRule === "function" && rule instanceof CSSLayerBlockRule || typeof CSSContainerRule === "function" && rule instanceof CSSContainerRule) && styleRules(rule.cssRules)) hit = true;
+                }
+                return hit;
+            };
+            var styleSheet = function(el) {
+                try {
+                    var sheet = el.sheet, rules = sheet.cssRules;
+                    if (stylePend.has(el)) {
+                        stylePend.delete(el);
+                        stylePending--;
+                    }
+                    if (styleRules(rules)) styleHits.add(el);
+                    var Observer = typeof MutationObserver === "function" ? MutationObserver : styleMutationObserver;
+                    if (styleWatch || typeof Observer === "function") {
+                        styleWatch = styleWatch || new Observer(styleRecords);
+                        styleWatch.observe(el, { childList: true, characterData: true, subtree: true });
+                        if (styleHits.has(el)) styleWatch.observe(el.parentNode, { childList: true });
+                    }
+                    return true;
+                } catch (z) {
+                    return false;
+                }
+            };
+            var styleWait = function(el) {
+                if (!stylePend.has(el)) {
+                    stylePend.add(el);
+                    stylePending++;
+                }
+                styleUntil = Date.now() + 3e4;
+            };
+            var styleExpire = function() {
+                styleClock = 0;
+                if (Date.now() >= styleUntil) {
+                    stylePend = new WeakSet();
+                    stylePending = 0;
+                }
+                styleEnd();
+            };
+            var styleEnd = function() {
+                if (stylePending > 0) {
+                    if (!styleObserver) {
+                        if (typeof MutationObserver !== "function") return;
+                        styleObserver = new MutationObserver(styleRecords);
+                        styleObserver.observe(document, { childList: true, subtree: true });
+                    }
+                    if (!styleClock) styleClock = styleTimeout.call(window, styleExpire, styleUntil - Date.now());
+                } else if (styleObserver) {
+                    styleObserver.disconnect();
+                    styleObserver = null;
+                }
+            };
+            var styleRecords = function(records) {
+                for (var i = 0, last = null; i < records.length; i++) {
+                    var record = records[i], target = record.type === "characterData" ? record.target.parentNode : record.target, added = record.addedNodes, gone = record.removedNodes;
+                    if (target !== last && styles.has(target) && !styleSheet(target)) styleWait(target);
+                    last = target;
+                    for (var j = 0; j < added.length; j++) if (styles.has(added[j])) styleSheet(added[j]);
+                    for (j = 0; j < gone.length; j++) if (styleHits.has(gone[j]) && !styleSheet(gone[j])) styleWait(gone[j]);
+                }
+                styleEnd();
+            };
+            var styleFlush = function() {
+                var queue = styleQueue;
+                styleQueue = [];
+                for (var i = 0; i < queue.length; i++) if (String(queue[i].id).indexOf("wpc-") !== 0) {
+                    styles.add(queue[i]);
+                    if (!styleSheet(queue[i])) styleWait(queue[i]);
+                }
+                styleEnd();
+            };
+            var ownStyle = function(el) {
+                if (styleState !== 2) styleMap();
+                if (styleState === 2 && styleQueue.push(el) === 1) styleLater(styleFlush);
+            };
             document.createElement = function() {
                 var el = create.apply(this, arguments);
                 if (el && (el.tagName === "SCRIPT" || el.tagName === "IFRAME")) wrap(el, el.tagName === "SCRIPT");
+                else if (el && el.tagName === "LINK") try {
+                    var map = ownMap();
+                    if (ownMapHasLinks) wrapLink(el, map);
+                } catch (e) {}
+                else if (el && el.tagName === "STYLE" && wpcOwnStyleReady && (styleState === 0 || styleState === 2)) try {
+                    ownStyle(el);
+                } catch (e) {}
                 return el;
             };
         } catch (e) {}
     }();
-    // v7.21.108 — ROOT-HIDE GUARD. Google Translate's engine (gtranslate auto-switch)
-    // sets display:none on <html> while it swaps text nodes and restores it ~84ms later.
-    // Plugin-off that window sits before first content (invisible); with our early paint
-    // it lands on a painted page = one full-white frame (falknerei: hide 49ms after the
-    // first gesture, restore +84ms — the customer's "white flash / loads again"; also
-    // fires hands-off when the chain loads naturally, the old 7285ms white). Author
-    // !important beats non-important inline style, and the [style*=] scope keeps the
-    // rule inert unless something inline-hides the root; both serializations covered.
-    // Kill: wpcDelayV3Cfg.rootGuard=0 (cfg script precedes the loader tag).
+    
+    
+    
+    
+    
+    
+    
+    
+    
     !function() {
         try {
             if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.rootGuard === 0) return;
@@ -663,6 +959,7 @@ window.wpcUrlActionBound = function(name) {
             (document.head || document.documentElement).appendChild(g);
         } catch (e) {}
     }();
+    wpcOwnStyleReady = true;
     function e() {
         if ("undefined" != typeof DEBUG) try {
             console.log("%c[SCRIPT-DELAY]", "background:#f0ad4e;color:#000", [].slice.call(arguments).join(" "));
@@ -720,7 +1017,7 @@ window.wpcUrlActionBound = function(name) {
         } catch (x) {}
         return null;
     }
-    // An image's load listener added before the release is native; one that throws before the release is called again at it.
+    
     var wpcImgWraps = [];
     function wpcImgCap(r) {
         return "boolean" == typeof r ? r : !(!r || !r.capture);
@@ -803,6 +1100,12 @@ window.wpcUrlActionBound = function(name) {
     }
     function wpcFireLoad(t) {
         try {
+            
+            if (wpcPlanHasConfig() && t && t.target === window && t.listener) {
+                if (t.options && t.options.signal && t.options.signal.aborted) return;
+                if (!wpcPlanClaim(window, "load", t.listener, wpcPlanCap(t.options))) return;
+            }
+            
             var r = new Event("load");
             try {
                 Object.defineProperty(r, "target", {
@@ -815,8 +1118,8 @@ window.wpcUrlActionBound = function(name) {
             e("load listener error:", t);
         }
     }
-    // Suppress only the next native duplicate for this element and source. Keep listening
-    // during the guard so a source change can deliver its own load immediately.
+    
+    
     function wpcFireLoadOnce(t) {
         var g = window.wpcDelayV3Cfg, el = t.target, done = !1, guard, back,
             replaySrc = el.src, replayCurrentSrc = el.currentSrc || el.src;
@@ -860,9 +1163,9 @@ window.wpcUrlActionBound = function(name) {
             }, 2e3) : g && (t.held ? wpcFireLoadOnce(t) : z());
         }
     }
-    // Zone failover: delayed srcs may ride the CDN host (cfg.cdnHost). Natural-form zone URLs
-    // carry the origin path verbatim, so recovery is a host swap; legacy /a: URLs embed the
-    // origin outright. One executed-script error flips the whole session to origin-first.
+    
+    
+    
     var wpcCdnH = "", wpcZoneDn = 0;
     try {
         wpcCdnH = window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.cdnHost ? String(window.wpcDelayV3Cfg.cdnHost) : "";
@@ -873,9 +1176,9 @@ window.wpcUrlActionBound = function(name) {
     function wpcOriginOf(u) {
         if (!wpcCdnH || !u || u.indexOf("//" + wpcCdnH) === -1) return "";
         var p = u.indexOf("//" + wpcCdnH) + 2 + wpcCdnH.length, rest = u.slice(p);
-        // The legacy /a: form is a PREFIX of the zone path, never a substring anywhere in it.
-        // Matching it loose turned a natural URL whose own path contains "/a:" (a plugin dir
-        // literally named a:b) into a wrong origin, so its failover 404'd forever.
+        
+        
+        
         var m = /^\/(?:m:[01]\/|font:true\/)?a:(.+)$/.exec(rest);
         if (m) {
             var o = m[1];
@@ -915,13 +1218,13 @@ window.wpcUrlActionBound = function(name) {
             var o = wpcOriginOf(s.src);
             if (!o || s.getAttribute("data-wpc-fb")) return p();
             wpcZoneFail();
-            // A FRESH element, never cloneNode: the platform copies the "already started" flag
-            // onto a script clone, so a clone of a failed tag never fetches, never fires load or
-            // error, and the awaited retry held the whole replay chain forever (namaum.com).
+            
+            
+            
             var n = document.createElement("script"), at = s.attributes, al = at ? at.length : 0, fbFired = 0, fb = function() { if (!fbFired) { fbFired = 1; p(); } };
             for (var ai = 0; ai < al; ai++) { if (at[ai].name !== "src") { try { n.setAttribute(at[ai].name, at[ai].value); } catch (z) {} } }
-            // async/defer are IDL properties here, not content attributes: a fresh element
-            // defaults async=true, so the retry would be order-free without this.
+            
+            
             n.async = s.async, n.defer = s.defer,
             wpcEntryOf && wpcEntryOf.has(s) && wpcEarlyBind(n, wpcEntryOf.get(s)),
             wpcEarlySrc(n, o, s), n.setAttribute("data-wpc-fb", "1"),
@@ -1097,10 +1400,43 @@ window.wpcUrlActionBound = function(name) {
         } catch (z) {}
         wpcNativeTimeout.call(window, next, 0);
     }
+    function wpcTaskMs() {
+        var c = window.wpcDelayV3Cfg, n = c && c.taskMs != null ? +c.taskMs : 50;
+        return n !== n ? 50 : Math.max(8, Math.min(50, n));
+    }
+    function wpcSlicer(hard) {
+        var timed = !!(window.performance && performance.now), from = 0, last = 0, worst = 0;
+        return {
+            begin: function() {
+                from = last = timed ? performance.now() : 0;
+            },
+            due: function() {
+                if (!timed) { return false; }
+                var now = performance.now(), spent = now - from, cap = wpcTaskMs();
+                worst = Math.max(worst, now - last);
+                window.__wpcTaskMax = Math.max(window.__wpcTaskMax | 0, Math.round(worst));
+                last = now;
+                return spent >= (hard ? Math.max(8, cap - 8) : 8) || spent + worst >= cap;
+            }
+        };
+    }
     function wpcEach(list, fn, done) {
         if (!wpcReleaseOn("releaseYield")) {
-            list.forEach(fn);
-            done();
+            var total = list.length, seen = 0, slicer = wpcSlicer(true);
+            (function run() {
+                var did = 0;
+                slicer.begin();
+                while (seen < total) {
+                    if (did && slicer.due()) {
+                        wpcYield(run);
+                        return;
+                    }
+                    did++;
+                    if (seen in list) { fn(list[seen], seen, list); }
+                    seen++;
+                }
+                done();
+            })();
             return;
         }
         var items = list.slice(), at = 0;
@@ -1428,6 +1764,10 @@ window.wpcUrlActionBound = function(name) {
     var wpcAddListener, wpcRemoveListener, wpcDispatchEvent, wpcOwnersHeld = false;
     window.wpcRestoreOwners = function() {
         if (wpcScriptQueue) return;
+        
+        var cfg = window.wpcDelayV3Cfg || {};
+        if (wpcPlanActive || wpcPlanQueued || wpcPlanWindows || wpcPlanPending() || wpcPlanContext || [cfg.planAfterLcp, cfg.planInteraction, cfg.planAfterLoad].some(function(list) { return Array.isArray(list) && list.length; })) { wpcOwnersHeld = true; return; }
+        
         if ("function" == typeof window.wpcReplayHeld && window.wpcReplayHeld()) { wpcOwnersHeld = true; return; }
         wpcOwnersHeld = false;
         if (EventTarget.prototype.addEventListener === wpcAddListener) EventTarget.prototype.addEventListener = wpcStickyLifecycle ? wpcStickyAddEventListener : y;
@@ -1447,15 +1787,15 @@ window.wpcUrlActionBound = function(name) {
         });
     } catch (x) {}
     document.readyState;
-    // v7.21.170 — NEVER REPORT A STAGE EARLIER THAN THE NATIVE ONE (customer-diagnosed,
-    // twice, to the exact getter). .162's "truth until replay" INVERTED the race: the
-    // moment interaction triggered the replay (c), the getter regressed a complete
-    // document back to "loading" — so one-shot readyState gates (JetPlugins evaluates its
-    // block condition once, never retries) now failed for every EARLY-interacting human
-    // while zero-interaction robots passed 9/9. readyState is MONOTONIC in the platform;
-    // ours is now too: report the native value, always. The staged l walk still drives
-    // the synthetic readystatechange/DCL/load replay for captured listeners — the event
-    // side needs no lie from the getter.
+    
+    
+    
+    
+    
+    
+    
+    
+    
     function wpcRealRS() {
         try { return document.readyState || l; } catch (e) { return l; }
     }
@@ -1472,13 +1812,13 @@ window.wpcUrlActionBound = function(name) {
         }, { once: true });
     }
     var g = window.jQuery, m = [], v = !1;
-    // v7.22.62 — jQuery ready flushes at the DCL stage of the replay, BEFORE the load stage:
-    // native order is DCL -> ready -> load. Flushing after the load hop meant a window "load"
-    // listener registered inside a delayed script's ready callback bound natively after the
-    // real load and never fired (Favorites: $(window).on('load', getFavorites) never ran, so
-    // favorites_array never loaded, buttons never reflected state, the list page stayed empty).
-    // Once flushed, v stays set so later ready callbacks run at once (native). cfg readyAtDcl=0 keeps
-    // the old post-load position.
+    
+    
+    
+    
+    
+    
+    
     function wpcReadyFlushAtDomContentLoaded() {
         return !(window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.readyAtDcl !== undefined && +window.wpcDelayV3Cfg.readyAtDcl === 0);
     }
@@ -1502,6 +1842,9 @@ window.wpcUrlActionBound = function(name) {
         if (!wpcReleaseOn("releaseYield")) {
             q.forEach((function(t) {
                 try {
+                    
+                    if (wpcPlanHasConfig() && typeof t === "function" && !wpcPlanClaim(document, "ready", t, false)) return;
+                    
                     wpcKeepInvoke(t, undefined, [ g ]);
                 } catch (t) {
                     e("jQuery ready cb error:", t);
@@ -1519,6 +1862,9 @@ window.wpcUrlActionBound = function(name) {
                 return;
             }
             var cb = q[at++];
+            
+            if (wpcPlanHasConfig() && typeof cb === "function" && !wpcPlanClaim(document, "ready", cb, false)) { at < q.length ? wpcYield(step) : step(); return; }
+            
             wpcReadyIn++;
             try {
                 wpcKeepInvoke(cb, undefined, [ g ]);
@@ -1567,6 +1913,9 @@ window.wpcUrlActionBound = function(name) {
                 var h = evt && evt.handleObj;
                 if (!h || h.wpcReadyRan || (h.handler && h.handler.wpcIsReadySentinel)) { return; }
                 h.wpcReadyRan = 1;
+                
+                if (wpcPlanHasConfig() && typeof h.handler === "function" && !wpcPlanClaim(document, "ready", h.handler, false)) return;
+                
                 return wpcKeepInvoke(h.handler, this, arguments);
             };
             try {
@@ -1583,6 +1932,9 @@ window.wpcUrlActionBound = function(name) {
     window.wpcClickBoundEls = wpcClickEls;
     window.wpcClickWide = wpcClickWide;
     function wpcClickNote(el, fn, opts) {
+        
+        if (wpcPlanContext === false) return;
+        
         if (wpcClickEls && el && 1 === el.nodeType) {
             try { wpcClickEls.add(el); } catch (z) {}
         }
@@ -1635,7 +1987,7 @@ window.wpcUrlActionBound = function(name) {
             });
         } catch (x) {}
     }
-    /** Deliver only missed jQuery load handler records through their captured dispatcher. */
+    
     function wpcQueueJqueryLoad(target, listener, ev) {
         var jq = window.jQuery, handlers;
         try {
@@ -1668,6 +2020,9 @@ window.wpcUrlActionBound = function(name) {
             };
         } catch (e) {}
     }(), EventTarget.prototype.addEventListener = wpcAddListener = function(t, r, n) {
+        
+        if (wpcPlanAdd(this, t, r, n)) return;
+        
         if (wpcScriptQueue && wpcQueueNativeScript()) {
             var result = y.call(this, t, r, n);
             if (t === "click" && typeof window.wpcReplayClickBound === "function") window.wpcReplayClickBound(this, r, n);
@@ -1720,6 +2075,9 @@ window.wpcUrlActionBound = function(name) {
             by: wpcAdsBy()
         })) : (y.call(this, t, r, n), "click" === t && wpcClickNote(this, r, n), void ((wpcEv.on || wpcEv.re) && wpcEvOnAdd(this, t, r)));
     }, EventTarget.prototype.removeEventListener = wpcRemoveListener = function(t, r, n) {
+        
+        wpcPlanRemove(this, t, r, n);
+        
         if (wpcScriptQueue && p[t]) {
             var cap = typeof n === "boolean" ? n : !!(n && n.capture);
             p[t].forEach(function(x) { if (x.target === this && x.original === r && x.cap === cap) x.removed = true; }, this);
@@ -1744,32 +2102,47 @@ window.wpcUrlActionBound = function(name) {
         c || -1 === [ "load", "DOMContentLoaded", "readystatechange" ].indexOf(t.type) ? wpcEv.on ? wpcEvDispatch(this, t) : h.call(this, t) : (e("Suppressing event:", t.type), 
         !0)) : h.call(this, t);
     }, 1) {
-        // NO READY TRAP AT BOOT. Before the replay trigger no delayed script can run, so every
-        // jQuery ready call made until then comes from a script that is NOT delayed, and it
-        // belongs at the native DOMContentLoaded. Trapping a jQuery that already exists at boot
-        // (a blocking jQuery: the jQuery-defer lane stands down when jQuery is on the Delay JS
-        // exclusions) held those callbacks until a gesture: on acrystalglass.com the pixfort
-        // bundle (deferred by WordPress, not by us) runs `jQuery(document).ready(...)` to start
-        // its reveal, the page was interaction-only, and the logo and menu stayed hidden for
-        // good. The trap is installed at the replay trigger instead, which is what every page
-        // whose jQuery is deferred already ran (jQuery did not exist at boot there).
+        
+        
+        
+        
+        
+        
+        
+        
+        
     }
     window.wpcNativeAddEventListener = y;
-    // v7.22.30 — THE READY TRAP MUST TRAP THE jQUERY THAT ARRIVES. It was installed once at
-    // boot on window.jQuery; on every site where jQuery is deferred (.47 lane) jQuery did not
-    // exist yet, the trap was never installed, and delayed scripts' ready callbacks ran the
-    // instant each script executed instead of after the whole replay — register-then-init
-    // phasing gone (lawyerscolumbusohio, Oxygen: pro-menu setup ran before AOS.init, AOS
-    // scanned the sub-menus as animated-in, every dropdown open). Installed at the replay
-    // trigger on whatever jQuery is live then (and by the jQuery setter once the replay has
-    // started), never at boot; idempotent per instance.
+    
+    wpcPlanReplay(null);
+    
+    
+    
+    
+    
+    
+    
+    
+    
     function wpcInstallJqueryReadyTrap() {
         var jq = window.jQuery;
         if (!jq || !jq.fn || !jq.fn.ready || jq.fn.__wpcJqReadyTrapInstalled) return;
+        
+        if (wpcPlanHasConfig()) wpcPlanWrapJq(jq);
+        
         var nativeReady = jq.fn.ready;
         g = jq;
         jq.fn.__wpcJqReadyTrapInstalled = 1;
         jq.fn.ready = function(t) {
+            
+            if (wpcPlanCapturing() && typeof t === "function") {
+                wpcPlanAdd(document, "ready", t, null, jq);
+                return this;
+            }
+            if (wpcPlanHasConfig() && c && !v && eventsReplayed) {
+                return nativeReady.apply(this, arguments);
+            }
+            
             if (!c) {
                 var batch = wpcStickyBatch;
                 if (batch && batch.ready) {
@@ -1785,6 +2158,9 @@ window.wpcUrlActionBound = function(name) {
             }
             if (c && v) {
                 try {
+                    
+                    if (wpcPlanHasConfig() && typeof t === "function" && !wpcPlanClaim(document, "ready", t, false)) return this;
+                    
                     wpcKeepInvoke(t, undefined, [ jq ]);
                 } catch (x) {
                     e("Error in jQuery ready callback:", x);
@@ -1796,6 +2172,9 @@ window.wpcUrlActionBound = function(name) {
                 if (wpcCs && wpcCs.getAttribute && wpcCs.getAttribute("data-wpc-jump") && "function" == typeof t) {
                     wpcNativeTimeout.call(window, (function() {
                         try {
+                            
+                            if (wpcPlanHasConfig() && !wpcPlanClaim(document, "ready", t, false)) return;
+                            
                             wpcKeepInvoke(t, undefined, [ jq ]);
                         } catch (x) {
                             e("Error in jQuery ready callback:", x);
@@ -1823,43 +2202,47 @@ window.wpcUrlActionBound = function(name) {
             };
         }
     }
-    // THE ONE PRELOAD GATE. Every preload path funnels through w(), so the burst limit lives here
-    // rather than at the call sites: capping only wpcPreloadDelayed left b()'s batch loop still
-    // appending the whole registry in a single tick. A 127-entry registry opened 127 origin
-    // connections at once; eloorac's origin answered every one with ERR_CONNECTION_RESET, so the
-    // delayed chain never arrived and jQuery UI initialised against missing dependencies.
-    // Preloading is advisory — the replay does not depend on it — so the queue drains at cap per
-    // tick and a slow drain costs warmth, never correctness.
-    // v7.22.27 — KEPT SCRIPTS' READY CALLBACKS FLUSH AT THE GESTURE, IN ORDER. The trap exists
-    // for DELAYED scripts (register-then-init phasing across the replay). Callbacks captured
-    // BEFORE the replay starts come from kept/deferred scripts that natively ran at DCL —
-    // Elementor's own `jQuery(() => elementorFrontend.init())` among them — and holding them
-    // until the whole replay had run left no widget hook bus for ~450ms after the gesture
-    // (columbus: mega-menu opened at 220px, UAEL width JS not yet bound). They now run the
-    // instant the replay is triggered, in registration order (Elementor init in its natural
-    // slot, after the kept listeners that attach to it); one that throws (an undeclared
-    // runtime dependency still in the delayed lane) is re-queued for the end-of-replay flush.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     function wpcRunJqueryReadyAtReplayStart() {
         if (!g || !m.length) return;
         wpcMediaPull();
         wpcKeepReplayStart(2);
         var pre = m.splice(0, m.length), again = [];
         for (var i = 0; i < pre.length; i++) {
-            try { wpcKeepInvoke(pre[i], pre, [ g ]); } catch (x) { again.push(pre[i]); e("ready cb deferred to replay end:", x); }
+            
+            if (wpcPlanHasConfig() && typeof pre[i] === "function" && !wpcPlanClaim(document, "ready", pre[i], false)) continue;
+            
+            try { wpcKeepInvoke(pre[i], pre, [ g ]);
+            } catch (x) { again.push(pre[i]); e("ready cb deferred to replay end:", x); }
         }
         if (again.length) m = again.concat(m);
     }
-    // v7.22.35 — KEPT SCRIPTS' DOMContentLoaded LISTENERS FLUSH AT THE GESTURE TOO (.27 for the
-    // raw DCL listener). Bricks (kept, native defer) registers ONE DOMContentLoaded listener
-    // that binds every menu/submenu handler; registered after boot it was captured and replayed
-    // only at the END of the replay — 2–3s after the first hover on a page whose registry
-    // carries a slow third party (aliiadventureshack: fareharbor). The hover that started the
-    // replay found no listener, so the dropdown never opened (li never got .open; native opens
-    // in 250ms). Listeners captured BEFORE the trigger come from kept/inline scripts that
-    // natively ran at DCL, before any delayed script — so they run at the trigger, in order,
-    // before the replay starts; one that throws (a delayed global it expects) is re-queued for
-    // the end-of-replay pass. .171 still holds: while the document is natively parsing the
-    // flush waits for the real DCL, never before it.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     function wpcFlushDomContentLoadedQueue() {
         try {
             if (!p.DOMContentLoaded.length) { return; }
@@ -1873,7 +2256,12 @@ window.wpcUrlActionBound = function(name) {
             wpcKeepReplayStart(1);
             var pre = p.DOMContentLoaded.splice(0, p.DOMContentLoaded.length), again = [];
             for (var i = 0; i < pre.length; i++) {
-                try { wpcKeepInvoke(pre[i].listener, pre[i].target, [ new Event("DOMContentLoaded") ]); } catch (x) { again.push(pre[i]); e("DCL listener deferred to replay end:", x); }
+                
+                if (wpcPlanHasConfig() && (pre[i].options && pre[i].options.signal && pre[i].options.signal.aborted
+                    || !wpcPlanClaim(pre[i].target, "DOMContentLoaded", pre[i].listener, wpcPlanCap(pre[i].options)))) continue;
+                
+                try { wpcKeepInvoke(pre[i].listener, pre[i].target, [ new Event("DOMContentLoaded") ]);
+                } catch (x) { again.push(pre[i]); e("DCL listener deferred to replay end:", x); }
             }
             if (again.length) { p.DOMContentLoaded = again.concat(p.DOMContentLoaded); }
         } catch (z) {}
@@ -1887,10 +2275,10 @@ window.wpcUrlActionBound = function(name) {
         var c = window.wpcDelayV3Cfg || {};
         var cap = +c.preloadCap > 0 ? +c.preloadCap : 6;
         var gap = +c.preloadGapMs >= 0 ? +c.preloadGapMs : 120;
-        // IN-FLIGHT, not per-tick. Staggering starts alone does not bound concurrency: on a slow
-        // link each preload outlives the gap, so N ticks leave cap*N connections open at once —
-        // measured on the live document, peak in-flight only fell 58 to 46. The counter is
-        // decremented by the link's own load/error, so this is a true ceiling on open connections.
+        
+        
+        
+        
         while (wpcPlIn < cap && wpcPlQ.length) {
             wpcPlIn++;
             try { wpcPlQ.shift()(wpcPlDone, gap); } catch (e) { wpcPlDone(); }
@@ -1903,30 +2291,30 @@ window.wpcUrlActionBound = function(name) {
         if (e) {
             e = wpcJsSrc(e);
             if ((wpcScriptQueue || wpcReleaseAfterQueue) && wpcHeavyEmbedHeld(e)) return;
-            // Preload would warm a src the set-time gate refuses — skip keyless Maps here too.
+            
             if (/maps\.googleapis\.com\/maps\/api\/js/.test(String(e)) && /[?&]key=(?:&|$)/.test(String(e))) return;
             wpcPlQ.push(function(done, gap) {
                 var n = 'link[rel="' + ("module" === t ? "modulepreload" : "preload") + '"][href="' + e + '"]';
                 if (document.querySelector(n)) { done(); return; }
                 var a = document.createElement("link"), fired = 0;
-                // PER-ITEM belt, never a shared one. A pump-level timeout that reset the counter
-                // stacked one timer per pump call and each reset released another `cap`: measured
-                // peak in-flight 67 at 300ms latency and 224 at 6s, against a cap of 6. The slot
-                // is released by whichever comes first, exactly once, so the ceiling is real.
-                // The belt must outlast any link that is merely SLOW, not hung: releasing a slot
-                // the browser still holds re-opens the same leak in miniature — at an 8s belt a
-                // 12s link measured peak 12, i.e. cap x ceil(latency/belt). At 30s the ceiling
-                // holds exactly through the whole realistic band; beyond that a link is not slow,
-                // it is broken, and preloading is advisory either way.
+                
+                
+                
+                
+                
+                
+                
+                
+                
                 var fin = function() { if (!fired) { fired = 1; done(); } };
                 setTimeout(fin, (+gap >= 0 ? +gap : 120) + 30000);
                 a.rel = "module" === t ? "modulepreload" : "preload", "module" !== t && (a.as = "script"),
                 a.onload = fin, a.onerror = fin,
                 a.href = e, r && r.crossorigin && (a.crossOrigin = r.crossorigin), r && r.integrity && (a.integrity = r.integrity),
-                r && r.referrerpolicy && (a.referrerPolicy = r.referrerpolicy), (document.head || document.documentElement).appendChild(a);
+                r && r.referrerpolicy && (a.referrerPolicy = r.referrerpolicy), r && r.nonce && (a.nonce = r.nonce), (document.head || document.documentElement).appendChild(a);
             });
-            // Scheduled, never inline: draining on enqueue emptied the queue as fast as the
-            // caller filled it, so every w() drained its own item and the cap never batched.
+            
+            
             if (!wpcPlOn) { wpcPlOn = true; setTimeout(wpcPlPump, 0); }
         }
     }
@@ -1945,11 +2333,11 @@ window.wpcUrlActionBound = function(name) {
             el: a,
             inline: !1
         }) : (r(a, e.attributes), a.text = function(x) {
-            // landing executes synchronously — a syntax error there is uncaught by design;
-            // parse-check first so a broken script lands as a named warn, not a red error.
-            // ONLY SyntaxError skips: strict-CSP sites throw EvalError for EVERY new Function —
-            // those must land unvalidated, not be skipped wholesale
-            try {
+            
+            
+            
+            
+            if (!(window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.noEval)) try {
                 new Function(x);
             } catch (err) {
                 if (err && err.name === "SyntaxError") {
@@ -1962,22 +2350,64 @@ window.wpcUrlActionBound = function(name) {
             inline: !0
         });
     }
-    function C(e, t, early) {
+    var wpcInertSids = null;
+    function wpcInertSid(t) {
+        if (!t) return !1;
+        var ids = wpcInertSids;
+        if (!ids) {
+            ids = {};
+            var txt = [], re = /data-script-id="([^"]+)"/g, m, k, w;
+            try {
+                w = document.createTreeWalker(document, 128, null, !1);
+                while ((k = w.nextNode())) txt.push(k.data);
+            } catch (z) {}
+            try {
+                var q = document.querySelectorAll("template,noscript,textarea,title,xmp,noembed,noframes,iframe");
+                for (k = 0; k < q.length; k++) txt.push("TEMPLATE" === String(q[k].tagName).toUpperCase() ? q[k].innerHTML : q[k].textContent);
+            } catch (z) {}
+            txt = txt.join("\n");
+            while ((m = re.exec(txt))) ids[m[1]] = 1;
+            wpcRealRS() !== "loading" && (wpcInertSids = ids);
+        }
+        return !!ids[t] && !document.querySelector('script[data-script-id="' + t + '"]');
+    }
+    function C(el, t, early) {
         early || wpcMediaPull();
-        wpcSidOf && t && wpcSidOf.set(e, t);
-        wpcDelayedEls && wpcDelayedEls.add(e);
+        
+        var planOwner = wpcPlanScripts && wpcPlanScripts.get(el);
+        if (planOwner && !el.src) {
+            wpcPlanWindow(planOwner);
+            var prevPlanCtx = wpcPlanContext;
+            wpcPlanContext = planOwner;
+            try {
+                wpcSidOf && t && wpcSidOf.set(el, t);
+                wpcDelayedEls && wpcDelayedEls.add(el);
+                var pr = document.querySelector('script[data-script-id="' + t + '"]');
+                if (pr && pr.parentNode) return void pr.parentNode.replaceChild(el, pr);
+                if (wpcInertSid(t)) return;
+                (document.head || document.body || document.documentElement).appendChild(el);
+            } finally {
+                wpcPlanContext = prevPlanCtx;
+            }
+            return;
+        }
+        
+        wpcSidOf && t && wpcSidOf.set(el, t);
+        wpcDelayedEls && wpcDelayedEls.add(el);
         var r = document.querySelector('script[data-script-id="' + t + '"]');
-        r && r.parentNode ? r.parentNode.replaceChild(e, r) : (document.head || document.body || document.documentElement).appendChild(e);
+        if (r && r.parentNode) return void r.parentNode.replaceChild(el, r);
+        if (wpcInertSid(t)) return void (el.src && setTimeout(function() { el.dispatchEvent(new Event("load")); }, 0));
+        (document.head || document.body || document.documentElement).appendChild(el);
     }
     function wpcJqUses(t) {
         return /jQuery|\$\s*\(/.test(t || "");
     }
     function wpcJqGate(t, r) {
-        // A jquery tag can be pending (defer not executed yet / origin-failover in flight)
-        // while a stub/mini-jQuery shadows window.jQuery — landing dependents then binds
-        // them to the shadow and loses the handlers. Gate on REAL capability (fn.on).
-        // On timeout with a provably incapable jQuery, SKIP (named warn): landing would
-        // throw the same lost-handler outcome as an uncaught error instead of a warn.
+        
+        
+        
+        
+        
         if (!wpcJqUses(t)) return r(!1);
         if (!document.querySelector('script[src*="jquery"]')) return r(!1);
         var a = Date.now();
@@ -1988,7 +2418,343 @@ window.wpcUrlActionBound = function(name) {
             setTimeout(o, 80);
         }();
     }
-    function S(a, early) {
+    
+    var wpcPlanOwners = null, wpcPlanActive = null, wpcPlanQueued = 0, wpcPlanContext = null, wpcPlanUsed = false;
+    var wpcPlanWindowMs = 1000, wpcPlanWindows = 0, wpcPlanAsyncInstalled = false;
+    var wpcPlanScripts = typeof WeakMap === "function" ? new WeakMap : null;
+    var wpcPlanNativeThen = Promise.prototype.then, wpcPlanLocalLedger = null;
+    var wpcPlanPage = { interactive: false, dcl: false, complete: false, load: false }, wpcPlanListeners = [], wpcPlanScheduled = false, wpcPlanSettlers = [];
+    if (window.wpcPlanOneShot && typeof window.wpcPlanOneShot.useReplayMarkers === "function") window.wpcPlanOneShot.useReplayMarkers();
+    function wpcPlanCap(options) {
+        return typeof options === "boolean" ? options : !!(options && options.capture);
+    }
+    function wpcPlanHasConfig() {
+        var cfg = window.wpcDelayV3Cfg || {};
+        return !!(wpcPlanUsed || window.wpcPlanOneShot
+            || Array.isArray(cfg.planAfterLcp) && cfg.planAfterLcp.length
+            || Array.isArray(cfg.planInteraction) && cfg.planInteraction.length
+            || Array.isArray(cfg.planAfterLoad) && cfg.planAfterLoad.length);
+    }
+    function wpcPlanLedger() {
+        var ledger = window.wpcPlanOneShot;
+        if (ledger && typeof ledger.has === "function"
+            && (typeof ledger.claim === "function" || typeof ledger.mark === "function")) return ledger;
+        if (!wpcPlanLocalLedger) {
+            var seen = typeof WeakMap === "function" ? new WeakMap : null;
+            var key = function(target, type, cap) { return (target === window ? "w:" : "d:") + type + ":" + (cap ? 1 : 0); };
+            var bagOf = function(cb) {
+                var bag = seen.get(cb);
+                if (!bag) { bag = Object.create(null); seen.set(cb, bag); }
+                return bag;
+            };
+            var usable = function(cb) { return !!seen && !!cb && (typeof cb === "function" || typeof cb === "object"); };
+            wpcPlanLocalLedger = {
+                has: function(target, type, cb, cap) {
+                    if (!usable(cb)) return false;
+                    var bag = seen.get(cb);
+                    return !!(bag && bag[key(target, type, cap)]);
+                },
+                native: function(target, type, cb, cap) {
+                    if (!usable(cb)) return false;
+                    var bag = bagOf(cb), k = key(target, type, cap), v = bag[k] || 0;
+                    if (v & 1) return false;
+                    bag[k] = v | 1;
+                    return !!(v & 2);
+                },
+                claim: function(target, type, cb, cap) {
+                    if (!usable(cb)) return true;
+                    var bag = bagOf(cb), k = key(target, type, cap), v = bag[k] || 0;
+                    if (v & 2) return false;
+                    bag[k] = v | 2;
+                    return !(v & 1);
+                }
+            };
+        }
+        return wpcPlanLocalLedger;
+    }
+    function wpcPlanSeen(target, type, cb, cap) {
+        return wpcPlanLedger().has(target, type, cb, !!cap);
+    }
+    function wpcPlanClaim(target, type, cb, cap) {
+        var ledger = wpcPlanLedger();
+        cap = !!cap;
+        if (typeof ledger.claim === "function") return ledger.claim(target, type, cb, cap);
+        if (ledger.has(target, type, cb, cap)) return false;
+        ledger.mark(target, type, cb, cap);
+        return true;
+    }
+    function wpcPlanReplay(event) {
+        var api = window.wpcPlanOneShot;
+        if (event) event.__wpcCatchup = true;
+        if (api && typeof api === "object") {
+            try {
+                api.replay = event;
+            } catch (e) {}
+        }
+    }
+    function wpcPlanDetachAbort(record) {
+        if (record && record.abort && record.options && record.options.signal && typeof record.options.signal.removeEventListener === "function") {
+            record.options.signal.removeEventListener("abort", record.abort);
+            record.abort = null;
+        }
+    }
+    function wpcPlanWrapJq(jq) {
+        if (!jq || typeof jq !== "function" && typeof jq !== "object") return;
+        if (window.wpcPlanOneShot && typeof window.wpcPlanOneShot.wrapJq === "function") {
+            window.wpcPlanOneShot.wrapJq(jq);
+            return;
+        }
+        if (!jq.fn || typeof jq.fn.ready !== "function" || jq.fn.__wpcPR) return;
+        var nativeReady = jq.fn.ready;
+        jq.fn.__wpcPR = 1;
+        jq.fn.ready = function(cb) {
+            if (typeof cb === "function") {
+                var args = Array.prototype.slice.call(arguments);
+                args[0] = function() {
+                    if (wpcPlanHasConfig() && wpcPlanLedger().native(document, "ready", cb, false)) return;
+                    return cb.apply(this, arguments);
+                };
+                return nativeReady.apply(this, args);
+            }
+            return nativeReady.apply(this, arguments);
+        };
+    }
+    function wpcPlanTagScript(el, owner) {
+        if (wpcPlanScripts && el && owner) wpcPlanScripts.set(el, owner);
+    }
+    function wpcPlanPause(ms) {
+        return new Promise(function(done) { wpcNativeTimeout.call(window, done, ms); });
+    }
+    function wpcPlanReadPage() {
+        var rs = wpcRealRS();
+        wpcPlanPage.load = wpcPlanPage.load || wpcEarlyLoaded();
+        wpcPlanPage.complete = wpcPlanPage.complete || rs === "complete" || wpcPlanPage.load;
+        wpcPlanPage.interactive = wpcPlanPage.interactive || rs === "interactive" || wpcPlanPage.complete;
+        wpcPlanPage.dcl = wpcPlanPage.dcl || wpcPlanPage.complete;
+        try {
+            var nav = performance.getEntriesByType("navigation")[0];
+            wpcPlanPage.dcl = wpcPlanPage.dcl || !!(nav && nav.domContentLoadedEventStart > 0)
+                || !!(performance.timing && performance.timing.domContentLoadedEventStart > 0);
+        } catch (z) {}
+        if (wpcPlanPage.dcl) wpcPlanPage.interactive = true;
+    }
+    function wpcPlanPending() {
+        return wpcPlanListeners.some(function(record) { return record.state === "pending"; });
+    }
+    function wpcPlanKick(done) {
+        if (done) wpcPlanSettlers.push(done);
+        if (wpcPlanScheduled) return;
+        wpcPlanScheduled = true;
+        wpcNativeTimeout.call(window, wpcPlanDrain, 0);
+    }
+    function wpcPlanEvent(record) {
+        var event = new Event(record.type), target = record.type === "load" ? window : document;
+        Object.defineProperties(event, {
+            target: { value: target },
+            currentTarget: { value: record.target },
+            srcElement: { value: target }
+        });
+        return event;
+    }
+    function wpcPlanDrain() {
+        wpcPlanReadPage();
+        var record, phase = "";
+        ["DOMContentLoaded", "readystatechange", "ready", "load"].some(function(type) {
+            if (type === "load") { if (!wpcPlanPage.load) return false; }
+            else if (type === "readystatechange") { if (!wpcPlanPage.interactive && !wpcPlanPage.complete) return false; }
+            else if (!wpcPlanPage.dcl) return false;
+            return wpcPlanListeners.some(function(one) {
+                if (one.state !== "pending" || one.owner.running || one.type !== type) return false;
+                if (type === "readystatechange") {
+                    if (wpcPlanPage.load && wpcRealRS() === "complete") phase = "complete";
+                    else if (one.registeredState === "loading" && !one.interactiveDelivered && wpcRealRS() === "interactive") phase = "interactive";
+                    else return false;
+                }
+                record = one;
+                return true;
+            });
+        });
+        if (record) {
+            if (record.type === "readystatechange" && phase === "interactive") {
+                if (record.options && record.options.once) {
+                    record.state = "removed";
+                    wpcPlanDetachAbort(record);
+                } else {
+                    record.interactiveDelivered = true;
+                }
+            } else {
+                record.state = record.options && record.options.once ? "removed" : "delivered";
+                wpcPlanDetachAbort(record);
+                if (!wpcPlanClaim(record.target, record.type, record.original, record.cap)) {
+                    wpcNativeTimeout.call(window, wpcPlanDrain, 0);
+                    return;
+                }
+            }
+            var previous = wpcPlanContext;
+            wpcPlanContext = record.owner;
+            try {
+                if (record.jq) wpcKeepInvoke(record.original, document, [record.jq]);
+                else if (typeof record.original === "function") wpcKeepInvoke(record.original, record.target, [wpcPlanEvent(record)]);
+                else wpcKeepInvoke(record.original.handleEvent, record.original, [wpcPlanEvent(record)]);
+            } catch (z) { e("plan lifecycle listener error:", z); }
+            finally { wpcPlanContext = previous; }
+            wpcNativeTimeout.call(window, wpcPlanDrain, 0);
+            return;
+        }
+        wpcPlanScheduled = false;
+        wpcPlanSettlers.splice(0).forEach(function(done) { done(); });
+        if (wpcOwnersHeld) window.wpcRestoreOwners();
+    }
+    function wpcPlanAdd(target, type, callback, options, jq) {
+        target = target || window;
+        type = String(type);
+        if (!(type === "ready" && jq || type === "DOMContentLoaded" && (target === document || target === window)
+            || type === "load" && target === window || type === "readystatechange" && target === document)) return false;
+        var cap = jq ? false : wpcPlanCap(options), owner = wpcPlanCapturing(), existing;
+        if (callback && !jq && wpcPlanHasConfig() && wpcPlanSeen(target, type, callback, cap)) return true;
+        wpcPlanListeners.some(function(record) {
+            if (record.target !== target || record.type !== type || record.original !== callback || record.cap !== cap) return false;
+            if (!jq) owner = owner || record.owner;
+            if (record.state !== "removed") { existing = record; return true; }
+            return false;
+        });
+        if (existing) return true;
+        if (!owner) return false;
+        if (!callback || options && options.signal && options.signal.aborted) return true;
+        if (owner === wpcPlanActive) wpcPlanWindow(owner);
+        var record = { owner: owner, target: target, type: type, original: callback, cap: cap, options: options, jq: jq, state: "pending", registeredState: wpcRealRS(), interactiveDelivered: false };
+        wpcPlanListeners.push(record);
+        if (options && options.signal && typeof options.signal.addEventListener === "function") {
+            record.abort = function() { record.state = "removed"; record.abort = null; wpcPlanKick(); };
+            options.signal.addEventListener("abort", record.abort, { once: true });
+        }
+        wpcPlanKick();
+        return true;
+    }
+    function wpcPlanRemove(target, type, callback, options) {
+        target = target || window;
+        type = String(type);
+        var cap = wpcPlanCap(options);
+        wpcPlanListeners.forEach(function(record) {
+            if (record.target === target && record.type === type && record.original === callback && record.cap === cap) {
+                record.state = "removed";
+                wpcPlanDetachAbort(record);
+            }
+        });
+        if (wpcPlanHasConfig() && p[type] && (type === "load" && target === window
+            || type === "DOMContentLoaded" && (target === document || target === window)
+            || type === "readystatechange" && target === document)) {
+            for (var i = p[type].length - 1; i >= 0; i--) {
+                var one = p[type][i];
+                if (one && one.target === target && (one.listener === callback || one.original === callback) && wpcPlanCap(one.options) === cap) p[type].splice(i, 1);
+            }
+        }
+        if (wpcPlanScheduled || wpcPlanPending()) wpcPlanKick();
+    }
+    y.call(document, "readystatechange", function() {
+        var rs = wpcRealRS();
+        if (rs === "interactive") { wpcPlanPage.interactive = true; wpcPlanKick(); }
+        else if (rs === "complete") { wpcPlanPage.interactive = wpcPlanPage.dcl = wpcPlanPage.complete = true; wpcPlanKick(); }
+    });
+    y.call(document, "DOMContentLoaded", function() { wpcPlanPage.interactive = wpcPlanPage.dcl = true; wpcPlanKick(); }, { once: true });
+    y.call(window, "load", function() { wpcPlanPage.interactive = wpcPlanPage.dcl = wpcPlanPage.complete = wpcPlanPage.load = true; wpcPlanKick(); }, { once: true });
+    function wpcPlanOwned(entry) {
+        if (!entry) return false;
+        if (!wpcPlanOwners) {
+            wpcPlanOwners = Object.create(null);
+            var cfg = window.wpcDelayV3Cfg || {};
+            [cfg.planAfterLcp, cfg.planInteraction, cfg.planAfterLoad].forEach(function(list) {
+                if (Array.isArray(list)) list.forEach(function(one) { if (one && one.id != null) wpcPlanOwners[one.id] = 1; });
+            });
+        }
+        return !!(entry.planRelease || entry.attributes && entry.attributes["data-wpc-plan-hold"] || wpcPlanOwners[entry.id]);
+    }
+    function wpcPlanCapturing() {
+        if (wpcPlanContext === false) return null;
+        if (wpcPlanContext) return wpcPlanContext;
+        var cs = document.currentScript;
+        if (cs && wpcPlanScripts) {
+            var owner = wpcPlanScripts.get(cs);
+            if (owner && (!owner.until || performance.now() <= owner.until)) return owner;
+        }
+        if (!cs && wpcPlanActive && wpcPlanActive.module && (!wpcPlanActive.until || performance.now() <= wpcPlanActive.until)) return wpcPlanActive;
+        return null;
+    }
+    function wpcPlanWindow(owner) {
+        if (!owner.until) {
+            owner.until = performance.now() + wpcPlanWindowMs;
+            wpcPlanWindows++;
+            wpcNativeTimeout.call(window, function() {
+                wpcPlanWindows--;
+                if (wpcOwnersHeld) window.wpcRestoreOwners();
+            }, wpcPlanWindowMs + 1);
+        }
+        return owner;
+    }
+    function wpcPlanAsyncCallback(fn) {
+        var owner = wpcPlanCapturing();
+        if (typeof fn !== "function" || !owner && wpcPlanContext !== false) return fn;
+        if (owner) wpcPlanWindow(owner);
+        return function() {
+            var previous = wpcPlanContext;
+            wpcPlanContext = owner && performance.now() <= owner.until ? owner : false;
+            try { return wpcKeepInvoke(fn, this, arguments); }
+            finally { wpcPlanContext = previous; }
+        };
+    }
+    function wpcPlanAdoptNode(node, owner) {
+        if (!owner || !node || !wpcPlanScripts) return;
+        if (node.tagName === "SCRIPT" && !wpcPlanScripts.has(node)) {
+            wpcPlanScripts.set(node, owner);
+            wpcPlanWindow(owner);
+        } else if (node.querySelectorAll) {
+            var list = node.querySelectorAll("script");
+            for (var i = 0; i < list.length; i++) {
+                if (!wpcPlanScripts.has(list[i])) { wpcPlanScripts.set(list[i], owner); wpcPlanWindow(owner); }
+            }
+        }
+    }
+    function wpcPlanInstallAsync() {
+        if (wpcPlanAsyncInstalled) return;
+        wpcPlanAsyncInstalled = true;
+        ["setTimeout", "setInterval", "requestAnimationFrame", "queueMicrotask"].forEach(function(name) {
+            var native = window[name];
+            if (typeof native !== "function") return;
+            window[name] = function(fn) {
+                var args = Array.prototype.slice.call(arguments);
+                args[0] = wpcPlanAsyncCallback(fn);
+                return native.apply(this, args);
+            };
+        });
+        Promise.prototype.then = function(resolve, reject) {
+            return wpcPlanNativeThen.call(this, wpcPlanAsyncCallback(resolve), wpcPlanAsyncCallback(reject));
+        };
+        var proto = window.Node && Node.prototype;
+        if (proto) ["appendChild", "insertBefore", "replaceChild"].forEach(function(name) {
+            var native = proto[name];
+            if (typeof native !== "function") return;
+            proto[name] = function(node) {
+                var owner = wpcPlanCapturing();
+                if (owner && node) {
+                    wpcPlanAdoptNode(node, owner);
+                    var previous = wpcPlanContext;
+                    wpcPlanContext = owner;
+                    try { return native.apply(this, arguments); }
+                    finally { wpcPlanContext = previous; }
+                }
+                return native.apply(this, arguments);
+            };
+        });
+    }
+    
+    function S(a, early
+    
+        , plan
+    
+    ) {
+        
+        if (!plan && wpcPlanOwned(a)) return Promise.resolve();
+        
         early || wpcMediaPull();
         return new Promise((function(c) {
             try {
@@ -2011,10 +2777,13 @@ window.wpcUrlActionBound = function(name) {
                         wpcProvMark(a.id), o++, c();
                     };
                     early && wpcEarlyBind(s, a);
+                    
+                    if (plan) wpcPlanTagScript(s, plan);
+                    
                     if (wpcStickyBatch && wpcStickyBatch.entry === a) s.setAttribute("data-wpc-sticky-batch", a.id);
                     var tag = early ? wpcEarlyLaneAdd(a) : "";
                     if (u) {
-                        // inline: land through the jQuery-capability gate, then resolve
+                        
                         return void wpcJqGate(s.text, (function(k) {
                             k ? s.text = "console.warn('[WPC] delayed inline script skipped: jQuery never became capable — '+" + JSON.stringify(String(a.id || "")) + ");" : tag && (s.text += "\n//# sourceURL=" + tag),
                             C(s, a.id, early), p();
@@ -2034,6 +2803,9 @@ window.wpcUrlActionBound = function(name) {
                     h || (h = !0, wpcProvMark(a.id), o++, c());
                 };
                 early && wpcEarlyBind(f, a);
+                
+                if (plan) wpcPlanTagScript(f, plan);
+                
                 y.call(f, "load", g, {
                     once: !0
                 }), y.call(f, "error", wpcFbErr(f, g), {
@@ -2047,6 +2819,9 @@ window.wpcUrlActionBound = function(name) {
     function R(e) {
         for (var t = [], r = [], a = [], o = [], c = [], i = 0; i < e.length; i++) {
             var l = e[i], d = (l.type || "text/javascript").toLowerCase();
+            
+            if (wpcPlanOwned(l)) continue;
+            
             "importmap" !== d ? n(l) ? t.push(l) : l.src ? "module" !== d ? c.push(l) : (c.length && (a.push(c), 
             c = []), o.push(l)) : (c.length && (a.push(c), c = []), a.push([ l ])) : (c.length && (a.push(c), 
             c = []), r.push(l));
@@ -2063,19 +2838,19 @@ window.wpcUrlActionBound = function(name) {
         l = "loading";
     }
     function L(done) {
-        // addEventListener stays patched until the pageshow stage: restoring it here opened a
-        // window where a script landed BY the replay (readyState still "interactive") bound
-        // window "load" natively — after the real load, outside p.load — and waited forever.
-        // AutoScroll autoStart is exactly that shape: mounted marquee, frozen transform. The
-        // patch's own d/s/l flags already stop capture per stage, so staying installed is safe.
-        // v7.21.171 — EVENTS ARE MONOTONIC TOO (the getter's .170 rule, event edition):
-        // an interaction-triggered replay fired the synthetic DCL while the document was
-        // NATIVELY still loading; scripts executing after that stage but before real DCL
-        // (deferred jQuery on a slow parse) registered listeners into a window nothing
-        // would ever fire — jQuery.ready lost, JetPlugins.init never ran (optica load10:
-        // bulkBlocksInit logged, init() absent). If the document is natively still
-        // parsing, park the WHOLE event replay until the real DCL has passed; the
-        // resource loading it follows is untouched.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (wpcRealRS() === "loading") {
             e("Native DCL pending - parking event replay until it fires");
             y.call(document, "DOMContentLoaded", function() { setTimeout(function() { L(done); }, 0); }, { once: !0 });
@@ -2088,9 +2863,22 @@ window.wpcUrlActionBound = function(name) {
                         setTimeout((function() {
                             l = "complete";
                             var r = new Event("readystatechange");
+                            
+                            wpcPlanReplay(r);
+                            
                             if (!wpcScriptQueue) wpcKeepInvoke(h, document, [ r ]);
+                            
+                            wpcPlanReplay(null);
+                            
                             wpcEach(p.readystatechange, (function(t) {
                                 try {
+                                    
+                                    if (wpcPlanHasConfig() && t && t.target === document) {
+                                        if (t.wpcOnceDone || t.options && t.options.signal && t.options.signal.aborted) return;
+                                        if (t.options && t.options.once) t.wpcOnceDone = true;
+                                        if (!wpcPlanClaim(document, "readystatechange", t.listener, wpcPlanCap(t.options))) return;
+                                    }
+                                    
                                     wpcKeepInvoke(t.listener, t.target, [ r ]);
                                 } catch (t) {
                                     e("readystatechange (complete) error:", t);
@@ -2113,14 +2901,17 @@ window.wpcUrlActionBound = function(name) {
                                                 writable: !1
                                             });
                                         } catch (e) {}
+                                        
+                                        t.__wpcReplay = true;
+                                        
                                         wpcKeepInvoke(e.target.dispatchEvent, e.target, [ t ]);
                                     }), (function() {
-                                        // v7.10.648 — POST-PAINT YIELD between the element load-event dispatches
-                                        // (whose handlers write DOM) and the window load-listener replay (whose
-                                        // handlers read layout). Same task meant every read was a forced layout
-                                        // charged to this loader (service trace: one of its two 71ms sites).
-                                        // rAF→setTimeout(0) is the house post-paint hook; ordering within the
-                                        // replay chain is unchanged — everything downstream rides the same hop.
+                                        
+                                        
+                                        
+                                        
+                                        
+                                        
                                         var wpcReplayLoadListenersAfterPaint = function() {
                                             wpcEach(p.load, (function(t) {
                                                 try {
@@ -2237,10 +3028,19 @@ window.wpcUrlActionBound = function(name) {
                             writable: !1
                         });
                     } catch (e) {}
+                    
+                    t.__wpcReplay = true;
+                    
                     wpcKeepInvoke(e.target.dispatchEvent, e.target, [ t ]);
                 }), (function() {
                     wpcEach(p.DOMContentLoaded, (function(t) {
                         try {
+                            
+                            if (wpcPlanHasConfig() && t && (t.target === document || t.target === window)) {
+                                if (t.options && t.options.signal && t.options.signal.aborted) return;
+                                if (!wpcPlanClaim(t.target, "DOMContentLoaded", t.listener, wpcPlanCap(t.options))) return;
+                            }
+                            
                             wpcKeepInvoke(t.listener, t.target, [ new Event("DOMContentLoaded") ]);
                         } catch (t) {
                             e("DOMContentLoaded listener error:", t);
@@ -2254,9 +3054,22 @@ window.wpcUrlActionBound = function(name) {
         "loading" === l) {
             l = "interactive";
             var r = new Event("readystatechange");
+            
+            wpcPlanReplay(r);
+            
             if (!wpcScriptQueue) wpcKeepInvoke(h, document, [ r ]);
+            
+            wpcPlanReplay(null);
+            
             wpcEach(p.readystatechange, (function(t) {
                 try {
+                    
+                    if (wpcPlanHasConfig() && t && t.target === document) {
+                        if (t.wpcOnceDone || t.options && t.options.signal && t.options.signal.aborted) return;
+                        if (t.options && t.options.once) t.wpcOnceDone = true;
+                        if (wpcRealRS() === "complete" && !wpcPlanClaim(document, "readystatechange", t.listener, wpcPlanCap(t.options))) return;
+                    }
+                    
                     wpcKeepInvoke(t.listener, t.target, [ r ]);
                 } catch (t) {
                     e("readystatechange (interactive) error:", t);
@@ -2271,11 +3084,19 @@ window.wpcUrlActionBound = function(name) {
         try {
             if (!Array.isArray(window.wpcScriptRegistry)) return;
             var h = wpcScriptRegistry.filter((function(x) {
-                return x && x.io && x.src;
+                return x && x.io && x.src
+                
+                    && !wpcPlanOwned(x)
+                
+                ;
             }));
             if (!h.length) return;
             wpcScriptRegistry = wpcScriptRegistry.filter((function(x) {
-                return !(x && x.io);
+                return !(x && x.io
+                
+                    && !wpcPlanOwned(x)
+                
+                );
             }));
             var g = [ "mousemove", "pointermove", "pointerdown", "wheel", "click", "keydown", "touchstart", "scroll" ], f = function(ev) {
                 if (ev && !1 === ev.isTrusted && wpcTrustedCohort()) return;
@@ -2292,6 +3113,7 @@ window.wpcUrlActionBound = function(name) {
                 }));
                 h.forEach((function(x) {
                     try {
+                        if (wpcInertSid(x.id)) return;
                         var s = document.createElement("script");
                         s.src = wpcJsSrc(t(x.src, !!x.encoded)), s.async = !0, r(s, x.attributes),
                         y.call(s, "error", wpcFbErr(s, function() {}), {
@@ -2307,12 +3129,12 @@ window.wpcUrlActionBound = function(name) {
             }));
         } catch (z) {}
     }
-    // v7.21.33 — LATE-LISTENER SNAPSHOT. When Elementor booted EAGER (promotion pulled
-    // jQuery+Elementor into the eager bucket while third-party widget scripts stayed
-    // delayed), its one-shot elementor/frontend/init fired at page load — before any lane
-    // script could register a listener. Snapshot the handlers registered at lane start;
-    // everything that appears after the replay is a listener that provably MISSED the
-    // event and never ran (so re-invoking it cannot double-bind anything).
+    
+    
+    
+    
+    
+    
     function wpcSnapshotElementorInitHandlers() {
         try {
             window.wpcElementorBootedBeforeLoader = !!(window.jQuery && jQuery._data && window.elementorFrontend
@@ -2329,31 +3151,31 @@ window.wpcUrlActionBound = function(name) {
             window.wpcElementorBootedBeforeLoader = false;
         }
     }
-    // v7.21.364 — THE ONE-SHOT HAS ONE OWNER (staging.wpcompress.com hamburger fired 4x
-    // per tap: open/close/open/close = menu dead). Three belts each re-delivered
-    // elementor/frontend/init on their own guess at which listeners had already run:
-    // .618 and .321 re-FIRED the event blanket-wide, so every already-run registrar ran
-    // again and re-registered its element_ready hooks; .33 diffed against a LANE-START
-    // snapshot, which cannot see a native fire that happens mid-replay AFTER a late
-    // registrar registered. Four hook registrations -> one element_ready dispatch bound
-    // four click handlers on the toggle. Traced live: FIRE#1 the .618 ladder, FIRE#2
-    // wpcFireElementorInitOnce, four identical binds inside 3ms.
-    // Ground truth about "who already ran" exists at exactly one moment: the dispatch
-    // itself. jQuery dispatches over a COPY of the handler list, so the registered list
-    // at fire time IS the ran-set. A sentinel listener — installed from inside jQuery's
-    // own assignment via a window.jQuery accessor, provably before any later replayed
-    // script can fire init — records that set. Every belt now routes through
-    // wpcFireMissedElementorInitHandlers(), which invokes ONLY handlers in neither the ran-set nor the
-    // healed-set, and records the frontend/element_ready/ types they register so callers
-    // can runReadyTrigger just those widgets. Re-firing the event is banned outright.
-    // v7.22.15 — A RESIZE MUST NOT BE MEASURED WITH A MENU OPEN. Elementor's sticky
-    // re-measures its spacer on every resize; our replay-end resize (and the RUM lane's)
-    // fired while a NATIVE-opened dropdown sat in flow inside the header, so the sticky
-    // baked the open menu's height into its spacer (388px vs 76px) and the close left a
-    // white band on top (James: "a bit of a white bg on top when closing", only after a
-    // long dwell = only when the tap landed post-native-bind and replay finished during
-    // the dwell). Every resize we dispatch now runs with open Elementor dropdown panels
-    // height-isolated for the duration of the synchronous dispatch, then restored.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     var wpcResizeQueue = [], wpcMenusOpenAtStart = null, wpcResizeHoldEnd = 0;
     function wpcOpenMenus() {
         var open = [];
@@ -2442,16 +3264,16 @@ window.wpcUrlActionBound = function(name) {
             try { held[j].style.removeProperty("position"); held[j].style.removeProperty("width"); } catch (z) {}
         }
     }
-    // v7.22.03 — INTERIM HAMBURGER RESPONDER. Elementor Pro ships the nav-menu handler
-    // as an async chunk (nav-menu.<hash>.bundle.min.js) that only starts loading once
-    // replay reaches Pro's frontend — measured on staging: 2,975ms of dead taps between
-    // the first gesture and a responsive menu. Until the real handler binds, the loader
-    // answers the tap itself with the EXACT native mutations (measured on the
-    // plugin-disabled page): toggle elementor-active + aria-expanded, container
-    // aria-hidden, --menu-height set to scrollHeight. The moment real jQuery click
-    // handlers exist on the toggle it stands down forever — closing its own open state
-    // first, so the native handler starts from the consistent closed position. Zero
-    // network, zero score cost; capture listener installed eagerly at boot.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     (function() {
         try {
             var hamburgerStoodDown = 0, hamburgerOwnedOpenToggle = null, hamburgerArmedSection = null, hamburgerQueuedToggle = null;
@@ -2534,21 +3356,21 @@ window.wpcUrlActionBound = function(name) {
                 hamburgerPinValues = null; hamburgerPinOriginal = null;
             };
 
-            // v7.22.19 — NOTHING BEFORE THE PAGE'S OWN CSS. James: "works if I wait ~1s; a tap
-            // right on refresh does the white collapse, or white while open". Before the
-            // parked stylesheets restore, the header is UNSTYLED — fixing it puts a
-            // viewport-tall white block over the page, and the panel has no styling to
-            // measure. A tap before CSS-live is queued and performed the frame the parked
-            // CSS is gone (or html.wpc-css-live lands); a second tap while queued cancels.
+            
+            
+            
+            
+            
+            
             var wpcHamburgerCssLive = function() {
                 try {
                     if (document.documentElement.classList.contains("wpc-css-live")) { return true; }
                     return !document.querySelector('link[rel^="wpc-"], style[type^="wpc-"]');
                 } catch (z) { return true; }
             };
-            // v7.22.13 — DIAGNOSTICS BUILT IN. window.wpcHamburgerState() returns the responder's
-            // own view (why it did or did not arm, what it measured, its event timeline); with
-            // localStorage.wpcHamDebug=1 every decision also logs to the console as it happens.
+            
+            
+            
             var hamburgerDebugRows = [], hamburgerArmReason = "";
             var wpcHamburgerDebugLog = function(ev, info) {
                 try {
@@ -2588,15 +3410,15 @@ window.wpcUrlActionBound = function(name) {
                     };
                 } catch (z) { return { error: String(z) }; }
             };
-            // elPanelFix (default off; a missing/0 key = stock behaviour). The interim open pins the dropdown
-            // position:absolute to keep its height out of the header's flow measurement. With z-index:auto an
-            // abspos panel paints UNDER every later positioned section (Elementor sections/columns are
-            // position:relative), so the opened links are visible but not hittable ("links covered").
-            //   bit 1: pin only while the interim holds the header section fixed (hamburgerArmedSection). Not armed
-            //          (no sticky declared, sticky not reached yet, native sticky already fixed, section height 0):
-            //          native Elementor leaves the panel in flow and the page pushes down, as on the WPC-off page.
-            //          Stretch menus keep the stock path: Elementor's own CSS makes them absolute (z-index 9997).
-            //   bit 2: whenever the panel IS pinned, lift it above the sections that follow it.
+            
+            
+            
+            
+            
+            
+            
+            
+            
             var wpcElPanelFix = function() {
                 var v = window.wpcDelayV3Cfg ? +window.wpcDelayV3Cfg.elPanelFix : 0;
                 return v > 0 && v < 4 ? v : 0;
@@ -2639,10 +3461,10 @@ window.wpcUrlActionBound = function(name) {
                 tog.setAttribute("aria-expanded", open ? "true" : "false");
                 if (dd) {
                     dd.setAttribute("aria-hidden", open ? "false" : "true");
-                    // close writes 0 EXACTLY like the native handler — removing the
-                    // property lets height:var(--menu-height) fall back to auto on themes
-                    // whose nav CSS is already live: a viewport-tall invisible white block
-                    // that pushes the hero below the fold (James's screenshot).
+                    
+                    
+                    
+                    
                     dd.style.setProperty("--menu-height", open ? dd.scrollHeight + "px" : "0px");
                     if (!open) {
                         var closeStretchDir = wpcElStretchDir(tog), closeStretchOurs = closeStretchDir && wpcElStretchOurs(dd, closeStretchDir);
@@ -2653,26 +3475,26 @@ window.wpcUrlActionBound = function(name) {
                         dd.style.removeProperty("margin-top");
                         if (dd.wpcElZWrote) { dd.style.removeProperty("z-index"); dd.wpcElZWrote = 0; }
                     }
-                    // v7.22.07 — IDENTICAL TO DISABLED, structurally. On the disabled
-                    // page the panel is plain in-flow; what stops it pushing the page is
-                    // Elementor's sticky JS having made the header SECTION fixed
-                    // (measured inline recipe: position:fixed; width:<vw>px; top:0;
-                    // margins 0; z-index 2000). The .05/.06 attempts repositioned the
-                    // PANEL with guessed/measured anchors and broke on real devices.
-                    // The interim now replicates the page's OWN declared sticky — the
-                    // ancestor carrying "sticky":"top" in data-settings — plus a spacer
-                    // holding its flow height, and touches nothing else. Themes with no
-                    // sticky declared push natively too: doing nothing IS parity there.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     if (open) {
-                        // v7.22.12 — ONE SETTLE-WATCH, NOTHING TRUSTED ONCE. Every earlier
-                        // shape trusted a single early measurement forever and each one broke
-                        // on James's device (.06 pinned a pre-CSS width, .10 pinned a narrow
-                        // early-layout width, the sticky arm skipped a 0-height header and
-                        // never retried = white collapse). While the menu is interim-open,
-                        // every frame (~10s cap): (a) arm the declared sticky if not yet
-                        // armed, (b) re-measure the panel's NATURAL width and re-pin the
-                        // height-isolating absolute only when it changed, (c) re-write the
-                        // height when scrollHeight changed. Stops the moment the menu closes.
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
                         var wpcArmStickyHeaderSection = function() {
                             if (hamburgerArmedSection) { return; }
                             var ancestorEl = tog, stickySection = null, dataSettings;
@@ -2719,10 +3541,10 @@ window.wpcUrlActionBound = function(name) {
                             panelPinned = panelNoPin ? 0 : 1;
                             if (panelNoPin && dd.wpcElZWrote) { dd.style.removeProperty("z-index"); dd.wpcElZWrote = 0; }
                             if (panelWidth >= 10 && !panelNoPin) {
-                                // a flex container gives an abspos child the container's TOP as
-                                // its static position, not "after the toggle": key the top on
-                                // the toggle's bottom + the panel's own margin (native's rule),
-                                // relative to the panel's containing block
+                                
+                                
+                                
+                                
                                 var panelMarginTop = parseFloat(getComputedStyle(dd).marginTop) || 0;
                                 var containingBlockRect = dd.offsetParent && dd.offsetParent.getBoundingClientRect ? dd.offsetParent.getBoundingClientRect() : null;
                                 var containingBlockTop = containingBlockRect ? containingBlockRect.top : 0;
@@ -2733,9 +3555,9 @@ window.wpcUrlActionBound = function(name) {
                                 dd.style.setProperty("margin-top", "0px");
                                 dd.style.setProperty("position", "absolute");
                                 if (panelFix & 2) { dd.style.setProperty("z-index", "9997"); dd.wpcElZWrote = 1; }
-                                // FEEDBACK, not faith: a theme margin-top !important beats the
-                                // inline 0 and lands the panel low; whatever the cause, measure
-                                // where it actually landed and correct by the error once.
+                                
+                                
+                                
                                 var landedRect = dd.getBoundingClientRect();
                                 var landedTopError = Math.round(landedRect.top - (toggleBottom + panelMarginTop));
                                 if (landedTopError) { dd.style.setProperty("top", (panelTop - landedTopError) + "px"); }
@@ -2752,7 +3574,7 @@ window.wpcUrlActionBound = function(name) {
                         var wpcRemeasureOpenMenuFrame = function() {
                             if (!tog.classList.contains("elementor-active")) { return; }
                             wpcArmStickyHeaderSection();
-                            // cheap probe first: only unpin+re-measure when something moved
+                            
                             var probePanelWidth = Math.round(dd.getBoundingClientRect().width);
                             var probeToggleBottom = Math.round(tog.getBoundingClientRect().bottom);
                             if (probePanelWidth !== lastPanelWidth || probeToggleBottom !== lastToggleBottom || dd.scrollHeight !== lastPanelHeight || !hamburgerArmedSection
@@ -2761,15 +3583,15 @@ window.wpcUrlActionBound = function(name) {
                         };
                         if (typeof requestAnimationFrame === "function") { requestAnimationFrame(wpcRemeasureOpenMenuFrame); }
                     } else if (hamburgerArmedSection) {
-                        // v7.22.09/.10 — OWNERSHIP-AWARE RELEASE. Elementor's own sticky
-                        // can initialize DURING our hold and overwrite these very inline
-                        // props. Stripping then rips the fixed state out from under
-                        // native = orphan spacer whitespace, and the next open lands on
-                        // the corpse. If native took over, leave every property to it —
-                        // and nothing more: the .09 re-measure nudge made native briefly
-                        // unfix mid-frame (the split-second white cascade on close); with
-                        // the panel height-isolated the measurement is honest from the
-                        // start and no nudge is needed.
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
                         var nativeOwnsSticky = false;
                         try {
                             nativeOwnsSticky = (" " + hamburgerArmedSection.className + " ").indexOf(" elementor-sticky--active ") !== -1
@@ -3001,14 +3823,14 @@ window.wpcUrlActionBound = function(name) {
                     if (jq && jq._data) {
                         var evd = jq._data(tog, "events");
                         if (evd && evd.click && evd.click.length) {
-                            // the real handler owns it now — hand off from CLOSED
+                            
                             hamburgerStoodDown = 1; wpcHamburgerDebugLog("stand-down", "real handlers=" + evd.click.length + " ownedOpen=" + (hamburgerOwnedOpenToggle === tog));
                             document.removeEventListener("click", wpcHamburgerClickHandler, true);
                             if (hamburgerOwnedOpenToggle === tog && tog.classList.contains("elementor-active")) {
-                                // we own an OPEN state: this tap means "close". Do the close
-                                // ourselves and consume the click — letting the native handler
-                                // also run would toggle from the closed state we just wrote
-                                // and re-open the menu under the user's finger.
+                                
+                                
+                                
+                                
                                 wpcSetHamburgerOpen(tog, dd, false);
                                 hamburgerOwnedOpenToggle = null;
                                 ev.preventDefault();
@@ -3019,7 +3841,7 @@ window.wpcUrlActionBound = function(name) {
                     }
                     var open = !tog.classList.contains("elementor-active");
                     if (hamburgerQueuedToggle) {
-                        // second tap while queued = the user changed their mind
+                        
                         hamburgerQueuedToggle = null; wpcHamburgerDebugLog("queue-cancel"); ev.preventDefault(); return;
                     }
                     if (open && !wpcHamburgerCssLive()) {
@@ -3049,15 +3871,15 @@ window.wpcUrlActionBound = function(name) {
                 } catch (z) {}
             };
             document.addEventListener("click", wpcHamburgerClickHandler, true);
-            // v7.22.34 — A TAP BEFORE THE LOADER IS A TAP, NOT A DEAD ONE. The head arm records a
-            // pre-loader tap on the toggle as data-wpc-early-tap="<ms>:<index>" (a second tap clears
-            // it). Consumed once at boot and fed to the responder's own path — queued to CSS-live
-            // like any live tap — unless the intent expired: older than 1.5s, or the visitor has
-            // scrolled since. An expired intent must never open a menu on its own.
+            
+            
+            
+            
+            
             function wpcConsumePreLoaderTap() {
                 try {
-                    // data-wpc-tap34 is the pre-7.24.10 spelling of the same stamp, which HTML
-                    // a third-party cache is still serving carries. Read both, clear both.
+                    
+                    
                     var el = document.documentElement,
                         v = el.getAttribute("data-wpc-early-tap") || el.getAttribute("data-wpc-tap34");
                     if (!v) { return; }
@@ -3095,8 +3917,8 @@ window.wpcUrlActionBound = function(name) {
                             if (h && !h.wpcIsInitSentinel && into.indexOf(h) === -1) { into.push(h); }
                         }
                     };
-                    // anything registered BEFORE the sentinel may already have run — if the
-                    // fire is never observed, these are skipped rather than risked
+                    
+                    
                     grab(window.wpcElementorInitHandlersMaybeMissed);
                     var sent = function() {
                         window.wpcElementorInitSentinelFired = 1;
@@ -3137,13 +3959,13 @@ window.wpcUrlActionBound = function(name) {
             }
         } catch (z) {}
     }
-    // v364 — OUR HEALS GET ONE DISPATCH DOOR. Two of our own dispatchers hit the same
-    // widget (ladder + names-pass) and Elementor 3.3x's chunk system delivered a third,
-    // native dispatch for the same late-registered handler (staging: binds 4 -> 3 until
-    // this). The door: (a) one shared per-element stamp, (b) stand down entirely when a
-    // NATIVE element_ready delivery is observed after our last registrar invocation —
-    // modern Elementor replays queued elements itself once a handler registers, so if
-    // that machinery is alive, healing on top of it is the double-bind.
+    
+    
+    
+    
+    
+    
+    
     window.wpcWrapRunReadyTrigger = function() {
         try {
             var eh = window.elementorFrontend && elementorFrontend.elementsHandler;
@@ -3156,12 +3978,12 @@ window.wpcUrlActionBound = function(name) {
             };
         } catch (z) {}
     };
-    // verdict: 0 = dispatch now, -1 = stand down (Elementor's own replay is alive),
-    // >0 = wait — we invoked registrars moments ago and modern Elementor replays
-    // element_ready itself when the handler chunk resolves (staging: our dispatch at
-    // 2494ms vs its replay at 2502ms — 8ms apart; a fixed settle is a race, an
-    // observed-native rule is not). Legacy Elementor never replays, so a quiet 3s
-    // after the invocation opens the door.
+    
+    
+    
+    
+    
+    
     window.wpcReadyTriggerVerdict = function() {
         try {
             window.wpcWrapRunReadyTrigger();
@@ -3207,8 +4029,8 @@ window.wpcUrlActionBound = function(name) {
             for (var i = 0; i < cur.length; i++) {
                 var record = cur[i], h = record && record.handler;
                 if (!h || h.wpcIsInitSentinel || (owned ? record.wpcStickyRan : done.indexOf(h) !== -1)) { continue; }
-                // fire never observed by the sentinel: a pre-sentinel handler may have run
-                // in a dispatch we could not see — never risk the double-bind
+                
+                
                 if (!window.wpcElementorInitSentinelFired && (owned ? record.wpcStickyMaybeMissed : maybe.indexOf(h) !== -1)
                     && !wpcElementorProHandlerMissedInit(h)) { continue; }
                 late.push(owned ? record : h);
@@ -3238,18 +4060,18 @@ window.wpcUrlActionBound = function(name) {
         } catch (z) {}
         return names;
     };
-    // v7.22.33 — THE ONE-SHOT IS MISSED WITHOUT ANY REPLAY, AND ONLY THE REPLAY HEALED IT.
-    // jQuery (native defer) executes while readyState is already "interactive", so its ready
-    // fires on a timer task that can land BETWEEN two deferred scripts: Elementor core inits
-    // and fires elementor/frontend/init before Pro's frontend has registered for it (staging:
-    // init 1510ms, Pro registers 1593ms — nav handler 0, sticky never, for the life of the
-    // page). Our low fetchpriority on the family widens that gap. Every heal hung off the
-    // replay, and a page whose gesture came before the loader had no replay. Now: the sentinel
-    // arms at BOOT (a precise ran-set for every fire after boot, the accessor's trap install
-    // still gated on the replay so kept jQuery keeps its native ready); a fire before boot is
-    // marked, and Pro's own registrar is decidable by effect (elementorProFrontend.modules is
-    // {} until it runs); diff-fire + the widget pass run once from the native load event
-    // whenever no replay owns them.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     function wpcElementorProHandlerMissedInit(h) {
         try {
             return !!(window.wpcElementorInitFiredBeforeBoot && h && h.name === "bound onElementorFrontendInit"
@@ -3447,12 +4269,12 @@ window.wpcUrlActionBound = function(name) {
             window.wpcScriptQueueReleasedAt = performance.now();
             window.wpcScriptQueueReleaseTrigger = wpcQueueTrigger;
         }
-        // Held video sources go back BEFORE the first delayed script is appended, whichever
-        // trigger got here (gesture, timer, scroll, wpcStartDelayed): a builder script that sizes
-        // or reveals a video from its metadata must never find it empty. webdesign4u 2026-09-24:
-        // the Divi 4 hero's source was held for a gesture while the 4 s timer replayed Divi, so
-        // desktop kept the grey preload box forever and mobile sized the video from an empty
-        // 300x150 box (half-covered hero), and the first video frame came ~6 s late.
+        
+        
+        
+        
+        
+        
         c ? e("Loading already started, ignoring duplicate call") : (O && (clearTimeout(O),
         O = null), c = !0, wpcKeepReplayStart(1), wpcEv.on && (wpcEv.re = 1), window.__wpcParkedSrcReleased = 1, wpcMediaRelease(), window.__wpcParkedSrcQueue && window.__wpcParkedSrcQueue.length && wpcMediaPull(), window.wpcFlushParkedScriptSrcs && window.wpcFlushParkedScriptSrcs(),
         e("Triggered resource loading"), wpcMenusSnapshot(), wpcNoTransitionRelease(), wpcSnapshotElementorInitHandlers(), wpcArmElementorInitCapture(), wpcArmJqueryReadyEventOnInstance(window.jQuery), wpcMarkJqueryReadyHandlersRan(window.jQuery), wpcInstallJqueryReadyTrap(), wpcFlushDomContentLoadedQueue(), wpcRunJqueryReadyAtReplayStart(), async function() {
@@ -3460,7 +4282,11 @@ window.wpcUrlActionBound = function(name) {
                 i = !0;
                 try {
                     await wpcRegistryBodies();
-                    var pendingRegistry = wpcScriptRegistry;
+                    var pendingRegistry = wpcScriptRegistry
+                    
+                        .filter(function(entry) { return !wpcPlanOwned(entry); })
+                    
+                    ;
                     if (wpcScriptQueue) {
                         var queue = pendingRegistry.filter(function(x) { return x.attributes && x.attributes["data-wpc-queue"] === "1"; });
                         var held = pendingRegistry.filter(function(x) { return !(x.attributes && x.attributes["data-wpc-queue"] === "1"); });
@@ -3488,7 +4314,11 @@ window.wpcUrlActionBound = function(name) {
                     }
                     wpcEarlyBusy && await Promise.race([ wpcEarlyBusy, wpcEarlyPause(4e3) ]);
                     wpcAdsOpen && await Promise.race([ wpcAdsOpen, wpcEarlyPause(4e3) ]);
-                    if (!wpcScriptQueue) pendingRegistry = wpcScriptRegistry;
+                    if (!wpcScriptQueue) pendingRegistry = wpcScriptRegistry
+                    
+                        .filter(function(entry) { return !wpcPlanOwned(entry); })
+                    
+                    ;
                     wpcAdsLate = [];
                     wpcEv.on = 0;
                     var wpcAoMs = window.wpcDelayV3Cfg ? +window.wpcDelayV3Cfg.asyncOrderMs : 0, wpcAoOrd = wpcAoMs > 0 && Array.isArray(pendingRegistry) && pendingRegistry.some((function(x) {
@@ -3502,10 +4332,10 @@ window.wpcUrlActionBound = function(name) {
                         for (var t = 0; t < pendingRegistry.length; t++) wpcAdsLate.length && await wpcAdsDrain(pendingRegistry[t]), await S(pendingRegistry[t]);
                         return wpcAdsLate.length && await wpcAdsDrain(), L(), void (i = !1);
                     }
-                    // Zoned registries replay classic batches one-at-a-time: async=false append
-                    // order cannot hold across an origin retry (the failed slot has already been
-                    // released when error fires), so ordering must come from the await, not the DOM.
-                    // wpcJsDecode, NOT t: a later `var t` loop counter hoists over the decoder here.
+                    
+                    
+                    
+                    
                     var wpcZs = !!wpcCdnH && pendingRegistry.some((function(x) {
                         return !!(x && x.src) && wpcJsDecode(x.src, !!x.encoded).indexOf("//" + wpcCdnH) > -1;
                     }));
@@ -3556,11 +4386,11 @@ window.wpcUrlActionBound = function(name) {
                         var wpcAoHold = wpcAoProm.length ? wpcAoHoldFor(d, wpcAoOrd, wpcAoProm) : null;
                         wpcAoHold && wpcAoHold.length && await Promise.race([ Promise.all(wpcAoHold), wpcAoBudget ]);
                         if (wpcZs) {
-                            // Only SRC entries need the await (a retry must not reorder them).
-                            // Inline entries keep the direct build+land of the normal batch path:
-                            // routing them through S() would send each one into the jQuery
-                            // capability gate, which polls up to 10s EACH — N inline scripts on a
-                            // page whose jQuery is failing would serialize into N x 10s of stall.
+                            
+                            
+                            
+                            
+                            
                             for (var zq = 0; zq < d.length; zq++) {
                                 if (d[zq] && d[zq].src) { await S(d[zq]); }
                                 else { var zi = E(d[zq]); C(zi.el, d[zq].id); wpcProvMark(d[zq].id); o++; }
@@ -4108,12 +4938,23 @@ window.wpcUrlActionBound = function(name) {
     function wpcEarlyCall(x) {
         try {
             if ("ready" === x[0]) {
+                
+                if (wpcPlanHasConfig() && typeof x[1][1] === "function" && !wpcPlanClaim(document, "ready", x[1][1], false)) return;
+                
                 wpcKeepInvoke(x[1][1], undefined, [ x[1][0] ]);
             } else if ("load" === x[0]) {
                 wpcFireLoad(x[1]);
             } else if ("function" == typeof x[1].listener) {
+                
+                if (wpcPlanHasConfig() && ("DOMContentLoaded" === x[0] || "readystatechange" === x[0] && wpcRealRS() === "complete")
+                    && !wpcPlanClaim(x[1].target, x[0], x[1].listener, wpcPlanCap(x[1].options))) return;
+                
                 x[1].listener.call(x[1].target, new Event(x[0]));
             } else if (x[1].listener && "function" == typeof x[1].listener.handleEvent) {
+                
+                if (wpcPlanHasConfig() && ("DOMContentLoaded" === x[0] || "readystatechange" === x[0] && wpcRealRS() === "complete")
+                    && !wpcPlanClaim(x[1].target, x[0], x[1].listener, wpcPlanCap(x[1].options))) return;
+                
                 x[1].listener.handleEvent(new Event(x[0]));
             }
         } catch (z) {
@@ -4387,6 +5228,9 @@ window.wpcUrlActionBound = function(name) {
                     break;
                 }
             }
+            
+            if (wpcPlanOwned(hit)) continue;
+            
             if (!hit || hit.ext || hit.io) return;
             list.push(hit);
         }
@@ -4534,6 +5378,9 @@ window.wpcUrlActionBound = function(name) {
             } catch (z) {
                 continue;
             }
+            
+            if (map[sel].i.some(function(id) { return wpcPlanOwned({ id: id }); })) return null;
+            
             var left = map[sel].i.filter((function(id) {
                 return reg.some((function(r) {
                     return r && r.id === id;
@@ -4637,7 +5484,11 @@ window.wpcUrlActionBound = function(name) {
     }() ? new WeakMap : null, wpcReadyFrom = wpcSidOf ? new WeakMap : null, wpcJumpReq = null, wpcJumpUsed = 0;
     function wpcJumpEntry(id) {
         var reg = window.wpcScriptRegistry;
-        if (Array.isArray(reg)) for (var j = 0; j < reg.length; j++) if (reg[j] && reg[j].id === id) return reg[j];
+        if (Array.isArray(reg)) for (var j = 0; j < reg.length; j++) if (reg[j] && reg[j].id === id
+        
+            && !wpcPlanOwned(reg[j])
+        
+        ) return reg[j];
         return null;
     }
     function wpcJumpReady(q) {
@@ -5013,7 +5864,11 @@ window.wpcUrlActionBound = function(name) {
         if (after) wpcAfterLcp(function() { try {
             var held = window.wpcScriptRegistry;
             if (Array.isArray(held)) for (var h = 0; h < held.length; h++) {
-                var one = held[h], url = one && one.src && !one.io && !one.ext && ids.indexOf(one.id) !== -1 ? one.src : "";
+                var one = held[h], url = one && one.src && !one.io && !one.ext
+                
+                    && !wpcPlanOwned(one)
+                
+                && ids.indexOf(one.id) !== -1 ? one.src : "";
                 if (url && one.encoded) try { url = atob(url); } catch (z) { url = ""; }
                 if (!url) continue;
                 var pre = document.createElement("link");
@@ -5021,6 +5876,7 @@ window.wpcUrlActionBound = function(name) {
                 pre.as = "script";
                 pre.href = wpcJsSrc(url);
                 pre.setAttribute("fetchpriority", "low");
+                one.attributes && one.attributes.nonce && (pre.nonce = one.attributes.nonce);
                 (document.head || document.documentElement).appendChild(pre);
             }
         } catch (z) {} });
@@ -5272,7 +6128,48 @@ window.wpcUrlActionBound = function(name) {
         var list = wpcLcpWait ? wpcLcpWait.splice(0) : [];
         for (var k = 0; k < list.length; k++) try { list[k](); } catch (z) {}
     }
-    function wpcAfterLcp(fn) {
+    
+    var wpcPlanLcpGate = null;
+    
+    function wpcAfterLcp(fn
+    
+        , plan
+    
+    ) {
+        
+        if (plan) {
+            if (wpcPlanLcpGate) return wpcPlanLcpGate.done ? void fn(wpcPlanLcpGate.painted) : void wpcPlanLcpGate.wait.push(fn);
+            var cfg = window.wpcDelayV3Cfg || {}, gate = wpcPlanLcpGate = { done: false, wait: [fn] }, observer, timer;
+            var pass = function(painted) {
+                if (gate.done) return;
+                gate.done = true;
+                gate.painted = painted === true;
+                clearTimeout(timer);
+                ["pointerdown", "keydown", "touchstart", "wheel", "click"].forEach(function(type) { f.call(document, type, input, true); });
+                try { observer && observer.disconnect(); } catch (z) {}
+                gate.wait.splice(0).forEach(function(cb) { try { cb(gate.painted); } catch (z) {} });
+            };
+            var input = function(event) { if (event.isTrusted === true) pass(); };
+            ["pointerdown", "keydown", "touchstart", "wheel", "click"].forEach(function(type) { y.call(document, type, input, { capture: true, passive: true }); });
+            try {
+                observer = new PerformanceObserver(function(list) {
+                    var entries = list.getEntries(), hero = cfg.planHero;
+                    if (entries.some(function(entry) {
+                        if (!hero) return true;
+                        try { return !!entry.element && entry.element.matches(hero); } catch (z) { return false; }
+                    })) pass(true);
+                });
+                observer.observe({ type: "largest-contentful-paint", buffered: true });
+            } catch (z) {}
+            var loaded = function() {
+                clearTimeout(timer);
+                if (!gate.done) timer = wpcNativeTimeout.call(window, pass, 3000);
+            };
+            timer = wpcNativeTimeout.call(window, function() { if (!wpcEarlyLoaded()) pass(); }, Math.max(0, 3000 - performance.now()));
+            wpcEarlyLoaded() ? loaded() : y.call(window, "load", loaded, { once: true });
+            return;
+        }
+        
         if (wpcLcpOk()) return void fn();
         (wpcLcpWait || (wpcLcpWait = [])).push(fn);
     }
@@ -5324,39 +6221,87 @@ window.wpcUrlActionBound = function(name) {
         }));
         return Promise.race([ work, wpcEarlyPause(1500) ]);
     }
-    // WPC_PLAN_BUILD_BEGIN
-    function wpcPlanRun(entry) {
-        var mark = wpcEarlyMark(), run;
-        window.__wpcEarlyBuild = entry.src ? 1 : 0;
-        try { run = S(entry, true); } finally { window.__wpcEarlyBuild = 0; }
-        return Promise.race([ run, wpcEarlyPause(5000) ]).then(function() { return wpcEarlyPause(20); }).then(function() {
-            wpcEarlyFlush(mark, c ? 1 : 0, null);
-        }).catch(function() {});
+    
+    
+    function wpcPlanModule(entry, batch) {
+        return new Promise(function(done) {
+            var script = document.createElement("script");
+            script.type = "module";
+            r(script, entry.attributes);
+            script.text = t(entry.content || "", !!entry.encoded);
+            wpcEarlyBind(script, entry);
+            wpcPlanTagScript(script, batch);
+            y.call(script, "load", done, { once: true });
+            y.call(script, "error", done, { once: true });
+            C(script, entry.id, true);
+        });
     }
+    
+    var wpcPlanRan = Object.create(null);
+    function wpcPlanRun(entry) {
+        if (wpcPlanRan[entry.id]) return Promise.resolve();
+        wpcPlanRan[entry.id] = 1;
+        wpcPlanUsed = true;
+        var reg = window.wpcScriptRegistry;
+        if (Array.isArray(reg)) for (var i = reg.length - 1; i >= 0; i--) {
+            if (reg[i] === entry || reg[i] && reg[i].id === entry.id) reg.splice(i, 1);
+        }
+        var batch = wpcPlanActive = { entry: entry, running: true, module: entry.type === "module" }, run;
+        wpcPlanInstallAsync();
+        wpcPlanWrapJq(window.jQuery);
+        wpcInstallJqueryReadyTrap();
+        window.__wpcEarlyBuild = entry.src ? 1 : 0;
+        try {
+            
+            if ((window.wpcDelayV3Cfg || {}).planScriptVetoOverrides && entry.type !== "module" && entry.attributes && "nomodule" in entry.attributes && "noModule" in HTMLScriptElement.prototype) run = Promise.resolve();
+            else if ((window.wpcDelayV3Cfg || {}).planScriptVetoOverrides && entry.type === "module" && !entry.src) run = wpcPlanModule(entry, batch);
+            else
+            
+            run = S(entry, true, batch);
+        } finally { window.__wpcEarlyBuild = 0; }
+        var step1 = wpcPlanNativeThen.call(Promise.race([run, wpcPlanPause(5000)]), function() { wpcPlanWindow(batch); return wpcPlanPause(20); });
+        var step2 = wpcPlanNativeThen.call(step1, function() {
+            batch.running = false;
+            return new Promise(function(done) { wpcPlanKick(done); });
+        });
+        var step3 = wpcPlanNativeThen.call(step2, null, function() {});
+        return wpcPlanNativeThen.call(step3, function() {
+            batch.running = false;
+            if (wpcPlanActive === batch) wpcPlanActive = null;
+            wpcPlanKick();
+        });
+    }
+    var wpcPlanChain = Promise.resolve();
     function wpcPlanRunAll(entries) {
-        return entries.reduce(function(chain, entry) { return chain.then(function() { return wpcPlanRun(entry); }); }, Promise.resolve());
+        wpcPlanQueued += entries.length;
+        wpcPlanChain = entries.reduce(function(chain, entry) {
+            var next = wpcPlanNativeThen.call(chain, function() { return wpcPlanRun(entry); });
+            return wpcPlanNativeThen.call(next, function() {
+                wpcPlanQueued--;
+                if (wpcOwnersHeld) window.wpcRestoreOwners();
+            });
+        }, wpcPlanChain);
+        return wpcPlanChain;
     }
     function wpcArmPlanAfterLcp() {
         var plan = window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.planAfterLcp;
         if (!Array.isArray(plan) || !plan.length) return;
-        var remaining = function() { return Math.max(0, 3000 - performance.now()); };
         var release = function() {
             if (!plan) return;
-            if (!wpcLcpOk()) return void wpcAfterLcp(release);
-            var pending = plan;
+            var pending = plan.splice(0);
             plan = null;
-            window.wpcPlanLcp = null;
-            clearTimeout(cap);
             wpcPlanRunAll(pending);
         };
-        var cap = wpcNativeTimeout.call(window, release, remaining());
-        window.wpcPlanLcp = function() {
-            if (typeof window.requestIdleCallback === "function") {
-                window.requestIdleCallback(release, { timeout: Math.max(1, remaining()) });
-            } else {
-                wpcNativeTimeout.call(window, release, 0);
-            }
-        };
+        wpcAfterLcp(function(painted) {
+            if (painted && typeof window.requestIdleCallback === "function") window.requestIdleCallback(release, { timeout: 1 });
+            else wpcNativeTimeout.call(window, release, 0);
+        }, true);
+    }
+    function wpcArmPlanLoad() {
+        var pending = window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.planAfterLoad;
+        if (!Array.isArray(pending) || !pending.length) return;
+        var release = function() { wpcPlanRunAll(pending.splice(0)); };
+        wpcEarlyLoaded() ? release() : y.call(window, "load", release, { once: true });
     }
     function wpcArmPlanInteraction() {
         var pending = window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.planInteraction;
@@ -5367,7 +6312,7 @@ window.wpcUrlActionBound = function(name) {
         };
         if (window.wpcPlanGesture === 1) window.wpcReleasePlanInteraction();
     }
-    // WPC_PLAN_BUILD_END
+    
     var wpcAnalyticsDone = 0;
     function wpcAnalyticsArm() {
         var cfg = window.wpcDelayV3Cfg, plan = cfg && cfg.analyticsBoot;
@@ -5466,8 +6411,8 @@ window.wpcUrlActionBound = function(name) {
                     b(t.moduleChain, "module");
                 } catch (e) {}
             };
-            // Warm only on engagement evidence (referrer/engaged/hover/sensors via engaged()) —
-            // no evidence means no third-party bytes are spent on that pageview.
+            
+            
             window.wpcWarmDelayed = wpcPreSweep;
             var wpcCfgHS = window.wpcDelayV3Cfg || {};
             if (wpcCfgHS.engagementSignals === 0 || wpcCfgHS.engagementSignals === false || wpcCfgHS.humanSignals === 0 || wpcCfgHS.humanSignals === false) {
@@ -5481,9 +6426,9 @@ window.wpcUrlActionBound = function(name) {
                 }));
             }
         } catch (e) {}
-        // pageYOffset is 0 on an unscrolled page and 0 is falsy, so an `a || b || c || 0` chain
-        // would evaluate EVERY branch in the common case — three layout-forcing reads where one
-        // suffices, body.scrollTop the dearest. Read the modern property once.
+        
+        
+        
         if (n = typeof window.pageYOffset === "number" ? window.pageYOffset : (document.documentElement || {}).scrollTop || 0,
         a = typeof window.pageXOffset === "number" ? window.pageXOffset : (document.documentElement || {}).scrollLeft || 0,
         (n > 0 || a > 0) && (!wpcTrustedCohort() || window.wpcHardSeen === 1)) return e("Page already scrolled; starting immediately"), T = !0,
@@ -5492,6 +6437,10 @@ window.wpcUrlActionBound = function(name) {
         function c(t, again) {
             if (t && (t.type === "wpc-onload" || t.__wpcOwn) && !wpcLcpOk()) return void wpcAfterLcp(function() { c(t, again); });
             if (t && t.isTrusted === false && window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.trusted === 1) return;
+            
+            if (t && t.isTrusted === true && /^(?:pointerdown|keydown|touchstart|wheel|click)$/.test(t.type)
+                && window.wpcReleasePlanInteraction) window.wpcReleasePlanInteraction();
+            
             if (wpcFineMoveShort(t)) return;
             if (wpcHintEvent(t)) {
                 if (wpcFineMoveOn()) return;
@@ -5526,12 +6475,12 @@ window.wpcUrlActionBound = function(name) {
                 passive: !0
             });
         })), function() {
-            // v7.22.33 — A GESTURE BEFORE THE LOADER IS STILL A GESTURE, FOR JS TOO. .29 honoured
-            // the head arm's html.wpc-bgl255 for the CSS lane only; the JS lane kept waiting for a
-            // movement that had already happened (staging: tap at 0.7s, loader at 1.0s = CSS
-            // restored, replay never started, wpc-scripts-loaded never fired, sticky never
-            // healed — until the visitor's NEXT gesture). The registry is emitted at body end, so
-            // a loader that booted mid-parse starts at DCL, never before.
+            
+            
+            
+            
+            
+            
             try {
                 if (wpcHardStart()) {
                     if (window.wpcHardSeen === 1) wpcMenusSnapshot(1);
@@ -5615,10 +6564,19 @@ window.wpcUrlActionBound = function(name) {
         window.wpcPaintFirst = wpcPaintFirst;
         window.wpcHardNote = wpcHardNote;
         window.wpcFreshWrite = wpcFreshWrite;
-        // WPC_PLAN_BUILD_BEGIN
+        
+        if (wpcPlanHasConfig()) {
+            wpcPlanUsed = true;
+            wpcOnJqueryArrival("planReceipt", function(jq) {
+                wpcPlanWrapJq(jq);
+                if (wpcPlanActive || wpcPlanWindows || wpcPlanContext) wpcInstallJqueryReadyTrap();
+            });
+        }
+        wpcPlanOwned({});
         wpcArmPlanAfterLcp();
         wpcArmPlanInteraction();
-        // WPC_PLAN_BUILD_END
+        wpcArmPlanLoad();
+        
         wpcAnalyticsArm();
         wpcEarlyArm();
         wpcAdsArm();
@@ -5637,10 +6595,14 @@ window.wpcUrlActionBound = function(name) {
         window.wpcPreloadDelayed = function() {
             try {
                 if (Array.isArray(wpcScriptRegistry)) {
-                    // Enqueues only — w() owns the burst limit for every preload path.
+                    
                     for (var pi = 0; pi < wpcScriptRegistry.length; pi++) {
                         var px = wpcScriptRegistry[pi];
-                        if (px && px.src) {
+                        if (px && px.src
+                        
+                            && !wpcPlanOwned(px)
+                        
+                        ) {
                             w(t(px.src, !!px.encoded), ((px.type || "") + "").toLowerCase() === "module" ? "module" : "", px.attributes);
                         }
                     }
@@ -5687,8 +6649,8 @@ window.wpcUrlActionBound = function(name) {
         booted = true;
         if (wdSent) {
             try {
-                // Late-but-successful boot: RETRACT the strike (b:1) so a slow
-                // network never demotes a healthy site.
+                
+                
                 var rf = new FormData;
                 rf.append("action", "wpc_delay_v3_report");
                 rf.append("payload", JSON.stringify(flagged({
@@ -5705,10 +6667,10 @@ window.wpcUrlActionBound = function(name) {
     }), {
         once: true
     });
-    // Boot watchdog: a gesture started the load but boot never completed —
-    // the one aggressive-delay failure the boot-gated beacon can't see.
-    // Armed ONLY on aggressive-default pages (cfg.aggr) so every strike is a
-    // page the demote fixes; deadline scales with registry size; 2g skipped.
+    
+    
+    
+    
     function wpcWatchdog() {
         if (booted || wdSent || !(window.wpcScriptRegistry || []).length) {
             return;
@@ -5772,12 +6734,13 @@ window.wpcUrlActionBound = function(name) {
     window.addEventListener("wpc-scripts-loaded", (function() {
         setTimeout((function() {
             window.removeEventListener("error", rec);
-            // Watchdog already reported this pageview (and the boot listener
-            // retracted) — a second errs send would double-count every error.
+            
+            
             if (wdSent) {
                 return;
             }
-            if (!errs.length && !t0) {
+            var tk = +cfg.tkOn === 1 ? Math.min(window.__wpcTaskMax | 0, 1e4) : 0;
+            if (!errs.length && !t0 && (tk < 1 || Math.random() >= .02)) {
                 return;
             }
             try {
@@ -5789,6 +6752,7 @@ window.wpcUrlActionBound = function(name) {
                     rn: cfg.rn,
                     e: errs,
                     d: t0 ? Date.now() - t0 : 0,
+                    tk: tk,
                     n: (window.wpcScriptRegistry || []).length,
                     ld: window.__wpcLateDropped | 0
                 })));
@@ -5804,10 +6768,10 @@ window.wpcUrlActionBound = function(name) {
 
 (function() {
     "use strict";
-    if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.cssOnly === 1) return; // v7.23.15 — cssOnly: no replay, nothing to respond to
+    if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.cssOnly === 1) return; 
     var done = false, pending = null, replayQueue = [];
-    // v7.10.617 — pointer bookkeeping for the parked-hover replay below. Touch input
-    // has no hover concept, so any touchstart stands the whole belt down.
+    
+    
     var lastPointer = null, touchSeen = false;
     try {
         document.addEventListener("mousemove", function(e) {
@@ -5818,16 +6782,16 @@ window.wpcUrlActionBound = function(name) {
             lastPointer = null;
         }, { capture: true, passive: true });
     } catch (e) {}
-    // v7.10.565 — THE FIRST CLICK ON A DROPDOWN PARENT NAVIGATED. A submenu parent is an
-    // <a href>, and the site's own nav script cancels its default action — but that script is
-    // in the delay lane, so the very click that starts the replay finds nothing bound and the
-    // browser follows the link. Receipt: cold first click, WPC off -> submenu opens, no
-    // navigation; WPC on -> navigated to /pricing/. Hold the default action for exactly as
-    // long as it takes the real handler to appear, then hand it the click.
-    // v7.10.608 — every clause above required an <a>, but Elementor's mobile hamburger is
-    // <div class="elementor-menu-toggle" role="button" aria-expanded="false">. It never matched,
-    // so the first tap was neither held nor replayed and the mobile menu simply did nothing.
-    // Verified identical markup across Elementor sites.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     var menuFix = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.menuFix === 1);
     var wpcTapNavOnce = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.tapNavOnce === 1);
     var clickSkip = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.clickSkip === 1);
@@ -5873,10 +6837,10 @@ window.wpcUrlActionBound = function(name) {
         }
         return false;
     };
-    // v7.10.616 — the replay's success observable. aria-expanded alone misses handlers that
-    // toggle only classes, inline styles or hidden on the panel. JS-writable attributes ONLY:
-    // computed styles are excluded because used-css media flips change them in exactly this
-    // window with no handler involved.
+    
+    
+    
+    
     var scriptsLoadedAt = 0, scriptsLoadedDone = 0, replayTimer = 0;
     var wpcToggleStateSnapshot = function(t, withParent) {
         var s = (t.getAttribute("aria-expanded") || "") + "|" + (t.getAttribute("class") || "");
@@ -6210,7 +7174,7 @@ window.wpcUrlActionBound = function(name) {
     var wpcMenuLiveTap = function(t) {
         return "function" == typeof window.wpcMenuLiveTap && window.wpcMenuLiveTap(t);
     };
-    // The browser toggles a <details> by itself on a tap of its first <summary>: never held, never fired again (a summary with aria-expanded or aria-controls is a disclosure a script manages; a tap on a link or control inside it is that element's own).
+    
     var wpcNativeSummary = function(t) {
         try {
             var s = t.closest("summary"), d = s && s.parentNode;
@@ -6230,8 +7194,8 @@ window.wpcUrlActionBound = function(name) {
         if (wpcMenuLiveTap(ev.target)) {
             return;
         }
-        // Modified clicks are the user addressing the BROWSER (new tab, download, save) —
-        // never ours to hold.
+        
+        
         if (ev.button || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey || ev.defaultPrevented) {
             return;
         }
@@ -6275,9 +7239,9 @@ window.wpcUrlActionBound = function(name) {
         if (!tog && !pop && (clickSkip && wpcClickServiced(t) || window.wpcEarlyAnswered && window.wpcEarlyAnswered(t))) {
             return;
         }
-        // v7.10.608 — Elementor writes aria-expanded="false" into the SERVER markup, so its
-        // presence proves nothing about binding. Record the VALUE and decide later on whether it
-        // CHANGED — an outcome test, not a capability test.
+        
+        
+        
         var ariaExpandedAtClick = tog ? tog.getAttribute("aria-expanded") : null;
         var stateless = false;
         try { stateless = !!(tog && ariaExpandedAtClick === null && (menuFix && tog.matches(statelessToggleSelector) || queueCohort && tog.matches(queueToggleSelector))); } catch (e) {}
@@ -6289,17 +7253,17 @@ window.wpcUrlActionBound = function(name) {
         if (!tog && !act && !pop && t.closest("a[href], input, textarea, select, label, [contenteditable]")) {
             return;
         }
-        // A click on a form's submit button is never recorded for replay: the real click already
-        // submitted the form (its default action, or the form script's own handler), so a replay
-        // submits it a second time. Ticket 11945: SureForms' <button id="srfm-submit-btn"> has no
-        // type (= submit); on a cold first visit the real click sent the form, the replay ~60 ms
-        // after wpc-scripts-loaded sent it again with the already-used reCAPTCHA token, and Google
-        // answered timeout-or-duplicate ("Google reCAPTCHA verification failed"). This relies on
-        // the form's submit handler running at parse: SureForms is kept eager by the form-family
-        // keep (js_delay_v3.class.php) because, delayed, the replay was the only thing that
-        // delivered a v3 or captcha-less SureForms submit. The button's own type and form owner
-        // decide (type="submit", missing or invalid; inside the form or tied to it by form="…");
-        // type="button" and type="reset" keep the replay, as do toggles.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         var submitButton = tog || act || pop ? null : t.closest("button");
         if (submitButton && submitButton.type === "submit" && submitButton.form) {
             return;
@@ -6355,15 +7319,15 @@ window.wpcUrlActionBound = function(name) {
             fd: wpcTapNavOnce && !pop ? new WeakSet() : null,
             rp: wpcTapNavOnce && !pop ? new WeakMap() : null,
             sq: wpcLateSeq,
-            // v7.10.636 — a click the page already serviced must not be replayed: thepttv
-            // warm profile, click toggled repeat ON, the +60ms one-shot toggled it OFF.
-            // v7.10.639 — but the .636 discriminator (lane STARTED at capture) over-reached:
-            // the lane starts at load+150ms on evidenced visits while handlers only exist
-            // once it FINISHES, so every fast click in that ~1s gap was captured, stood
-            // down, and LOST (thepttv live receipt: warm click@1030, scripts-loaded@1262,
-            // no replay ever fired). Key on lane COMPLETION: the jQuery-ready replay runs
-            // handlers synchronously in the same task that dispatches wpc-scripts-loaded,
-            // so completed-at-capture proves ready-bound handlers saw the original click.
+            
+            
+            
+            
+            
+            
+            
+            
+            
             j: scriptsLoadedDone,
             href: tog ? tog.getAttribute("href") : ""
         };
@@ -6531,46 +7495,46 @@ window.wpcUrlActionBound = function(name) {
             if (!deferred) setTimeout(fire, 60);
         }
 
-        // v7.10.617 — PARKED-POINTER HOVER REPLAY (the hover twin of the click replay).
-        // A first gesture that ENDS on a menu parent is swallowed: the lane executes and
-        // hover handlers bind under a resting cursor, no new mouseenter ever fires, and
-        // the dropdown stays shut until the user leaves and re-enters (receipt 2026-07-30:
-        // parked 8s, never opened; this sequence opened it). Menu parents only; real-mouse
-        // pointers only; every rung re-checks and stops the moment the menu is open. The
-        // small-delta mousemove pair arms SmartMenus' real-mouse detection.
-        // v7.10.618 — MENU REGISTRATION REPLAY. Field fingerprint (staging 2026-07-30,
-        // James's console): Elementor Pro constructed, every chunk fetched, nothing thrown —
-        // but its handler registration missed the one-shot elementor/frontend/init, so the
-        // nav widget never got SmartMenus (menu dead to hover AND click). Outcome gate only:
-        // nav widgets present + SmartMenus lib loaded + init already fired + NO wired menu.
-        // Healthy pages are wired and can never double-fire. Verified live: the replay wired
-        // the actual failing tab. NOTE: the elementsHandlers registry never lists nav-menu
-        // even on healthy loads — it must not be part of any gate.
-        // v7.10.636 — first rung 2500->1200 (hawkeye trace: lane done ~1.3s, then a dead
-        // ~3s gap that was exactly this ladder's first rung; healthy sites are wired well
-        // before 1200 so the ul.sm stop still protects them).
-        // v7.10.637 — first rung 1200->400 (hawkeye floor probe 2026-07-31: gate
-        // preconditions all pass at scripts-loaded+50 and registration wires the menu;
-        // the 1200ms wait was pure designed-in latency for a menu that NEVER self-wires).
-        // 400 is the timing .636 already shipped for a pending tap — same gate, same
-        // exposure; the special case is subsumed by the first rung and removed (two
-        // concurrent attempts at +400 would double-trigger init). A premature attempt
-        // on a slow-booting healthy site is caught by the retry rungs + ul.sm stop.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         var navMenuRungDelays = [400, 1200, 2500, 5000, 9000];
         var wpcNavMenuInitRung = function(i) {
             var stop = false;
             try {
-                // v7.21.364 — never race the native boot: our dispatch at 1583ms vs
-                // Elementor's own handler-chunk dispatch at 2102ms double-bound the
-                // toggle. A rung before replay-complete+settle re-schedules itself.
+                
+                
+                
                 try { window.wpcWrapRunReadyTrigger && window.wpcWrapRunReadyTrigger(); } catch (e0) {}
                 var readyTriggerWait = window.wpcReadyTriggerVerdict ? window.wpcReadyTriggerVerdict() : 0;
                 if (readyTriggerWait === -1) { return; }
                 if (readyTriggerWait > 0
                     || !window.wpcScriptsLoadedAt || (performance.now() - window.wpcScriptsLoadedAt) < 1200) {
-                    // BOUNDED: a replay that died before wpc-scripts-loaded must never
-                    // leave this rung re-arming forever (pre-.364 the ladder always
-                    // terminated). 30s from the first rung, then stop for good.
+                    
+                    
+                    
                     if (!window.wpcNavMenuLadderStartedAt) { window.wpcNavMenuLadderStartedAt = performance.now(); }
                     if (performance.now() - window.wpcNavMenuLadderStartedAt > 30000) { return; }
                     if (i + 1 < navMenuRungDelays.length) {
@@ -6588,8 +7552,8 @@ window.wpcUrlActionBound = function(name) {
                 } else if (document.querySelector("ul.sm,[id^=sm-]")) {
                     stop = true;
                 } else {
-                    // v7.21.364 — was a blanket trigger: every already-run registrar re-ran
-                    // and re-registered element_ready hooks (one of four toggle click binds)
+                    
+                    
                     try { window.wpcFireMissedElementorInitHandlers && window.wpcFireMissedElementorInitHandlers(); } catch (e) {}
                     setTimeout((function() {
                         try {
@@ -6608,25 +7572,25 @@ window.wpcUrlActionBound = function(name) {
         };
         setTimeout((function() { wpcNavMenuInitRung(0); }), navMenuRungDelays[0]);
 
-        // v7.21.33 — LATE-LISTENER INIT DIFF-REPLAY (generalizes .618 beyond nav-menu).
-        // Field receipt: Elementor eager (promotion) + Essential Addons Simple Menu delayed
-        // -> the widget registers elementor/frontend/init AFTER the one-shot fired, its
-        // element_ready handlers never attach, the mobile hamburger is inert. Diff the
-        // listeners on window against the lane-start snapshot: only the NEW ones missed
-        // the event, so only they are invoked (no double-init of anything that already
-        // ran). While they run, their frontend/element_ready registrations are recorded
-        // and ONLY those widget types get runReadyTrigger — never the whole page.
+        
+        
+        
+        
+        
+        
+        
+        
         setTimeout((function() {
             try {
-                // v7.21.364 — the lane-start snapshot could not see a native fire that
-                // happened mid-replay after a late registrar registered, so this belt
-                // re-invoked handlers that had already run (one of four toggle binds).
-                // The shared diff-fire owns the ran-set now; this belt keeps only its
-                // targeted runReadyTrigger of the widget types the late handlers register.
+                
+                
+                
+                
+                
                 var missedWidgetNames = window.wpcFireMissedElementorInitHandlers ? window.wpcFireMissedElementorInitHandlers() : [];
                 if (!missedWidgetNames.length) { return; }
-                // v364: invoking missed registrars is safe anytime (they never ran);
-                // DISPATCHING element_ready is not — wait out the native boot first.
+                
+                
                 var wpcWidgetDispatchDelay = function() {
                     return window.wpcScriptsLoadedAt ? Math.max(60, 1200 - (performance.now() - window.wpcScriptsLoadedAt)) : 1200;
                 };
@@ -6655,14 +7619,14 @@ window.wpcUrlActionBound = function(name) {
             } catch (z) {}
         }), 120);
 
-        // v7.10.620 — NEVER-BLANK REVEAL for elementor-invisible. Receipt (staging
-        // 2026-07-31): post-scroll, 22 elements stayed visibility:hidden — content
-        // scrolled past while invisible. elementor-invisible is a deferral whose
-        // undoer (waypoint/animation handler) provably does not run for a subset of
-        // elements once lanes are delayed. Outcome law: an element in or above the
-        // viewport that is still elementor-invisible ~600ms after entry gets revealed —
-        // with its declared animation when parsable, plainly when not. Native reveals
-        // that DO run win the race and leave nothing for this belt to do.
+        
+        
+        
+        
+        
+        
+        
+        
         var wpcRevealInvisibleOnViewportEntry = function() {
             try {
                 var els = document.querySelectorAll(".elementor-invisible");
@@ -6683,12 +7647,12 @@ window.wpcUrlActionBound = function(name) {
                             el.classList.add(anim);
                         }
                         try { window.wpcPinVisible && window.wpcPinVisible(el, !!(anim && anim !== "none")); } catch (e) {}
-                        // v7.21.335 — CONSUME THE ANIMATION WE JUST PLAYED (justmsp "slider
-                        // double loads": idle>3s -> belt reveals -> gesture -> replay ->
-                        // Elementor re-runs fadeInUp from invisible = second load). When WE
-                        // are the revealer, strip the animation keys from data-settings so
-                        // the late animator has nothing to replay; every other settings key
-                        // (carousel geometry etc.) stays intact.
+                        
+                        
+                        
+                        
+                        
+                        
                         try { window.wpcScrubAnimationSettings && window.wpcScrubAnimationSettings(el); } catch (e) {}
                     } catch (e) {
                         try { el.classList.remove("elementor-invisible"); } catch (e2) {}
@@ -6698,7 +7662,7 @@ window.wpcUrlActionBound = function(name) {
                 var io = new IntersectionObserver(function(entries) {
                     for (var i = 0; i < entries.length; i++) {
                         var en = entries[i];
-                        // above-the-viewport counts: it was scrolled past while hidden
+                        
                         if (en.isIntersecting || en.boundingClientRect.bottom < 0) {
                             (function(el) {
                                 setTimeout(function() { reveal(el); }, 600);
@@ -6712,22 +7676,22 @@ window.wpcUrlActionBound = function(name) {
         };
         setTimeout(wpcRevealInvisibleOnViewportEntry, 1200);
 
-        // v7.10.826 — NEVER-BLANK REVEAL for Divi et-waypoint, the exact twin of the
-        // elementor-invisible belt above. Divi hides scroll-animated elements with
-        // .et-waypoint:not(.et_pb_counters){opacity:0} and its OWN delayed JS is the only
-        // undoer (adds .et-animated). Receipt (clearconpools/gunite-concrete, 7.10.825):
-        // every Divi frontend script in the delay manifest, blurb icons at opacity:0 with
-        // no revealer until first interaction — and none after it when waypoint init
-        // misses. Outcome law: an et-waypoint element in or above the viewport still
-        // unrevealed ~600ms after entry gets Divi's own reveal class, so its native
-        // et_pb_animation_* animation plays. Native reveals that DO run win the race.
-        // v7.21.63 — DIVI 5 TWIN (underscore class): .et_animated{opacity:0;animation-fill-mode:
-        // both!important} ships WITHOUT its animation-name class — Divi 5's own JS adds it at
-        // waypoint, so with that JS delayed all 51 sections on 4bullmann sat invisible forever
-        // (white page, "hero not loading", customer deactivated). Class-agnostic reveal: an
-        // et_animated element whose computed animation-name is still "none" after the grace gets
-        // inline opacity:1 (beats the class rule); an element Divi has already armed animates
-        // natively and is left alone.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         var wpcRevealDiviWaypoints = function() {
             try {
                 var els = document.querySelectorAll(".et-waypoint:not(.et-animated):not(.et_pb_animation_off),.et_animated");
@@ -6817,10 +7781,10 @@ window.wpcUrlActionBound = function(name) {
 
 (function() {
     "use strict";
-    // v7.23.15 — runs on BOTH lanes. On a cssOnly page the replay calls below are undefined and
-    // skip; the CSS half (late-sheet release + synthetic scroll into the gesture arm) is exactly
-    // what a delay page gives an evidenced visit — a stamped repeat visitor or a referred arrival
-    // must not wait for a gesture just because the site has delay off.
+    
+    
+    
+    
     try {
         window.addEventListener("wpc-scripts-loaded", (function() {
             try {
@@ -6840,12 +7804,12 @@ window.wpcUrlActionBound = function(name) {
                 wpcEng = Date.now();
             }
         } catch (e) {}
-        // v7.10.638 — ONE TIER for engagement-evidenced visits. Referrer / back-forward /
-        // #wpch arrivals used to get warm-only (prefetch, no execution) while stamped
-        // repeat visitors auto-ran; the bandwidth was already being spent on both, only
-        // the CPU was withheld — so referred humans tapped a dead menu the stamp cohort
-        // never saw. Now every evidenced visit auto-runs on the same load-event anchor.
-        // Automated lab loads carry no referrer and no storage: still gated.
+        
+        
+        
+        
+        
+        
         var visitEvidenced = false;
         try {
             var navigationEntry = performance.getEntriesByType("navigation")[0] || {};
@@ -6874,7 +7838,7 @@ window.wpcUrlActionBound = function(name) {
                     }));
                 }), 50);
             };
-            // Never via window load/readyState — both are trapped until the replay itself.
+            
             var kickT0 = Date.now();
             var kickPoll = function() {
                 var nav = null;
@@ -7071,8 +8035,8 @@ window.wpcUrlActionBound = function(name) {
         }
     } catch (z) {}
     try {
-        // Eager: replay completion IS engagement evidence (gesture or 60s timeout triggered it) —
-        // a lazy listener inside attempt() can register after the event already fired.
+        
+        
         window.addEventListener("wpc-scripts-loaded", (function() {
             if (!(window.wpcDelayV3Cfg && (+window.wpcDelayV3Cfg.scriptQueue > 0 || +window.wpcDelayV3Cfg.releaseAfterQueue > 0)) || window.__wpcHeavyEmbedsReleased) window.__wpcEngaged = 1;
             try {
@@ -7087,12 +8051,12 @@ window.wpcUrlActionBound = function(name) {
             return;
         }
         if (window.wpcPaintFirst && window.wpcPaintFirst(wpcCritSweep)) return;
-        // v7.21.105 — CRIT LEAVES ONLY BEHIND A GESTURE. (.108 correction: the 7285ms
-        // white frame this gate was built for was Google Translate hiding <html> — see
-        // the root-hide guard; instrumented replay shows crit removal painting clean.
-        // The gate stays: removal after engagement is provably post-used-css, and
-        // no gesture ever = crit stays — styled-with-duplication beats any repaint.)
-        // Kill: wpcDelayV3Cfg.critSweepGesture=0 restores timer-fired sweeps.
+        
+        
+        
+        
+        
+        
         if (!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.critSweepGesture === 0) && !window.__wpcCritSweepGestureSeen) {
             if (!window.__wpcCritSweepGestureWindow) {
                 window.__wpcCritSweepGestureWindow = 1;
@@ -7109,12 +8073,12 @@ window.wpcUrlActionBound = function(name) {
             return;
         }
         wpcSweepArmed = true;
-        // Crit may only leave after the used.css that replaces it is LOADED and applied —
-        // and never at all if it fails (styled-with-duplication beats naked).
+        
+        
         var sheetOk = function(l) {
-            // Chrome fires load (not error) on HTTP-error stylesheets — .sheet alone
-            // is not proof. Same-origin: require actual rules. Cross-origin: cssRules
-            // throws; presence suffices (non-CSS MIME is rejected, sheet stays null).
+            
+            
+            
             var s = l.sheet;
             if (!s) {
                 return false;
@@ -7143,10 +8107,10 @@ window.wpcUrlActionBound = function(name) {
             }
             return true;
         };
-        // Crit-removal authority = LOAD-gate, not flip-gate: every flipped theme link
-        // must have a readable sheet before crit may leave. Cold post-purge ?icv= URLs
-        // load late; removing crit before they land = UA-default flash (thepttv receipt).
-        // Retries exhaust into KEEPING crit — additive-safe, late removal costs nothing.
+        
+        
+        
+        
         var flippedSettled = function() {
             var fl = [].slice.call(document.querySelectorAll('link[data-wpc-flip]'));
             for (var i = 0; i < fl.length; i++) {
@@ -7172,9 +8136,9 @@ window.wpcUrlActionBound = function(name) {
                 }
                 return;
             }
-            // Swap only with a visitor present (or after replay): the handoff repaint then
-            // happens mid-engagement where it cannot be perceived.
-            // Crit+used coexisting until then is the cheap, safe state.
+            
+            
+            
 if (!window.__wpcEngaged) {
                 if (!window.__wpcSweepWait) {
                     window.__wpcSweepWait = 1;
@@ -7192,41 +8156,41 @@ if (!window.__wpcEngaged) {
             requestAnimationFrame((function() {
                 requestAnimationFrame((function() {
                     var c = document.getElementById("wpc-critical-css");
-                    // The ATF subsets ride #wpc-font-faces, which this sweep never touches: they
-                    // are registered with the render's face owner rather than minted into a
-                    // block of their own. The only block still carrying the #wpc-font-subsets
-                    // id is the crit-less carrier, which the sweep refuses to remove anyway.
+                    
+                    
+                    
+                    
                     if (!c) {
                         return;
                     }
-                    // Generic canary: crit may leave ONLY if removing it changes nothing
-                    // visible above the fold. Snapshot a style signature of every ATF-region
-                    // element (+ all hidden ones); any drift after removal → restore crit.
-                    // Catches menu pops, button/overlay color shifts, vanished bgs — the whole
-                    // crit-has-it/used-lacks-it class — regardless of which rule the bundle missed.
-                    // v7.10.563 — fontFamily IS part of the signature. Without it the canary was
-                    // blind to the one thing the crit is the sole carrier of: on an Elementor site
-                    // the base64 @font-face blocks live ONLY here, so removing the crit dropped
-                    // every real face and the page fell to its "<Family> Fallback" (= local Arial)
-                    // with display/visibility/colour/background all unchanged. Receipted on the
-                    // flagship as "starts as proper Circular, then swaps to Arial".
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     var sig = function(el, s) {
                         s = s || getComputedStyle(el);
                         return s.display + "|" + s.visibility + "|" + s.backgroundColor + "|" + s.color + "|" + s.backgroundImage + "|" + s.fontFamily;
                     };
                     var watch = [], snap = [];
-                    // v7.10.558 — the snapshot sweep ran synchronously inside this task, after the
-                    // loader's own media flips had invalidated style, so the first
-                    // getBoundingClientRect FORCED a layout (40 ms on a Moto G Power, PSI
-                    // "Forced reflow"). Same reads at a frame boundary are a normal layout the
-                    // browser was going to do anyway. Removal + verify stay inside, so ordering
-                    // (snapshot -> remove -> compare) is unchanged.
+                    
+                    
+                    
+                    
+                    
+                    
                     requestAnimationFrame((function () {
                     try {
-                        // v7.10.389 rect-first: the old order resolved computed style for EVERY
-                        // element (twice for watched ones) — two ~46ms style sweeps on a 2.5k-node
-                        // DOM. Rects are cheap after one layout; style resolves only for ATF-visible
-                        // or zero-size candidates, once, and the scan is bounded.
+                        
+                        
+                        
+                        
                         var vh = (window.innerHeight || 800) * 1.1;
                         var all = document.body ? document.body.getElementsByTagName("*") : [];
                         var lim = Math.min(all.length, 1200);
@@ -7250,10 +8214,10 @@ if (!window.__wpcEngaged) {
                             }
                         }
                     } catch (e) {}
-                    // v7.10.563 — the crit may leave, its @font-face blocks may NOT. They are
-                    // routinely the document's only declaration of the theme's real faces, and a
-                    // face costs nothing to keep (base64: already parsed, no request). Hoisting a
-                    // device-scoped face out of its @media only makes it available, never applied.
+                    
+                    
+                    
+                    
                     try {
                         if (!document.getElementById("wpc-crit-faces")) {
                             var ff = String(c.textContent || "").match(/@font-face\s*\{[^}]*\}/gi);
@@ -7266,12 +8230,12 @@ if (!window.__wpcEngaged) {
                         }
                     } catch (e) {}
                     var par = c.parentNode;
-                    // v7.10.629 — restore is position-EXACT, never appendChild. Crit is a
-                    // flattened union carrying rules that LOST the page's cascade at equal
-                    // specificity; putting it back last promotes every one of them (FA6's
-                    // `.fa:before{content:var(--fa)}` out-ordered FA4's `.fa-thumbs-o-up:before
-                    // {content:"\f087"}` -> undefined var -> content:none -> icon vanishes on
-                    // gesture). Remove+restore must be a cascade no-op.
+                    
+                    
+                    
+                    
+                    
+                    
                     var anc = c.nextSibling;
                     wpcSwapNtOn();
                     c.remove();
@@ -7318,11 +8282,11 @@ if (!window.__wpcEngaged) {
         picture.removeChild(source);
         if (active) wpcStampImageSwap(img);
     }
-    // v7.21.238 — NEVER-BLANK IMAGE BELT. Parked imgs (src=data:svg + data-src) depend on
-    // the lazy pixel executing; any script failure left placeholders forever (James: "even
-    // no crit should not be missing images"). Second restorer, pixel-independent: first
-    // gesture restores every parked img; a 5s timer restores the visible ones. Labs (no
-    // gesture, pixel alive) see zero extra rows.
+    
+    
+    
+    
+    
     function wpcRestoreParkedImages(all) {
         try {
             if (!all && window.__wpcPixelAlive) { return; }
@@ -7352,17 +8316,17 @@ if (!window.__wpcEngaged) {
                     }
                 } catch (e) {}
             });
-            // .297 — ORPHANED PARKED SOURCES: an earlier partial restore (img src flipped,
-            // picture sources still parked) renders the placeholder via currentSrc even
-            // though the img looks restored. All-mode sweeps every parked source whose img
-            // is already live.
+            
+            
+            
+            
             if (all) {
                 [].slice.call(document.querySelectorAll("picture source[data-srcset]")).forEach(function(sq) {
                     try {
-                        // A data:-URI payload is a POISONED park (double-processed cache:
-                        // the placeholder overwrote the ladder) — a flipped svg source
-                        // shadows a perfectly good img src via currentSrc forever. Remove
-                        // the source; the img wins. Real http payloads flip normally.
+                        
+                        
+                        
+                        
                         if ((sq.getAttribute("data-srcset") || "").indexOf("data:") === 0) {
                             wpcRemoveParkedPictureSource(sq);
                             return;
@@ -7378,29 +8342,29 @@ if (!window.__wpcEngaged) {
                 });
             }
         } catch (e) {}
-        // .297 — THE BELT IS NO LONGER ONE-SHOT: a gesture during body streaming ran the
-        // 400ms all-restore before most imgs existed (beucomply carousel: 4 of 12 parsed
-        // at t=366ms, the rest orphaned forever — the 5s pass stands down while the pixel
-        // is alive). Re-arm until a run happens on a complete document.
+        
+        
+        
+        
         if (all && document.readyState !== "complete") {
             setTimeout(function() { wpcRestoreParkedImages(true); }, 900);
         }
     }
     setTimeout(function() { wpcRestoreParkedImages(false); }, 5000);
-    // v7.21.283 — ENTRANCE-ANIMATION NEVER-BLANK. .elementor-invisible ships
-    // visibility:hidden and only Elementor's (delayed) JS reveals it; the server
-    // integration covers the first five <div> forms only — staging: 27 invisibles
-    // (sections/columns), six ATF headings hidden in EVERY mode, crit or not. Reveal
-    // whatever is still concealed once the animator has had its chance: 3s no-gesture
-    // (robots and idle humans see content), and post-gesture after the replay window
-    // (Elementor animated what it could; the rest must not stay blank).
-    // v7.21.342 — PIN WHAT WE REVEAL (service stack-trace, justmsp /houston/: loader
-    // strips elementor-invisible at 245ms, Elementor's replayed handler runs fadeInUp
-    // at 6014ms on cards visible for 6s = the "double load"; the .335 data-settings
-    // scrub cannot reach a settings model jQuery cached before the scrub). A revealed
-    // element gets inline opacity/visibility pins so no late handler can re-conceal
-    // it, and animation:none once its entrance is settled (immediately on plain
-    // reveals; after animationend/5s when the belt played the declared entrance).
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     window.wpcPinVisible = window.wpcPinVisible || function(el, played) {
         try {
             el.style.setProperty("opacity", "1", "important");
@@ -7432,10 +8396,10 @@ if (!window.__wpcEngaged) {
                     if (hit) { el.setAttribute("data-settings", JSON.stringify(m)); }
                 }
             }
-            // v7.21.344 — REACH THE CACHED MODEL. Elementor handlers read
-            // jQuery(el).data("settings") — a cached OBJECT that survives any attribute
-            // rewrite (justmsp: replayed handler re-played fadeInUp from the cache after
-            // the attribute was scrubbed). Mutate the cached object itself.
+            
+            
+            
+            
             if (window.jQuery) {
                 var jd = window.jQuery(el).data("settings");
                 if (jd && typeof jd === "object") { ks.forEach(function(k) { try { delete jd[k]; } catch (e2) {} }); }
@@ -7557,33 +8521,33 @@ if (!window.__wpcEngaged) {
         } catch (e) {}
     }
     setTimeout(wpcElaBeltArm, 3000);
-    // v7.21.299 — STRANDED-WIDGET BELT. Element Pack modules register their widget
-    // handlers on jQuery's 'elementor/frontend/init' — an event Elementor fires ONCE,
-    // and replay ordering can run the module after the firing: handler never registers,
-    // element_ready never runs, the widget's .swiper never inits, and element-pack's
-    // own [class*=" elementor-widget-bdt-"] .swiper:not(.swiper-initialized) conceal
-    // holds FOREVER (beucomply Client Success Stories: a blue void where 10 reviews
-    // live). Post-replay: re-fire init once (registers the late hooks), runReadyTrigger
-    // each stranded widget; a beat later force-reveal anything still concealed so
-    // content is NEVER missing. No-gesture lane gets the reveal-only pass (no network,
-    // no jQuery churn — labs see readable content, not a void).
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     var elementorInitRefired = false;
     var wpformsReadyRefired = false;
     function wpcReinitStrandedPlugins(revealOnly) {
         try {
-            // .300 — same class, wpforms lane: field modules (phone/intl-tel) register on
-            // the one-shot wpformsReady; a stranded phone field still carries its raw name
-            // (no wpf-temp twin). Re-fire once — independent of the swiper lane below.
+            
+            
+            
             if (!revealOnly && !wpformsReadyRefired && window.jQuery
                 && document.querySelector(".wpforms-form input[type=tel]:not([name^='wpf-temp'])")) {
                 wpformsReadyRefired = true;
                 try { window.jQuery(document).trigger("wpformsReady"); } catch (e) {}
             }
-            // .301 — third costume: free analytics mints per-form state BEFORE pro's
-            // stateDefaults filter registers (jQuery-ready fires synchronously in replay,
-            // the register-then-init phasing native defer provides is gone) — state lacks
-            // .fields and every observer walk throws undefined['id']. Supply the shape
-            // pro's addFieldsToState would have.
+            
+            
+            
+            
+            
             try {
                 if (!revealOnly && window.WPForms && window.WPForms.Analytics && window.WPForms.Analytics.getState) {
                     [].slice.call(document.querySelectorAll(".wpforms-form[data-formid]")).forEach(function(f) {
@@ -7594,35 +8558,35 @@ if (!window.__wpcEngaged) {
                     });
                 }
             } catch (e) {}
-            // v7.21.321 — GENERAL STRANDED-WIDGET HEAL (permanent, parity-preserving).
-            // Every Elementor Pro interactive widget registers its handler on the one-shot
-            // elementor/frontend/init; replay ordering can run the extension AFTER that fired,
-            // so the handler never registers and the widget is dead — swipers (galleries/
-            // carousels/media/video-sliders), Nested Tabs (videos-gallery "click below to play
-            // in the top player"), legacy Tabs. .320 re-fired init ONLY when a stranded swiper
-            // existed, so a swiper-less page with a stranded n-tabs/tabs never got the re-fire.
-            // Now: re-fire init ONCE whenever Elementor is present (registers ALL late handlers),
-            // then runReadyTrigger each UNINITIALIZED widget by its own reliable marker — so
-            // already-initialized widgets are never re-triggered (no double-bound handlers) and
-            // parity with the un-optimized site is exact. Video widgets are deliberately NOT
-            // force-triggered: their autoplay/lazy materialization must stay native (no imposed
-            // mute, no off-screen play) — they ride Elementor's own init once handlers register.
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             var wpcElementorHandlerApiReady = function() {
                 return !!(window.jQuery && window.elementorFrontend
                     && window.elementorFrontend.elementsHandler && window.elementorFrontend.elementsHandler.runReadyTrigger);
             };
             var wpcFireElementorInitOnce = function() {
-                // v7.21.364 — was the second blanket re-fire of a one-shot (FIRE#2 in the
-                // staging trace). The shared diff-fire is idempotent, so the once-guard is
-                // belt-and-braces rather than the only thing preventing a triple-bind.
+                
+                
+                
                 if (elementorInitRefired || !wpcElementorHandlerApiReady()) { return; }
                 elementorInitRefired = true;
                 try { window.wpcFireMissedElementorInitHandlers && window.wpcFireMissedElementorInitHandlers(); } catch (e) {}
             };
-            // Each family: an "uninitialized" selector + a per-widget confirm() so an already-
-            // live widget self-excludes. The widget is stamped data-wpc-ready-triggered so it triggers
-            // at most once, ever. Swiper self-excludes via .swiper-initialized (set synchronously
-            // by runReadyTrigger); n-tabs/tabs confirm on their active-state marker.
+            
+            
+            
+            
             var widgetFamilies = [
                 { sel: ".swiper:not(.swiper-initialized)", widget: ".elementor-widget", ok: function(w) { return true; } },
                 { sel: ".elementor-widget-n-tabs:not([data-wpc-ready-triggered])", widget: ".elementor-widget-n-tabs", ok: function(w) { return !w.querySelector('[role="tab"][aria-selected="true"]'); } },
@@ -7637,11 +8601,11 @@ if (!window.__wpcEngaged) {
                         try {
                             var w = el.closest ? el.closest(fam.widget) : null;
                             if (!w || w.getAttribute("data-wpc-ready-triggered") === "1" || !fam.ok(w)) { return; }
-                            // v7.21.344 — a re-run of element_ready re-runs the ENTRANCE handler
-                            // too: on justmsp the widget faded in twice (native play, then our
-                            // re-trigger replayed fadeInUp on 1.5s-visible cards). Settle first:
-                            // scrub the animation from attribute AND jQuery cache, strip the
-                            // conceal class, pin visible with animation:none.
+                            
+                            
+                            
+                            
+                            
                             try {
                                 if (!w.hasAttribute("data-wpc-ela")) {
                                     if (w.classList.contains("elementor-invisible")) { w.classList.remove("elementor-invisible"); }
@@ -7655,16 +8619,16 @@ if (!window.__wpcEngaged) {
                 });
                 return n;
             };
-            // v7.21.322 — MODULA PAIR HEAL (columbus /photo/ lightbox dead WITH plugin, fine
-            // disabled). Modula core fires the one-shot jQuery event modula_api_after_init at
-            // its ready-replay (synchronous under our replay); Modula PRO's document listener
-            // — the one that constructs the lightbox + filters (config initLightbox =
-            // 'modula_pro_init_lightbox' means core defers to pro) — registers only when
-            // modula-pro.js lands moments later, so the event fires into the void and clicks
-            // do nothing. Re-trigger per initialized gallery, gated on listener-present AND
-            // no click delegation on the gallery element (provably missed); once pro
-            // constructs, the click handler exists and the gate closes — idempotent without
-            // any flag. Same register-then-init law as .301/.321, Modula costume.
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             var wpcRetriggerModulaGalleries = function() {
                 try {
                     if (!window.jQuery || !jQuery._data) { return; }
@@ -7680,17 +8644,17 @@ if (!window.__wpcEngaged) {
                     });
                 } catch (e) {}
             };
-            // v7.21.324 — DIVI GALLERY REVEAL (falknerei /tauben-und-kraehenproblem/ Bird Free
-            // gallery: right column empty WITH plugin, fine disabled). Divi hides grid gallery
-            // items by stylesheet default (.et_pb_gallery_grid .et_pb_gallery_item{display:none})
-            // and ONLY its module init reveals the per-page set (inline display:block) + binds
-            // pagination/lightbox. Under replay the gallery library registers after
-            // et_pb_init_modules already ran — items stay hidden forever (register-then-init,
-            // Divi costume; CDP receipt: identical matched rules both modes, only the inline
-            // display differs). Gate = a grid gallery whose items are ALL display:none after
-            // replay (provably missed); heal = one call to window.et_pb_init_modules() — Divi's
-            // own publicly re-callable API (ajax loaders call it by design; live-proven: gallery
-            // heals to native per_page reveal, menus not duplicated, zero errors).
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             var diviModulesReinited = false;
             var wpcReinitDiviGalleries = function() {
                 try {
@@ -7708,28 +8672,28 @@ if (!window.__wpcEngaged) {
                     window.et_pb_init_modules();
                 } catch (e) {}
             };
-            // v7.21.321 — POPUP BOOT-ORDER HEAL (columbusepoxyflooring: hidden popup played
-            // YouTube AUDIO with no visible player; popup triggers dead on service pages).
-            // Elementor Pro's popup module subscribes to TWO one-shot lifecycle moments in its
-            // constructor — the documents-manager init-classes hook and the components:init
-            // emitter. Under replay, Pro can boot AFTER elementorFrontend.init already fired
-            // both: the popup document class never registers, popups stay attached in-flow as
-            // 'base' documents (their autoplay video gets readied and plays, display:none and
-            // all), and popup:open/off_canvas:* URL actions never land (clicks dead).
-            // documentClasses.popup missing PROVES the whole Pro components:init wave missed
-            // (same constructor registers both), so re-running each module's
-            // onFrontendComponentsInit is a pure diff-replay of provably-missed callbacks —
-            // urlActions.addAction overwrites by key, so it is idempotent by construction.
-            // Then stuck popup docs are re-attached so Pro adopts them natively (detaches from
-            // flow, killing the rogue player); popup content is only ever readied again by
-            // Pro's own popup-open flow = exact parity with the un-optimized site.
-            // v7.21.347 — E-GALLERY TERMINAL PAINT (columbus cleanroom: 6 items visible-empty
-            // WITH plugin, painted with disableWPC). EGallery lazyload sets inline
-            // background-image from data-thumbnail on Image.onload with NO onerror/retry;
-            // under replay the per-item loading latch strands unpainted items (variant-
-            // dependent; runReadyTrigger re-construct measured NOT to repaint). The belt is
-            // the lib's own paint verbatim: fill only what is still empty — native wins
-            // every race, pixel parity by construction.
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             var wpcGalleryThumbObserver = null;
             var wpcPaintGalleryThumb = function(el) {
                 try {
@@ -7766,20 +8730,20 @@ if (!window.__wpcEngaged) {
                     });
                 } catch (e) {}
             };
-            // v7.21.347b — YT IFRAME-API ONE-SHOT (columbus /videos-gallery/: Smash Balloon
-            // top player never builds; clicks below swap nothing). Native order defines
-            // window.onYouTubeIframeAPIReady BEFORE the API script loads; replay inverted it,
-            // the API called a not-yet-existing global once and never again (YT.loaded=1,
-            // callback defined, players empty — measured; calling it builds sby_player0).
-            // Gate = provably missed: API ready + callback present + an sby player wrap
-            // still EMPTY. One call, exactly what the API would have done; if it fired
-            // naturally the wraps have children and the gate never opens.
+            
+            
+            
+            
+            
+            
+            
+            
             var youtubeApiRearmed = false;
             var youtubeApiTries = 0;
             var wpcRearmYoutubeApiReady = function() {
                 try {
                     if (youtubeApiRearmed || youtubeApiTries++ > 15) { return; }
-                    // the API lands late in replay: re-arm until it exists or tries run out
+                    
                     if (!window.YT || window.YT.loaded !== 1 || typeof window.onYouTubeIframeAPIReady !== "function") {
                         setTimeout(wpcRearmYoutubeApiReady, 800);
                         return;
@@ -7812,12 +8776,12 @@ if (!window.__wpcEngaged) {
                     if (stuck.length) { try { dm.attachDocumentsClasses(); } catch (e) {} }
                 } catch (e) {}
             };
-            // Full lane: register late handlers unconditionally, then heal stranded widgets.
+            
             if (!revealOnly) { wpcFireElementorInitOnce(); wpcRetriggerUninitializedWidgets(); wpcRegisterPopupDocumentClass(); wpcRetriggerModulaGalleries(); wpcReinitDiviGalleries(); }
             setTimeout(wpcFillUnpaintedGalleryThumbs, 1200);
             setTimeout(wpcRearmYoutubeApiReady, 1200);
             setTimeout(function() {
-                if (!revealOnly) { wpcRetriggerUninitializedWidgets(); wpcRegisterPopupDocumentClass(); wpcRetriggerModulaGalleries(); wpcReinitDiviGalleries(); } // re-trigger any that still didn't take
+                if (!revealOnly) { wpcRetriggerUninitializedWidgets(); wpcRegisterPopupDocumentClass(); wpcRetriggerModulaGalleries(); wpcReinitDiviGalleries(); } 
                 wpcFillUnpaintedGalleryThumbs();
                 [].slice.call(document.querySelectorAll(".swiper:not(.swiper-initialized)")).forEach(function(sw) {
                     try {
@@ -7827,18 +8791,18 @@ if (!window.__wpcEngaged) {
                 });
             }, 1600);
             setTimeout(function() {
-                // v364 third pass: the door may hold both earlier passes while Elementor's
-                // own late-registration replay gets its turn; on legacy (no replay ever)
-                // the door opens 3s after the registrar invocation — this pass collects it.
+                
+                
+                
                 if (!revealOnly) { wpcRetriggerUninitializedWidgets(); }
             }, 6200);
         } catch (e) {}
     }
-    // v7.21.312 — OWNED CLASSES ARE STATE, NOT ONE-TIME ADDS: a delayed theme script
-    // replaying documentElement.className = 'js' (falknerei no-js swap) wiped
-    // wpc-bgl255 the same tick the gesture armed it — every :where(html.wpc-bgl255)
-    // bg park stayed dead (blank Divi loop cards). Every class the loader owns is
-    // re-asserted by a class-attribute observer whenever any writer clobbers it.
+    
+    
+    
+    
+    
     window.wpcOwnedRootClasses = window.wpcOwnedRootClasses || {};
     window.wpcOwnRootClass = window.wpcOwnRootClass || function(c) {
         window.wpcOwnedRootClasses[c] = 1;
@@ -7857,9 +8821,9 @@ if (!window.__wpcEngaged) {
     } catch (e) {}
     try {
         window.addEventListener("wpc-scripts-loaded", function() {
-            // .303 — never yank an OPEN shim dropdown: stamping mid-hover killed the
-            // :hover rule before smartmenus re-opens on the NEXT pointer event (open ->
-            // blink closed -> reopen). Defer the stamp until the pointer leaves the menu.
+            
+            
+            
             var wpcHoverHoldEvs = [ "pointerover", "pointerout", "pointermove" ], wpcHoverHoldOn = 0, wpcHoverHoldCap = 0, wpcHoverHoldT = 0;
             var wpcHoverHoldEnd = function() {
                 if (wpcHoverHoldCap) { clearTimeout(wpcHoverHoldCap); wpcHoverHoldCap = 0; }
@@ -7906,9 +8870,9 @@ if (!window.__wpcEngaged) {
             setTimeout(function() { wpcReinitStrandedPlugins(false); }, 1200);
         });
     } catch (e) {}
-    // v7.23.15 — cssOnly: nothing is delayed, the site's handlers are live from parse, so the
-    // nav-hover shim (html:not(.wpc-js-live)) retires at boot instead of waiting for a replay
-    // that will never come.
+    
+    
+    
     if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.cssOnly === 1) { try { wpcOwnRootClass("wpc-js-live"); } catch (e) {} }
     setTimeout(function() { if (!gestureSeen) { wpcReinitStrandedPlugins(true); } }, 4000);
     var gestureSeen = false, gesturePending = false, gestureQueue = [];
@@ -7936,12 +8900,12 @@ if (!window.__wpcEngaged) {
             if (ev && !again && typeof window.wpcTapDefer === "function" && window.wpcTapDefer(ev, "g", function() { fireGestureQueue(ev, 1); })) { return; }
             gesturePending = true;
             gestureEvents.forEach(function(ev) { try { window.removeEventListener(ev, fireGestureQueue, true); } catch (e) {} });
-            // v7.23.15 — cssOnly: the first gesture IS the engagement evidence. A delay page sets
-            // __wpcEngaged when the gesture-triggered replay completes (wpc-scripts-loaded), which
-            // never fires without a replay; without this the crit sweep's engagement gate would hold
-            // the crit block forever on a direct desktop visit (no referrer, no link hover).
-            // The repeat-visitor stamp is written at replay completion on a delay page; here the
-            // first gesture is that moment, or the evidenced-visit kick above never fires again.
+            
+            
+            
+            
+            
+            
             if (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.cssOnly === 1) {
                 window.__wpcEngaged = 1;
                 try {
@@ -7970,18 +8934,18 @@ if (!window.__wpcEngaged) {
             if (!again && typeof window.wpcAfterInput === "function") { window.wpcAfterInput(flush, ev); } else { flush(); }
         };
         gestureEvents.forEach(function(ev) { window.addEventListener(ev, fireGestureQueue, { passive: true, capture: true }); });
-        // v7.22.29 — A GESTURE BEFORE THE LOADER IS STILL A GESTURE. The head arm records the
-        // visitor's first movement as html.wpc-bgl255; a loader arriving after it (slow link,
-        // 80KB body-end script) must honour it or the parked CSS waits for a movement that may
-        // never come (lawyerscolumbusohio under throttle: css-live true, 8 sheets parked at 12s).
+        
+        
+        
+        
         if ((typeof window.pageYOffset === "number" ? window.pageYOffset : 0) > 0
             || (window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.releaseNeedsGesture === 1 ? window.wpcGestureSeen === 1 : window.wpcGestureSeen === 1 || document.documentElement.classList && document.documentElement.classList.contains("wpc-bgl255"))) { fireGestureQueue(); }
     })();
-    // v7.22.29 — CSS-LIVE MEANS ALL CSS. The class is claimed by two writers: the used-css boot
-    // (rest attached) and this loader (parked restored). Either alone let JS replay on a
-    // half-styled document. The loader's two success paths now wait for the rest link to
-    // carry its href (capped at 4s so nothing is withheld forever); the boot side waits for
-    // the parked links to be gone.
+    
+    
+    
+    
+    
     function wpcMarkCssLiveWhenRestAttached() {
         try {
             if (!document.querySelector('link[data-wpc-rest]:not([href])')) { wpcOwnRootClass("wpc-css-live"); return; }
@@ -8102,19 +9066,21 @@ if (!window.__wpcEngaged) {
                 }
                 if (!wpcRestRetireReady()) { return false; }
                 if (copies.length && !document.documentElement.classList.contains("wpc-css-live")) { return false; }
-                wpcSwapNtOn();
-                try {
-                    rest.forEach(function(r) { r.setAttribute("media", "not all"); r.setAttribute("data-wpc-rest-retired", "1"); });
-                    wpcRestFocusGuardDrop();
-                    copies.forEach(function(s) {
-                        wpcKeepFacesOfCopy(s);
-                        wpcKeepSliderRulesOfCopy(s);
-                        s.setAttribute("media", "not all");
-                        s.setAttribute("data-wpc-retired", "1");
-                    });
-                } finally {
+                wpcBudgetEach(copies, function(s) {
+                    wpcKeepFacesOfCopy(s);
+                    wpcKeepSliderRulesOfCopy(s);
+                }, function() {
+                    wpcSwapNtOn();
+                    try {
+                        rest.forEach(function(r) { r.setAttribute("media", "not all"); r.setAttribute("data-wpc-rest-retired", "1"); });
+                        wpcRestFocusGuardDrop();
+                        copies.forEach(function(s) {
+                            s.setAttribute("media", "not all");
+                            s.setAttribute("data-wpc-retired", "1");
+                        });
+                    } catch (e) {}
                     wpcSwapNtEnd();
-                }
+                }, true);
                 return true;
             } catch (e) { return true; }
         };
@@ -8125,15 +9091,15 @@ if (!window.__wpcEngaged) {
         }, 250);
     }
     window.wpcRetireRestWhenOriginalsLive = wpcRetireRestWhenOriginalsLive;
-    // v7.21.282 — CAPTURED, NOT LIVE-QUERIED: the rest-boot consumes its link markers
-    // after arming, so a live querySelector here went false post-load and the 2.5s
-    // barrier timer restored the parked css + fonts with zero interaction (staging FL
-    // 1.1s -> 3.2s). Presence at loader parse is the durable fact.
-    // .286 — the links emit at BODY-END and the loader parses before them: parse-time
-    // capture read false, and by the 2.5s barrier the rest-boot had consumed the
-    // markers, so the live query was false too (staging mobile: cmb+fonts restored on
-    // the timer, 276KB back on the lab wire). STICKY capture, re-evaluated at DCL
-    // (after body parse, before the boot consumes) and on every gate call until true.
+    
+    
+    
+    
+    
+    
+    
+    
+    
     var usedCssPresent = !!document.querySelector("link[data-wpc-ucss],link[data-wpc-ucss-rest]");
     function wpcMarkUsedCssPresent() {
         if (!usedCssPresent) {
@@ -8141,18 +9107,18 @@ if (!window.__wpcEngaged) {
         }
     }
     if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", wpcMarkUsedCssPresent); } else { wpcMarkUsedCssPresent(); }
-    // v7.21.294 — NO-USED-CSS SITES RIDE THE SAME GATE. Without a used-css template the
-    // restores used to run on their own short timers (the lab-visible tail); now they
-    // queue for gesture like everywhere else, and this belt flushes the queue at 8s of
-    // zero interaction so a never-gesturing visitor (bots, deep-links, idle reads) still
-    // ends fully styled. Gesture always wins the race; used-css sites never reach here.
-    // .295 — the 8s timer LANDED INSIDE THE LAB WINDOW (datafield GTmetrix: TTI 9.6s,
-    // Fully Loaded 9.7s — the trace waited for the wave and TBT's window stretched with
-    // it). No timer: a human cannot SEE below-fold content without a gesture (anchor
-    // deep-links fire via the pageYOffset>0 boot), so the only gesture-less viewers are
-    // labs — exactly who must never see the wave. The belt now flushes on visibility
-    // loss instead: a reader who backgrounds the tab returns to a styled page. A timer
-    // remains available as an explicit opt-in (noUcssBeltMs cfg), never a default.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     var noUsedCssFlushed = false;
     function wpcFlushGestureQueueWithoutUsedCss() {
         if (noUsedCssFlushed || gestureSeen || usedCssPresent) { return; }
@@ -8164,10 +9130,10 @@ if (!window.__wpcEngaged) {
         gestureQueue.splice(0).forEach(function(f) { try { f(); } catch (e) {} });
         setTimeout(function() { wpcRestoreParkedImages(true); }, 400);
     }
-    // Registered via the on-PROPERTY, not addEventListener: visibilitychange is one of
-    // the four events our own AEL patch captures into the replay registry, so a patched
-    // registration only fires post-gesture — the void, exactly when it's useless. The
-    // property lane bypasses the patch; the page's own handler (rare) is chained.
+    
+    
+    
+    
     try {
         var previousVisibilityHandler = document.onvisibilitychange;
         document.onvisibilitychange = function(ev) {
@@ -8192,36 +9158,36 @@ if (!window.__wpcEngaged) {
             && !(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.restoreGesture === 0);
     }
     window.wpcRestoreNeedsGesture = wpcRestoreNeedsGesture;
-    // v7.24.05 — A TRAILING INLINE CARRIER NEVER WAITS FOR A GESTURE. The gesture gate exists
-    // to keep the parked sheets off the lab wire, and the atomic restore exists so no carrier
-    // applies while a LATER sheet that overrides it is still parked. An inline block (or its
-    // sidecar) with no parked sheet after it in document order is the last word in the cascade
-    // either way; holding it only hides page-scoped rules the crit missed until the visitor
-    // moves (wpcompress.com/secret-offer: .wlx .mps{display:none} lived only in the 86KB body
-    // block, sidecar'd and parked, so the mobile plan row rendered above the fold as bare text
-    // until the first mousemove). Released on the same LCP/interaction/3s path as the crit swap.
-    //
-    // A carrier is released early only when it carries an above-the-fold rule the crit lacks:
-    // a rule whose selector matches an element in the viewport and is not among the crit's own
-    // selectors (secret-offer's .wlx .mps). A carrier whose ATF rules the crit already has waits
-    // with the parked sheets: webdesign4u.com.au (2026-09-28), the Divi module-design sidecar
-    // (91 KB) and the Divi Toolbox sidecar were released at load for rules the crit carried, and
-    // their Font Awesome rules pulled three FA woff2 files onto the load (39 requests / 2.8 MB
-    // against 24 / 1.3 MB on 7.24.04). The test reads the carrier into a constructed sheet,
-    // which is never adopted, so nothing it declares applies or fetches. Anything it cannot
-    // answer (no crit tag, no constructable sheets, a failed read, an @import, too many rules)
-    // releases as before, so the secret-offer fix can never regress.
-    //
-    // The question is "would this rule change what is painted before a gesture", so a rule
-    // that needs a user action (:hover, :focus, :active, :visited, :focus-within,
-    // :focus-visible) is skipped, not stripped and probed, and an element counts only when it
-    // is rendered and visible. wpcompress.com/pricing (2026-09-29): the crit carries no
-    // interaction states, so every .btn:hover rule for a visible button read as missing, and
-    // the closed checkout modal (position:fixed, visibility:hidden, opacity:0; its ribbon
-    // display:none, measured through its parent's box) read as in view; the 44 KB sidecar was
-    // released at ~350 ms, its relayout repainted the fading consent card into a later LCP
-    // candidate and pulled three CircularStd files onto the load: PSI mobile 87-93 against 100
-    // on 7.24.04.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     var wpcTrailingCarrier = 0;
     function wpcCarrierRuleIsMissingAtf(sheet, critSelectors) {
         var vh = window.innerHeight || 0, vw = window.innerWidth || 0, seen = 0, t0 = Date.now();
@@ -8229,8 +9195,8 @@ if (!window.__wpcEngaged) {
             if (typeof el.checkVisibility === "function") {
                 return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
             }
-            // visibility inherits, so the element's own value answers; display and opacity do
-            // not, so every ancestor is read.
+            
+            
             var style = window.getComputedStyle(el);
             if (style.visibility === "hidden" || style.visibility === "collapse") { return false; }
             for (var node = el; node && node.nodeType === 1; node = node.parentElement) {
@@ -8241,8 +9207,8 @@ if (!window.__wpcEngaged) {
         };
         var inView = function(el) {
             if (!isRendered(el)) { return false; }
-            // A rendered element with an empty box (an icon or spacer the carrier sizes) is
-            // placed by its parent; a hidden one has no place and never borrows one.
+            
+            
             var r = el.getBoundingClientRect();
             if (!r.width && !r.height && el.parentElement) { r = el.parentElement.getBoundingClientRect(); }
             return (r.width || r.height) && r.bottom > 0 && r.top < vh && r.right > 0 && r.left < vw;
@@ -8323,7 +9289,7 @@ if (!window.__wpcEngaged) {
                     if (el.id && el.id.indexOf("wpc-") === 0) { return; }
                     if (el.hasAttribute("data-wpc-hold")) { return; }
                     wpcCarrierDecide(el, critSelectors, function() {
-                        // A gesture may have restored it meanwhile; release only a still-parked carrier.
+                        
                         if (el.tagName.toLowerCase() === "link") {
                             if (/^wpc-/.test(el.getAttribute("rel") || "")) { el.__wpcSwapOnLoad = 1; wpcSwapNtHold(el); el.setAttribute("rel", "stylesheet"); wpcOwnRootClass("wpc-trail05"); }
                         } else if (/^wpc-/.test(el.getAttribute("type") || "")) {
@@ -8334,7 +9300,7 @@ if (!window.__wpcEngaged) {
             }
         } catch (e) {}
     }
-    // A Google/Bunny Fonts sheet whose families' first-screen faces (cfg.gfFirst) are all inline in #wpc-font-faces waits with the parked sheets.
+    
     var wpcGfInline = null;
     function wpcGfWeight(w) {
         w = String(w || "400").toLowerCase();
@@ -8469,18 +9435,18 @@ if (!window.__wpcEngaged) {
             wpcOnFirstGesture(swapStyles);
             return;
         }
-        // No subsets block has to be moved to the end of the body here to keep the restored
-        // sheets from out-cascading it: the subsets are registered with the render's face owner
-        // and ride #wpc-font-faces in the head, where every other first-paint face sits.
+        
+        
+        
         var sel = '[rel="wpc-stylesheet"],[type="wpc-stylesheet"],[rel="wpc-mobile-stylesheet"],[type="wpc-mobile-stylesheet"]';
         var list = [].slice.call(document.querySelectorAll(sel));
         if (!list.length) {
-            // Fully-absorbed pages have no deferred sheets left — the sweep must still arm.
-            // .296 — THE OWED RELEASER: conceal-guards scope under html:not(.wpc-css-live);
-            // on used-css pages the ucss-boot adds the class, but a no-used-css page had NO
-            // adder — html:not() guards (#checkout overlay, mobile nav) concealed FOREVER
-            // (wpcompress.com/upgrade: popup opened logically, visibility:hidden won). The
-            // restore lane owns the release: nothing parked here = css already live.
+            
+            
+            
+            
+            
+            
             wpcMarkCssLiveWhenRestAttached();
             wpcRetireRestWhenOriginalsLive();
             if (document.querySelector("link[data-wpc-ucss]")) {
@@ -8489,12 +9455,12 @@ if (!window.__wpcEngaged) {
             return;
         }
         var okCount = 0, total = list.length;
-        // v7.10.490 — ATOMIC CASCADE. Restoring each sheet's media on its OWN load applied the
-        // deferred sheets one at a time (document.styleSheets 9 -> 34 -> 53), and every intermediate
-        // count is a briefly-valid WRONG cascade: the H1 measured 30 -> 42 -> 30px, +-48px twice,
-        // while the crit carried the correct value throughout. One synchronous restore at the
-        // barrier below = one style recalc. Also fail-OPEN where the per-sheet handler was not: a
-        // sheet that hit its timeout without firing load kept media="print" FOREVER.
+        
+        
+        
+        
+        
+        
         var wpcHeld = [], wpcRestored = 0, wpcHeldStyles = [];
         var wpcRestoreAll = function() {
             if (wpcRestored) {
@@ -8508,8 +9474,8 @@ if (!window.__wpcEngaged) {
                 } catch (e) {}
             }
             wpcHeld = [];
-            // Both carrier classes in ONE pass: the links above and the inline styles this
-            // lane held. Same task = one recalc, and the 10s belt below releases both.
+            
+            
             for (var si = 0; si < wpcHeldStyles.length; si++) {
                 try {
                     wpcHeldStyles[si].removeAttribute("data-wpc-hold-style");
@@ -8519,17 +9485,17 @@ if (!window.__wpcEngaged) {
             wpcHeldStyles = [];
             wpcSwapNtEnd();
         };
-        // Kill switch: wpcDelayV3Cfg.atomicCascade=0 restores the pre-.490 per-sheet behaviour
-        // without a rebuild. NOT staging-verified yet — this is the escape hatch.
-        // v7.10.504: PHP now emits atomicCascade (default 1). wpc_atomic_cascade => 0 disables.
+        
+        
+        
         var wpcAtomic = !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.atomicCascade === 1);
         if (wpcAtomic) { setTimeout(wpcRestoreAll, 1e4); }
-        // This lane parks its own links (media=print) until wpcRestoreAll, so an inline
-        // style applying before that barrier wins every equal-specificity tie against
-        // sheets that used to override it — the same class as the late lane, one barrier
-        // earlier. Proven by service-side ablation: with the crit bytes emptied the wrong
-        // state still appears (parked=11, inert=0 at 343ms), so the restore lane produces
-        // it unaided. Hold only when links here will actually park.
+        
+        
+        
+        
+        
+        
         var wpcHoldInline = wpcAtomic
             && !(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.cssBlockingFlip === 1)
             && list.some(function(el) {
@@ -8588,8 +9554,8 @@ if (!window.__wpcEngaged) {
                     once: true
                 });
                 if (el.id && el.id.indexOf("wpc-used-css") === 0) {
-                    // used.css self-applies via its onload media-flip; a deferred rel (stale
-                    // cached HTML) would never load — restore it, and never print-flip it here.
+                    
+                    
                     if (el.getAttribute("rel") !== "stylesheet") {
                         el.setAttribute("rel", "stylesheet");
                     }
@@ -8621,19 +9587,19 @@ if (!window.__wpcEngaged) {
                         el.setAttribute("rel", "stylesheet");
                     }
                 } else if (document.querySelector('link[rel="wpc-late-stylesheet"], link[data-wpc-tm][media="print"]:not([data-wpc-tm="print"])')) {
-                    // Atomic restore: an inline style going live while the late lane is still
-                    // parked lets any rule a parked link used to override win the whole idle
-                    // window (core's dark .wp-block-button__link out-ordered the crit's blue).
-                    // swapLate converts the lane to rel=stylesheet media=print (data-wpc-tm),
-                    // so the parked state must match BOTH shapes — the timer path arrives
-                    // after conversion and saw an empty selector (veltri 796ms tie-inversion).
-                    // Hold the flip; lateCssFinish applies both carriers in ONE pass.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     el.setAttribute("data-wpc-hold-style", "1");
                     finish(false);
                     return;
                 } else if (wpcHoldInline) {
-                    // Same invariant, this lane's own barrier: released in wpcRestoreAll
-                    // (with the links, one recalc) and by lateCssFinish as a belt.
+                    
+                    
                     el.setAttribute("data-wpc-hold-style", "lane");
                     wpcHeldStyles.push(el);
                     finish(false);
@@ -8651,13 +9617,13 @@ if (!window.__wpcEngaged) {
         }));
         wpcInlineLive && wpcSwapNtEnd();
         Promise.all(ps).then((function() {
-            // Unconditional and BEFORE the sweep gate: crit leaving and the real cascade arriving in
-            // the same task is one recalc, and a sheet must never stay inert because the gate failed.
+            
+            
             wpcRestoreAll();
             wpcMarkCssLiveWhenRestAttached();
             wpcRetireRestWhenOriginalsLive();
-            // Inline <style> entries never fire load and dilute okCount below the floor;
-            // when used.css links exist THEY are the authority on when crit may leave.
+            
+            
             if (document.querySelector("link[data-wpc-ucss]") || okCount >= Math.ceil(total * .5)) {
                 wpcCritSweep();
             }
@@ -8672,9 +9638,9 @@ if (!window.__wpcEngaged) {
         }
         return false;
     }
-    // Once the visitor has engaged, a parked frame on the heavy list is released within one viewport
-    // of the screen. GoHighLevel form frames are released at the replay's end; with no
-    // IntersectionObserver every heavy frame is.
+    
+    
+    
     function holdsToViewport(el, u) {
         return !!window.IntersectionObserver && isHeavyEmbed(u) && !el.hasAttribute("data-wpc-form-frame");
     }
@@ -8746,8 +9712,8 @@ if (!window.__wpcEngaged) {
             });
         });
     }
-    // Once the delayed replay has started (D() sets __wpcParkedSrcReleased) an ambient video is
-    // no longer held for a gesture: the replayed scripts may be the ones that size it.
+    
+    
     function restoreFrame(el, u) {
         if (window.wpcLcpOk && !window.wpcLcpOk()) return void window.wpcAfterLcp(function() { if (el.hasAttribute("data-wpc-src")) restoreFrame(el, u); });
         if (window.wpcPaintFirst && window.wpcPaintFirst(function() { restoreFrame(el, u); })) return;
@@ -8776,9 +9742,9 @@ if (!window.__wpcEngaged) {
             }
         }
     }
-    // Called by D() at the start of the replay, before any delayed script is appended: every
-    // media source still held (queued for a gesture, or parsed after the boot tick) and every
-    // poster-lane video (video.wpc-video-delay) gets its source back now.
+    
+    
+    
     window.wpcRestoreHeldVideoSources = function() {
         var q = ambientQ.slice();
         ambientQ = [];
@@ -8787,7 +9753,7 @@ if (!window.__wpcEngaged) {
                 fn();
             } catch (x) {}
         });
-        // Each restore is fenced: this runs inside D(), and a throw here must never cost the replay.
+        
         [].slice.call(document.querySelectorAll("source.wpc-iframe-delay")).forEach((function(el) {
             try {
                 var u = el.getAttribute("data-wpc-src");
@@ -8826,10 +9792,10 @@ if (!window.__wpcEngaged) {
     window.wpcWakeViewportFrames = function() {
         frames(true, true);
     };
-    // Heavy frames a real visitor scrolls toward restore ahead of boot — a
-    // below-fold booking widget loads as they approach (400px margin), while a
-    // no-scroll measurement pass never triggers it. Visible-at-load frames
-    // restore immediately (visible content loads — the honest semantics).
+    
+    
+    
+    
     var frameIO = null;
     function framesIO() {
         var els = [].slice.call(document.querySelectorAll(".wpc-iframe-delay"));
@@ -8843,14 +9809,14 @@ if (!window.__wpcEngaged) {
                         return;
                     }
                     var el = en.target, u = el.getAttribute("data-wpc-src");
-                    // v7.22.18 — A HEAVY EMBED NEEDS A HUMAN OR THE VIEWPORT, NOT A MARGIN.
-                    // The 400px pre-scroll margin is right for a visitor approaching a
-                    // booking widget; on a short page it also reaches a Maps iframe from
-                    // the initial viewport, so the lab restored 463KB of Maps JS at ~5s
-                    // with no gesture (sproduce: TBT + 16 requests every run). Heavy
-                    // frames restore on IO only when actually inside the viewport, or
-                    // once a human has engaged (scroll/tap sets __wpcEngaged — and that
-                    // scroll re-fires this observer). Light frames keep the margin.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     if (u && isHeavyEmbed(u.trim()) && !window.__wpcEngaged) {
                         var r = en.boundingClientRect;
                         if (!(r && r.top < (window.innerHeight || 0) && r.bottom > 0)) {
@@ -8907,10 +9873,10 @@ if (!window.__wpcEngaged) {
         concealReveal();
         atfPinStuck();
     }
-    var atfPinQueued = false, atfPinWaits = 0;
+    var atfPinQueued = false, atfPinWaits = 0, atfPinBusy = false;
     var atfPinSkip = "nav,[role=navigation],[role=menu],[role=menubar],[role=dialog],[role=tooltip],[role=tabpanel],dialog,[hidden],[inert],[aria-hidden=true],.elementor-invisible,.et-waypoint,.et_animated,.swiper,.swiper-container,.slick-slider,.owl-carousel,.splide,.flickity-enabled,.glide,.keen-slider,.tns-outer,.n2-section-smartslider,rs-module-wrap,rs-module,sr7-module,.rev_slider_wrapper,.elementor-slides-wrapper,.carousel,.metaslider,.soliloquy-container";
     function atfPinStuck() {
-        if (atfPinQueued || gestureSeen || gesturePending || window.__wpcEngaged || animOff || document.readyState === "loading") {
+        if (atfPinQueued || atfPinBusy || gestureSeen || gesturePending || window.__wpcEngaged || animOff || document.readyState === "loading") {
             return;
         }
         var cfg = window.wpcDelayV3Cfg || {};
@@ -8950,11 +9916,76 @@ if (!window.__wpcEngaged) {
             setTimeout(go, 50);
         }
     }
+    function wpcTaskMs() {
+        var c = window.wpcDelayV3Cfg, n = c && c.taskMs != null ? +c.taskMs : 50;
+        return n !== n ? 50 : Math.max(8, Math.min(50, n));
+    }
+    function wpcStepOff(name) {
+        var c = window.wpcDelayV3Cfg;
+        return !!(c && Array.isArray(c.offSteps) && c.offSteps.indexOf(name) !== -1);
+    }
+    function wpcSlicer(hard, whole) {
+        var timed = !!(window.performance && performance.now), from = 0, last = 0, worst = 0;
+        return {
+            begin: function() {
+                from = last = timed ? performance.now() : 0;
+            },
+            due: function() {
+                if (!timed || whole) { return false; }
+                var now = performance.now(), spent = now - from, cap = wpcTaskMs();
+                worst = Math.max(worst, now - last);
+                window.__wpcTaskMax = Math.max(window.__wpcTaskMax | 0, Math.round(worst));
+                last = now;
+                return spent >= (hard ? Math.max(8, cap - 8) : 8) || spent + worst >= cap;
+            }
+        };
+    }
+    function wpcBudgetEach(list, fn, done, hard, wrap) {
+        var items = [].slice.call(list), at = 0, slicer = wpcSlicer(hard);
+        (function run() {
+            var did = 0;
+            slicer.begin();
+            wrap && wrap.on();
+            while (at < items.length) {
+                if (did && slicer.due()) {
+                    wrap && wrap.off();
+                    setTimeout(run, 0);
+                    return;
+                }
+                did++;
+                try {
+                    fn(items[at++]);
+                } catch (e) {}
+            }
+            wrap && wrap.off();
+            done();
+        })();
+    }
+    function atfPinEnd() {
+        atfPinBusy = false;
+    }
     function atfPinScan() {
         var vw = window.innerWidth || 0, vh = window.innerHeight || 0, body = document.body;
         if (!vw || !vh || !body) {
             return;
         }
+        atfPinBusy = true;
+        try {
+            body.getBoundingClientRect();
+        } catch (e) {}
+        setTimeout(function() {
+            if (gestureSeen || gesturePending || window.__wpcEngaged) {
+                atfPinEnd();
+                return;
+            }
+            try {
+                atfPinWalk(vw, vh, body);
+            } catch (e) {
+                atfPinEnd();
+            }
+        }, 0);
+    }
+    function atfPinWalk(vw, vh, body) {
         var gx = 24, gy = 16, cw = vw / gx, ch = vh / gy, shown = [], hidden = [], cands = [], budget = 4000, hiddenText = 0;
         var range = document.createRange ? document.createRange() : null;
         var mark = function(map, r) {
@@ -8966,17 +9997,17 @@ if (!window.__wpcEngaged) {
                 }
             }
         };
-        var walk = function(el, hid) {
+        var enter = function(el, hid) {
             if (--budget < 0) {
-                return;
+                return null;
             }
             var r = el.getBoundingClientRect();
             if (r.top >= vh || el.matches && el.matches(atfPinSkip)) {
-                return;
+                return null;
             }
             var cs = getComputedStyle(el), at = -1, before = hiddenText;
             if (cs.display === "none" || cs.position === "fixed" || cs.position === "sticky") {
-                return;
+                return null;
             }
             if (+cs.opacity === 0 && cs.display !== "contents") {
                 var busy = false;
@@ -8984,20 +10015,102 @@ if (!window.__wpcEngaged) {
                     busy = !!(el.getAnimations && el.getAnimations().length);
                 } catch (e) {}
                 if (busy || cs.visibility === "hidden" || cs.position !== "static" && cs.position !== "relative" || !(r.width > 0 && r.height > 0 && r.bottom > 0)) {
-                    return;
+                    return null;
                 }
                 at = cands.push(el) - 1;
                 hid = true;
             }
-            for (var n = el.firstChild; n; n = n.nextSibling) {
+            return { el: el, hid: hid, r: r, cs: cs, at: at, before: before, n: el.firstChild };
+        };
+        var stack = [];
+        var finish = function() {
+            var s = 0, h = 0;
+            for (var i = 0; i < gx * gy; i++) {
+                if (shown[i]) {
+                    s++;
+                } else if (hidden[i]) {
+                    h++;
+                }
+            }
+            if (h < 12 || h <= s) {
+                atfPinEnd();
+                return;
+            }
+            var ci = 0, pinSlicer = wpcSlicer(false, wpcStepOff("grid_probe"));
+            var pins = function() {
+                var did = 0;
+                pinSlicer.begin();
+                while (ci < cands.length) {
+                    if (did && pinSlicer.due()) {
+                        setTimeout(function() {
+                            if (gestureSeen || gesturePending || window.__wpcEngaged) {
+                                while (ci < cands.length) {
+                                    var rest = cands[ci++];
+                                    if (rest) {
+                                        atfPinOne(rest);
+                                    }
+                                }
+                                atfPinEnd();
+                                return;
+                            }
+                            try {
+                                pins();
+                            } catch (e) {
+                                atfPinEnd();
+                            }
+                        }, 0);
+                        return;
+                    }
+                    did++;
+                    var pin = cands[ci++];
+                    if (pin) {
+                        atfPinOne(pin);
+                    }
+                }
+                atfPinEnd();
+            };
+            pins();
+        };
+        var walkSlicer = wpcSlicer(false, wpcStepOff("grid_probe"));
+        var step = function() {
+            var did = 0;
+            walkSlicer.begin();
+            while (stack.length) {
+                if (did && walkSlicer.due()) {
+                    setTimeout(function() {
+                        if (gestureSeen || gesturePending || window.__wpcEngaged) {
+                            atfPinEnd();
+                            return;
+                        }
+                        try {
+                            step();
+                        } catch (e) {
+                            atfPinEnd();
+                        }
+                    }, 0);
+                    return;
+                }
+                did++;
+                var f = stack[stack.length - 1], n = f.n;
+                if (!n) {
+                    stack.pop();
+                    if (f.at !== -1 && hiddenText === f.before && !(f.el.tagName === "IMG" && f.el.complete && f.el.naturalWidth > 0)) {
+                        cands[f.at] = null;
+                    }
+                    continue;
+                }
+                f.n = n.nextSibling;
                 if (n.nodeType === 1) {
-                    walk(n, hid);
+                    var child = enter(n, f.hid);
+                    if (child) {
+                        stack.push(child);
+                    }
                     continue;
                 }
                 if (n.nodeType !== 3 || !/\S\S/.test(n.nodeValue || "")) {
                     continue;
                 }
-                var tr = r;
+                var tr = f.r;
                 if (range) {
                     try {
                         range.selectNodeContents(n);
@@ -9007,60 +10120,51 @@ if (!window.__wpcEngaged) {
                 if (tr.width < 1 || tr.height < 1 || tr.bottom <= 0 || tr.top >= vh || tr.right <= 0 || tr.left >= vw) {
                     continue;
                 }
-                if (hid) {
+                if (f.hid) {
                     mark(hidden, tr);
                     hiddenText++;
-                } else if (cs.visibility !== "hidden") {
+                } else if (f.cs.visibility !== "hidden") {
                     mark(shown, tr);
                 }
             }
-            if (at !== -1 && hiddenText === before && !(el.tagName === "IMG" && el.complete && el.naturalWidth > 0)) {
-                cands[at] = null;
-            }
+            finish();
         };
-        walk(body, false);
-        var s = 0, h = 0;
-        for (var i = 0; i < gx * gy; i++) {
-            if (shown[i]) {
-                s++;
-            } else if (hidden[i]) {
-                h++;
-            }
+        var root = enter(body, false);
+        if (root) {
+            stack.push(root);
         }
-        if (h < 12 || h <= s) {
-            return;
-        }
-        cands.forEach(function(el) {
-            if (!el) {
+        step();
+    }
+    function atfPinOne(el) {
+        try {
+            if (el.hasAttribute("data-wpc-atf-pin")) {
                 return;
             }
-            try {
-                var tv = el.style.getPropertyValue("transition"), tp = el.style.getPropertyPriority("transition"), tl = [];
-                ["transition-property", "transition-duration", "transition-timing-function", "transition-delay", "transition-behavior"].forEach(function(n) {
-                    var v = el.style.getPropertyValue(n);
-                    if (v) { tl.push([n, v, el.style.getPropertyPriority(n)]); }
-                });
-                el.style.setProperty("transition", "none", "important");
-                window.wpcPinVisible(el, false);
-                var cs = getComputedStyle(el), m = /^matrix\(1, 0, 0, 1, 0, (-?[\d.]+)\)$/.exec(cs.transform);
-                if (m && Math.abs(+m[1]) <= 200 && !parseFloat(cs.top) && !parseFloat(cs.bottom)) {
-                    el.style.setProperty("transform", "none", "important");
-                }
-                el.setAttribute("data-wpc-atf-pin", "1");
+            var tv = el.style.getPropertyValue("transition"), tp = el.style.getPropertyPriority("transition"), tl = [];
+            ["transition-property", "transition-duration", "transition-timing-function", "transition-delay", "transition-behavior"].forEach(function(n) {
+                var v = el.style.getPropertyValue(n);
+                if (v) { tl.push([n, v, el.style.getPropertyPriority(n)]); }
+            });
+            el.style.setProperty("transition", "none", "important");
+            window.wpcPinVisible(el, false);
+            var cs = getComputedStyle(el), m = /^matrix\(1, 0, 0, 1, 0, (-?[\d.]+)\)$/.exec(cs.transform);
+            if (m && Math.abs(+m[1]) <= 200 && !parseFloat(cs.top) && !parseFloat(cs.bottom)) {
+                el.style.setProperty("transform", "none", "important");
+            }
+            el.setAttribute("data-wpc-atf-pin", "1");
+            requestAnimationFrame(function() {
                 requestAnimationFrame(function() {
-                    requestAnimationFrame(function() {
-                        try {
-                            el.style.removeProperty("transition");
-                            if (tv) {
-                                el.style.setProperty("transition", tv, tp);
-                            } else {
-                                tl.forEach(function(x) { el.style.setProperty(x[0], x[1], x[2]); });
-                            }
-                        } catch (e2) {}
-                    });
+                    try {
+                        el.style.removeProperty("transition");
+                        if (tv) {
+                            el.style.setProperty("transition", tv, tp);
+                        } else {
+                            tl.forEach(function(x) { el.style.setProperty(x[0], x[1], x[2]); });
+                        }
+                    } catch (e2) {}
                 });
-            } catch (e) {}
-        });
+            });
+        } catch (e) {}
     }
     function concealReveal() {
         if (animOff || window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.atfReveal === 0) {
@@ -9194,11 +10298,11 @@ if (!window.__wpcEngaged) {
         } catch (e) {}
     }
     tick();
-    // v7.10.528 — the swap used to fire two frames after FIRST paint, which on a throttled
-    // link is before LCP: 87 KiB of deferred CSS then competed with the LCP image for the same
-    // pipe, and PSI measured exactly that as a 620 ms "resource load delay". Hold the swap until
-    // the LCP element has actually painted. Three independent releases so the CSS can never be
-    // stranded: the LCP entry, any user interaction, or a hard timeout.
+    
+    
+    
+    
+    
     function wpcSwapDeferredStylesOnce() {
         if (deferredStylesSwapped) return;
         deferredStylesSwapped = true;
@@ -9212,16 +10316,13 @@ if (!window.__wpcEngaged) {
                     if (l.getEntries().length) {
                         lcpSeen = true;
                         try { lcpObserver.disconnect(); } catch (e) {}
-                        // WPC_PLAN_BUILD_BEGIN
-                        if (window.wpcPlanLcp) window.wpcPlanLcp();
-                        // WPC_PLAN_BUILD_END
                         requestAnimationFrame(function () { wpcSwapDeferredStylesOnce(); });
                     }
                 });
                 lcpObserver.observe({ type: 'largest-contentful-paint', buffered: true });
             } catch (e) {}
         }
-        // Interaction always wins — a user who scrolls or taps must never wait on this.
+        
         var swapPress = 0;
         var wpcSwapOnInput = function (e) {
             if (typeof window.wpcAfterInput !== "function" || !/^(?:pointerdown|touchstart)$/.test(e && e.type)) { wpcSwapDeferredStylesOnce(); return; }
@@ -9232,7 +10333,7 @@ if (!window.__wpcEngaged) {
         ['pointerdown','keydown','touchstart','scroll'].forEach(function (ev) {
             window.addEventListener(ev, wpcSwapOnInput, { once: true, passive: true });
         });
-        // Backstop: no LCP entry (no PO support, or nothing qualifies) must still style the page.
+        
         setTimeout(wpcSwapDeferredStylesOnce, (window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.styleHoldMs) || 3000);
         requestAnimationFrame((function() {
             requestAnimationFrame((function() {
@@ -9250,20 +10351,20 @@ if (!window.__wpcEngaged) {
         deferredStylesSwapped = true;
         tick();
     }), 3e3);
-    // Interaction-gated: native content-visibility:auto already renders sections on scroll
-    // approach; the full un-containment walker exists only to retire per-milestone re-layout
-    // for engaged sessions. A timed reveal would pay the below-fold layout inside the lab's
-    // TBT window on throttled mobile — first gesture (which the lab never sends) is the gate.
+    
+    
+    
+    
     (function() {
         var cvSel = "[data-wpc-cv], [data-wpc-cvr], section.elementor-top-section, main.elementor-top-section, footer.elementor-top-section, .awb-cv-auto, .wpc-delay-avada";
-        // v7.20.02 — FIRST-VIEWPORT CV RELEASE, no gesture required. hdavid-law (Avada):
-        // the theme declares .fusion-fullwidth.awb-cv-auto{content-visibility:auto} and its
-        // own near-viewport un-hider is DELAYED with the rest of the scripts, so an in-fold
-        // 1px overlap row stayed contained and CLIPPED its overflowing hero content on real
-        // phones (WebKit skips a 1px box as not user-relevant; the banner painted over the
-        // lawyer + counter). IO is the zero-forced-layout in-viewport test: anything
-        // intersecting the first viewport un-contains immediately; everything below keeps
-        // the gesture gate so the lab's TBT window never pays the below-fold layout.
+        
+        
+        
+        
+        
+        
+        
+        
         try {
             if (window.IntersectionObserver) {
                 var cvIo = new IntersectionObserver(function(ents) {
@@ -9293,11 +10394,11 @@ if (!window.__wpcEngaged) {
             try {
                 var cvEls = [].slice.call(document.querySelectorAll(cvSel));
                 var cvIdx = 0;
-                // v7.10.648 — READ PHASE THEN WRITE PHASE per slice (service trace: this
-                // loop was one of the loader's two forced-layout sites — the write to
-                // element N dirtied layout, so the read on element N+1 forced a recalc,
-                // alternating every iteration). All reads land on clean layout now; the
-                // slice writes only after its reads are done.
+                
+                
+                
+                
+                
                 var cvStep = function() {
                     var w = [];
                     while (cvIdx < cvEls.length && w.length < 2) {
@@ -9325,8 +10426,12 @@ if (!window.__wpcEngaged) {
             }));
         }
     })();
-    function swapLate() {
-        [].slice.call(document.querySelectorAll('[rel="wpc-late-stylesheet"],[type="wpc-late-stylesheet"]')).forEach((function(el) {
+    function swapLate(done, each) {
+        var els = [].slice.call(document.querySelectorAll('[rel="wpc-late-stylesheet"],[type="wpc-late-stylesheet"]'));
+        var prep = function(el) {
+            if (el.getAttribute("rel") !== "wpc-late-stylesheet" && el.getAttribute("type") !== "wpc-late-stylesheet") {
+                return;
+            }
             if (el.id && el.id.indexOf("wpc-used-css") === 0 && el.media && window.matchMedia && !window.matchMedia(el.media).matches) {
                 try {
                     var mqL = window.matchMedia(el.media);
@@ -9366,23 +10471,51 @@ if (!window.__wpcEngaged) {
                 }), {
                     once: true
                 });
-                // Atomic apply: load inert (print) and flip every media in ONE pass at the
-                // barrier — sheet-by-sheet application transiently zeroed ATF sections.
+                
+                
                 if (!el.getAttribute("data-wpc-tm")) {
                     el.setAttribute("data-wpc-tm", el.media || "all");
                     el.media = "print";
                 }
                 el.setAttribute("rel", "stylesheet");
             } else {
-                wpcSwapNtOn();
-                wpcSwapNtEnd();
+                inline.push(el);
+                return;
             }
             el.setAttribute("type", "text/css");
-        }));
+        };
+        var inline = [];
+        var runEach = wpcStepOff("swap_late") ? function(list, fn, finish) {
+            [].slice.call(list).forEach(function(el) {
+                try {
+                    fn(el);
+                } catch (e) {}
+            });
+            finish();
+        } : wpcBudgetEach;
+        runEach(els, function(el) {
+            try {
+                prep(el);
+            } catch (e) {}
+            try {
+                each && each(el);
+            } catch (e) {}
+        }, function() {
+            if (inline.length) {
+                wpcSwapNtOn();
+                inline.forEach(function(el) {
+                    try {
+                        el.setAttribute("type", "text/css");
+                    } catch (e) {}
+                });
+                wpcSwapNtEnd();
+            }
+            done && done();
+        });
     }
-    // Icon faces ride the engagement signal, not the late-css barrier: the inlined crit subset
-    // covers the above-fold glyphs, every remaining one is below the fold. Reuses engaged()
-    // — no listeners of its own (a second capture-phase set costs paint, receipted .433).
+    
+    
+    
     window.wpcIconFaces = function() {
         try {
             var ic = document.getElementById("wpc-icon-faces");
@@ -9477,20 +10610,41 @@ if (!window.__wpcEngaged) {
         }
         function scan() {
             var started = window.performance && performance.now ? performance.now() : 0;
-            var body = document.body, elements = [], index = icons && body ? -1 : 0, hidden = null;
+            var body = document.body, elements = [], index = icons && body ? -1 : 0, hidden = null, worst = 0, lastAt = -1;
+            var fold = window.innerHeight > 0 ? window.innerHeight : 0, cap = wpcTaskMs();
             try { elements = document.querySelectorAll("body *"); } catch (e) {}
             var limit = Math.min(elements.length, icons ? 2000 + index : 600);
+            var whole = wpcStepOff("font_scan");
+            function belowFold(el) {
+                try {
+                    return !whole && fold > 0 && el.getBoundingClientRect().top >= fold;
+                } catch (e) { return false; }
+            }
             function step() {
                 try {
-                    var end = Math.min(index + 120, limit);
-                    for (; index < end; index++) {
+                    var timed = !!(window.performance && performance.now), sliceAt = timed ? performance.now() : -1, sliceFrom = index;
+                    for (; index < limit; index++) {
+                        if (timed) {
+                            var now = performance.now();
+                            if (lastAt >= 0) { worst = Math.max(worst, now - lastAt); window.__wpcTaskMax = Math.max(window.__wpcTaskMax | 0, Math.round(worst)); }
+                            lastAt = now;
+                        }
+                        if (!whole && index > sliceFrom && (!timed ? index - sliceFrom >= 120 : now - sliceAt >= 8 || now - sliceAt + worst >= cap)) { break; }
                         var el = index < 0 ? body : elements[index];
+                        if (!whole && index >= 0 && (hidden && hidden.contains(el) || belowFold(el))) { continue; }
                         var style = getComputedStyle(el), stack = (style.fontFamily || "").toLowerCase();
                         var family = wpcPrimaryFontFamily(stack);
-                        if (readText && index >= 0 && index < 600 && family) { readText(style, stack, family); }
-                        if (!icons || (hidden && hidden.contains(el))) { continue; }
-                        hidden = style.display === "none" || style.contentVisibility === "hidden" ? el : null;
-                        if (hidden) { continue; }
+                        if (whole) {
+                            if (readText && index >= 0 && index < 600 && family) { readText(style, stack, family); }
+                            if (!icons || (hidden && hidden.contains(el))) { continue; }
+                            hidden = style.display === "none" || style.contentVisibility === "hidden" ? el : null;
+                            if (hidden) { continue; }
+                        } else {
+                            hidden = style.display === "none" || style.contentVisibility === "hidden" ? el : null;
+                            if (hidden) { continue; }
+                            if (readText && index >= 0 && index < 600 && family) { readText(style, stack, family); }
+                            if (!icons) { continue; }
+                        }
                         var glyphs = glyphsByFamily[family];
                         if (glyphs && style.visibility !== "hidden" && style.visibility !== "collapse") {
                             for (var node = el.firstChild; node; node = node.nextSibling) {
@@ -9500,6 +10654,7 @@ if (!window.__wpcEngaged) {
                         readPseudo(el, "::before");
                         readPseudo(el, "::after");
                     }
+                    if (timed && lastAt >= 0) { worst = Math.max(worst, performance.now() - lastAt); window.__wpcTaskMax = Math.max(window.__wpcTaskMax | 0, Math.round(worst)); lastAt = -1; }
                 } catch (e) { index = limit; }
                 if (index < limit) { setTimeout(step, 0); return; }
                 try { window.wpcIconScan = { ms: Math.round((window.performance && performance.now ? performance.now() : 0) - started), n: Math.max(index, 0), faces: waiters.length }; } catch (e) {}
@@ -9517,7 +10672,15 @@ if (!window.__wpcEngaged) {
             after: function(ready, text) {
                 if (text) { readText = text; }
                 waiters.push(ready);
-                if (waiters.length === 1) { setTimeout(scan, 0); }
+                if (waiters.length === 1) {
+                    var began = false, begin = function() {
+                        if (!began) { began = true; scan(); }
+                    };
+                    if (typeof window.requestAnimationFrame === "function") {
+                        window.requestAnimationFrame(function() { setTimeout(begin, 0); });
+                        setTimeout(begin, 250);
+                    } else { setTimeout(begin, 0); }
+                }
             }
         };
     }
@@ -9542,16 +10705,44 @@ if (!window.__wpcEngaged) {
         }
         return false;
     }
+
+    var wpcFaceSources;
+
     function wpcMakeFace(family, src, desc) {
-        return new FontFace(wpcFamilyName(family), src, desc);
+
+
+
+
+        var face = new FontFace(wpcFamilyName(family), src, desc);
+        wpcFaceSources = wpcFaceSources || new WeakMap();
+        wpcFaceSources.set(face, src);
+        return face;
+
     }
-    function wpcFaceOf(rule) {
+
+
+
+
+    function wpcFaceOf(rule, base) {
+
         var st = rule.style, desc = {};
         ["style:font-style", "weight:font-weight", "unicodeRange:unicode-range", "display:font-display", "stretch:font-stretch"].forEach(function(pair) {
             var kv = pair.split(":"), val = st.getPropertyValue(kv[1]);
             if (val) { desc[kv[0]] = val; }
         });
-        return wpcMakeFace(st.getPropertyValue("font-family"), st.getPropertyValue("src"), desc);
+
+
+
+
+        var src = st.getPropertyValue("src").replace(/(\burl\s*\(\s*)(?:"([^"]*)"|'([^']*)'|([^\s)]+))(\s*\))/gi, function(all, open, dbl, single, bare, close) {
+            var url = dbl || single || bare;
+            if (!url || /^[a-z][a-z0-9+.-]*:/i.test(url) || url[0] === "#") return all;
+            try {
+                return open + JSON.stringify(new URL(url, base).href) + close;
+            } catch (x) { return all; }
+        });
+        return wpcMakeFace(st.getPropertyValue("font-family"), src, desc);
+
     }
     function wpcLateFacesHandover() {
         return !!(window.wpcDelayV3Cfg && +window.wpcDelayV3Cfg.lateFacesHandover === 1);
@@ -9581,16 +10772,32 @@ if (!window.__wpcEngaged) {
                 meets = meets || wpcFaceMeet(info, served[j]);
             }
             if (!near) { continue; }
-            var key = info.style + "|" + info.weights.join("-");
+
+
+
+
+            var key = info.family + "|" + info.style + "|" + info.weights.join("-");
+
             if (!groups[key]) { groups[key] = { required: [], lazy: [], at: [] }; keys.push(key); }
             groups[key].at.push(k);
             groups[key][meets ? "required" : "lazy"].push(rule);
         }
         var drop = [];
+
+        var faceOf = function(rule) {
+            var sheet = rule.parentStyleSheet || el.sheet;
+            return wpcFaceOf(rule, sheet.href || el.href || document.baseURI);
+        };
+
         for (var g = 0; g < keys.length; g++) {
             var grp = groups[keys[g]];
             if (!grp.required.length) { continue; }
-            held.push({ required: grp.required.map(wpcFaceOf), lazy: grp.lazy.map(wpcFaceOf) });
+
+
+
+
+            held.push({ required: grp.required.map(faceOf), lazy: grp.lazy.map(faceOf) });
+
             drop = drop.concat(grp.at);
         }
         drop.sort(function(x, y) { return y - x; }).forEach(function(at) { el.sheet.deleteRule(at); });
@@ -9599,6 +10806,26 @@ if (!window.__wpcEngaged) {
     }
     function wpcLateFacesLoad(held, scan) {
         function loadFace(face) {
+
+            var src = wpcFaceSources && wpcFaceSources.get(face);
+            var match = String(src || "").match(/^\s*url\(\s*(?:"([^"]+)"|'([^']+)'|([^\s)]+))\s*\)(?:\s+format\([^)]*\))?\s*$/i);
+            var url = match && (match[1] || match[2] || match[3]);
+            if (url && !/^https?:\/\//i.test(url)) {
+                try { url = new URL(url, document.baseURI).href; } catch (x) {}
+            }
+            var loads = window.__wpcFontLoads || (window.__wpcFontLoads = Object.create(null));
+            if (url && /^https?:\/\//i.test(url)) {
+                try {
+                    var start = function() { return face.load(); };
+                    var pending = loads[url] ? loads[url].then(start, start) : start();
+                    loads[url] = pending;
+                    return pending.catch(function(error) {
+                        if (loads[url] === pending) delete loads[url];
+                        throw error;
+                    });
+                } catch (x) { return Promise.reject(x); }
+            }
+
             try { return face.load(); } catch (x) { return Promise.reject(x); }
         }
         held.forEach(function(grp) {
@@ -9763,7 +10990,14 @@ if (!window.__wpcEngaged) {
                         if (lfWin[lfKeys[lfMi]][0] !== lfMi) { continue; }
                         var lfUs = lfSrcMap[lfKeys[lfMi]];
                         var lfHit = false;
-                        for (var lfUi = 0; lfUi < lfUs.length; lfUi++) { if (lfSeen[lfUs[lfUi]]) { lfHit = true; break; } }
+
+
+
+
+                        for (var lfUi = 0; lfUi < lfUs.length; lfUi++) {
+                            if (lfSeen[lfUs[lfUi]] || (window.__wpcFontLoads && window.__wpcFontLoads[lfUs[lfUi]])) { lfHit = true; break; }
+                        }
+
                         if (lfHit) { continue; }
                         for (var lfUj = 0; lfUj < lfUs.length; lfUj++) { lfSeen[lfUs[lfUj]] = 1; }
                     }
@@ -10062,8 +11296,8 @@ if (!window.__wpcEngaged) {
                 lf = null;
             }
             if (lf) { wpcLateFacesOn(lf, true); }
-            // A gesture before this style parsed would have found no element to flip;
-            // the durable flag is the only record of it.
+            
+            
             if (window.__wpcEngaged) {
                 window.wpcIconFaces();
             }
@@ -10082,12 +11316,12 @@ if (!window.__wpcEngaged) {
                 }
             }));
             wpcSwapNtEnd();
-            // Theme sheets flip in at their own DOM position, far below the used-css links.
-            // Cascade follows document order, so a base shorthand (Divi `.et_pb_with_border{
-            // border:0 solid}`) out-orders the module rules used-css extracted out of the
-            // theme's inline block — border-width goes back to 0 and design is lost. Re-append
-            // at THIS barrier: the document is fully parsed, and the media flips above already
-            // force one recalc, so used-css lands last inside that same frame (no extra paint).
+            
+            
+            
+            
+            
+            
             try {
                 var wpcUc = document.querySelectorAll("link[data-wpc-ucss],link[data-wpc-ucss-rest]");
                 for (var wpcI = 0; wpcI < wpcUc.length; wpcI++) {
@@ -10101,19 +11335,19 @@ if (!window.__wpcEngaged) {
                 wpcRestFocusGuard();
                 wpcSwapNtEnd();
             } catch (e) {}
-            // v7.10.675 — reveal in-viewport .elementor-invisible via IntersectionObserver, not
-            // a synchronous rect scan. The old post-paint scan read getBoundingClientRect().top
-            // on EVERY .elementor-invisible element; each read forces layout of a DISTINCT
-            // content-visibility:auto section, so the "one clean layout covers all reads"
-            // assumption never held — a ~47-section page spent ~106ms in one post-FCP task
-            // (PSI "Forced reflow" / TBT 109), profiled on the flagship (§9). IO runs the same
-            // in-viewport test off the main thread (zero synchronous layout) and is the proven
-            // reveal path (wpcRevealInvisibleOnViewportEntry): its single initial notification is exactly what reveal
-            // needs — the "no second notification" caveat only bites uses that want a later one.
-            // This tail is the reveal path on lab/no-gesture loads (wpcRevealInvisibleOnViewportEntry arms only after
-            // wpc-scripts-loaded), so it must never block: IO satisfies both. rootMargin bottom
-            // 25% == the old innerHeight*1.25 window; scroll now reveals below-fold too (a strict
-            // never-blank gain, matching wpcRevealInvisibleOnViewportEntry).
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             try {
                 var invisibleEls = [].slice.call(document.querySelectorAll(".elementor-invisible:not([data-wpc-ela])"));
                 if (invisibleEls.length && window.IntersectionObserver) {
@@ -10165,28 +11399,44 @@ if (!window.__wpcEngaged) {
         lateSwapStarted = true;
         var cap = window.wpcDelayV3Cfg && typeof window.wpcDelayV3Cfg.cssBarrier !== "undefined" ? +window.wpcDelayV3Cfg.cssBarrier : 2e3;
         var links = [].slice.call(document.querySelectorAll('link[rel="wpc-late-stylesheet"]'));
-        try {
-            swapLate();
-        } catch (e) {}
-        if (cap <= 0 || !links.length) {
-            lateCssFinish();
-            return;
-        }
-        var pending = links.length;
-        var one = function() {
-            if (--pending <= 0) {
+        var prepared = false, loaded = cap <= 0 || !links.length, pending = links.length;
+        var settle = function() {
+            if (prepared && loaded) {
                 lateCssFinish();
             }
         };
-        links.forEach((function(el) {
-            el.addEventListener("load", one, {
-                once: true
+        var one = function() {
+            if (--pending <= 0) {
+                loaded = true;
+                settle();
+            }
+        };
+        if (!loaded) {
+            setTimeout(function() {
+                loaded = true;
+                settle();
+            }, cap);
+        }
+        try {
+            swapLate(function() {
+                prepared = true;
+                settle();
+            }, function(el) {
+                if (loaded || el.__wpcLateOne || links.indexOf(el) === -1) {
+                    return;
+                }
+                el.__wpcLateOne = 1;
+                el.addEventListener("load", one, {
+                    once: true
+                });
+                el.addEventListener("error", one, {
+                    once: true
+                });
             });
-            el.addEventListener("error", one, {
-                once: true
-            });
-        }));
-        setTimeout(lateCssFinish, cap);
+        } catch (e) {
+            prepared = true;
+            settle();
+        }
     }
     (function() {
         var gs = [ "mousemove", "pointermove", "pointerdown", "wheel", "click", "keydown", "touchstart", "scroll" ];
@@ -10241,13 +11491,13 @@ if (!window.__wpcEngaged) {
     }
     var lt = window.wpcDelayV3Cfg && typeof window.wpcDelayV3Cfg.lateCssTimer !== "undefined" ? +window.wpcDelayV3Cfg.lateCssTimer : 2500;
     var ltCap = window.wpcDelayV3Cfg && typeof window.wpcDelayV3Cfg.lateCssTimerCap !== "undefined" ? +window.wpcDelayV3Cfg.lateCssTimerCap : 8e3;
-    // v7.21.103 — CONVERGENCE IS PAINT-KEYED, NEVER NETWORK-TAIL-KEYED. loadEventEnd is a
-    // long-tail clock: on 3G the load event fires at ~11s and the late sheets landed at 14s
-    // (falknerei: the page was visibly wrong until its trio arrived). Two additional
-    // releases, both idempotent through lateSwapStarted: LCP + lateCssLcp (default 2000ms —
-    // the .714 clearance, so the fetch never re-enters PSI's simulated LCP dependency
-    // chain) and a hard wall-clock cap from navigation start (lateCssCap, default 7000ms).
-    // Fast loads keep today's behaviour; slow loads converge bounded instead of unbounded.
+    
+    
+    
+    
+    
+    
+    
     if (lt > 0) {
         var ltLcpDelayMs = window.wpcDelayV3Cfg && typeof window.wpcDelayV3Cfg.lateCssLcp !== "undefined" ? +window.wpcDelayV3Cfg.lateCssLcp : 2e3;
         var ltHardCapMs = window.wpcDelayV3Cfg && typeof window.wpcDelayV3Cfg.lateCssCap !== "undefined" ? +window.wpcDelayV3Cfg.lateCssCap : 7e3;
@@ -10329,7 +11579,7 @@ if (!window.__wpcEngaged) {
                     });
                 });
             };
-            // Unpin during a scroll (anchoring absorbs the correction invisibly); idle backstop.
+            
             var un1 = function() {
                 window.removeEventListener("scroll", un1);
                 unpin();
@@ -10341,12 +11591,12 @@ if (!window.__wpcEngaged) {
         } catch (e) {}
     }
     function engaged(soft, ev) {
-        // WPC_PLAN_BUILD_BEGIN
+        
         if (!soft && ev && ev.isTrusted === true
             && /^(?:pointerdown|keydown|touchstart|wheel|click)$/.test(ev.type) && window.wpcReleasePlanInteraction) {
             window.wpcReleasePlanInteraction();
         }
-        // WPC_PLAN_BUILD_END
+        
         if (+cfg.scriptQueue > 0 || +cfg.releaseAfterQueue > 0) {
             if (soft || (+cfg.trusted === 1 && (!ev || ev.isTrusted === false))) return;
             try { window.wpcReleaseScriptQueue && window.wpcReleaseScriptQueue(); } catch (e) {}
@@ -10582,14 +11832,14 @@ if (!window.__wpcEngaged) {
         }
     } catch (e) {}
     try {
-        // v7.21.185 — A PARKED CURSOR IS NOT A HOVER. Headless Chrome (every desktop
-        // Lighthouse/PSI run) leaves the cursor at 0,0 where :hover matches the element
-        // under it without any human present — this belt released the ENTIRE delay
-        // registry at ~1.2s into every desktop lab trace (beucomply: 41 scripts, swiper's
-        // 805ms init task, TBT 560ms attributed to scripts the lane had correctly
-        // delayed). Hover counts as engagement only after a TRUSTED pointer event has
-        // been observed; registered via the ORIGINAL addEventListener so our own patch
-        // cannot capture it.
+        
+        
+        
+        
+        
+        
+        
+        
         var trustedPointerSeen = false;
         try {
             y.call(document, "pointermove", function(ev) { if (ev.isTrusted) { trustedPointerSeen = true; } }, { once: !0, passive: !0, capture: !0 });
@@ -10639,8 +11889,8 @@ addEventListener("wpc-scripts-loaded", (function() {
 
 (function() {
     "use strict";
-    // A minted variant can lie (bitmap W×sourceH — ratio ≠ declared); drop the picture
-    // sources so the OTF srcset (ratio-true by construction) serves instead.
+    
+    
     function check(im) {
         try {
             if (!im || !im.naturalWidth || !im.naturalHeight) {
@@ -10667,8 +11917,8 @@ addEventListener("wpc-scripts-loaded", (function() {
     function sweep() {
         try {
             [].slice.call(document.querySelectorAll("picture img")).forEach((function(im) {
-                // Act the moment dimensions are known (header parsed) — earlier than the
-                // load event, so a squished source is swapped before it fully paints.
+                
+                
                 if (im.naturalWidth > 0) {
                     check(im);
                 } else if (!im.__wpcRg) {
@@ -10682,9 +11932,9 @@ addEventListener("wpc-scripts-loaded", (function() {
             }));
         } catch (e) {}
     }
-    // window load / readyState are trapped until replay — poll instead (element-level
-    // load listeners pass through the trap; document-level ones do not). Fast early ticks
-    // catch a squished bitmap's dims before paint; slows once the page settles.
+    
+    
+    
     var rgN = 0;
     var rgTick = function() {
         sweep();
@@ -10700,24 +11950,24 @@ addEventListener("wpc-scripts-loaded", (function() {
 
 (function() {
     "use strict";
-    // REST used-css: href-less until a visitor is present.
-    // A scrolling user must never outrun it, so first scroll attaches unconditionally.
+    
+    
     function attach(l) {
         try {
             if (!l || l.getAttribute("href")) {
                 return;
             }
-            // v7.10.674 (§4): only REST is attached (after load). atf (data-wpc-uhref) is never
-            // fetched — the crit already paints the fold. Do not fall back to the atf href.
+            
+            
             var u = l.getAttribute("data-wpc-rest");
             if (!u) {
                 return;
             }
             l.setAttribute("media", l.getAttribute("data-wpc-ucss-rest") || l.getAttribute("data-wpc-ucss") || "all");
-            // Cascade follows DOM order: used-css sits near <head> top while late-flipped theme
-            // sheets sit far below, so their base shorthands (Divi `border:0 solid`) out-ordered
-            // our module rules and design was lost. Re-append BEFORE setting href — one fetch,
-            // final position, used-css always last.
+            
+            
+            
+            
             try {
                 if (document.head) {
                     var anchor = window.wpcRestAnchor ? window.wpcRestAnchor(l) : null;
@@ -10727,9 +11977,9 @@ addEventListener("wpc-scripts-loaded", (function() {
             l.setAttribute("href", u);
             try { window.wpcRestFocusGuard && window.wpcRestFocusGuard(); } catch (e) {}
 
-            // v7.10.627 — the never-black shape guard exists only to cover the window
-            // before real fill rules land. Retire it once they have, so it can never
-            // outlive its purpose (a deferral whose remover must actually run).
+            
+            
+            
             try {
                 var shapeGuard = document.getElementById("wpc-shape-fill-guard");
                 if (shapeGuard) {
@@ -10761,11 +12011,11 @@ addEventListener("wpc-scripts-loaded", (function() {
         } catch (e) {}
     }
     window.wpcRestAttach = rest;
-    // v7.10.628 — retire the never-black shape guard on a path that ALWAYS runs. The
-    // .627 removal lives inside attach(), but REST is now attached at PARSE by the
-    // ucss-boot, so attach() never runs for it — and on pages where used-css stood down
-    // there is no attach() at all. Real CSS is live by load+~200ms (late-swap) at the
-    // latest, so retire shortly after the real load event, however the CSS arrived.
+    
+    
+    
+    
+    
     (function() {
         var shapeGuardDropped = false;
         var dropShapeGuardAfterPageLoad = function() {
@@ -10789,15 +12039,15 @@ addEventListener("wpc-scripts-loaded", (function() {
         };
         setTimeout(pollLoadThenDropShapeGuard, 250);
     })();
-    // v7.10.626 — REST MUST NOT WAIT FOR A GESTURE. Receipt (/pricing/ 2026-07-31): the
-    // black band below the fold is section 671fd764's shape-divider fill, which lives ONLY
-    // in the REST bundle (crit=yes for other rules, atf=NO, rest=YES). Gated on engagement
-    // evidence, a 338KB bundle only STARTS downloading when the visitor scrolls — so they
-    // scroll into an unstyled section and watch the default black SVG fill until it lands
-    // (30s backstop otherwise). Below-fold correctness is not an interaction feature.
-    // First paint is untouched: crit + ATF already cover it and this fires only after
-    // readyState complete + 1.2s, so it never competes with LCP resources. The gesture and
-    // scroll triggers below remain as EARLIER fire paths.
+    
+    
+    
+    
+    
+    
+    
+    
+    
     (function() {
         var restAttached = false;
         var attachRestSheetsOnce = function() {
@@ -10811,9 +12061,9 @@ addEventListener("wpc-scripts-loaded", (function() {
             try { held = window.wpcIdleRelease ? window.wpcIdleRelease() : null; } catch (e) {}
             if (held) { held.then(attach, attach); } else { attach(); }
         };
-        // document.readyState is SHADOWED by this loader (held at "loading" until the lane
-        // releases), so a readyState gate here can never fire — proven in test before ship.
-        // Navigation Timing is the real, unshadowed load signal.
+        
+        
+        
         var navigationLoadFinished = function() {
             try {
                 var n = performance.getEntriesByType && performance.getEntriesByType("navigation")[0];
@@ -10846,12 +12096,12 @@ addEventListener("wpc-scripts-loaded", (function() {
         passive: true,
         capture: true
     });
-    // v7.10.561 — POINTER INTENT, not just scroll. A visitor who clicks without scrolling first
-    // reached the click with this sheet still href-less, so anything styled ONLY by the rest
-    // bundle — runtime-injected UI, i.e. every lightbox/popup/modal — opened unstyled. Measured
-    // on staging: rest attached 520 ms AFTER the click, its fetch 4655 ms into the page.
-    // pointermove/over fire while the cursor travels to the target, which is the head start the
-    // fetch needs; pointerdown/keydown/touchstart are the last-resort catch for a direct hit.
+    
+    
+    
+    
+    
+    
     var restIntent = [ "pointermove", "pointerover", "pointerdown", "keydown", "touchstart" ], restIntentGone = 0;
     var restOnIntent = function(e) {
         if (restIntentGone || e && e.isTrusted === false) {
@@ -10894,9 +12144,9 @@ addEventListener("wpc-scripts-loaded", (function() {
 (function() {
     "use strict";
     var human = false, queued = false;
-    // Held for a gesture only until the delayed replay starts (D() sets __wpcParkedSrcReleased
-    // and calls wpcRestoreHeldVideoSources, which lands here): replayed scripts must find the
-    // video with its source.
+    
+    
+    
     function restore() {
         if (!human && !window.__wpcParkedSrcReleased) {
             queued = true;
@@ -10943,8 +12193,8 @@ addEventListener("wpc-scripts-loaded", (function() {
         });
     }));
     window.wpcVideoRestore = restore;
-    // A replay that started before this block ran (an already-scrolled page starts it at boot)
-    // found no wpcVideoRestore to call.
+    
+    
     if (window.__wpcParkedSrcReleased) {
         restore();
     }
@@ -10952,11 +12202,11 @@ addEventListener("wpc-scripts-loaded", (function() {
         once: true
     });
 })();
-// LCP preload correctness beacon. A preload is a promise about which element is the LCP; when
-// it names the wrong one it spends the LCP's bandwidth at fetchpriority="high" on the wrong
-// resource, and at fleet scale that is invisible without a signal. Reports ONLY on mismatch and
-// ONLY once per session, so a correct fleet sends nothing. No timers (GESTURE LAW) and no fetch
-// during load — sendBeacon on pagehide costs the page nothing.
+
+
+
+
+
 (function() {
     "use strict";
     var cfg = window.wpcDelayV3Cfg || {};
@@ -10969,8 +12219,8 @@ addEventListener("wpc-scripts-loaded", (function() {
             sent = true;
         }
     } catch (e) {}
-    // Compare on the rung-stripped filename stem: the preload and the <img> legitimately
-    // resolve to different rungs of the SAME file, which is a match, not a mismatch.
+    
+    
     var norm = function(u) {
         if (!u) {
             return "";
@@ -10993,15 +12243,15 @@ addEventListener("wpc-scripts-loaded", (function() {
                 } else if (es[i].element && es[i].element.currentSrc) {
                     lcpUrl = es[i].element.currentSrc;
                 }
-                // A scrolled visitor's LCP is whatever was in THEIR viewport, not the
-                // top-of-page hero the preload targets — comparing the two is meaningless
-                // and reports a mismatch that is not a defect. Read at entry time (no new
-                // listener); scrolling after LCP settles cannot change the verdict.
+                
+                
+                
+                
                 try {
-                    // A viewport taller than any real browser window is a full-page capture
-                    // (screenshot tool, headless shot, print). It resizes rather than scrolls,
-                    // so pageYOffset stays 0 while a below-fold image counts as in-view and
-                    // wins LCP — a mismatch against the top-of-page preload that is not a defect.
+                    
+                    
+                    
+                    
                     if ((window.innerHeight || 0) > 2400) {
                         synthViewport = 1;
                     }
@@ -11023,7 +12273,7 @@ addEventListener("wpc-scripts-loaded", (function() {
         }
         var want = norm(lcpUrl), got = "", hit = false;
         for (var i = 0; i < pre.length; i++) {
-            // Only a preload whose media matches THIS viewport was a promise to this browser.
+            
             var mq = pre[i].getAttribute("media");
             if (mq) {
                 try {
@@ -11043,9 +12293,9 @@ addEventListener("wpc-scripts-loaded", (function() {
             }
         }
         if (hit) {
-            // Positive confirmation: without it "no mismatch reported" cannot be told apart
-            // from "never checked", which is the blind spot this beacon exists to close.
-            // 1% sampled and once per browser, so the fleet cost stays negligible.
+            
+            
+            
             try {
                 if (localStorage.getItem("wpcLcpOk") !== "1" && Math.random() < 0.01) {
                     localStorage.setItem("wpcLcpOk", "1");
@@ -11064,8 +12314,8 @@ addEventListener("wpc-scripts-loaded", (function() {
             } catch (e) {}
             return;
         }
-        // Not a defect: the visitor had scrolled, so their LCP is not the element the
-        // top-of-page preload aims at.
+        
+        
         if (scrolledAtLcp || synthViewport) {
             return;
         }

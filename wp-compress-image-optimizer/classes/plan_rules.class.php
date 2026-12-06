@@ -1,7 +1,23 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/plan_rules.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 class wps_ic_plan_rules
 {
+    const STUB_RESERVED = ['break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do', 'else', 'enum', 'export', 'extends', 'false',
+        'finally', 'for', 'function', 'if', 'import', 'in', 'instanceof', 'new', 'null', 'return', 'super', 'switch', 'this', 'throw', 'true', 'try', 'typeof',
+        'var', 'void', 'while', 'with', 'yield', 'let', 'static', 'implements', 'interface', 'package', 'private', 'protected', 'public', 'await', 'async', 'of'];
+    const STUB_HOST = ['window', 'self', 'top', 'parent', 'frames', 'document', 'location', 'history', 'navigator', 'name', 'status', 'opener', 'closed', 'length', 'screen',
+        'performance', 'localStorage', 'sessionStorage', 'indexedDB', 'caches', 'crypto', 'console', 'event', 'origin', 'customElements', 'globalThis', 'undefined', 'NaN', 'Infinity',
+        'fetch', 'XMLHttpRequest', 'Promise', 'Object', 'Array', 'Function', 'String', 'Number', 'Boolean', 'Symbol', 'Map', 'Set', 'JSON', 'Math', 'Date', 'RegExp', 'Error',
+        'jQuery', 'jquery', 'Zepto', 'wp', 'Backbone', 'elementor', 'elementorFrontend', 'wpcDelayV3Cfg', 'wpcPinVisible'];
+
     private $plans = [];
     private $receipts = [];
     private $items = [];
@@ -11,11 +27,19 @@ class wps_ic_plan_rules
     private $baseAt = null;
     private $found = [];
     private $linked = [];
+    private $imageSwaps = [];
+    private $ownKilledPlans = [];
+    private $ownKilledReceipts = [];
 
     public function __construct(array $devices)
     {
         foreach ($devices as $device) {
             $this->plans[$device] = wps_ic_atf_observation::plan($device);
+            $own = $this->plans[$device]['own_host'];
+            if ($own['state'] === 'obj' && $own['why'] === 'killed') {
+                $this->ownKilledPlans[$device] = $own;
+                $this->plans[$device]['own_host'] = ['state' => 'absent', 'seen' => $own['seen'], 'why' => 'killed', 'value' => null];
+            }
             foreach (wps_ic_atf_observation::PLAN_RULES as $verb) {
                 $rule = $this->plans[$device][$verb];
                 if ($rule['seen']) {
@@ -25,11 +49,476 @@ class wps_ic_plan_rules
                 if ($rule['state'] === 'obj' && is_array($rule['value'])) {
                     foreach (array_values($rule['value']) as $entry) {
                         $url = isset($entry['url']) && $entry['url'] !== '' ? $entry['url'] : (isset($entry['family']) ? $entry['family'] : (string) ($entry['order'][0] ?? $entry['sel'] ?? ''));
-                        $this->items[$device][$verb][] = ['u' => substr((string) $url, 0, 300), 'a' => 0, 'w' => 'unreported'];
+                        $row = ['u' => substr((string) $url, 0, 300), 'a' => 0, 'w' => 'unreported'];
+                        if (isset($entry['id']) && is_string($entry['id']) && $entry['id'] !== '') {
+                            $row['id'] = $entry['id'];
+                        }
+                        $this->items[$device][$verb][] = $row;
                     }
                 }
             }
         }
+    }
+
+    public function hasServedImages()
+    {
+        foreach ($this->plans as $plan) {
+            foreach (['img_swap', 'hero_phone'] as $verb) {
+                foreach ((array) $plan[$verb]['value'] as $entry) {
+                    if (isset($entry['served'])) { return true; }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static function servedSet($value, $from, $to, &$count)
+    {
+        $edits = [];
+        $cursor = 0;
+        foreach (wpc_srcset_parse($value) as $candidate) {
+            $at = strpos($value, $candidate[0], $cursor);
+            if ($at === false) { continue; }
+            $cursor = $at + strlen($candidate[0]);
+            if ($candidate[0] === $from) { $edits[$at] = [strlen($from), $to]; $count++; }
+        }
+        return self::edit($value, $edits);
+    }
+
+    private static function servedStyle($value, $from, $to, &$count)
+    {
+        $before = $count;
+        $out = preg_replace_callback('~url\(\s*(["\']?)(.*?)\1\s*\)~is', function ($m) use ($from, $to, &$count) {
+            if (trim($m[2]) !== $from) { return $m[0]; }
+            $count++;
+            return str_replace($from, $to, $m[0]);
+        }, $value);
+        if (!is_string($out)) { $count = $before; return $value; }
+        return $out;
+    }
+
+    private static function servedHeader($value, $from, $to, &$count, $as = '')
+    {
+        if ($as !== '') {
+            $parts = preg_split('/,(?=\s*<)/', $value);
+            foreach ($parts as $i => $part) {
+                if (preg_match('/;\s*as\s*=\s*"?' . $as . '"?\s*(?:;|$)/i', $part)) { $parts[$i] = self::servedHeader($part, $from, $to, $count); }
+            }
+            return implode(',', $parts);
+        }
+        $value = str_replace('<' . $from . '>', '<' . $to . '>', $value, $hits);
+        $count += $hits;
+        $before = $count;
+        $out = preg_replace_callback('/\bimagesrcset\s*=\s*"([^"]*+)"/i', function ($m) use ($from, $to, &$count) {
+            return str_replace($m[1], self::servedSet($m[1], $from, $to, $count), $m[0]);
+        }, $value);
+        if (!is_string($out)) { $count = $before; return $value; }
+        return $out;
+    }
+
+    public static $scans = 0;
+
+    private static function servedMarkup($html, $from, $to, array &$counts, $sizer = null, $scope = '', array $ids = [])
+    {
+        $scan = self::swapScan($html);
+        if ($scan === null) {
+            $counts['unsized'] = ($counts['unsized'] ?? 0) + 1;
+            return $html;
+        }
+        $edits = self::swapJob($scan, $from, $to, $scope, $ids, $sizer, $counts);
+        return self::edit($scan['html'], $edits);
+    }
+
+    private static function swapHay($text)
+    {
+        return strpos($text, '\\u') !== false ? null : str_replace('\\/', '/', $text) . "\0" . str_replace('\\/', '/', html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+    }
+
+    
+    public static function swapScan($html)
+    {
+        self::$scans++;
+        $html = (string) $html;
+        $toks = [];
+        $idx = [];
+        $pics = [];
+        $cursor = 0;
+        $picture = null;
+        $pattern = '~<!--|<([a-z][\w:-]*)\b' . wps_rewriteLogic::TAG_TAIL . '~is';
+        while (true) {
+            $found = preg_match($pattern, $html, $hit, PREG_OFFSET_CAPTURE, $cursor);
+            if ($found === false) { return null; }
+            if ($found === 0) { break; }
+            $tag = $hit[0][0];
+            $at = $hit[0][1];
+            $cursor = $at + strlen($tag);
+            if ($tag === '<!--') {
+                $end = strpos($html, '-->', $cursor);
+                $cursor = $end === false ? strlen($html) : $end + 3;
+                continue;
+            }
+            $kind = strtolower($hit[1][0]);
+            if (in_array($kind, ['script', 'style', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'], true)) {
+                $closed = 0;
+                if ($kind !== 'plaintext') {
+                    $closed = preg_match('~</' . $kind . '(?=[\s/>])[^>]*>~i', $html, $close, PREG_OFFSET_CAPTURE, $cursor);
+                    if ($closed === false) { return null; }
+                }
+                $cursor = $closed ? $close[0][1] + strlen($close[0][0]) : strlen($html);
+                $tag = substr($html, $at, $cursor - $at);
+            }
+            if ($kind === 'picture') {
+                $picture = null;
+                $end = stripos($html, '</picture', $cursor);
+                $imgFound = $end === false ? 0 : preg_match('~<img\b' . wps_rewriteLogic::TAG_TAIL . '~is', $html, $img, PREG_OFFSET_CAPTURE, $cursor);
+                if ($imgFound === false) { return null; }
+                if ($imgFound === 1 && $img[0][1] < $end) {
+                    $pics[] = ['end' => $end, 'at' => $img[0][1], 'tag' => $img[0][0]];
+                    $picture = count($pics) - 1;
+                }
+            }
+            $idx[$at] = count($toks);
+            $toks[] = ['at' => $at, 'len' => strlen($tag), 'kind' => $kind, 't' => $tag, 'hay' => self::swapHay($tag),
+                'pic' => $kind === 'source' && $picture !== null && $at < $pics[$picture]['end'] ? $picture : null];
+        }
+        return ['html' => $html, 'toks' => $toks, 'idx' => $idx, 'pics' => $pics, 'ov' => []];
+    }
+
+    
+    public static function swapJob(array $scan, $from, $to, $scope, array $ids, $sizer, array &$counts, array $skip = [])
+    {
+        $resize = function ($tag, $candidate) use ($sizer) {
+            if ($sizer === null) { return $tag; }
+            $names = [];
+            foreach (wps_rewriteLogic::tagAttributes($tag) as $attr) { $names[strtolower($attr['name'])] = true; }
+            $backfilled = isset($names['data-wpc-bf']);
+            if ((isset($names['width']) || isset($names['height'])) && !$backfilled) { return $tag; }
+            $base = $backfilled ? wps_rewriteLogic::editMasked($tag, static function ($masked) {
+                return preg_replace('/\s(?:width|height|data-wpc-bf)\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]*)/i', '', $masked);
+            }) : $tag;
+            if (!is_string($base)) { return null; }
+            $sized = $sizer($base, $candidate);
+            if ($sized === null) { return $tag; }
+            if (!preg_match('/\swidth\s*=\s*["\']?[1-9]/i', $sized) || !preg_match('/\sheight\s*=\s*["\']?[1-9]/i', $sized)) { return null; }
+            return $sized;
+        };
+        $map = function ($m) use ($from, $to, &$counts, $resize, $scope, $ids, $skip) {
+            $tag = $m[0];
+            if (strpos($tag, '<!--') === 0) { return $tag; }
+            if ($skip !== [] && in_array(strtolower($m[1] ?? ''), $skip, true)) { return $tag; }
+            if (preg_match('~^<[a-z][\w:-]*\b' . wps_rewriteLogic::TAG_TAIL . '~is', $tag, $open) !== 1) {
+                $counts['unsized'] = ($counts['unsized'] ?? 0) + 1;
+                return $tag;
+            }
+            $open = $open[0];
+            $attrs = wps_rewriteLogic::tagAttributes($open);
+            $tagName = strtolower($m[1] ?? '');
+            $isLink = preg_match('/^<link\b/i', $open);
+            $preload = $isLink === 1 ? preg_match('/\brel\s*=\s*["\']?preload\b/i', $open) : $isLink;
+            if ($preload === false) {
+                $counts['unsized'] = ($counts['unsized'] ?? 0) + 1;
+                return $tag;
+            }
+            $preload = $preload === 1;
+            $linked = $scope !== '' && $tagName === 'link';
+            if ($scope === '' && !self::servedOwns($tagName, $preload, $attrs)) { return $tag; }
+            $held = [];
+            if ($scope !== '') {
+                foreach ($attrs as $attr) { $held[strtolower($attr['name'])] = html_entity_decode((string) $attr['raw'], ENT_QUOTES | ENT_HTML5, 'UTF-8'); }
+            }
+            $edits = [];
+            $imageEdit = false;
+            $present = [];
+            foreach ($attrs as $attr) {
+                if ($attr['raw'] === null) { continue; }
+                $name = strtolower($attr['name']);
+                $present[$name] = true;
+                $value = html_entity_decode($attr['raw'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                $next = $value;
+                $kind = $preload || $linked ? 'preload' : 'attr';
+                $role = $name === 'style' ? 'style' : ($name === 'data-wpc-bg-value' ? 'bgvalue' : ($name === 'data-wpc-bg' && stripos($value, 'url(') !== false ? 'bg'
+                    : (preg_match('/(?:^|-)srcset$|^imagesrcset$/', $name) ? 'set' : 'url')));
+                if ($scope !== '' && !self::swapAllows($scope, $tagName, $role, $name, $held)) { continue; }
+                if ($role === 'style') { $next = self::servedStyle($value, $from, $to, $counts['style']); }
+                elseif ($role === 'bgvalue') {
+                    if (stripos($value, $from) !== false) { $counts['unsized'] = ($counts['unsized'] ?? 0) + 1; }
+                } elseif ($role === 'bg') { $next = self::servedStyle($value, $from, $to, $counts['attr']); }
+                elseif ($role === 'set') {
+                    $next = self::servedSet($value, $from, $to, $counts[$preload || $linked ? 'preload' : 'srcset']);
+                } elseif ($value === $from) {
+                    $next = $to;
+                    $counts[$kind]++;
+                }
+                if ($next !== $value) {
+                    $imageEdit = $imageEdit || $name !== 'style';
+                    $replacement = htmlspecialchars($next, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    if ($attr['quote'] === '') { $replacement = '"' . $replacement . '"'; }
+                    $edits[$attr['value_at']] = [strlen($attr['raw']), $replacement];
+                }
+            }
+            $body = substr($tag, strlen($open));
+            $bodyWas = $body;
+            if ($tagName === 'style') {
+                if ($scope === '' || self::swapAllows($scope, 'style', 'body', '', $held)) { $body = self::servedStyle($body, $from, $to, $counts[isset($counts['body']) ? 'body' : 'style']); }
+            } elseif ($tagName === 'script' && ($scope === '' || self::swapAllows($scope, 'script', 'body', '', $held))) {
+                $before = $counts['json'];
+                $next = preg_replace_callback('~"(?:[^"\\\\]++|\\\\.)*+"~s', function ($string) use ($from, $to, &$counts) {
+                    if (json_decode($string[0], true) !== $from) { return $string[0]; }
+                    $counts['json']++;
+                    return json_encode($to, strpos($string[0], '\\/') === false ? JSON_UNESCAPED_SLASHES : 0);
+                }, $body);
+                if (is_string($next)) { $body = $next; } else { $counts['json'] = $before; }
+            }
+            $edited = self::edit($open, $edits);
+            if ($imageEdit && $tagName === 'img') {
+                $sized = $resize($edited, $to);
+                if ($sized === null) {
+                    $counts['unsized'] = ($counts['unsized'] ?? 0) + 1;
+                    return $tag;
+                }
+                $edited = $sized;
+            }
+            if ($ids !== [] && ($edited !== $open || $body !== $bodyWas)) { $edited = self::markTag($edited, $ids); }
+            return $edited . $body;
+        };
+        $edits = [];
+        $done = [];
+        $always = $from === '' || preg_match('/[\x00-\x1f"\\\\]/', $from) !== 0;
+        foreach ($scan['toks'] as $tok) {
+            $at = $tok['at'];
+            $held = $scan['ov'][$at] ?? null;
+            $hay = $held !== null ? $held[2] : $tok['hay'];
+            if (!$always && $hay !== null && stripos($hay, $from) === false) { continue; }
+            $tag = $held !== null ? $held[1] : $tok['t'];
+            $next = $map([$tag, $tok['kind']]);
+            if ($next === $tag) { continue; }
+            if ($scope === '') { self::imageSwapWrite($counts['changed'], $tag, $next); }
+            $edits[$at] = [$tok['len'], $next];
+            $at2 = $tok['pic'];
+            if ($tok['kind'] === 'source' && $at2 !== null && !isset($done[$at2]) && ($scope === '' || $scope === 'img' || $scope === 'url')) {
+                $done[$at2] = true;
+                $pic = $scan['pics'][$at2];
+                $imgTag = isset($scan['ov'][$pic['at']]) ? $scan['ov'][$pic['at']][1] : $pic['tag'];
+                $sized = $resize($imgTag, $to);
+                if ($sized === null) { $counts['unsized'] = ($counts['unsized'] ?? 0) + 1; }
+                elseif ($sized !== $imgTag && !isset($edits[$pic['at']])) { $edits[$pic['at']] = [strlen($pic['tag']), $ids === [] ? $sized : self::markTag($sized, $ids)]; }
+            }
+        }
+        return $edits;
+    }
+
+    
+    public static function swapCommit(array &$scan, array $edits)
+    {
+        foreach ($edits as $at => $edit) { $scan['ov'][$at] = [$edit[0], $edit[1], self::swapHay($edit[1])]; }
+    }
+
+    public static function swapJoin(array $scan)
+    {
+        $edits = [];
+        foreach ($scan['ov'] as $at => $held) { $edits[$at] = [$held[0], $held[1]]; }
+        return self::edit($scan['html'], $edits);
+    }
+
+    public static function imageSwapWrite(&$count, $old, $new)
+    {
+        if ($old !== $new) { $count = (int) $count + 1; }
+    }
+
+    public function imageSwapResult($verb, $device, $index, $why, $count, array $extra = [])
+    {
+        $key = $device . ':' . $verb . ':' . $index;
+        if (isset($this->imageSwaps[$key])) { return; }
+        $this->imageSwaps[$key] = [$verb, $device, $index, $why, (int) $count, $extra];
+    }
+
+    public function finishImageSwaps()
+    {
+        foreach ($this->imageSwaps as $swap) {
+            list($verb, $device, $index, $why, $count, $extra) = $swap;
+            $why = $count > 0 ? '' : ($why === '' ? 'unsupported' : $why);
+            $this->record($verb, [$device => 1], $why);
+            $this->item($verb, $device, $index, $why, $extra);
+        }
+        $this->imageSwaps = [];
+    }
+
+    public function servedImages($html, $sizer = null)
+    {
+        foreach ($this->plans as $device => $plan) {
+            foreach (['img_swap', 'hero_phone'] as $verb) {
+                foreach ((array) $plan[$verb]['value'] as $index => $entry) {
+                    if (!isset($entry['served'])) { continue; }
+                    $counts = array_fill_keys(['attr', 'srcset', 'preload', 'header', 'json', 'style'], 0);
+                    $why = count($this->plans) !== 1 ? 'device_scope' : ($verb === 'hero_phone' && $device !== 'mobile' ? 'not_mobile' : '');
+                    $outcome = $why === '' ? wps_ic_hero_land::planServedOutcome($verb, $entry, $device) : ['why' => $why];
+                    $why = $outcome['why'] ?? '';
+                    $from = $entry['served'];
+                    $to = $outcome['twin'] ?? '';
+                    $swapped = $html;
+                    $writes = 0;
+                    if ($why === '') {
+                        $swapped = self::servedMarkup($html, $from, $to, $counts, $sizer);
+                        if (($counts['unsized'] ?? 0) > 0) {
+                            $counts = array_fill_keys(['attr', 'srcset', 'preload', 'header', 'json', 'style'], 0) + ['unsized' => $counts['unsized']];
+                            $why = 'unsupported';
+                        }
+                        else {
+                            $writes = $counts['changed'] ?? 0;
+                            $html = $swapped;
+                            $headerEdits = 0;
+                            $headers = wpc_edit_link_headers(function ($value) use ($from, $to, &$headerEdits) {
+                                return self::servedHeader($value, $from, $to, $headerEdits);
+                            });
+                            $counts['header'] = $headers > 0 ? $headerEdits : 0;
+                            $why = $writes > 0 ? '' : (array_sum($counts) === 0 ? 'not_on_page' : 'unsupported');
+                        }
+                    }
+                    unset($counts['changed']);
+                    $this->imageSwapResult($verb, $device, $index, $why, $writes, $counts + (isset($outcome['b']) ? ['b' => $outcome['b']] : []));
+                }
+            }
+        }
+        return $html;
+    }
+
+    private static function servedOwns($tagName, $preload, array $attrs)
+    {
+        if (in_array($tagName, ['meta', 'a', 'area'], true) || ($tagName === 'link' && !$preload)) { return false; }
+        if ($tagName === 'script') {
+            foreach ($attrs as $attr) {
+                if (strtolower($attr['name']) === 'type' && $attr['raw'] !== null && stripos($attr['raw'], 'ld+json') !== false) { return false; }
+            }
+        }
+        return true;
+    }
+
+    private static function swapAllows($scope, $tag, $role, $name, array $held)
+    {
+        if ($scope === 'url') { return true; }
+        $link = $tag === 'link';
+        $as = $link ? strtolower(trim((string) ($held['as'] ?? ''))) : '';
+        $rel = $link ? strtolower((string) ($held['rel'] ?? '')) : '';
+        $preload = $link && preg_match('/(?:^|\s)preload(?:\s|$)/', $rel) === 1;
+        switch ($scope) {
+            case 'img':
+                if ($role === 'bgvalue') { return true; }
+                if ($role === 'set') { return (in_array($tag, ['img', 'source'], true) && $name === 'srcset') || ($preload && $as === 'image' && $name === 'imagesrcset'); }
+                return $role === 'url' && (($tag === 'img' && $name === 'src') || ($preload && $as === 'image' && $name === 'href'));
+            case 'media':
+                return $role === 'url' && ((in_array($tag, ['video', 'audio'], true) && in_array($name, ['src', 'poster'], true)) || ($tag === 'source' && $name === 'src'));
+            case 'font':
+                return $role === 'body' || ($role === 'url' && $preload && $as === 'font' && $name === 'href');
+            case 'css':
+                return $role === 'url' && $link && $name === 'href' && (preg_match('/(?:^|\s)stylesheet(?:\s|$)/', $rel) === 1
+                    || (class_exists('wps_ic_plan_verb_u7') && wps_ic_plan_verb_u7::swapComposeOn() && preg_match('/(?:^|\s)wpc-(?:mobile-|late-)?stylesheet(?:\s|$)/', $rel) === 1) || ($preload && $as === 'style'));
+            case 'script':
+                return $role === 'url' && (($tag === 'script' && $name === 'src')
+                    || ($link && $name === 'href' && (($preload && $as === 'script')
+                        || (preg_match('/(?:^|\s)modulepreload(?:\s|$)/', $rel) === 1 && ($as === '' || $as === 'script')))));
+        }
+        return false;
+    }
+
+    public static function swapCounts()
+    {
+        return array_fill_keys(['attr', 'srcset', 'preload', 'json', 'style', 'body', 'unsized'], 0);
+    }
+
+    
+    public static function swapRun($html, $from, $to, $scope, array $ids, $sizer, &$counts)
+    {
+        $counts = self::swapCounts();
+        return self::servedMarkup((string) $html, $from, $to, $counts, $sizer, $scope, $ids);
+    }
+
+    public static function swapHits(array $counts)
+    {
+        return (int) ($counts['attr'] + $counts['srcset'] + $counts['preload'] + $counts['json'] + $counts['style'] + $counts['body']);
+    }
+
+    
+    public static function swapVisible($scope, array $counts)
+    {
+        switch ($scope) {
+            case 'img':
+            case 'media':
+                return $counts['attr'] + $counts['srcset'] > 0;
+            case 'css':
+                return $counts['attr'] + $counts['preload'] > 0;
+            case 'script':
+                return $counts['attr'] > 0;
+            case 'font':
+                return $counts['body'] + $counts['preload'] > 0;
+        }
+        return self::swapHits($counts) > 0;
+    }
+
+    private static function swapHeaderScope($scope)
+    {
+        return $scope === 'img' ? 'image' : ($scope === 'font' ? 'font' : '');
+    }
+
+    
+    public static function swapHeaderHits($from, $scope)
+    {
+        $as = self::swapHeaderScope($scope);
+        $count = 0;
+        if ($as === '' || !function_exists('wpc_response_header_lines')) { return 0; }
+        foreach ((array) wpc_response_header_lines() as $line) {
+            if (stripos((string) $line, 'link:') === 0) { self::servedHeader(trim(substr((string) $line, 5)), $from, "\0", $count, $as); }
+        }
+        return $count;
+    }
+
+    public static function swapHeaderEdit($from, $to, $scope)
+    {
+        $as = self::swapHeaderScope($scope);
+        if ($as === '' || !function_exists('wpc_edit_link_headers')) { return; }
+        wpc_edit_link_headers(function ($value) use ($from, $to, $as) {
+            $count = 0;
+            return self::servedHeader($value, $from, $to, $count, $as);
+        });
+    }
+
+    
+    public static function swapTarget($to)
+    {
+        $absolute = self::absolute($to);
+        $parts = $absolute === '' ? false : parse_url($absolute);
+        if (!is_array($parts) || empty($parts['host']) || isset($parts['user']) || isset($parts['pass'])) { return false; }
+        $authority = self::authority($parts);
+        return isset(self::deliveryHosts(false)[$authority]) || isset(self::deliveryHosts(true)[$authority]);
+    }
+
+    
+    public static function markEdit($tag, array $ids)
+    {
+        $end = strrpos((string) $tag, '>');
+        if ($end === false) { return null; }
+        $last = null;
+        foreach (wps_rewriteLogic::tagAttributes($tag) as $attr) {
+            if (strcasecmp($attr['name'], 'data-wpc-p') === 0 && $attr['raw'] !== null && $attr['quote'] === '"') {
+                $have = preg_split('/\s+/', trim($attr['raw']), -1, PREG_SPLIT_NO_EMPTY);
+                return [$attr['value_at'], strlen($attr['raw']), implode(' ', array_values(array_unique(array_merge($have, $ids))))];
+            }
+            $last = $attr;
+        }
+        $at = $end;
+        if ($end > 0 && $tag[$end - 1] === '/' && !($last !== null && $last['quote'] === '' && $last['raw'] !== null && substr($last['raw'], -1) === '/' && $last['end'] === $end)) { $at = $end - 1; }
+        return [$at, 0, ' data-wpc-p="' . htmlspecialchars(implode(' ', $ids), ENT_QUOTES) . '"'];
+    }
+
+    public static function stubName($name, $max = 64)
+    {
+        return is_string($name) && preg_match('/^[A-Za-z_$][A-Za-z0-9_$]{0,' . ((int) $max - 1) . '}$/D', $name) === 1
+            && !in_array($name, self::STUB_RESERVED, true) && !in_array($name, self::STUB_HOST, true) && !preg_match('/^on[a-z]+$/D', $name);
+    }
+
+    public static function markTag($tag, array $ids)
+    {
+        $edit = self::markEdit($tag, $ids);
+        return $edit === null ? $tag : substr($tag, 0, $edit[0]) . $edit[2] . substr($tag, $edit[0] + $edit[1]);
     }
 
     public function devices()
@@ -43,6 +532,16 @@ class wps_ic_plan_rules
             foreach ($verbs as $verb) {
                 if ($plan[$verb]['state'] === 'obj' && $plan[$verb]['value'] !== []) { return true; }
             }
+        }
+        return false;
+    }
+
+    public function ownsVerb($verb)
+    {
+        foreach ($this->plans as $plan) {
+            $rule = $plan[$verb] ?? null;
+            if (!is_array($rule) || empty($rule['seen'])) { continue; }
+            if (in_array($rule['state'], ['obj', 'null'], true) || $rule['why'] === 'killed') { return true; }
         }
         return false;
     }
@@ -105,7 +604,7 @@ class wps_ic_plan_rules
         }
     }
 
-    /** The outcome of one plan entry, by its position in the device's verb list; '' means it acted. */
+    
     public function item($verb, $device, $index, $why = '', array $extra = [])
     {
         if (!isset($this->items[$device][$verb][$index])) { return; }
@@ -114,10 +613,11 @@ class wps_ic_plan_rules
         $row['a'] = $why === '' ? 1 : 0;
         $row['w'] = wps_ic_atf_observation::planReceipt([], 0, 0, $why)['why'];
         if (isset($extra['b']) && is_int($extra['b']) && $extra['b'] >= 0) { $row['b'] = $extra['b']; }
+        $row += array_intersect_key($extra, array_flip(['attr', 'srcset', 'preload', 'header', 'json', 'style']));
         unset($row);
     }
 
-    /** The receipt word crit reads for an internal reason. */
+    
     public static function itemWord($why, $acted)
     {
         if ($acted) { return 'acted'; }
@@ -127,7 +627,7 @@ class wps_ic_plan_rules
         return $words[$why] ?? 'plan';
     }
 
-    /** Every plan entry with whether this render acted on it: [m|d][verb] => [{u, a, w, r[, b]}]; w is crit's fixed vocabulary, r the plugin's reason. */
+    
     public function items()
     {
         $out = [];
@@ -135,7 +635,9 @@ class wps_ic_plan_rules
             foreach ($verbs as $verb => $rows) {
                 foreach ($rows as $row) {
                     $out[$device === 'mobile' ? 'm' : 'd'][$verb][] = ['u' => $row['u'], 'a' => $row['a'], 'w' => self::itemWord($row['w'], $row['a'] === 1), 'r' => $row['a'] === 1 ? '' : $row['w']]
-                        + (isset($row['b']) ? ['b' => $row['b']] : []);
+                        + (isset($row['id']) ? ['id' => $row['id']] : [])
+                        + (isset($row['b']) ? ['b' => $row['b']] : [])
+                          + array_intersect_key($row, array_flip(['attr', 'srcset', 'preload', 'header', 'json', 'style']));
                 }
             }
         }
@@ -280,24 +782,26 @@ class wps_ic_plan_rules
             if ($kind === 'head') { $head = !$close; }
             if ($kind === 'body') { $head = false; }
             if ($raw === 'plaintext') { break; }
-            if ($close || ($raw !== $name && $kind !== $name)) { continue; }
-            if ($raw !== '' && !preg_match('~</' . $name . '\s*>$~i', $tag)) { continue; }
-            $open = $raw !== '' && preg_match('~^' . wps_rewriteLogic::openTag($name) . '~i', $tag, $m) ? $m[0] : $tag;
+            $want = $name === '*' ? ($raw !== '' ? $raw : $kind) : $name;
+            if ($close || $want === '' || ($raw !== $want && $kind !== $want)) { continue; }
+            if ($raw !== '' && !preg_match('~</' . $want . '\s*>$~i', $tag)) { continue; }
+            $open = $raw !== '' && preg_match('~^' . wps_rewriteLogic::openTag($want) . '~i', $tag, $m) ? $m[0] : $tag;
             $attrs = [];
             foreach (wps_rewriteLogic::tagAttributes($open) as $attr) {
                 $attrName = strtolower($attr['name']);
                 if (!array_key_exists($attrName, $attrs)) { $attrs[$attrName] = $attr['raw']; }
             }
-            $tags[$at] = ['tag' => $tag, 'open' => $open, 'attrs' => $attrs, 'head' => $head];
+            $tags[$at] = ['tag' => $tag, 'open' => $open, 'attrs' => $attrs, 'head' => $head] + ($name === '*' ? ['name' => $want] : []);
         }
         return $found === false ? [] : $tags;
     }
 
     private function index(array $elements, $attribute, $image)
     {
-        $out = ['path' => [], 'exact' => [], 'all' => []];
+        $out = ['path' => [], 'exact' => [], 'all' => [], 'inline' => []];
         foreach ($elements as $at => $element) {
             $out['all'][$at] = $element['tag'];
+            if (isset($element['inline'])) { $out['inline'][$element['inline']][$at] = $element['tag']; }
             $urls = $element['urls'] ?? [$this->elementSource($element, $at, $attribute)];
             foreach ($urls as $url) {
                 $address = $this->targetAddress($url, $image);
@@ -310,6 +814,8 @@ class wps_ic_plan_rules
 
     private function matched(array $entry, array $index, $image = false)
     {
+        if (($entry['via'] ?? '') === 'style') { return []; }
+        if (isset($entry['inline'])) { return $index['inline'][$entry['inline']] ?? []; }
         $mode = $entry['match'] ?? 'exact';
         if (($entry['url'] ?? '') === '') {
             return array_filter($index['all'], function ($tag) use ($entry) {
@@ -357,6 +863,11 @@ class wps_ic_plan_rules
         $bound = [];
         foreach ($this->plans as $device => $plan) {
             foreach (array_values($plan[$verb]['value'] ?? []) as $entryIndex => $entry) {
+                if (!empty($entry['invalid'])) {
+                    $this->record($verb, [$device => 1], 'invalid');
+                    $this->item($verb, $device, $entryIndex, 'invalid');
+                    continue;
+                }
                 if ($many) {
                     $ats = array_keys($this->matched($entry, $index, $image));
                     $why = $ats === [] ? 'not_in_page' : '';
@@ -387,15 +898,27 @@ class wps_ic_plan_rules
         return $bound;
     }
 
-    private function matchEntries($verb, $url)
+    public function inlineStubs($at)
+    {
+        $stubs = [];
+        foreach ($this->boundItems['after_lcp'][$at] ?? [] as $device => $indices) {
+            foreach ($indices as $index) {
+                foreach ($this->plans[$device]['after_lcp']['value'][$index]['stub'] ?? [] as $stub) { $stubs[$stub] = true; }
+            }
+        }
+        return array_keys($stubs);
+    }
+
+    private function matchEntries($verb, $url, $via = '')
     {
         $address = $this->targetAddress($url);
         $out = [];
         foreach ($address === null ? [] : $this->plans as $device => $plan) {
             foreach (array_values($plan[$verb]['value'] ?? []) as $index => $entry) {
+                if (($entry['via'] ?? '') !== $via) { continue; }
                 $own = $this->targetAddress($entry['url']);
                 $mode = $entry['match'] ?? 'exact';
-                if ($own !== null && $own[$mode] === $address[$mode]) { $out[$device][] = $index; }
+                if ($via === 'style' ? $entry['url'] === $url : ($own !== null && $own[$mode] === $address[$mode])) { $out[$device][] = $index; }
             }
         }
         return $out;
@@ -422,13 +945,193 @@ class wps_ic_plan_rules
         $this->found[$verb] = [];
     }
 
-    private function mapFontPreloads($html, callable $map)
+    public static function mapFontPreloads($html, callable $map)
     {
         if (stripos($html, 'data-wpc-fpb') === false) { return $html; }
         $out = preg_replace_callback('~<script\b[^>]*\bdata-wpc-fpb\b[^>]*>.*?</script\s*>~is', function ($script) use ($map) {
             return wps_cdn_rewrite::font_preload_script_map($script[0], $map);
         }, $html);
         return is_string($out) ? $out : $html;
+    }
+
+    private function ownScriptScope(callable $apply)
+    {
+        $plans = $this->plans;
+        foreach ($this->ownKilledPlans as $device => $rule) { $this->plans[$device]['own_host'] = $rule; }
+        try { return $apply(); }
+        finally { $this->plans = $plans; }
+    }
+
+    private function ownScriptClaim(array $matched, $why)
+    {
+        foreach ($matched as $device => $indexes) {
+            if (isset($this->ownKilledPlans[$device]) && empty($this->ownKilledReceipts[$device])) {
+                $this->receipts[$device]['own_host']['skipped'] = 0;
+                $this->ownKilledReceipts[$device] = true;
+            }
+            foreach ($indexes as $index) {
+                if (!isset($this->items[$device]['own_host'][$index])) {
+                    $url = $this->plans[$device]['own_host']['value'][$index]['url'];
+                    $this->items[$device]['own_host'][$index] = ['u' => substr($url, 0, 300), 'a' => 0, 'w' => 'unreported'];
+                }
+            }
+        }
+        $this->claim('own_host', $matched, $why);
+    }
+
+    private function ownKilled(array $matched)
+    {
+        if (!function_exists('wpc_plan_killed')) { return false; }
+        if (wpc_plan_killed('own_host')) { return true; }
+        foreach ($matched as $device => $indexes) {
+            foreach ($indexes as $index) {
+                $id = $this->plans[$device]['own_host']['value'][$index]['id'] ?? '';
+                if ($id !== '' && wpc_plan_killed('id:' . $id)) { return true; }
+            }
+        }
+        return false;
+    }
+
+    private static function ownSri($integrity, array $copy)
+    {
+        foreach (['sha512', 'sha384', 'sha256'] as $algo) {
+            $seen = false;
+            $match = false;
+            foreach (preg_split('/\s+/', trim($integrity)) as $token) {
+                if (strpos($token, $algo . '-') !== 0) { continue; }
+                $seen = true;
+                $want = substr(explode('?', $token, 2)[0], strlen($algo) + 1);
+                $actual = $copy[3][$algo] ?? (!empty($copy[2]) ? base64_encode(hash_file($algo, $copy[2], true)) : '');
+                if ($actual !== '' && hash_equals($want, $actual)) { $match = true; }
+            }
+            if ($seen) { return $match; }
+        }
+        return false;
+    }
+
+    public function ownRegistry(array $registry, $document, $encoded = false)
+    {
+        return $this->ownScriptScope(function () use ($registry, $document, $encoded) { return $this->ownScriptRegistry($registry, $document, $encoded); });
+    }
+
+    private function ownScriptRegistry(array $registry, $document, $encoded)
+    {
+        if (!$this->active(['own_host'])) { return $registry; }
+        $this->setDocumentBase($document);
+        $originals = self::tags($document, 'script');
+        $inline = '';
+        foreach ($originals as $script) { if (empty($script['attrs']['src'])) { $inline .= $script['tag']; } }
+        $html = '';
+        $positions = [];
+        foreach ($registry as $index => $entry) {
+            if (empty($entry['src']) || !is_string($entry['src'])) { continue; }
+            $src = $encoded || !empty($entry['encoded']) ? base64_decode($entry['src'], true) : $entry['src'];
+            if (!is_string($src) || $src === '') { continue; }
+            $attrs = $entry['attributes'] ?? [];
+            $absolute = $this->absoluteElementUrl($src, PHP_INT_MAX);
+            foreach ($originals as $at => $script) {
+                if (html_entity_decode((string) ($script['attrs']['src'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8') === $src
+                    && (string) ($script['attrs']['id'] ?? '') === (string) ($attrs['id'] ?? '')) { $absolute = $this->elementSource($script, $at, 'src'); break; }
+            }
+            $html .= '<script src="' . htmlspecialchars($absolute, ENT_QUOTES, 'UTF-8') . '"';
+            foreach ($attrs as $name => $value) {
+                if (strtolower($name) === 'src' || !preg_match('/^[a-zA-Z_:][a-zA-Z0-9_:.-]*$/D', $name)) { continue; }
+                $html .= ' ' . $name . '="' . htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8') . '"';
+            }
+            $html .= '></script>';
+            $positions[] = [$index, $src, $absolute];
+        }
+        $tags = array_values(self::tags($this->ownScripts($html . $inline), 'script'));
+        foreach ($positions as $position => $source) {
+            [$index, $src, $absolute] = $source;
+            $attrs = $tags[$position]['attrs'] ?? [];
+            $target = html_entity_decode((string) ($attrs['src'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            if ($target === '' || $target === $absolute) { continue; }
+            $registry[$index]['src'] = $encoded || !empty($registry[$index]['encoded']) ? base64_encode($target) : $target;
+            foreach (array_keys($registry[$index]['attributes'] ?? []) as $name) {
+                $lower = strtolower($name);
+                if ($lower === 'src') { $registry[$index]['attributes'][$name] = $target; }
+                elseif (in_array($lower, ['integrity', 'crossorigin'], true) && !array_key_exists($lower, $attrs)) { unset($registry[$index]['attributes'][$name]); }
+            }
+        }
+        return $registry;
+    }
+
+    public function ownScripts($html)
+    {
+        return $this->ownScriptScope(function () use ($html) { return $this->ownScriptTags($html); });
+    }
+
+    private function ownScriptTags($html)
+    {
+        if (!$this->active(['own_host'])) { return $html; }
+        $this->setDocumentBase($html);
+        $scripts = self::tags($html, 'script');
+        $scriptSources = [];
+        foreach ($scripts as $at => $script) {
+            if (!empty($script['attrs']['src'])) { $scriptSources[$this->elementSource($script, $at, 'src')] = true; }
+        }
+        $injected = [];
+        foreach ($scripts as $script) {
+            if (!empty($script['attrs']['src'])) { continue; }
+            $body = str_replace('\\/', '/', substr($script['tag'], strlen($script['open'])));
+            $literals = [];
+            preg_match_all('~(?:https?:)?//[^\s"\'<>\\\\]+~i', $body, $literals);
+            foreach ($literals[0] ?? [] as $literal) {
+                if (!isset($scriptSources[$literal]) && !preg_match('~\.m?js$~iD', (string) parse_url($literal, PHP_URL_PATH))) { continue; }
+                foreach ($this->matchEntries('own_host', $this->absoluteElementUrl($literal, 0)) as $device => $indexes) {
+                    foreach ($indexes as $index) {
+                        $injected[$device][$index] = true;
+                        $this->ownScriptClaim([$device => [$index]], 'unsupported');
+                    }
+                }
+            }
+            foreach ($this->plans as $device => $plan) {
+                foreach ($plan['own_host']['value'] ?? [] as $index => $entry) {
+                    if ((isset($scriptSources[$entry['url']]) || preg_match('~\.m?js$~iD', (string) parse_url($entry['url'], PHP_URL_PATH))) && strpos($body, $entry['url']) !== false) {
+                        $injected[$device][$index] = true;
+                        $this->ownScriptClaim([$device => [$index]], 'unsupported');
+                    }
+                }
+            }
+        }
+        $edits = [];
+        foreach ($scripts as $at => $script) {
+            if (empty($script['attrs']['src'])) { continue; }
+            $url = $this->elementSource($script, $at, 'src');
+            $matched = $this->matchEntries('own_host', $url);
+            foreach ($matched as $device => $indexes) {
+                $matched[$device] = array_values(array_filter($indexes, function ($index) use ($device, $script) {
+                    $entry = $this->plans[$device]['own_host']['value'][$index];
+                    return empty($entry['sel']) || wps_ic_lazy_verdict::planSelectorMatches($script['open'], $entry['sel']);
+                }));
+                if ($matched[$device] === []) { unset($matched[$device]); }
+            }
+            if ($matched === []) { continue; }
+            $why = count($matched) !== count($this->plans) ? 'device_scope' : '';
+            foreach ($matched as $device => $indexes) {
+                foreach ($indexes as $index) { if (isset($injected[$device][$index])) { $why = 'unsupported'; } }
+            }
+            if ($this->ownKilled($matched)) { $why = 'killed'; }
+            $found = $why === '' ? $this->ownScriptTarget($url, $at) : ['', $why];
+            $why = $found[1];
+            $integrity = trim(html_entity_decode((string) ($script['attrs']['integrity'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            if ($why === '' && $found[0] !== '' && $integrity !== '') {
+                if (!self::ownSri($integrity, $found)) { $why = 'sri'; }
+            }
+            if ($why === '' && $found[0] !== '') {
+                $attrs = [];
+                foreach (wps_rewriteLogic::tagAttributes($script['open']) as $attribute) {
+                    $name = strtolower($attribute['name']);
+                    if ($name === 'src') { $attrs[$attribute['value_at']] = [strlen($attribute['raw']), htmlspecialchars($found[0], ENT_QUOTES, 'UTF-8')]; }
+                    elseif ($integrity !== '' && in_array($name, ['integrity', 'crossorigin'], true)) { $attrs[$attribute['start']] = [$attribute['end'] - $attribute['start'], '']; }
+                }
+                $open = self::edit($script['open'], $attrs);
+                $edits[$at] = [strlen($script['tag']), $open . substr($script['tag'], strlen($script['open']))];
+            }
+            $this->ownScriptClaim($matched, $why);
+        }
+        return self::edit($html, $edits);
     }
 
     private function ownTarget($url, $at)
@@ -457,6 +1160,37 @@ class wps_ic_plan_rules
         return wps_ic_atf_observation::planFileExists($target, $file) ? [$target, '', $file] : ['', 'no_copy'];
     }
 
+    private function ownScriptTarget($url, $at)
+    {
+        $absolute = $this->absoluteElementUrl($url, $at);
+        $zones = self::deliveryHosts(true);
+        $unwrapped = false;
+        for ($hop = 0; $hop < 3 && $absolute !== ''; $hop++) {
+            $parts = parse_url($absolute);
+            if (!is_array($parts) || empty($parts['host'])) { return ['', 'invalid']; }
+            if (!isset($zones[self::authority($parts)]) || !preg_match('~^https?://[^/?]+(?:/[^?]*/u:|/u:|/m:0/a:)(https?://.+)$~iD', $absolute, $wrapped)) { break; }
+            $absolute = $wrapped[1];
+            $unwrapped = true;
+        }
+        $parts = $absolute === '' ? false : parse_url($absolute);
+        if (!is_array($parts) || empty($parts['host'])) { return ['', 'invalid']; }
+        $host = self::authority($parts);
+        $own = self::deliveryHosts(false);
+        if (!isset($zones[$host]) && !isset($own[$host])) {
+            if (!class_exists('wps_ic_plan_store')) { return ['', 'no_copy']; }
+            $page = function_exists('wpc_crit_push_url_key') ? (string) wpc_crit_push_url_key() : '';
+            $copy = wps_ic_plan_store::own($absolute, 'script', $page);
+            return $copy === null ? ['', 'no_copy'] : [$copy['url'], '', $copy['file'], $copy['hashes']];
+        }
+        if (!preg_match('~\.(?:css|m?js|woff2?|ttf|otf|eot)$~iD', (string) ($parts['path'] ?? ''))) { return ['', 'unsupported']; }
+        if (isset($own[$host]) && !$unwrapped) { return ['', '']; }
+        $home = parse_url(home_url());
+        if (empty($home['host'])) { return ['', 'invalid']; }
+        $target = ($home['scheme'] ?? 'https') . '://' . $home['host'] . (isset($home['port']) ? ':' . $home['port'] : '')
+            . ($parts['path'] ?? '/') . (isset($parts['query']) ? '?' . $parts['query'] : '');
+        return wps_ic_atf_observation::planFileExists($target, $file) ? [$target, '', $file] : ['', 'no_copy'];
+    }
+
     private function ownEntries(array $link, $at)
     {
         $index = $this->index([$at => $link], 'href', false);
@@ -469,7 +1203,7 @@ class wps_ic_plan_rules
         return count($out) === count($this->plans) ? $out : [];
     }
 
-    /** The site-host copy own_host serves in place of this link: null when own_host does not move the link, else ['url' => the copy's address, 'file' => its path on disk], both '' while no copy is on disk. */
+    
     public function ownCopy(array $link, $at)
     {
         if ($this->ownEntries($link, $at) === []) { return null; }
@@ -478,15 +1212,130 @@ class wps_ic_plan_rules
         return ['url' => $found[0], 'file' => (string) ($found[2] ?? '')];
     }
 
-    /** Settles the own_host entries of a link whose site-host copy was printed inline in its place. */
+    
     public function ownInlined(array $link, $at)
     {
         $this->claim('own_host', $this->ownEntries($link, $at), '');
     }
 
+    public static function allowsKitSheet(array $rule, $url, $via = null)
+    {
+        if (($rule['state'] ?? '') !== 'obj' || ($rule['why'] ?? '') === 'killed') { return false; }
+        $named = false;
+        foreach ($rule['value'] ?? [] as $entry) {
+            if (($entry['url'] ?? '') !== $url || ($via !== null && ($entry['via'] ?? '') !== $via)) { continue; }
+            if (!empty($entry['sel']) || !empty($entry['invalid']) || ($entry['match'] ?? 'exact') !== 'exact'
+                || (!empty($entry['id']) && wpc_plan_killed('id:' . $entry['id']))) { return false; }
+            $named = true;
+        }
+        return $named;
+    }
+
+    private static function requestAuthority($home)
+    {
+        if ($home === '' || !function_exists('apply_filters') || apply_filters('wpc_static_serve', defined('WPC_STATIC_SERVE') && WPC_STATIC_SERVE)) { return ''; }
+        $lower = static function ($value) { return strtr(trim((string) $value, " \t\n\r\f\v\0"), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'); };
+        if (!isset($_SERVER['HTTP_HOST']) || $lower($_SERVER['HTTP_HOST']) !== $home) { return ''; }
+        $hosts = [];
+        foreach (['HTTP_X_FORWARDED_HOST', 'HTTP_X_ORIGINAL_HOST', 'HTTP_X_FORWARDED_SERVER'] as $header) {
+            $hosts = array_merge($hosts, explode(',', (string) ($_SERVER[$header] ?? $home)));
+        }
+        if (isset($_SERVER['HTTP_FORWARDED'])) {
+            $forwarded = (string) $_SERVER['HTTP_FORWARDED'];
+            preg_match_all('/(?:^|[;,\s])host\s*=\s*("[^"]*"|[^;,\s]*)/i', $forwarded, $named);
+            if (count($named[1]) !== substr_count(strtolower($forwarded), 'host')) { return ''; }
+            foreach ($named[1] as $value) { $hosts[] = trim($value, '"'); }
+        }
+        foreach ($hosts as $value) {
+            if ($lower($value) !== $home) { return ''; }
+        }
+        if (isset($_SERVER['HTTP_X_FORWARDED_PORT'])) {
+            $colon = strrpos($home, ':');
+            $ports = $colon === false ? ['80', '443'] : [substr($home, $colon + 1)];
+            foreach (explode(',', (string) $_SERVER['HTTP_X_FORWARDED_PORT']) as $port) {
+                if (!in_array($lower($port), $ports, true)) { return ''; }
+            }
+        }
+        return $home;
+    }
+
+    private function ownKitMap($html, array $edits)
+    {
+        if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('plan_kit_store') !== 1 || !class_exists('wps_ic_plan_store')) { return $edits; }
+        $authored = [];
+        foreach (self::tags($html, 'link') as $at => $link) {
+            $address = $this->targetAddress($this->elementSource($link, $at, 'href'));
+            if ($address !== null) { $authored[$address['exact']] = true; }
+        }
+        $styles = '';
+        foreach (self::tags($html, 'style') as $style) { $styles .= $style['tag']; }
+        $loaderAt = null;
+        foreach (self::tags($html, 'script') as $at => $script) {
+            if (wps_rewriteLogic::stableAttributeText($script['attrs']['id'] ?? '') === 'wpc-delay-v3-loader') { $loaderAt = $at; break; }
+        }
+        if ($loaderAt !== null && preg_match('/["\']cssOnly["\']\s*:\s*1/', $html)) { $loaderAt = null; }
+        $hosts = self::deliveryHosts(true) + self::deliveryHosts(false);
+        $urls = [];
+        foreach ($this->plans as $plan) {
+            foreach ($plan['own_host']['value'] ?? [] as $entry) {
+                $url = (string) ($entry['url'] ?? '');
+                $via = $entry['via'] ?? '';
+                $address = $this->targetAddress($url);
+                $parts = $address === null ? [] : (array) parse_url('https:' . $address['path']);
+                if (!isset($parts['host']) || ($via === '' && (isset($authored[$address['exact']]) || strpos($styles, $url) !== false))
+                    || isset($hosts[self::authority($parts)]) || !preg_match('~\.css$~iD', (string) ($parts['path'] ?? ''))) { continue; }
+                $every = !in_array(hash('sha256', 'kit:' . $url), wps_ic_plan_store::killed(), true);
+                foreach ($this->plans as $rulePlan) { $every = $every && self::allowsKitSheet($rulePlan['own_host'], $url, $via); }
+                if ($every) { $urls[$via . ' ' . $url] = [$url, $via]; }
+            }
+        }
+        if ($urls === []) { return $edits; }
+        $home = (array) parse_url(function_exists('home_url') ? (string) home_url() : '');
+        $host = strtolower((string) ($home['host'] ?? ''));
+        $authority = self::requestAuthority($host . (isset($home['port']) ? ':' . $home['port'] : ''));
+        $canReadCsp = $authority !== '' && class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_csp_refuses_self_sheets');
+        $served = function_exists('wpc_response_header_lines') ? wpc_response_header_lines() : [];
+        $headers = is_array($served) && $served !== [] ? $served : null;
+        $page = function_exists('wpc_crit_push_url_key') ? (string) wpc_crit_push_url_key() : '';
+        $map = [];
+        $refused = [];
+        foreach ($urls as [$url, $via]) {
+            $matched = $this->matchEntries('own_host', $url, $via);
+            if ($loaderAt === null) { $this->claim('own_host', $matched, 'no_loader'); continue; }
+            $isStyle = $via === 'style';
+            $refused[$via] = $refused[$via] ?? (!$canReadCsp || wps_cdn_rewrite::wpc_csp_refuses_self_sheets($html, $headers, $authority, $isStyle));
+            if ($refused[$via]) { $this->claim('own_host', $matched, 'csp'); continue; }
+            if (!wps_ic_plan_store::kitAsk($url, $page, null, $via)) { $this->claim('own_host', $matched, 'unsupported'); continue; }
+            $kit = wps_ic_plan_store::kit($url, $isStyle ? 'style' : 'css', $page);
+            if ($kit === null) { $this->claim('own_host', $matched, 'pending'); continue; }
+            $map += $isStyle ? $kit['maps'] : [$url => $kit['url']];
+            $this->claim('own_host', $matched, '');
+        }
+        if ($map !== []) {
+            $scheme = strtolower((string) ($home['scheme'] ?? ''));
+            $origin = $scheme . '://' . (($home['port'] ?? null) === (['http' => 80, 'https' => 443][$scheme] ?? -1) ? $host : $authority);
+            $edits[$loaderAt] = [0, '<script type="application/json" id="wpc-own-map">' . json_encode(['origin' => $origin] + $map) . '</script>'];
+        }
+        return $edits;
+    }
+
     public function ownHost($html)
     {
-        if (!$this->active(['own_host'])) { return $html; }
+        $html = $this->ownScripts($html);
+        if (!$this->active(['own_host'])) {
+            if ($this->ownKilledPlans !== []) {
+                $this->ownScriptScope(function () use ($html) {
+                    foreach (self::tags($html, 'link') as $at => $link) {
+                        $rel = strtolower((string) ($link['attrs']['rel'] ?? ''));
+                        if ($rel !== 'modulepreload' && !($rel === 'preload' && strtolower((string) ($link['attrs']['as'] ?? '')) === 'script')) { continue; }
+                        $matched = $this->matchEntries('own_host', $this->elementSource($link, $at, 'href'));
+                        $this->ownScriptClaim($matched, 'killed');
+                    }
+                });
+                $this->settle('own_host');
+            }
+            return $html;
+        }
         $this->setDocumentBase($html);
         $apply = function ($url, $at) {
             $matched = $this->matchEntries('own_host', $this->absoluteElementUrl($url, $at));
@@ -509,9 +1358,28 @@ class wps_ic_plan_rules
         }
         $links = [];
         foreach (self::tags($html, 'link') as $at => $link) {
-            if (array_intersect(preg_split('/\s+/', strtolower(trim((string) ($link['attrs']['rel'] ?? '')))), ['stylesheet', 'preload'])) { $links[$at] = $link; }
+            if (array_intersect(preg_split('/\s+/', strtolower(trim((string) ($link['attrs']['rel'] ?? '')))), ['stylesheet', 'preload', 'modulepreload', 'wpc-stylesheet', 'wpc-mobile-stylesheet', 'wpc-late-stylesheet'])) { $links[$at] = $link; }
         }
+        $edits = $this->ownKitMap($html, $edits);
         foreach ($this->targets('own_host', $links, 'href', true) as $at => $legs) {
+            $rel = preg_split('/\s+/', strtolower(trim((string) ($links[$at]['attrs']['rel'] ?? ''))));
+            if (!in_array('stylesheet', $rel, true) && (in_array('modulepreload', $rel, true) || strtolower((string) ($links[$at]['attrs']['as'] ?? '')) === 'script')) {
+                $matched = $this->boundItems['own_host'][$at] ?? [];
+                $copy = $this->ownKilled($matched) ? ['', 'killed'] : $this->ownScriptTarget($this->elementSource($links[$at], $at, 'href'), $at);
+                [$target, $why] = $copy;
+                $integrity = trim(html_entity_decode((string) ($links[$at]['attrs']['integrity'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                if ($why === '' && $target !== '' && $integrity !== '' && !self::ownSri($integrity, $copy)) { $why = 'sri'; }
+                $tagEdits = [];
+                foreach (wps_rewriteLogic::tagAttributes($links[$at]['open']) as $attribute) {
+                    if ($why !== '' || $target === '') { break; }
+                    $name = strtolower($attribute['name']);
+                    if ($name === 'href') { $tagEdits[$attribute['value_at']] = [strlen($attribute['raw']), htmlspecialchars($target, ENT_QUOTES, 'UTF-8')]; }
+                    elseif ($integrity !== '' && in_array($name, ['integrity', 'crossorigin'], true)) { $tagEdits[$attribute['start']] = [$attribute['end'] - $attribute['start'], '']; }
+                }
+                if ($tagEdits !== []) { $edits[$at] = [strlen($links[$at]['tag']), self::edit($links[$at]['open'], $tagEdits)]; }
+                $this->record('own_host', $legs, $why, $at);
+                continue;
+            }
             [$target, $why] = $this->ownTarget($this->elementSource($links[$at], $at, 'href'), $at);
             foreach (wps_rewriteLogic::tagAttributes($links[$at]['open']) as $attribute) {
                 if (strtolower($attribute['name']) === 'href' && $why === '' && $target !== '') {
@@ -525,7 +1393,7 @@ class wps_ic_plan_rules
         return self::edit($html, $edits);
     }
 
-    /** Binds each font_after_lcp entry to the candidate faces ([at => ['family' => lowercase, 'keys' => font and sheet paths]]); an entry that binds none gets $missing($entry) as its reason. Returns [at => [device => count]] for the faces every served device names. */
+    
     public function fontTargets(array $faces, callable $missing)
     {
         $bound = [];
@@ -556,13 +1424,64 @@ class wps_ic_plan_rules
         return $bound;
     }
 
-    /** Adds the bytes of a held font file to every entry bound to the face at $at. */
+    
     public function fontBytes($at, $bytes)
     {
         foreach ($this->boundItems['font_after_lcp'][$at] ?? [] as $device => $indexes) {
             foreach ($indexes as $index) {
                 if (isset($this->items[$device]['font_after_lcp'][$index]) && $this->items[$device]['font_after_lcp'][$index]['a'] === 1) {
                     $this->items[$device]['font_after_lcp'][$index]['b'] = ($this->items[$device]['font_after_lcp'][$index]['b'] ?? 0) + max(0, (int) $bytes);
+                }
+            }
+        }
+    }
+
+    public function iconSubsetTargets(callable $resolve, $refuseAll = null)
+    {
+        $this->reached['icon_subset'] = true;
+        $bound = [];
+        foreach ($this->plans as $device => $plan) {
+            foreach (array_values($plan['icon_subset']['value'] ?? []) as $entryIndex => $entry) {
+                if (isset($entry['id']) && function_exists('wpc_plan_killed') && wpc_plan_killed(['icon_subset', 'id:' . $entry['id']])) {
+                    $this->record('icon_subset', [$device => 1], 'killed');
+                    $this->item('icon_subset', $device, $entryIndex, 'killed');
+                    continue;
+                }
+                if ($refuseAll !== null) {
+                    $why = (string) $refuseAll($entry);
+                    if ($why !== '') {
+                        $this->record('icon_subset', [$device => 1], $why);
+                        $this->item('icon_subset', $device, $entryIndex, $why);
+                        continue;
+                    }
+                }
+                list($hits, $why) = $resolve($entry);
+                if ($hits === []) {
+                    $this->record('icon_subset', [$device => 1], $why);
+                    $this->item('icon_subset', $device, $entryIndex, $why);
+                    continue;
+                }
+                foreach ($hits as $at) {
+                    $bound[$at][$device] = ($bound[$at][$device] ?? 0) + 1;
+                    $this->boundItems['icon_subset'][$at][$device][] = $entryIndex;
+                }
+            }
+        }
+        foreach ($bound as $at => $legs) {
+            if (count($legs) !== count($this->plans)) {
+                $this->record('icon_subset', $legs, 'device_scope', $at);
+                unset($bound[$at]);
+            }
+        }
+        return $bound;
+    }
+
+    public function iconSubsetBytes($at, $bytes)
+    {
+        foreach ($this->boundItems['icon_subset'][$at] ?? [] as $device => $indexes) {
+            foreach ($indexes as $index) {
+                if (isset($this->items[$device]['icon_subset'][$index]) && $this->items[$device]['icon_subset'][$index]['a'] === 1) {
+                    $this->items[$device]['icon_subset'][$index]['b'] = ($this->items[$device]['icon_subset'][$index]['b'] ?? 0) + max(0, (int) $bytes);
                 }
             }
         }
@@ -598,27 +1517,18 @@ class wps_ic_plan_rules
                 return $why === '' ? false : null;
             });
         }
-        $links = self::tags($html, 'link');
+        $links = self::hintLinks($html, ['preload', 'modulepreload', 'prefetch']);
         $preloadLinks = [];
         foreach ($links as $at => $link) {
-            $rel = strtolower(trim((string) ($link['attrs']['rel'] ?? '')));
-            if (!in_array($rel, ['preload', 'modulepreload', 'prefetch'], true)) {
-                unset($links[$at]);
-            } elseif ($link['head'] && $rel !== 'prefetch') {
+            if ($link['head'] && strtolower(trim((string) ($link['attrs']['rel'] ?? ''))) !== 'prefetch') {
                 $preloadLinks[$at] = $link;
             }
         }
         $edits = [];
         foreach ($this->active(['drop_preload']) ? $this->targets('drop_preload', $links, 'href') : [] as $at => $legs) {
-            $href = html_entity_decode((string) ($links[$at]['attrs']['href'] ?? ''), ENT_QUOTES);
-            foreach ($userNames as $name) {
-                if (strpos($href, $name) !== false) {
-                    $this->record('drop_preload', $legs, 'user_preload', $at);
-                    continue 2;
-                }
-            }
-            if ($preloads->planProtectsLink($links[$at]['attrs'])) {
-                $this->record('drop_preload', $legs, 'lcp', $at);
+            $why = self::dropGuard($links[$at]['attrs'], $preloads, $userNames);
+            if ($why !== '') {
+                $this->record('drop_preload', $legs, $why, $at);
                 continue;
             }
             $edits[$at] = [strlen($links[$at]['tag']), ''];
@@ -630,18 +1540,50 @@ class wps_ic_plan_rules
         return self::edit($html, $edits);
     }
 
-    private static function userPreloadNames()
+    
+    public static function hintLinks($html, array $rels)
+    {
+        $links = self::tags($html, 'link');
+        foreach ($links as $at => $link) {
+            if (!in_array(strtolower(trim((string) ($link['attrs']['rel'] ?? ''))), $rels, true)) { unset($links[$at]); }
+        }
+        return $links;
+    }
+
+    
+    public static function dropGuard(array $attributes, wps_ic_image_preload_set $preloads, array $userNames)
+    {
+        $href = html_entity_decode((string) ($attributes['href'] ?? ''), ENT_QUOTES);
+        foreach ($userNames as $name) {
+            if (strpos($href, $name) !== false) { return 'user_preload'; }
+        }
+        return $preloads->planProtectsLink($attributes) ? 'lcp' : '';
+    }
+
+    private static function userPreloadPath($name, array $hosts)
+    {
+        if (!preg_match('~^(?:https?:)?//~i', $name)) { return $name; }
+        $parts = parse_url(strpos($name, '//') === 0 ? 'https:' . $name : $name);
+        if (!is_array($parts) || empty($parts['host']) || !isset($hosts[self::authority($parts)])) { return $name; }
+        $path = (string) ($parts['path'] ?? '');
+        return $path === '' || $path === '/' ? '' : $path;
+    }
+
+    public static function userPreloadNames()
     {
         $names = [];
+        $hosts = self::deliveryHosts(false) + self::deliveryHosts(true);
         foreach (['wps_ic_preloads', 'wps_ic_preloadsMobile'] as $option) {
             $lists = function_exists('get_option') ? get_option($option) : [];
             foreach (['lcp', 'custom'] as $list) {
-                foreach (is_array($lists) && is_array($lists[$list] ?? null) ? $lists[$list] : [] as $name) {
-                    if (is_string($name) && $name !== '') { $names[$name] = true; }
+                $entries = is_array($lists) ? ($lists[$list] ?? []) : [];
+                foreach (is_string($entries) ? [$entries] : (is_array($entries) ? $entries : []) as $name) {
+                    if (is_string($name) && $name !== '') { $names[self::userPreloadPath($name, $hosts)] = true; }
                 }
             }
         }
-        return array_keys($names);
+        unset($names['']);
+        return array_map('strval', array_keys($names));
     }
 
     private function reorder(array $links)

@@ -1,15 +1,23 @@
 <?php
-/**
- * The missing-files view (options-general.php?page=wpcompress&view=missing-files): one row per
- * image the bulk run leaves out because neither its file nor its unscaled original is on disk
- * (wps_ic_image_library::missing_ids(), the same images the "no file on disk" warning counts).
- * Read-only. For each: title, file, upload date, whether WP Compress deleted a file of it
- * (wps_ic_image_library::file_deleted()), whether a backup copy is on this site, and the links
- * to restore or edit it. Only for a user who can manage options.
- * No "missing since" column: the stamp (wps_ic_image_library::seen_source(), meta
- * wpc_source_missing_since) starts at the first run on this version, so on a site upgrading today
- * every row read today's date and told the admin nothing. The stamp stays for the image doctor.
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 if (!current_user_can('manage_options')) {
     return;

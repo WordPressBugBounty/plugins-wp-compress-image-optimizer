@@ -1,27 +1,46 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-cmd-census.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_cmd_door')) {
-    /**
-     * The name of the remote door this request calls, lowercase: comms:<action>, ajax:<action>, rest:<route>,
-     * get:<the service's query flag>, or path:<script>. The signed-command message carries the same string.
-     */
-    function wpc_cmd_door()
+    
+
+
+
+    function wpc_cmd_door($key = '')
     {
-        return strtolower(wpc_cmd_door_raw());
+        return strtolower(wpc_cmd_door_raw($key));
     }
 }
 
 if (!function_exists('wpc_cmd_door_raw')) {
-    function wpc_cmd_door_raw()
+    function wpc_cmd_door_raw($key = '')
     {
-        $clean = function ($v) {
-            return is_string($v) ? substr(preg_replace('/[^A-Za-z0-9_\-\/]/', '', $v), 0, 48) : '';
+        $pattern = '/[^A-Za-z0-9_\-\/]/';
+        $cleanKey = preg_replace($pattern, '', $key);
+        $clean = function ($v) use ($pattern, $key, $cleanKey) {
+            if (!is_string($v)) {
+                return '';
+            }
+            if ($key !== '') {
+                $v = str_ireplace([$key, rawurlencode($key)], 'masked', $v);
+            }
+            $v = preg_replace($pattern, '', $v);
+            return substr($cleanKey === '' ? $v : str_ireplace($cleanKey, 'masked', $v), 0, 48);
         };
-        if (isset($_REQUEST['comms_action']) && $clean($_REQUEST['comms_action']) !== '') {
-            return 'comms:' . $clean($_REQUEST['comms_action']);
+        $action = $_REQUEST['comms_action'] ?? '';
+        if (is_string($action) && $action !== '') {
+            $name = function_exists('wpc_comms_action_name') ? wpc_comms_action_name($action) : '';
+            return 'comms:' . ($name === '' ? 'unknown' : $clean($name));
         }
         if (((function_exists('wp_doing_ajax') && wp_doing_ajax()) || (defined('DOING_AJAX') && DOING_AJAX)) && isset($_REQUEST['action']) && $clean($_REQUEST['action']) !== '') {
             return 'ajax:' . $clean($_REQUEST['action']);
@@ -49,7 +68,7 @@ if (!function_exists('wpc_cmd_door_raw')) {
 }
 
 if (!function_exists('wpc_cmd_key_form')) {
-    /** How the key came: key-url when it is in the query string, else key-body. */
+    
     function wpc_cmd_key_form($given)
     {
         if (!is_string($given) || $given === '') {
@@ -64,22 +83,19 @@ if (!function_exists('wpc_cmd_key_form')) {
 }
 
 if (!defined('WPC_CMD_PUBKEYS')) {
-    define('WPC_CMD_PUBKEYS', []);
+    define('WPC_CMD_PUBKEYS', [
+        'crit1' => 'nasOJHjz+HiE71LgXfHAI+OKrR+S9cbkpf8IPyH3OuM=',
+        'crit2' => 'wP822i/Kw0tlgoLlekhG3dwtSZUXBnh/kBKHLvvv3oA=',
+    ]);
 }
 
 if (!function_exists('wpc_cmd_signature_state')) {
-    /**
-     * The signed-command check, log-only: none (no X-WPC-Cmd header), malformed, nokey (no public key
-     * for its kid), nosodium (no Ed25519 verifier), stale (t more than 300 s away), bad, or ok. The header is
-     * v=1,kid=<kid>,t=<unix>,sig=<base64 Ed25519> over
-     * "wpc-cmd|v1|<home host>|<t>|<METHOD>|<door, lowercase>|<sha256 hex of query . "\n" . raw body>".
-     * A multipart/form-data body is not readable as raw bytes, so a signed command sends its body urlencoded or as JSON.
-     */
-    function wpc_cmd_signature_state($door, $now = null, $keys = null)
+    
+    function wpc_cmd_signature_parts()
     {
         $header = isset($_SERVER['HTTP_X_WPC_CMD']) && is_string($_SERVER['HTTP_X_WPC_CMD']) ? trim($_SERVER['HTTP_X_WPC_CMD']) : '';
         if ($header === '') {
-            return 'none';
+            return null;
         }
         $parts = [];
         foreach (explode(',', $header) as $kv) {
@@ -89,12 +105,46 @@ if (!function_exists('wpc_cmd_signature_state')) {
             }
         }
         if (($parts['v'] ?? '') !== '1' || !isset($parts['kid'], $parts['t'], $parts['sig']) || !ctype_digit($parts['t'])) {
+            return [];
+        }
+        return $parts;
+    }
+
+    
+    function wpc_cmd_signature_kid()
+    {
+        $parts = wpc_cmd_signature_parts();
+        return is_array($parts) && isset($parts['kid']) ? (string) $parts['kid'] : '';
+    }
+
+    
+
+
+
+
+
+
+    function wpc_cmd_signature_state($door, $now = null, $keys = null)
+    {
+        $parts = wpc_cmd_signature_parts();
+        if ($parts === null) {
+            return 'none';
+        }
+        if ($parts === []) {
             return 'malformed';
         }
+        $revocable = !is_array($keys);
         $keys = is_array($keys) ? $keys : WPC_CMD_PUBKEYS;
         $pub = isset($keys[$parts['kid']]) ? base64_decode((string) $keys[$parts['kid']], true) : false;
         if (!is_string($pub) || strlen($pub) !== 32) {
             return 'nokey';
+        }
+        if ($revocable && class_exists('wps_ic_plan_envelope') && method_exists('wps_ic_plan_envelope', 'kidList') && function_exists('wpc_policy_stored')) {
+            $stored = wpc_policy_stored();
+            $revoked = is_array($stored) && isset($stored['kid_revoked']) ? wps_ic_plan_envelope::kidList($stored['kid_revoked']) : null;
+            if (is_array($revoked) && in_array($parts['kid'], $revoked, true)) {
+                return 'nokey';
+            }
         }
         $now = $now === null ? time() : (int) $now;
         if (abs($now - (int) $parts['t']) > 300) {
@@ -112,6 +162,9 @@ if (!function_exists('wpc_cmd_signature_state')) {
         }
         $home = function_exists('home_url') ? home_url() : (function_exists('get_option') ? (string) get_option('home') : '');
         $host = strtolower((string) parse_url($home, PHP_URL_HOST));
+        if ($host === '') {
+            return 'bad';
+        }
         $method = isset($_SERVER['REQUEST_METHOD']) && is_string($_SERVER['REQUEST_METHOD']) ? strtoupper($_SERVER['REQUEST_METHOD']) : 'GET';
         $query = isset($_SERVER['QUERY_STRING']) && is_string($_SERVER['QUERY_STRING']) ? $_SERVER['QUERY_STRING'] : '';
         $digest = hash_init('sha256');
@@ -123,23 +176,50 @@ if (!function_exists('wpc_cmd_signature_state')) {
         }
         $message = 'wpc-cmd|v1|' . $host . '|' . $parts['t'] . '|' . $method . '|' . strtolower((string) $door) . '|' . hash_final($digest);
         try {
-            return sodium_crypto_sign_verify_detached($sig, $message, $pub) ? 'ok' : 'bad';
+            if (!sodium_crypto_sign_verify_detached($sig, $message, $pub)) {
+                return 'bad';
+            }
         } catch (\Throwable $e) {
             return 'bad';
         }
+        $claim = wpc_cmd_signature_claim($sig);
+        return $claim === null ? 'bad' : ($claim ? 'ok' : 'replay');
+    }
+
+    function wpc_cmd_signature_claim($sig)
+    {
+        $name = 'wpc_cmdr_' . substr(hash('sha256', (string) $sig), 0, 32);
+        if (isset($GLOBALS['wpc_cmd_sig_claimed'][$name])) {
+            return true;
+        }
+        global $wpdb;
+        if (!isset($wpdb) || !is_object($wpdb) || !method_exists($wpdb, 'query') || !method_exists($wpdb, 'prepare') || !isset($wpdb->options)) {
+            return true;
+        }
+        $now = time();
+        $res = $wpdb->query($wpdb->prepare("INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, (string) $now));
+        if ($res === false) {
+            return null;
+        }
+        $won = (int) $res === 1;
+        if ($won) {
+            $GLOBALS['wpc_cmd_sig_claimed'][$name] = true;
+            $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s AND CAST(option_value AS UNSIGNED) < %d LIMIT 50", $wpdb->esc_like('wpc_cmdr_') . '%', $now - 600));
+        }
+        return $won;
     }
 }
 
 if (!function_exists('wpc_server_door_authed')) {
-    /**
-     * The server door this request passed the authentication of and that is answering it, or ''.
-     * Set once, by wpc_cmd_census(), which every key-authorised door calls after its own check
-     * passed (the comms key, the criticalDone signature, the callback secret, the lever signature,
-     * the debug tokens). A request carrying a door's query arguments whose check failed, or never
-     * ran, answers ''. A request that reached the page render (template_redirect) answers '' as
-     * well: a door that answers does so before it, and a request that renders the page (a signed
-     * lever-test render, a door that falls through to the theme) renders it as a visitor sees it.
-     */
+    
+
+
+
+
+
+
+
+
     function wpc_server_door_authed($door = null)
     {
         $authed = isset($GLOBALS['wpc_server_door_authed']) && is_string($GLOBALS['wpc_server_door_authed']) ? $GLOBALS['wpc_server_door_authed'] : '';
@@ -152,12 +232,12 @@ if (!function_exists('wpc_server_door_authed')) {
 }
 
 if (!function_exists('wpc_cmd_census')) {
-    /**
-     * Records that a key-authorised door was called: the door, how the caller authenticated
-     * (key-url, key-body, key-hmac, cb-secret, key-token, self-hmac) and the signed-command state, each with the last
-     * time seen. Option wpc_cmd_census, at most 100 doors, rewritten only when something is new or an
-     * hour has passed. Returns the signature state.
-     */
+    
+
+
+
+
+
     function wpc_cmd_census($door, $auth, $renders_page = false)
     {
         $door = substr(strtolower(preg_replace('/[^A-Za-z0-9_:.\-\/]/', '', (string) $door)), 0, 64);
@@ -193,7 +273,7 @@ if (!function_exists('wpc_cmd_census')) {
 }
 
 if (!function_exists('wpc_cmd_census_echo')) {
-    /** The census as the config sync carries it: doors seen in the last 30 days, each auth form and signature state with the last time it was seen. */
+    
     function wpc_cmd_census_echo()
     {
         $census = function_exists('get_option') ? get_option('wpc_cmd_census') : [];

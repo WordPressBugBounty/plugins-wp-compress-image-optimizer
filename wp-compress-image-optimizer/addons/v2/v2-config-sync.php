@@ -1,4 +1,14 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-config-sync.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+
 
 
 if (!defined('ABSPATH')) {
@@ -6,8 +16,10 @@ if (!defined('ABSPATH')) {
 }
 
 
-// The settings -> level map lives with the level reader (wpc_v2_level()).
-require_once __DIR__ . '/v2-level.php';
+
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/v2/v2-level.php', 'callable', 'wpc_v2_level_for_setting')) {
+    return;
+}
 
 
 if (!function_exists('wpc_v2_local_image_config')) {
@@ -113,7 +125,7 @@ if (!function_exists('wpc_v2_delivery_config')) {
         $cfc = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME)) : '';
         $cfs = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
         if ($cfc !== '' && is_array($cfs) && !empty($cfs['settings']['cdn'])) {
-            $cname = $cfc;                                   // CF-delivered → the real CF emit host
+            $cname = $cfc;                                   
         } else {
             $cname = trim((string) get_option('ic_custom_cname'));
         }
@@ -125,8 +137,8 @@ if (!function_exists('wpc_v2_delivery_config')) {
             : (function_exists('get_option') ? (string) get_option('wpc_optimization_mode', '') : '');
         $writes_variants = in_array($opt_mode, ['lazy_cdn', 'local'], true);
 
-        // No site_url: the registered address is written once, by keys at connect. A database
-        // copy on chop.lan sent its own and re-targeted the live zone's origin (ticket 12238).
+        
+        
         return [
             'cname'           => $cname,
             'delivery_mode'   => $natural ? 'natural_url' : 'transform_url',
@@ -136,10 +148,10 @@ if (!function_exists('wpc_v2_delivery_config')) {
             'redirect_target' => $redirect_target,
             'nextgen'         => $nextgen,
             'tier'            => $tier,
-            'images_on'       => (bool) $images_on,  // Images tile master switch (intent)
+            'images_on'       => (bool) $images_on,  
             'cdn_why'         => $cdn_off['cdn_why'],
             'preset'          => $cdn_off['preset'],
-            'cf_detected'     => (bool) $cf_detected, // CF-fronted (sticky 7d)
+            'cf_detected'     => (bool) $cf_detected, 
             'srcx'            => $hints['srcx'],
             'wpsz'            => $hints['wpsz'],
             'lzf'             => $hints['lzf'],
@@ -148,11 +160,11 @@ if (!function_exists('wpc_v2_delivery_config')) {
 }
 
 if (!function_exists('wpc_v2_compute_probe_hints')) {
-    /**
-     * Returns ['srcx'=>csv, 'wpsz'=>csv, 'lzf'=>csv]. Zero scanning — every value is a
-     * known config/registration fact. Filterable so a non-standard-storage host can override.
-     * (Empty srcx is allowed and meaningful — see below.)
-     */
+    
+
+
+
+
     function wpc_v2_compute_probe_hints()
     {
 
@@ -163,7 +175,7 @@ if (!function_exists('wpc_v2_compute_probe_hints')) {
                 if (!empty($sz['width'])) $widths[] = (int) $sz['width'];
             }
         } elseif (function_exists('get_intermediate_image_sizes')) {
-            // Pre-5.3 fallback — derive widths from the global size table.
+            
             global $_wp_additional_image_sizes;
             foreach ((array) get_intermediate_image_sizes() as $name) {
                 $w = (int) get_option($name . '_size_w');
@@ -293,9 +305,9 @@ if (!function_exists('wpc_v2_report_lifecycle_event')) {
         $ts  = time();
         $sig = hash_hmac('sha256', $ts . '.' . hash('sha256', $body_raw), $apikey);
 
-        // No ?sync=1 (don't await provisioning — it's just an event). blocking=false so activate/deactivate
+        
 
-        wp_remote_post(rtrim($orch_url, '/') . '/v2/config', [
+        wpc_tls_request('wp_remote_post', rtrim($orch_url, '/') . '/v2/config', [
             'timeout'     => 2,
             'blocking'    => false,
             'redirection' => 0,
@@ -401,7 +413,7 @@ if (!function_exists('wpc_v2_updated_check')) {
 add_action('init', 'wpc_v2_updated_check', -2147483000);
 add_action('wpc_v2_postupdate_purge', 'wpc_v2_updated_run', 12);
 
-// Lifecycle hooks: report activate/deactivate once, at the moment it happens (precise net activations
+
 
 
 if (defined('WPC_CC_PLUGIN_FILE')) {
@@ -495,24 +507,24 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
 
     function wpc_v2_config_sync_zones_locked(array $zones, $zoneless, array $claim)
     {
-        // v7.10.517 — ADMISSION GUARD at the single chokepoint that makes the blocking
-        // POST to /v2/config?sync=1 (8s cap off-cron). Five admin_init hooks can reach
-        // here and only two checked wp_doing_ajax, so a THIRD-PARTY plugin's AJAX call
-        // paid for our provisioning: measured 1,598ms inside pys_get_pbid, and the two
-        // requests behind it queued at boot:2824 / boot:2761 with no HTTP of their own.
-        // Our own actions still run inline — an operator pressing a button should wait.
-        // Everything else reschedules, so the work still happens, just not on their dime.
+        
+        
+        
+        
+        
+        
+        
         if (!(defined('DOING_CRON') && DOING_CRON)) {
             $defer_sync = false;
             if (function_exists('wp_doing_ajax') && wp_doing_ajax()) {
                 $ajax_action = isset($_REQUEST['action']) ? (string) $_REQUEST['action'] : '';
                 $defer_sync = (strpos($ajax_action, 'wps_ic_') !== 0 && strpos($ajax_action, 'wpc_') !== 0);
             } else {
-                // v7.10.642 — the update path: the FIRST admin pageview after updating
-                // paid this blocking POST inline (receipt: cURL 28 after 8002ms, 0 bytes, on staging right after
-                // install). Inline is for explicit WPC interactions only — identified by
-                // our nonce riding the request; a plain pageview reschedules (+5s cron),
-                // so the sync still happens, just never on a pageview's dime.
+                
+                
+                
+                
+                
                 $visit = function_exists('wpc_policy_lane_ok') && wpc_policy_lane_ok('visit');
                 $defer_sync = !$visit && empty($_REQUEST['wps_ic_nonce']) && empty($GLOBALS['wpc_signed_wake_request']);
             }
@@ -553,8 +565,8 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         $img_cfg = wpc_v2_local_image_config();
         $del_cfg = wpc_v2_delivery_config();
 
-        // Normalize entries (zone_id required, lazy_enabled → strict bool) and reject
-        // malformed ones BEFORE signing, so we never sign garbage.
+        
+        
         $clean = [];
         foreach ($zones as $z) {
             if (!is_array($z) || empty($z['zone_id'])) continue;
@@ -570,15 +582,15 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
                 'redirect_target' => $del_cfg['redirect_target'],
                 'nextgen'         => $del_cfg['nextgen'],
                 'tier'            => $del_cfg['tier'],
-                'images_on'       => $del_cfg['images_on'],       // Images tile master switch (intent)
+                'images_on'       => $del_cfg['images_on'],       
                 'cdn_why'         => $del_cfg['cdn_why'],
                 'preset'          => $del_cfg['preset'],
-                'cf_detected'     => $del_cfg['cf_detected'],     // CF-fronted, sticky 7-day
+                'cf_detected'     => $del_cfg['cf_detected'],     
 
 
-                // v7.10.650 — the dedicated bg_swap signing secret, published over this
-                // authenticated HTTPS channel only (never rendered, never in a URL).
-                // Re-sent on every sync so a rotation propagates without a new endpoint.
+                
+                
+                
                 'cb_secret'    => function_exists('wpc_v2_callback_secret') ? wpc_v2_callback_secret() : '',
 
                 'srcx'         => isset($del_cfg['srcx']) ? $del_cfg['srcx'] : '',
@@ -647,8 +659,8 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             $body_payload['cdn'] = wpc_cdn_drives_images() ? 'on' : 'off';
         }
 
-        // 'cdn_unhealthy_selfcheck' as a PROBE TRIGGER: verify fetch paths, flip the zone's
-        // fetch_path, confirm the CDN host 200s, then un-suppress via the reconcile flow. The class
+        
+        
 
 
         if (function_exists('wpc_v2_zone_auto_disabled') && wpc_v2_zone_auto_disabled()
@@ -670,8 +682,8 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         $sig = hash_hmac('sha256', $ts . '.' . hash('sha256', $body_raw), $apikey);
 
 
-        // MC circuit breaker: while the service is dark, skip instantly — a
-        // timing-out sync held ADMIN pages 8s each (staging.wpcompress.com).
+        
+        
         $sync_start_t = microtime(true);
         if (function_exists('wpc_mc_up') && !wpc_mc_up()) {
             return wpc_v2_log_config_sync_result(['ok' => false, 'http_code' => 0, 'reason' => 'mc_breaker_open'], $sync_start_t);
@@ -679,18 +691,25 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         if (!wpc_policy_config_owns($claim)) {
             return ['ok' => false, 'http_code' => 0, 'reason' => 'claim_lost'];
         }
+        $wake_recovery = wpc_policy_cohort('wake_recovery') === 1;
+        $poll_identity = hash('sha256', $apikey . '|' . $orch_url . '|' . (string) site_url() . '|' . wp_json_encode(array_column($clean, 'zone_id')) . '|' . wp_json_encode(wpc_policy_stored()));
+        $poll_validator = $wake_recovery ? get_transient('wpc_wake_poll_etag') : false;
+        $poll_etag = $wake_recovery && ($claim['stage'] ?? '') === 'self-poll'
+            && !get_option('wpc_wake_key_owed', false) && is_array($poll_validator)
+            && ($poll_validator['identity'] ?? '') === $poll_identity ? (string) ($poll_validator['etag'] ?? '') : '';
+        $poll_headers = $poll_etag === '' ? [] : ['If-None-Match' => $poll_etag];
         $url = rtrim($orch_url, '/') . '/v2/config?sync=1';
-        $resp = wp_remote_post($url, [
+        $resp = wpc_tls_request('wp_remote_post', $url, [
 
 
-            // (off the request) stays patient at 30s.
+            
             'timeout'   => (defined('DOING_CRON') && DOING_CRON) ? 30 : 8,
             'sslverify' => true,
             'headers'   => [
                 'Content-Type' => 'application/json',
                 'X-WPC-Sig'    => 't=' . $ts . ',v1=' . $sig,
                 'User-Agent'   => 'WPCompress/' . (defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '7.05.1'),
-            ],
+            ] + $poll_headers,
             'body' => $body_raw,
         ]);
         if (!wpc_policy_config_owns($claim)) {
@@ -707,6 +726,9 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             return wpc_v2_log_config_sync_result(['ok' => false, 'http_code' => 0, 'reason' => 'http_error:' . substr((string) $resp->get_error_message(), 0, 60)], $sync_start_t);
         }
         $code = (int) wp_remote_retrieve_response_code($resp);
+        if ($code === 304 && $poll_etag !== '' && !get_option('wpc_wake_key_owed', false)) {
+            return wpc_v2_log_config_sync_result(['ok' => true, 'http_code' => 304, 'reason' => 'not_modified'], $sync_start_t);
+        }
 
 
         if ($code === 202) {
@@ -747,8 +769,8 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
                     $address_refused = (is_array($f) && is_string($f['site_url_registered'] ?? null)) ? (string) $f['site_url_registered'] : '';
                 }
             }
-            // The orchestrator refused the entry because the zone's registered address is not
-            // this site's: the same disconnect as a mismatching credits answer.
+            
+            
             if ($address_refused !== null && class_exists('wps_ic')) {
                 if (wps_ic::site_address_matches_install($address_refused)) {
                     error_log('[WPC ConfigSync] site_url_mismatch refused, but the registered address ' . $address_refused . ' is this install\'s own address: not disconnecting');
@@ -761,7 +783,7 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
                 $code, implode(',', $reasons), $db_deferred ? 'deferred, will retry' : 'reported failure'
             ));
             if ($db_deferred && function_exists('update_option')) {
-                // Persistent pending flag (an option, not a transient) so it survives across admin
+                
 
 
                 update_option('wpc_v2_config_sync_pending', 1, false);
@@ -810,9 +832,9 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             }
         }
 
-        // v7.21.15 — record what the echo actually delivered, per zone, for the debug panel.
-        // "The consumer exists" and "the field arrived" are different claims; this is the receipt
-        // for the second one, readable at /?wpc_cdn_debug=1 without service access.
+        
+        
+        
         if (is_array($rbody) && !empty($rbody['zones']) && is_array($rbody['zones'])) {
             $echo_receipt = ['t' => time(), 'zones' => []];
             foreach ($rbody['zones'] as $rz) {
@@ -829,14 +851,14 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             update_option('wpc_v2_last_echo2115', $echo_receipt, false);
         }
 
-        // Rule: the emit gate's verdict comes from here only. The orchestrator answers
-        // cname_verified per zone from the pull zone's own hostname list (Bunny API) for the host
-        // this payload declared: true, false, or null while its check is in flight ("ask again
-        // next sync"). The site's own probe through Cloudflare cannot stand in for it: it answered
-        // 200 on sites whose agencySites row had no cname while the pods bounced every asset to
-        // the origin (ticket 11975), and a challenged origin never passes it. The answer counts
-        // only for a zone this payload carried the current host for; a flip purges the HTML,
-        // since the emitted host changes.
+        
+        
+        
+        
+        
+        
+        
+        
         $cname_witness = null;
         $witness_host  = function_exists('wpc_cf_cname_emit_host') ? wpc_cf_cname_emit_host() : '';
         if ($witness_host !== '' && $del_cfg['cname'] === $witness_host
@@ -883,8 +905,8 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             }
         }
 
-        // On success, mirror the zone state locally so the admin UI renders without a round-trip.
-        // One option per zone — a typical install has 1, so the option count stays bounded.
+        
+        
         $cdn_disabled_changed = false;
         foreach ($clean as $z) {
             $zid = (string) $z['zone_id'];
@@ -946,10 +968,10 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
                 delete_option($sh_key);
             }
         
-            // origin_reach mirror — INERT ON ABSENCE by contract: null/missing changes nothing,
-            // clears nothing, decides nothing. Freshness is carried in the stamp; readers apply
-            // the TTL (24h ok / 1h bad states). A transition into a bad state schedules the
-            // actor once; the actor carries its own guards.
+            
+            
+            
+            
             $origin_reach_key = 'wpc_v2_origin_reach_' . sanitize_key($zid);
             $origin_reach_new = null;
             if (array_key_exists($zid, $origin_reach_by_zone)) {
@@ -972,10 +994,10 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             }
         }
 
-        // v7.10.652 — the sender's migration declaration. The orchestrator sets cb_enforce
-        // once ALL THREE of its bg_swap senders (orch + jpgwebp pod + avif pod) sign with
-        // the dedicated secret. Sticky once true — a later response that omits the field
-        // must not silently un-harden a site — and cleared only by an explicit cb_enforce=0.
+        
+        
+        
+        
         if (is_array($rbody) && array_key_exists('cb_enforce', $rbody)) {
             if (!empty($rbody['cb_enforce'])) {
                 update_option('wpc_cb_enforce652', '1', false);
@@ -994,12 +1016,12 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         if (function_exists('wpc_v2_landed_ingest')) {
             wpc_v2_landed_ingest($rbody);
         }
-        // Ops visibility: log per-zone cdn_disabled values when the field is present.
+        
         if (!empty($cdn_disabled_by_zone)) {
             error_log('[WPC cdn_disabled] /v2/config echoed ' . count($cdn_disabled_by_zone)
                 . ' zone(s): ' . wp_json_encode($cdn_disabled_by_zone));
         }
-        // Ops visibility: log per-zone emit_src_hints values when the field is present (joint-test signal).
+        
         if (!empty($src_hints_by_zone)) {
             error_log('[WPC emit_src_hints] /v2/config echoed ' . count($src_hints_by_zone)
                 . ' zone(s): ' . wp_json_encode($src_hints_by_zone));
@@ -1014,8 +1036,8 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             }
         }
 
-        // Mirror the config we just pushed so the settings-save trigger can detect "already
-        // in sync" and skip redundant POSTs. Site-global, one option.
+        
+        
         if (!$zoneless) {
             update_option(
                 'wpc_v2_synced_image_config',
@@ -1024,7 +1046,7 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             );
         }
 
-        // Sync succeeded (2xx, no failed[]) — clear any pending-retry flag from a prior deferral.
+        
         if (function_exists('delete_option')) {
             delete_option('wpc_v2_config_sync_pending');
         }
@@ -1033,8 +1055,8 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         delete_option('wpc_wake_key_owed');
         update_option('wpc_v2_config_synced_at', time(), false);
 
-        // The receipt that this sync carried a host into agencySites.cname; the provisioning
-        // flag is cleared only against it (wpc_cf_cname_sync_owed).
+        
+        
         if (!$zoneless && $del_cfg['cname'] !== '') {
             $previous_sync = get_option('wpc_cf_cname_synced');
             $witness_asks  = (is_array($previous_sync) && (string) ($previous_sync['cname'] ?? '') === $del_cfg['cname']
@@ -1046,10 +1068,10 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
                 wpc_cache_first_log('cname-sync-carried', '', '', ['cname' => $del_cfg['cname'],
                     'witness' => $cname_witness === null ? 'null' : ($cname_witness ? 1 : 0)]);
             }
-            // The orchestrator answers null for a host it has not checked yet and asks for the
-            // next sync; without one the verdict waited for the daily heartbeat. Five asks, two
-            // minutes apart, cover its check (an 8 s Bunny read behind a 300 s in-flight claim)
-            // and stop on an orchestrator that never answers (CNAME_VERIFIED_OFF).
+            
+            
+            
+            
             if ($cname_witness === null && $del_cfg['cname'] === $witness_host && $witness_asks < 5
                 && function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')
                 && !wp_next_scheduled('wpc_v2_deferred_config_sync')) {
@@ -1061,6 +1083,15 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             wpc_cache_first_log('config-sync-zoneless', '', '', ['status' => $code, 'ok' => 1]);
         }
 
+        if ($wake_recovery) {
+            $etag = (string) wp_remote_retrieve_header($resp, 'etag');
+            if (preg_match('/^(?:W\/)?"[\x21\x23-\x7E]{1,240}"$/D', $etag) === 1) {
+                $poll_identity = hash('sha256', $apikey . '|' . $orch_url . '|' . (string) site_url() . '|' . wp_json_encode(array_column($clean, 'zone_id')) . '|' . wp_json_encode(wpc_policy_stored()));
+                set_transient('wpc_wake_poll_etag', ['etag' => $etag, 'identity' => $poll_identity], DAY_IN_SECONDS);
+            } else {
+                delete_transient('wpc_wake_poll_etag');
+            }
+        }
         return wpc_v2_log_config_sync_result(['ok' => true, 'http_code' => $code], $sync_start_t);
     }
 }
@@ -1139,8 +1170,8 @@ if (!function_exists('wpc_v2_schedule_config_sync')) {
                 $parts = wp_parse_url($url);
                 if (is_array($parts) && !empty($parts['host'])) {
                     $is_https = (!empty($parts['scheme']) && $parts['scheme'] === 'https');
-                    // Honor an explicit non-standard port from admin_url (proxied/dev/staging), else
-                    // the scheme's standard port.
+                    
+                    
                     $port = !empty($parts['port']) ? (int) $parts['port'] : ($is_https ? 443 : 80);
                     $host = (string) $parts['host'];
 
@@ -1157,7 +1188,7 @@ if (!function_exists('wpc_v2_schedule_config_sync')) {
                           . "\r\n"
                           . $body;
 
-                    // Connect-only LOCAL-vhost chain (127.0.0.1 → localhost → public host).
+                    
                     $fp = wps_ic_ajax::wpc_loopback_open_socket($host, $port, $is_https, 0.2);
                     if ($fp) {
                         @stream_set_timeout($fp, 0, 100000);
@@ -1169,16 +1200,16 @@ if (!function_exists('wpc_v2_schedule_config_sync')) {
                     }
                 }
             }
-            // Loopback delivered OR best-effort attempted — cron + the admin_init heartbeat remain
-            // the backstops. Return without running the sync inline on this admin request.
+            
+            
             if ($sent) {
                 return;
             }
-            // Helper/URL unavailable or every local rung missed — fall through to the inline
-            // last-resort below (only runs when wp-cron is also unavailable).
+            
+            
         }
 
-        // No cron API AND no loopback path — run inline so the sync isn't lost (last resort).
+        
         if (!$have_cron) {
             wpc_v2_run_deferred_config_sync();
         }
@@ -1363,8 +1394,8 @@ function wpc_v2_settings_sync_settle($pending, $retry_at, $ok)
 
 if (!function_exists('wpc_v2_zone_unprovisioned')) {
 
-    // CF-direct (non-numeric cname) zones have no Bunny AVIF-Vary field → never flagged here (they use
-    // the cname-verified lane), so they can't loop.
+    
+    
     function wpc_v2_zone_unprovisioned()
     {
         if (!function_exists('wpc_v2_get_zone_id') || !function_exists('get_option')) return false;
@@ -1391,7 +1422,7 @@ if (!function_exists('wpc_v2_provision_ensure_bg')) {
         $attempts = (int) get_option('wpc_v2_selfheal_attempts', 0);
         if ($attempts >= 12) return false;
 
-        // Pace: at most one self-heal sync per 2 min (run_deferred's own 60s lock also guards races).
+        
         if (function_exists('get_transient') && get_transient('wpc_v2_selfheal_backoff')) return false;
         if (function_exists('set_transient')) set_transient('wpc_v2_selfheal_backoff', 1, 120);
 
@@ -1399,9 +1430,9 @@ if (!function_exists('wpc_v2_provision_ensure_bg')) {
         update_option('wpc_v2_selfheal_attempts', $attempts + 1, false);
         error_log(sprintf('[WPC v2 selfheal] ensure_bg reason=%s force=%d unprov=%d attempt=%d',
             (string) $reason, $force ? 1 : 0, $unprov ? 1 : 0, $attempts + 1));
-        // Rule: a zone that is unprovisioned or owed a sync gets /v2/config re-sent, at
-        // most twelve times. Each arm is logged; `last:1` marks the twelfth, after which the
-        // heal stops asking and only a force-provision click or an upgrade resets it.
+        
+        
+        
         if (function_exists('wpc_belt_receipt')) {
             wpc_belt_receipt('provision-ensure', ['reason' => (string) $reason, 'force' => $force ? 1 : 0,
                 'unprov' => $unprov ? 1 : 0, 'attempt' => $attempts + 1,
@@ -1426,12 +1457,12 @@ if (function_exists('add_filter')) {
     }, 10, 2);
 }
 
-// Probe the CF custom cname; if live, PROMOTE the emit-gate (wpc_cf_cname_verified=1) so the front-end
-// serves the cname. Only under WPC_CF_CNAME_GATE_LEGACY: the gate otherwise answers from the
-// orchestrator's witness alone (wpc_cf_cname_verified_ok), and the site's own probe answered 200 on
-// sites whose row had no cname while the pods bounced every asset (ticket 11975). Outside the switch
-// the probe decided nothing and cost a 3 s request per caller, so it does not run.
-// Bounded: 1 probe, 3s, throttled 2 min, no-op once verified.
+
+
+
+
+
+
 if (!function_exists('wpc_v2_cf_cname_reverify')) {
     function wpc_v2_cf_cname_reverify($throttle = true)
     {
@@ -1441,20 +1472,20 @@ if (!function_exists('wpc_v2_cf_cname_reverify')) {
         $cfc = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME)) : '';
         if ($cfc === '') return false;
         $cf = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
-        if (!is_array($cf) || empty($cf['settings']['cdn'])) return false; // CF-delivered zones; token NOT required — verifyCfCnameLive is a pure HTTP probe
+        if (!is_array($cf) || empty($cf['settings']['cdn'])) return false; 
         if ($throttle && function_exists('get_transient') && get_transient('wpc_cf_reverify_bk')) return false;
-        // Durable floor across ALL legs (incl. the externally-drivable healthcheck bypass)
+        
         $wpc_rvat = (int) get_option('wpc_cf_reverify_at');
         if (time() - $wpc_rvat < 120) return false;
         update_option('wpc_cf_reverify_at', time(), false);
         if (function_exists('set_transient')) set_transient('wpc_cf_reverify_bk', 1, 120);
-        if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) { @include_once WPS_IC_DIR . '/addons/cf-sdk/cf-sdk.php'; }
+        if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) { @(include_once WPS_IC_DIR . '/addons/cf-sdk/cf-sdk.php'); }
         if (!class_exists('WPC_CloudflareAPI')) return false;
         $api = new WPC_CloudflareAPI(isset($cf['token']) ? $cf['token'] : '');
         if ($api && $api->verifyCfCnameLive($cfc, 1, 3)) {
-            update_option('wpc_cf_cname_verified', 1, false); // PROMOTE — emit-gate now serves the CF cname
-            // Under the legacy switch a local probe, not the orchestrator's witness, promotes the
-            // emit gate and purges every page: the one exit here that changes what pages emit.
+            update_option('wpc_cf_cname_verified', 1, false); 
+            
+            
             if (function_exists('wpc_belt_receipt')) {
                 wpc_belt_receipt('cname-promoted', ['host' => $cfc, 'via' => 'legacy-selfprobe', 'purge' => 'all'], false, '');
             }
@@ -1498,12 +1529,12 @@ if (!function_exists('wpc_v2_orch_witness_cname_keys')) {
         if (!function_exists('get_option')) return [];
         $cands = [];
 
-        // CF cname-save identity — the verified CF emit host.
+        
         if (defined('WPS_IC_CF_CNAME')) {
             $cf = trim((string) wpc_delivery_read_option($inputs, WPS_IC_CF_CNAME));
             if ($cf !== '') $cands[] = $cf;
         }
-        // Deferred-sync identity (wpc_v2_run_deferred_config_sync).
+        
         $cc = trim((string) wpc_delivery_read_option($inputs, 'ic_custom_cname'));
         if ($cc !== '') {
             $cands[] = $cc;
@@ -1522,12 +1553,12 @@ if (!function_exists('wpc_v2_zone_cdn_disabled')) {
     {
         if (!function_exists('get_option') || !function_exists('wpc_v2_get_zone_id')) return false;
         $sk = function_exists('sanitize_key');
-        // PRIMARY: numeric Bunny PZ / legacy zone_id. A numeric-PZ zone matches here and NEVER reaches
-        // the cname fallback. Read returns the stored disabled value.
+        
+        
         $zone = (string) wpc_v2_get_zone_id($inputs);
         if ($zone !== '') {
             $v = wpc_delivery_read_option($inputs, 'wpc_v2_orch_cdn_disabled_' . ($sk ? sanitize_key($zone) : $zone), null);
-            // A present primary witness is authoritative (incl. an explicit '0') — do NOT fall through.
+            
             if ($v !== null) {
                 return ($v === '1' || $v === 1 || $v === true);
             }
@@ -1571,8 +1602,8 @@ if (!function_exists('wpc_v2_zone_src_hints')) {
 if (!function_exists('wpc_v2_auto_disable_enabled')) {
     function wpc_v2_auto_disable_enabled(&$inputs = null)
     {
-        // Hard opt-out for resource-constrained hosts (tiny VPS, low max_children) — define in
-        // wp-config: define('WPC_DISABLE_AUTO_RESILIENCE', true); kills the probe + override entirely.
+        
+        
         if (defined('WPC_DISABLE_AUTO_RESILIENCE') && WPC_DISABLE_AUTO_RESILIENCE) return false;
         if (!function_exists('get_site_option')) return false;
 
@@ -1588,7 +1619,7 @@ if (!function_exists('wpc_v2_auto_disable_enabled')) {
 }
 
 if (!function_exists('wpc_v2_zone_auto_disabled')) {
-    /** True when the liveness state machine has demoted this zone to origin-only ("down"). */
+    
     function wpc_v2_zone_auto_disabled(&$inputs = null)
     {
         if (!wpc_v2_auto_disable_enabled($inputs) || !function_exists('wpc_v2_get_zone_id')) return false;
@@ -1600,7 +1631,7 @@ if (!function_exists('wpc_v2_zone_auto_disabled')) {
 }
 
 if (!function_exists('wpc_cdn_norm_host')) {
-    /** Normalize a host for cross-site comparison: lowercase, trim, strip a leading "www." */
+    
     function wpc_cdn_norm_host($h)
     {
         $h = strtolower(trim((string) $h));
@@ -1657,13 +1688,13 @@ if (!function_exists('wpc_cdn_zone_is_foreign')) {
 }
 
 if (!function_exists('wpc_cf_cname_wait')) {
-    /**
-     * Whether the CDN waits for the Cloudflare cname: a CF-direct zone (the customer's own cdn.*
-     * host on their Cloudflare zone) emits that host only once the orchestrator has answered
-     * cname_verified for it, so until then the zone is suppressed and pages serve origin URLs.
-     * The wait has no end of its own: a cname whose DNS record was never created answers false at
-     * every sync for as long as the record is missing (mahala.rs, ticket 25276).
-     */
+    
+
+
+
+
+
+
     function wpc_cf_cname_wait(&$inputs = null)
     {
         $read = function ($name, ...$fallback) use (&$inputs) {
@@ -1755,18 +1786,18 @@ if (!function_exists('wpc_v2_cdn_canary_url')) {
 }
 
 if (!function_exists('wpc_v2_auto_disable_purge')) {
-    /**
-     * Purges when the plugin stops or resumes emitting zone URLs. Stopping purges hard and reaches
-     * every HTML layer (local copies, Varnish, the host caches that listen on wps_ic_purge_all_cache,
-     * Cloudflare), whatever purge ran moments before (neither the fold into an earlier purge of
-     * everything nor the foreign-cache throttle applies to it): a soft purge keeps serving the
-     * stored copy while it rewarms, and that copy links the URLs the zone just failed on. An account
-     * unsuspend purges hard the same way. Resuming zone URLs passes
-     * null (soft): the stored copies link the origin, which still works while they rewarm, so only
-     * the plugin's own copies are marked stale (removed, in the window after an update before a hard
-     * purge has recorded the version: wpc_purge_is_soft); Varnish, the host caches that listen on
-     * wps_ic_purge_all_cache and Cloudflare are not asked.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_auto_disable_purge($mode = 'hard')
     {
         if ($mode === null) {
@@ -1811,8 +1842,8 @@ if (!function_exists('wpc_v2_record_liveness')) {
         $reason_key  = 'wpc_v2_cdn_suppress_reason_' . $zk;
         $state = get_option($state_key, 'up');
         $now = time();
-        // (OFPR) DEMOTE helper — one place sets state+reason+purge, so the N=1 fast-path and the
-        // N=3 sustained path can't drift. $class is the probe classification (cdn_5xx / cdn_timeout /
+        
+        
 
         $wpc_demote = function () use ($state_key, $flip_key, $fail_key, $reason_key, $now, $zone, $class, $redirect_reason) {
             if (get_option($state_key, 'up') !== 'up') return;
@@ -1821,8 +1852,8 @@ if (!function_exists('wpc_v2_record_liveness')) {
             update_option($fail_key, 0, false);
             update_option($reason_key, ['reason' => 'cdn_unhealthy_selfcheck', 'class' => (string) $class, 'rr' => (string) $redirect_reason, 't' => $now], false);
             error_log('[WPC auto-disable] zone ' . $zone . ' DEMOTED to origin (cdn_unhealthy_selfcheck; class=' . (string) $class . ')');
-            // Rule: a zone that fails its liveness canary serves from origin until it recovers.
-            // The canary probes /m:0/a: on the zone host, not what pages emit, so each flip is logged.
+            
+            
             if (function_exists('wpc_belt_receipt')) {
                 wpc_belt_receipt('cdn-liveness-demoted', ['zone' => (string) $zone, 'class' => (string) $class, 'rr' => (string) $redirect_reason], false, '');
             }
@@ -1842,7 +1873,7 @@ if (!function_exists('wpc_v2_record_liveness')) {
                     update_option($state_key, 'up', false);
                     update_option($flip_key, $now, false);
                     update_option($ok_key, 0, false);
-                    delete_option($reason_key); // (OFPR) clear the named reason on recovery
+                    delete_option($reason_key); 
                     error_log('[WPC auto-disable] zone ' . $zone . ' RE-PROMOTED (CDN recovered)');
                     if (function_exists('wpc_belt_receipt')) {
                         wpc_belt_receipt('cdn-liveness-repromoted', ['zone' => (string) $zone, 'oks' => $oks, 'down_s' => $since_flip], false, '');
@@ -1874,11 +1905,11 @@ if (!function_exists('wpc_v2_record_liveness')) {
 }
 
 if (!function_exists('wpc_v2_cdn_selfcheck_admin_notice')) {
-    /**
-     * (OFPR ask #2) wp-admin notice when the self-check floor has bypassed the CDN. Explains the
-     * state (site working, served origin-local, not broken), that it auto-restores, and the
-     * whitelist/pin path. Admin-only; shown only while actually suppressed via self-check.
-     */
+    
+
+
+
+
     function wpc_v2_cdn_selfcheck_admin_notice()
     {
         if (!function_exists('wpc_set_state_notice')) return;
@@ -1899,11 +1930,11 @@ if (!function_exists('wpc_v2_cdn_selfcheck_admin_notice')) {
 }
 
 if (!function_exists('wpc_cf_verify_challenged_notice')) {
-    /**
-     * v7.21.14 — a challenged cname verification is surfaced in words, never held as a silent
-     * cfwait forever-state. Shown only while: CF cname configured, still unverified, and the
-     * probe recorded definitive challenge evidence in the last 48h.
-     */
+    
+
+
+
+
     function wpc_cf_verify_challenged_notice()
     {
         if (!function_exists('wpc_set_state_notice')) return;
@@ -1947,12 +1978,12 @@ if (!function_exists('wpc_v2_maybe_probe_cdn_liveness')) {
         $zk = function_exists('sanitize_key') ? sanitize_key($zone) : $zone;
         if (get_transient('wpc_v2_cdn_liveness_check_' . $zk) !== false) return;
 
-        // Yield to visitors: liveness probing can always wait for a calm box
+        
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
             return;
         }
 
-        // Durable belt: visitor path must not stampede probes on a flushed object cache
+        
         $last_probe_at = (int) get_option('wpc_v2_liveness_probe_at');
         if (time() - $last_probe_at < 300) return;
         update_option('wpc_v2_liveness_probe_at', time(), false);
@@ -1974,8 +2005,8 @@ if (!function_exists('wpc_v2_maybe_probe_cdn_liveness')) {
             $lv_body  = http_build_query(['zone_id' => $zone, 'nonce' => wp_create_nonce('wpc_cdn_liveness')]);
             $lv_req   = "POST {$lv_path} HTTP/1.1\r\nHost: {$lv_host}\r\nContent-Type: application/x-www-form-urlencoded\r\n"
                       . "Content-Length: " . strlen($lv_body) . "\r\nConnection: close\r\nUser-Agent: WPCLiveness/1.0\r\n\r\n" . $lv_body;
-            // (OFPR) class_exists guard so the cron backstop below can call this in a DOING_CRON
-            // context (wp-compress-cron.php loads instead of core) without fataling on an absent class.
+            
+            
             $lv_answers = [];
             $lv_have = class_exists('wps_ic_ajax') && method_exists('wps_ic_ajax', 'wpc_loopback_open_socket');
             $lv_fp = $lv_have ? wps_ic_ajax::wpc_loopback_open_socket($lv_host, $lv_port, $lv_https, 0.2, $lv_answers) : false;
@@ -2010,11 +2041,20 @@ if (!function_exists('wpc_v2_cdn_liveness_cron_boot')) {
     });
 }
 
+if (!function_exists('wpc_v2_tls_unverifiable')) {
+    function wpc_v2_tls_unverifiable($r)
+    {
+        if (!is_wp_error($r)) return false;
+        $m = (string) $r->get_error_message();
+        return (bool) preg_match('/cURL error (?:60|77)\b|SSL certificate problem|error setting certificate/i', $m);
+    }
+}
+
 if (!function_exists('wpc_v2_cdn_liveness_probe_handler')) {
-    /**
-     * admin-ajax handler — runs OFF the visitor render path, so the blocking HEAD (2s cap) never
-     * touches anyone's LCP. HEADs the canary; 5xx/error/timeout = a failure for the state machine.
-     */
+    
+
+
+
     function wpc_v2_cdn_liveness_probe_handler()
     {
         if (!wpc_v2_auto_disable_enabled()) wp_die('', '', ['response' => 200]);
@@ -2032,12 +2072,12 @@ if (!function_exists('wpc_v2_cdn_liveness_probe_handler')) {
         if ($timeout < 0.3) $timeout = 0.3;
 
 
-        $r = wp_remote_get($canary, [
+        $r = wpc_tls_request('wp_remote_get', $canary, [
             'timeout'            => $timeout,
-            'sslverify'          => false,
             'redirection'        => 0,
             'limit_response_size' => 2048,
         ]);
+        if (wpc_v2_tls_unverifiable($r)) wp_die('', '', ['response' => 200]);
         $code  = (int) wp_remote_retrieve_response_code($r);
         $ctype = strtolower((string) wp_remote_retrieve_header($r, 'content-type'));
         $loc   = strtolower((string) wp_remote_retrieve_header($r, 'location'));
@@ -2062,8 +2102,8 @@ if (!function_exists('wpc_v2_cdn_liveness_probe_handler')) {
             delete_option('wpc_v2_cdn_poison_reason');
         }
 
-        // A 404 means the canary file was deleted (the edge IS up: it answered). Treat as alive, but
-        // re-pick the canary after 3 consecutive 404s so the target self-heals.
+        
+        
         if (!$down && $code === 404) {
             $n404 = (int) get_option('wpc_v2_cdn_canary_404', 0) + 1;
             if ($n404 >= 3) { delete_option('wpc_v2_cdn_canary'); delete_option('wpc_v2_cdn_canary_404'); }
@@ -2073,7 +2113,7 @@ if (!function_exists('wpc_v2_cdn_liveness_probe_handler')) {
         }
 
 
-        // WP_Error / code 0 (connect/timeout) = cdn_timeout. '' when alive.
+        
         $wpc_class = '';
         if ($down) {
             if ($poison !== '')                       $wpc_class = 'cdn_wrong_bytes';
@@ -2081,9 +2121,9 @@ if (!function_exists('wpc_v2_cdn_liveness_probe_handler')) {
             elseif (is_wp_error($r) || $code === 0)   $wpc_class = 'cdn_timeout';
             else                                      $wpc_class = 'cdn_down';
         }
-        // The CDN (cdn-mc) sets X-Redirect-Reason on every response since 2026-09-28
-        // (shed_overloaded, never404_*, circuit_open_no_stale, ...), and it names why an answer was
-        // not the asset; before it the record held only code and content type.
+        
+        
+        
         wpc_v2_record_liveness($zone, !$down, $wpc_class, is_wp_error($r) ? '' : substr((string) wp_remote_retrieve_header($r, 'x-redirect-reason'), 0, 64));
 
 
@@ -2113,8 +2153,8 @@ if (!function_exists('wpc_v2_asset_mime_probe_run')) {
     {
         $probe_zone = preg_replace('#/.*$#', '', trim((string) $probe_zone));
         if ($probe_zone === '') {
-            // No server-supplied zone (loopback handler path) → derive from config: CF cname (when CF
-            // CDN on) → custom cname → pod zone. Same chain the render path resolves to.
+            
+            
             $cf_cname  = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
             $cf_set    = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
             $cf_cdn_on = is_array($cf_set) && !empty($cf_set['settings']['cdn']);
@@ -2124,22 +2164,25 @@ if (!function_exists('wpc_v2_asset_mime_probe_run')) {
             $probe_zone = preg_replace('#/.*$#', '', trim((string) $probe_zone));
         }
         if ($probe_zone === '') { delete_transient('wpc_v2_asset_probe_inflight'); return false; }
-        // GET (not HEAD — pod HEAD handling unverified). 200 + text/css = a converged edge; image/css /
-        // 403 / error = not yet. Body capped at 8KB.
-        $probe_r  = wp_remote_get('https://' . $probe_zone . '/wp-includes/css/dist/block-library/style.min.css', ['timeout' => 3, 'sslverify' => false, 'redirection' => 2, 'limit_response_size' => 8192]);
+        
+        
+        $probe_r  = wpc_tls_request('wp_remote_get', 'https://' . $probe_zone . '/wp-includes/css/dist/block-library/style.min.css', ['timeout' => 3, 'redirection' => 2, 'limit_response_size' => 8192]);
         $probe_ct = is_wp_error($probe_r) ? '' : strtolower((string) wp_remote_retrieve_header($probe_r, 'content-type'));
-        // v7.21.49 — A 200 WITH THE RIGHT MIME AND NO BYTES IS NOT A PROOF. ast.dei.so served
-        // natural css paths as 200 text/css with EMPTY bodies (fonts 502) while unprovisioned:
-        // header-only verdicts would have armed natural emission and every stylesheet on the
-        // site would have loaded blank. The proof requires CSS-shaped bytes.
+        
+        
+        
+        
         $probe_body = is_wp_error($probe_r) ? '' : (string) wp_remote_retrieve_body($probe_r);
         $probe_css  = strlen($probe_body) >= 256 && strpos($probe_body, '{') !== false;
         $probe_ok = ((int) wp_remote_retrieve_response_code($probe_r) === 200) && (strpos($probe_ct, 'text/css') === 0) && $probe_css;
         delete_transient('wpc_v2_asset_probe_inflight');
-        // RECORD THE REFUSAL, not just the verdict. The probe runs from the ORIGIN's egress IP,
-        // which a CF zone may challenge even while every browser gets clean text/css — so "it
-        // works when I curl it" and "the probe refuses" are both true and the difference is
-        // invisible without the actual response. error_log is not readable from the panel.
+        if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($probe_r)) {
+            return false;
+        }
+        
+        
+        
+        
         if (function_exists('update_option')) {
             update_option('wpc_v2_cf_asset_mime_last', [
                 'at'   => time(),
@@ -2148,9 +2191,9 @@ if (!function_exists('wpc_v2_asset_mime_probe_run')) {
                 'ct'   => $probe_ct,
                 'err'  => is_wp_error($probe_r) ? substr((string) $probe_r->get_error_message(), 0, 120) : '',
                 'srv'  => is_wp_error($probe_r) ? '' : substr((string) wp_remote_retrieve_header($probe_r, 'server'), 0, 40),
-                // The CDN (cdn-mc) sets X-Redirect-Reason on every response since 2026-09-28
-                // (shed_overloaded, never404_*, circuit_open_no_stale, ...), and it names why an answer was
-                // not the asset; before it the record held only code and content type.
+                
+                
+                
                 'rr'   => is_wp_error($probe_r) ? '' : substr((string) wp_remote_retrieve_header($probe_r, 'x-redirect-reason'), 0, 64),
                 'len'  => strlen($probe_body),
                 'ok'   => $probe_ok ? 1 : 0,
@@ -2163,15 +2206,15 @@ if (!function_exists('wpc_v2_asset_mime_probe_run')) {
             delete_transient('wpc_v2_cf_asset_mime_retry');
         } else {
             set_transient('wpc_v2_cf_asset_mime_retry', '0', 2 * HOUR_IN_SECONDS);
-            // Revoke a STANDING proof only on a definitive answer from the edge — 4xx/5xx, or a 200
-            // whose body is not CSS. A wp_error (local DNS/socket fault) proves nothing about the
-            // zone and must never revoke. Two consecutive strikes, so one blip cannot flap the shape.
+            
+            
+            
             $probe_code = is_wp_error($probe_r) ? 0 : (int) wp_remote_retrieve_response_code($probe_r);
             $probe_def  = ($probe_code >= 400) || ($probe_code === 200 && (strpos($probe_ct, 'text/css') !== 0 || !$probe_css));
-            // A host's bot or country wall (an HTML page where a stylesheet was asked for, or 403 / 418
-            // / 429) is not a blip: it answers every pull the same way, and the CDN may keep it as the
-            // asset (gleninnesnews.com.au: SiteGround's sgcaptcha page held in Perma-Cache as a .css
-            // and a .woff2, its 418 "Country Blocked" page served for the rest). One strike revokes it.
+            
+            
+            
+            
             $probe_challenged = in_array($probe_code, [403, 418, 429], true)
                 || ($probe_code >= 200 && $probe_code < 300 && strpos($probe_ct, 'text/html') === 0);
             if ($probe_def && (string) get_option('wpc_v2_cf_asset_mime_ok', '') === '1') {
@@ -2183,9 +2226,9 @@ if (!function_exists('wpc_v2_asset_mime_probe_run')) {
                     if (function_exists('wpc_cache_first_log')) {
                         wpc_cache_first_log('natural-proof', '', '', ['revoked' => 1, 'code' => $probe_code, 'challenged' => $probe_challenged ? 1 : 0]);
                     }
-                    // Revoking only changes what the next render emits. Every stored page still links its
-                    // css/js/fonts on the zone, so without a purge the broken copies keep serving until
-                    // something else clears them (gleninnesnews.com.au kept them until a manual purge).
+                    
+                    
+                    
                     wpc_v2_auto_disable_purge();
                 } else {
                     update_option('wpc_v2_cf_asset_mime_strikes', $probe_strikes, false);
@@ -2198,16 +2241,16 @@ if (!function_exists('wpc_v2_asset_mime_probe_run')) {
 }
 
 if (!function_exists('wpc_v2_asset_mime_probe_handler')) {
-    /**
-     * admin-ajax handler for the asset-MIME proof — runs in its OWN request (off the visitor render
-     * path), so the ≤3s GET never touches anyone's TTFB. Fired by the non-blocking loopback in
-     * wps_rewriteLogic::fire_asset_mime_probe_loopback() on a cold front-end render. The zone is derived
-     * server-side inside the run fn; no client input is trusted.
-     */
+    
+
+
+
+
+
     function wpc_v2_asset_mime_probe_handler()
     {
         if (!check_ajax_referer('wpc_asset_mime', 'nonce', false)) wp_die('', '', ['response' => 200]);
-        // Reaching here proves PHP-originated loopback to admin-ajax works on this host (ops signal).
+        
         if (get_option('wpc_v2_loopback_ok', '0') !== '1') { update_option('wpc_v2_loopback_ok', '1', false); }
         wpc_v2_asset_mime_probe_run();
         wp_die('', '', ['response' => 200]);
@@ -2232,36 +2275,36 @@ if (!function_exists('wpc_v2_get_lazy_enabled')) {
 }
 
 
-/**
- * WP-CLI command: `wp wpc lazy-cdn enable` / `wp wpc lazy-cdn disable` /
- * `wp wpc lazy-cdn status`. For operators + canary customers + E2E testing
- * before the UI lands fully.
- */
+
+
+
+
+
 if (defined('WP_CLI') && WP_CLI && !class_exists('WPC_V2_LazyCDN_CLI')) {
     class WPC_V2_LazyCDN_CLI
     {
-        /**
-         * Enable lazy_cdn delivery for this site's zone.
-         *
-         * ## EXAMPLES
-         *     wp wpc lazy-cdn enable
-         */
+        
+
+
+
+
+
         public function enable()
         {
             $this->_toggle(true);
         }
 
-        /**
-         * Disable lazy_cdn delivery for this site's zone.
-         */
+        
+
+
         public function disable()
         {
             $this->_toggle(false);
         }
 
-        /**
-         * Show current state.
-         */
+        
+
+
         public function status()
         {
             $zone = wpc_v2_get_zone_id();
@@ -2279,8 +2322,8 @@ if (defined('WP_CLI') && WP_CLI && !class_exists('WPC_V2_LazyCDN_CLI')) {
                 return;
             }
             $enabled = function_exists('wpc_v2_get_lazy_enabled') && wpc_v2_get_lazy_enabled();
-            // Direct blocking POST (CLI has no UI to hang). wpc_v2_config_sync_lazy_enabled sends the
-            // current lazy_enabled AND fires the config_changed apikey-cache purge on a 0→1 flip.
+            
+            
             $res = wpc_v2_config_sync_lazy_enabled($zone, $enabled);
             if (!empty($res['ok'])) {
                 \WP_CLI::success(sprintf(
@@ -2401,8 +2444,8 @@ if (!function_exists('wpc_v2_maybe_sync_image_config')) {
         }
 
 
-        // The scheduled cron performs the same sync (reading the freshly-saved state) so the save returns
-        // immediately, keeping full mirror/pending/retry bookkeeping.
+        
+        
         wpc_v2_schedule_config_sync();
     }
 }
@@ -2410,7 +2453,7 @@ if (defined('WPS_IC_SETTINGS')) {
     add_action('update_option_' . WPS_IC_SETTINGS, 'wpc_v2_maybe_sync_image_config', 20, 2);
 }
 if (!function_exists('wpc_v2_auto_mode_sync')) {
-    /** Auto Mode decides whether the service's default set reaches this site, so a change of it is owed to the service until a sync lands. */
+    
     function wpc_v2_auto_mode_sync()
     {
         update_option('wpc_v2_config_sync_pending', 1, false);
@@ -2421,12 +2464,12 @@ add_action('add_option_wpc_auto_mode', 'wpc_v2_auto_mode_sync', 20, 0);
 add_action('update_option_wpc_auto_mode', 'wpc_v2_auto_mode_sync', 20, 0);
 
 if (!function_exists('wpc_smart_delivery_serves_images')) {
-    /**
-     * Smart Delivery on means images are served: the save that turns the strategy on also turns
-     * on the image types when all four are off, on a connected site whose plan allows images and
-     * Smart Delivery, outside the local lane and any account CDN restriction. Later saves keep
-     * whatever the user chose.
-     */
+    
+
+
+
+
+
     function wpc_smart_delivery_serves_images($value, $old_value)
     {
         if (wpc_settings_write_scope() === 'mode-default') {
@@ -2497,7 +2540,7 @@ if (defined('WPS_IC_SETTINGS')) {
 if (!function_exists('wpc_v2_resolve_zone_id')) {
     function wpc_v2_resolve_zone_id()
     {
-        // Already provisioned with a NUMERIC Bunny PZ id → nothing to do. A non-numeric value
+        
 
 
         if (function_exists('wpc_v2_get_zone_id')) {
@@ -2527,9 +2570,9 @@ if (!function_exists('wpc_v2_resolve_zone_id')) {
             }
         };
 
-        // Same rule as the config sync: the zone is asked for only once a fresh credits answer
-        // registers this address. A refusal backs off like a failed resolve, so an unanswered
-        // check is not repeated on every admin page; a connect clears the back-off.
+        
+        
+        
         if (!wpc_site_address_confirmed('zone-resolve')) {
             $backoff();
             return '';
@@ -2540,7 +2583,7 @@ if (!function_exists('wpc_v2_resolve_zone_id')) {
         $ts  = time();
         $sig = hash_hmac('sha256', $ts . '.' . hash('sha256', $body_raw), $apikey);
 
-        $resp = wp_remote_post(rtrim($orch_url, '/') . '/v2/zone', [
+        $resp = wpc_tls_request('wp_remote_post', rtrim($orch_url, '/') . '/v2/zone', [
             'timeout'   => 10,
             'sslverify' => true,
             'headers'   => [
@@ -2550,15 +2593,15 @@ if (!function_exists('wpc_v2_resolve_zone_id')) {
             ],
             'body' => $body_raw,
         ]);
-        if (is_wp_error($resp)) { $backoff(); return ''; }
+        if (is_wp_error($resp)) { if ($resp->get_error_code() !== 'wpc_net_breaker') { $backoff(); } return ''; }
         $code = (int) wp_remote_retrieve_response_code($resp);
         if ($code < 200 || $code >= 300) { $backoff(); return ''; }
 
         $data = json_decode((string) wp_remote_retrieve_body($resp), true);
         $zone_id = '';
         if (is_array($data)) {
-            // /v2/zone is FLAT (no zones[] array) and the id is an INT under zone_id (with zoneId/id
-            // aliases). Cast to string; fall back to a zones[] shape only if a future response uses one.
+            
+            
             foreach (['zone_id', 'zoneId', 'id'] as $zk) {
                 if (!empty($data[$zk])) { $zone_id = (string) $data[$zk]; break; }
             }
@@ -2594,7 +2637,7 @@ if (!function_exists('wpc_v2_resolve_zone_id')) {
                 }
             }
         }
-        // Sanitize to the same shape sanitize_key() would accept downstream.
+        
         $zone_id = preg_replace('/[^A-Za-z0-9_\-]/', '', (string) $zone_id);
         if ($zone_id === '') { $backoff(); return ''; }
 
@@ -2606,7 +2649,7 @@ if (!function_exists('wpc_v2_resolve_zone_id')) {
 }
 
 
-// The deferred handler self-gates on a numeric zone_id, so it's a safe no-op on sites the healer couldn't fix.
+
 add_action('admin_init', function () {
     if (function_exists('wp_doing_ajax') && wp_doing_ajax()) return;
     $cur = defined('WPC_PLUGIN_VERSION') ? (string) WPC_PLUGIN_VERSION : '';
@@ -2620,11 +2663,11 @@ add_action('admin_init', function () {
     } elseif (!wp_next_scheduled('wpc_v2_deferred_config_sync')) {
         wp_schedule_single_event(time() + 30, 'wpc_v2_deferred_config_sync');
     }
-    // The post-update housekeeping (object-cache flush, asset-store GC, cron debloat) rides
-    // its own event and also runs after this response is flushed, so the first admin request
-    // after an update does not pay for it. The HTML layers are not purged here: the update
-    // purged them hard already (wpc_upgrader_purge, or the version lane for an update the
-    // upgrader never saw).
+    
+    
+    
+    
+    
     if (!wp_next_scheduled('wpc_v2_postupdate_purge')) {
         wp_schedule_single_event(time() + 60, 'wpc_v2_postupdate_purge');
     }
@@ -2634,7 +2677,7 @@ add_action('admin_init', function () {
     add_action('shutdown', 'wpc_v2_postupdate_purge_shutdown', PHP_INT_MAX);
 
 
-    // Drop the stale option once so legacy 'failed' sites stop showing local-mode status display.
+    
     if (function_exists('delete_option')) {
         delete_option('wpc-connectivity-status');
     }
@@ -2647,16 +2690,16 @@ add_action('admin_init', function () {
             update_option(WPS_IC_SETTINGS, $wpc_sh_set);
         }
     }
-    // v7.21.22 — the line carries its own cost receipt: a customer's "5-minute hang with
-    // excessive memory" was unattributable because no upgrade-path line said how long IT took.
+    
+    
     error_log('[WPC ConfigSync] post-update one-shot (v' . $cur . '): healer backoff reset + deferred sync scheduled + object cache flushed (if persistent) + stale connectivity verdict cleared + src-hints baked-on backfill'
         . sprintf(' [t=%dms peak=%.0fM]',
             (int) round((microtime(true) - (isset($_SERVER['REQUEST_TIME_FLOAT']) ? (float) $_SERVER['REQUEST_TIME_FLOAT'] : microtime(true))) * 1000),
             memory_get_peak_usage(true) / 1048576));
 }, 19);
 
-// Detached same-request runner: flush the response first, then purge in the dying worker.
-// Only detachable SAPIs take this path — never risk a hanging admin tab elsewhere.
+
+
 if (!function_exists('wpc_v2_postupdate_purge_shutdown')) {
     function wpc_v2_postupdate_purge_shutdown()
     {
@@ -2672,19 +2715,19 @@ if (!function_exists('wpc_v2_postupdate_purge_shutdown')) {
             return;
         }
         if (function_exists('ignore_user_abort')) {
-            ignore_user_abort(true);
+            wpc_host_call('ignore_user_abort', true);
         }
-        @set_time_limit(120);
+        @wpc_host_call('set_time_limit', 120);
         do_action('wpc_v2_postupdate_purge');
     }
 }
 
-// Post-update housekeeping, OFF the request path: object-cache flush, asset-store GC and cron
-// debloat. The HTML layers, ours and the foreign page caches, are purged by the update's own
-// owner (wpc_upgrader_purge / the version lane); this handler purged them all a second time.
+
+
+
 add_action('wpc_v2_postupdate_purge', function () {
     try {
-        // Collapse shutdown-runner + cron-event duplicates.
+        
         $wpc_pp_at = (int) get_option('wpc_v2_pupurge_at', 0);
         if (time() - $wpc_pp_at < 120) {
             return;
@@ -2693,23 +2736,23 @@ add_action('wpc_v2_postupdate_purge', function () {
         if (function_exists('wp_using_ext_object_cache') && wp_using_ext_object_cache() && function_exists('wp_cache_flush')) {
             if (function_exists('wpc_object_cache_flush')) { wpc_object_cache_flush('v2-postpurge'); } else { @wp_cache_flush(); }
         }
-        // The asset stores under cache/wp-cio (css/js) have one collector; its rules are on
-        // wpc_processed_copy_gc() (defines.php).
+        
+        
         if (function_exists('wpc_processed_copy_gc')) {
             wpc_processed_copy_gc();
         }
-        // Cron debloat: drop accumulated per-URL pipeline events (chains re-arm
-        // organically per visit; the cron row must stay small)
+        
+        
         if (function_exists('_get_cron_array') && function_exists('_set_cron_array')) {
-            // ONE read, ONE write: wp_unschedule_event rewrites the whole cron blob per
-            // call — on the bloated arrays this cleans, that was an O(N²) write burst
+            
+            
             $cron_array = (array) _get_cron_array();
             $cron_changed = false;
             $wpc_kept_warm = 0;
             foreach ($cron_array as $wpc_ts => $wpc_hooks) {
                 foreach ((array) $wpc_hooks as $wpc_h => $wpc_events) {
-                    // run_precache_cron_job: recurring event whose handler registration was
-                    // removed (cache_warmup add_hooks is a stub) — fires forever into void
+                    
+                    
                     $wpc_drop_all = in_array($wpc_h, ['wpc_lcp_repull', 'wpc_combine_fonts_fetch', 'wpc_autopurge_check', 'run_precache_cron_job', 'wpc_v2_provheal_cron'], true);
                     $wpc_is_warm  = ($wpc_h === 'wpc_url_warm');
                     if (!$wpc_drop_all && !$wpc_is_warm) {
@@ -2743,8 +2786,8 @@ add_action('wpc_v2_postupdate_purge', function () {
 });
 
 
-// Self-provision the zone on admin page loads (admin/admin-ajax context only — never a
-// front-end visitor pageview). No-op the moment a zone_id exists; rate-limited on miss.
+
+
 add_action('admin_init', function () {
 
 
@@ -2752,7 +2795,7 @@ add_action('admin_init', function () {
     if (!function_exists('wpc_v2_get_zone_id')) return;
     if (get_option('wpc_v2_settings_sync_pending')) return;
     $z = (string) wpc_v2_get_zone_id();
-    // Resolve when missing OR non-numeric: Bunny PZ ids are integers; a non-numeric value (test-mirror
+    
 
     if ($z === '' || !ctype_digit($z)) {
         wpc_v2_resolve_zone_id();
@@ -2768,10 +2811,10 @@ add_action('admin_init', function () {
 
 add_action('admin_init', function () {
     if (!function_exists('wpc_v2_maybe_sync_image_config')) return;
-    // Persistent pending flag set by a prior db_error deferral; cleared on the next clean success.
+    
     if (!get_option('wpc_v2_config_sync_pending', false)) return;
-    // Rate-limit re-attempts — the pending flag persists across admin loads, so throttle to ~15 min
-    // (the backoff transient expiring just lets the next admin load try again; the flag never expires).
+    
+    
     if (function_exists('get_transient') && get_transient('wpc_v2_config_sync_retry_backoff')) return;
     if (function_exists('set_transient')) {
         set_transient('wpc_v2_config_sync_retry_backoff', 1, defined('MINUTE_IN_SECONDS') ? 15 * MINUTE_IN_SECONDS : 900);
@@ -2785,10 +2828,10 @@ function wpc_v2_config_heartbeat()
 {
     if (!function_exists('wpc_v2_config_sync_lazy_enabled') || !function_exists('wpc_v2_get_zone_id')) return;
 
-    // Let the deferred-retry hook (priority 21) own the post-db_error case — don't double-POST.
+    
     if (get_option('wpc_v2_config_sync_pending', false)) return;
 
-    // Connected + a resolvable zone identity. Fire on apikey: a numeric Bunny PZ id OR a CF-fronted
+    
 
 
     $apikey   = function_exists('wpc_v2_get_apikey') ? wpc_v2_get_apikey() : '';
@@ -2829,7 +2872,7 @@ function wpc_v2_config_heartbeat()
         }
     }
 
-    // Force a re-POST (bypasses maybe_sync's unchanged-sig short-circuit). On 2xx it re-stamps
+    
 
 
     wpc_v2_schedule_config_sync();
@@ -2838,55 +2881,57 @@ function wpc_v2_config_heartbeat()
 add_action('admin_init', 'wpc_v2_config_heartbeat', 22);
 
 
-function wpc_v2_admin_cname_reverify($confirmed = false)
-{
-    // Rule: outside WPC_CF_CNAME_GATE_LEGACY the emit gate answers from the orchestrator's
-    // witness alone, so this probe has nothing to promote. It ran anyway: a 3 s request every
-    // 2 minutes for an admin while the cname was unverified, whose only results were a receipt
-    // and the challenge witness (Connect, Refresh and the Cloudflare save still write that one).
-    // wpc_v2_cf_cname_reverify() stopped probing outside the switch in 7.24.43; this is its copy.
-    if (!wpc_cf_cname_gate_legacy()) return true;
-    if (get_option('wpc_cf_cname_verified')) return true;
-    $cfc = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME)) : '';
-    if ($cfc === '') return true;
-    $cf = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
-    if (!is_array($cf) || empty($cf['settings']['cdn']) || empty($cf['token'])) return true;
-    if (!$confirmed && function_exists('get_transient') && get_transient('wpc_cf_reverify_bk')) return;
-    $last_reverify_at = (int) get_option('wpc_cf_reverify_at');
-    if (!$confirmed && time() - $last_reverify_at < 120) return;
-    if (wpc_settings_save_request()) {
-        wpc_settings_save_queue('cname-reverify');
-        return;
-    }
-    update_option('wpc_cf_reverify_at', time(), false);
-    if (function_exists('set_transient')) {
-        set_transient('wpc_cf_reverify_bk', 1, 120);
-    }
-    if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) {
-        @include_once WPS_IC_DIR . '/addons/cf-sdk/cf-sdk.php';
-    }
-    if (!class_exists('WPC_CloudflareAPI')) return false;
-    $wpc_cf_api = new WPC_CloudflareAPI($cf['token']);
-    if ($wpc_cf_api && $wpc_cf_api->verifyCfCnameLive($cfc, 1, 3)) {
-        update_option('wpc_cf_cname_verified', 1, false); // PROMOTE — emit-gate now serves the CF cname
-        update_option('wpc_v2_force_provision', 1, false);
-        $queued = true;
-        if ($confirmed) {
-            update_option('wpc_v2_config_sync_pending', 1, false);
-            $queued = wpc_settings_save_queue('config-sync');
-        } elseif (function_exists('wpc_v2_schedule_config_sync')) {
-            wpc_v2_schedule_config_sync();
+if (!function_exists('wpc_v2_admin_cname_reverify')) {
+    function wpc_v2_admin_cname_reverify($confirmed = false)
+    {
+        
+        
+        
+        
+        
+        if (!wpc_cf_cname_gate_legacy()) return true;
+        if (get_option('wpc_cf_cname_verified')) return true;
+        $cfc = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME)) : '';
+        if ($cfc === '') return true;
+        $cf = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
+        if (!is_array($cf) || empty($cf['settings']['cdn']) || empty($cf['token'])) return true;
+        if (!$confirmed && function_exists('get_transient') && get_transient('wpc_cf_reverify_bk')) return;
+        $last_reverify_at = (int) get_option('wpc_cf_reverify_at');
+        if (!$confirmed && time() - $last_reverify_at < 120) return;
+        if (wpc_settings_save_request()) {
+            wpc_settings_save_queue('cname-reverify');
+            return;
         }
-        // Purge on CF-cname PROMOTE: the emitted markup flips origin→cname, so the cached HTML must be
-        // invalidated or it keeps serving origin URLs.
-        if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'removeHtmlCacheFiles')) {
-            wps_ic_cache::removeHtmlCacheFiles('all');
-        } elseif (function_exists('do_action')) {
-            wpc_purge_foreign_caches(false, 'config-sync');
+        update_option('wpc_cf_reverify_at', time(), false);
+        if (function_exists('set_transient')) {
+            set_transient('wpc_cf_reverify_bk', 1, 120);
         }
-        return $queued;
+        if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) {
+            @(include_once WPS_IC_DIR . '/addons/cf-sdk/cf-sdk.php');
+        }
+        if (!class_exists('WPC_CloudflareAPI')) return false;
+        $wpc_cf_api = new WPC_CloudflareAPI($cf['token']);
+        if ($wpc_cf_api && $wpc_cf_api->verifyCfCnameLive($cfc, 1, 3)) {
+            update_option('wpc_cf_cname_verified', 1, false); 
+            update_option('wpc_v2_force_provision', 1, false);
+            $queued = true;
+            if ($confirmed) {
+                update_option('wpc_v2_config_sync_pending', 1, false);
+                $queued = wpc_settings_save_queue('config-sync');
+            } elseif (function_exists('wpc_v2_schedule_config_sync')) {
+                wpc_v2_schedule_config_sync();
+            }
+            
+            
+            if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'removeHtmlCacheFiles')) {
+                wps_ic_cache::removeHtmlCacheFiles('all');
+            } elseif (function_exists('do_action')) {
+                wpc_purge_foreign_caches(false, 'config-sync');
+            }
+            return $queued;
+        }
+        return false;
     }
-    return false;
 }
 add_action('admin_init', 'wpc_v2_admin_cname_reverify', 23);
 
@@ -2897,9 +2942,9 @@ add_action('admin_init', function () {
     if (!function_exists('get_option') || !class_exists('WPC_Delivery_Resolver')) return;
     if (get_option('wpc_v2_force_provision', false)) return;
     if (!function_exists('wpc_v2_get_zone_id') || !wpc_v2_get_zone_id()) return;
-    if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::zone_is_cf()) return;   // CF promotes via cname path
+    if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::zone_is_cf()) return;   
     if (class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::is_active()) return;
-    if (function_exists('get_transient') && get_transient('wpc_v2_admin_reverify_bk')) return;   // 60s throttle
+    if (function_exists('get_transient') && get_transient('wpc_v2_admin_reverify_bk')) return;   
     if (method_exists('WPC_Delivery_Resolver', 'resolve_verbose')) {
         $rv = WPC_Delivery_Resolver::resolve_verbose();
         if (isset($rv['tier_name']) && $rv['tier_name'] === 'cdn-edge') return;
@@ -2968,8 +3013,8 @@ if (defined('WPC_RENDER_TIMING') && WPC_RENDER_TIMING
     $GLOBALS['wpc_rtime_http'] = null;
     $GLOBALS['wpc_rtime_log']  = [];
 
-    // PHP HTTP requests are synchronous + sequential (one in flight at a time), so a single start
-    // stamp set in http_request_args and read in http_api_debug pairs each request to its duration.
+    
+    
     add_filter('http_request_args', function ($args, $url) {
         $GLOBALS['wpc_rtime_http'] = microtime(true);
         return $args;
@@ -2998,14 +3043,14 @@ if (defined('WPC_RENDER_TIMING') && WPC_RENDER_TIMING
     }, PHP_INT_MAX);
 }
 
-// v7.10.652 — PERIODIC RE-PUBLISH (orchestrator response §3, their preferred option 2).
-// Config sync fires only on change/activation events, so if the sender's copy of a site's
-// cb_secret is lost — they measured a Redis stream reset on a neighbouring key, and their
-// LibSQL token has no DDL grant for a durable column — a hardened site would reject every
-// callback for an UNBOUNDED time, until someone happened to change a setting. A daily
-// re-publish bounds that recovery window to ~24h without them building anything, and it
-// costs one POST per site per day. Recovery is automatic: the secret is re-sent, the
-// sender stores it again, callbacks resume.
+
+
+
+
+
+
+
+
 if (!function_exists('wpc_v2_config_republish')) {
     function wpc_v2_config_republish()
     {
@@ -3022,7 +3067,7 @@ if (!function_exists('wpc_v2_config_republish')) {
                 return;
             }
             update_option('wpc_v2_config_republish_at', time(), false);
-            // Reuse the ordinary deferred path — never inline on a pageview (the .642 law).
+            
             if (function_exists('wpc_v2_schedule_config_sync')) {
                 wpc_v2_schedule_config_sync();
             } elseif (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')

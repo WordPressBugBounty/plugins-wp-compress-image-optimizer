@@ -1,29 +1,37 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/crit_corpus.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 include_once WPS_IC_DIR . 'addons/cdn/cdn-rewrite.php';
 include_once WPS_IC_DIR . 'traits/url_key.php';
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
-    include_once __DIR__ . '/../addons/cache/wpc-shim.php';
+    include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
 
-/**
- * The CSS corpus the critical CSS generator reads for a page: every stylesheet the page links and
- * every inline style, in document order, joined into one text with each sheet's url()s made
- * absolute. Nothing else builds it, and it has two consumers:
- *
- * - corpus_from_html(): the dispatch. wps_criticalCss::wpc_push_corpus() sends it to the service
- *   with the page, as `css`. Nothing is written.
- * - push_render(): the render the service fetches as ?criticalCombine=true (or with the
- *   criticalCombine header). It writes the corpus to cache/combine/<url key>/css/ as
- *   wps_combined.css (wps_mobile_combined.css for the handset) and links it in place of the first
- *   sheet it absorbed, as #wpc-critical-combined-css.
- *
- * The dispatch collects eligible styles across the document. The push render keeps styles
- * after an interleaved opt-out in the document.
- *
- * Left out: the sheets on the site's combine exclusion list (wpc-excludes css_combine), print
- * sheets, consent-platform CSS, anything wpc-owned, and IE9 sheets.
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 class wps_ic_crit_corpus
 {
 
@@ -68,7 +76,7 @@ class wps_ic_crit_corpus
         self::$excludes = new wps_ic_excludes();
         self::$site_url = site_url();
         $this->settings = get_option(WPS_IC_SETTINGS);
-        // Print sheets never paint above the fold, so the corpus leaves them out.
+        
         $this->allExcludes = array_merge(['media="print"', 'media=\'print\''], self::$excludes->combineCSSExcludes());
 
         $this->patterns = '~<link\b(?=[^>]*(?:rel=["\']stylesheet["\']|onload=["\']this.rel=["\']stylesheet["\']["\']))'
@@ -77,7 +85,7 @@ class wps_ic_crit_corpus
 
         $this->zone_name = wpc_cdn_host();
 
-        //Check if Hide my WP is active and get replaces
+        
         $this->hmwpReplace = false;
         if (class_exists('HMWP_Classes_ObjController')) {
             $this->hmwpReplace = true;
@@ -91,28 +99,28 @@ class wps_ic_crit_corpus
         }
     }
 
-    /**
-     * The CSS corpus the crit generator reads for a page, built from the page's own HTML: the
-     * sheets it links and its inline styles, in document order. A sheet on one of the site's
-     * own hosts, the CDN zone included, is read from disk (corpus_own_path); one on
-     * another host is fetched within $remoteBudget seconds for all of them together. Nothing is
-     * written.
-     *
-     * Complete or absent: when a linked sheet cannot be read, the corpus is ''. corpus_sheets
-     * then says what each linked sheet came to: 'read', 'empty' (a 0-byte file, skipped),
-     * 'missing', or 'left-out' (a sheet the combine never takes: the site's exclusions, print,
-     * consent platforms, our own).
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     public function corpus_from_html($html, $remoteBudget = 4.0, $pageUrl = '')
     {
         $this->corpus_sheets = [];
         if (!is_string($html) || $html === '') {
             return '';
         }
-        // Built for its side effect: it loads the settings and excludes that the naturalize passes
-        // in naturalize_asset_urls() read from wps_cdn_rewrite's statics. A dispatch runs outside
-        // a render (cron, admin-ajax, the kick receiver), where nothing else has set them.
-        // push_render() does not build it: inside a render the statics are the render's own.
+        
+        
+        
+        
         new wps_cdn_rewrite();
         if (!isset(wps_rewriteLogic::$zoneName)) {
             new wps_rewriteLogic();
@@ -143,12 +151,12 @@ class wps_ic_crit_corpus
         return $css;
     }
 
-    /**
-     * The path of a sheet this site serves itself, for the corpus to read from disk: one on the
-     * site's own hosts (wpc_crit_own_hosts, the site URL's host, the zone this class rewrites to,
-     * and each one's www twin) or wrapped in a zone URL on one (/a: or /u:), or a root-relative
-     * href. '' for a sheet on another host.
-     */
+    
+
+
+
+
+
     public function corpus_own_path($href)
     {
         $href = html_entity_decode(trim((string) $href), ENT_QUOTES);
@@ -175,11 +183,11 @@ class wps_ic_crit_corpus
         return strpos($path, '..') === false ? $path : '';
     }
 
-    /**
-     * The hosts this site serves its own files from, lower case, each with its www twin:
-     * wpc_crit_own_hosts, the site URL's host and the zone this class rewrites to. The keys are
-     * the hosts.
-     */
+    
+
+
+
+
     private function own_host_set()
     {
         $own = [];
@@ -196,7 +204,7 @@ class wps_ic_crit_corpus
         return $own;
     }
 
-    /** True when $url is an http(s) address on one of this site's own hosts. */
+    
     public function is_own_url($url)
     {
         $parts = parse_url(trim((string) $url));
@@ -208,15 +216,15 @@ class wps_ic_crit_corpus
         return isset($own[strtolower((string) $parts['host'])]);
     }
 
-    /**
-     * The text of one of this site's own stylesheets, read from disk, for a caller that is not
-     * building the corpus (the font scan). '' for a sheet on another host, one that is not a
-     * .css file, one that is not on disk, one whose real path is outside the directories
-     * WordPress serves files from (ABSPATH, the content, plugin and theme directories, uploads),
-     * which a symlink can lead out of, and for an unreadable one. At most $maxBytes bytes are
-     * read. The address maps to a path the way the corpus reads it (corpus_own_path,
-     * local_file_path); nothing is fetched.
-     */
+    
+
+
+
+
+
+
+
+
     public function own_sheet_text($href, $maxBytes)
     {
         $path = $this->corpus_own_path($href);
@@ -231,14 +239,17 @@ class wps_ic_crit_corpus
         return is_string($text) ? $text : '';
     }
 
-    /**
-     * The ?criticalCombine=true render: one link to the combined sheets and inline styles before
-     * an interleaved opt-out, written to wps_combined.css (desktop) or wps_mobile_combined.css
-     * (handset). A sheet that cannot be read stays in the page as it was. Receipt:
-     * critcombine-receipt (page bytes, whether the link is in it, the combined files' sizes).
-     */
+    
+
+
+
+
+
     public function push_render($html)
     {
+        if ((string) $this->urlKey === '') {
+            return $html;
+        }
         if (!empty(get_option('wps_log_critCombine'))) {
             $this->log_criticalCombine = true;
             $this->logger = new wps_ic_logger('criticalCombine');
@@ -250,8 +261,8 @@ class wps_ic_crit_corpus
 
         $this->setup_dirs();
 
-        // No single-flight lock: the generator's render must produce the corpus within its own
-        // request, so it always builds.
+        
+        
         $optOutParents = wpc_css_opt_out_parents($html);
         $documentBase = wps_cdn_rewrite::font_document_base($GLOBALS['wpc_pristine_buffer_html'] ?? $html);
         $combine = function ($match) use ($optOutParents, $documentBase) {
@@ -265,13 +276,13 @@ class wps_ic_crit_corpus
 
         $html = $this->insert_corpus_link($html);
 
-        // v7.21.271 — CRITCOMBINE RECEIPT (joint diagnostic, beucomply homepage class:
-        // pod received 194,418 bytes where every direct fetch serves 243K with the
-        // combined.css link — an intermittent in-render combine failure on a loaded
-        // host leaves the generator page smaller and sourceless, and neither side could
-        // see it after the fact). Every generator render now logs what it actually
-        // served: page bytes, link presence, and the combined artifacts' sizes — the
-        // pod's next attempt self-documents from our side, no access log needed.
+        
+        
+        
+        
+        
+        
+        
         if (function_exists('wpc_cache_first_log')) {
             try {
                 $combined_sizes = [];
@@ -292,7 +303,7 @@ class wps_ic_crit_corpus
         return $html;
     }
 
-    /** The link to this device's corpus file, in place of the first sheet the corpus absorbed. */
+    
     public function insert_corpus_link($html)
     {
         $combined_files = new \FilesystemIterator($this->combined_dir);
@@ -303,17 +314,17 @@ class wps_ic_crit_corpus
             if (strpos($file->getFilename(), '.') === 0) {
                 continue;
             }
-            // v7.21.276 — link ONLY this device's combined file (the dir now holds both;
-            // last-iterated used to win).
+            
+            
             if ($file->getFilename() !== $wanted_file) {
                 continue;
             }
-            // v7.10.657 (B1-R2) — emit ONLY real stylesheets. The .646 `.md5` sidecar is
-            // not a dotfile, so it was iterated here; because $link is overwritten each
-            // pass, whenever the filesystem returned wps_combined.css.md5 last the emitted
-            // link pointed at the 32-byte md5 hash. The crit generator then fetched 32
-            // bytes as "the combined stylesheet" and failed the gen as css_stub. Restrict
-            // to *.css and the sidecar can never be linked.
+            
+            
+            
+            
+            
+            
             if (substr($file->getFilename(), -4) !== '.css') {
                 continue;
             }
@@ -322,10 +333,10 @@ class wps_ic_crit_corpus
 
                 $url = str_replace('http://', 'https://', $url);
             }
-            // v7.10.642 — content-derived version, never time(): a per-second buster
-            // made the 0.4–2.1MB combined sheet uncacheable for every layer and every
-            // returning visitor (service receipt: median 1.48MB across 11 domains).
-            // mtime:size changes exactly when the bytes on disk change.
+            
+            
+            
+            
             $content_md5 = (string) @file_get_contents($file . '.md5');
             if (strlen($content_md5) !== 32) { $content_md5 = (string) @md5_file((string) $file); }
             $short_hash = substr($content_md5, 0, 10);
@@ -340,13 +351,16 @@ class wps_ic_crit_corpus
 
     public function setup_dirs()
     {
+        if ((string) $this->urlKey === '') {
+            return;
+        }
         mkdir(WPS_IC_COMBINE . $this->urlKey . '/css', 0777, true);
     }
 
-    /**
-     * Writes the corpus to this device's file, once per push_render, after every sheet is read
-     * (wpc_write_if_changed skips identical bytes); corpus_from_html only collects.
-     */
+    
+
+
+
     public function write_file_and_next()
     {
         if ($this->collect_only) {
@@ -357,14 +371,14 @@ class wps_ic_crit_corpus
             $this->current_file = $this->naturalize_asset_urls($this->current_file);
         }
 
-        // v7.21.276 — device-keyed: mobile and desktop generations previously thrashed
-        // ONE wps_combined.css with device-different bytes (the .646 identical-skip
-        // never held across a device flip), so the other device's sheet fetch read a
-        // mid-rewrite file. Each device owns its own name.
+        
+        
+        
+        
         $this->wpc_write_if_changed(self::$isMobile ? 'wps_mobile_combined.css' : 'wps_combined.css');
     }
 
-    /** The asset URLs inside combined CSS, moved onto the hosts that serve them. */
+    
     public function naturalize_asset_urls($css)
     {
         if ($css === '' || !class_exists('wps_cdn_rewrite')) {
@@ -393,23 +407,23 @@ class wps_ic_crit_corpus
             $userAgent = strtolower($_SERVER['HTTP_USER_AGENT']);
         }
 
-        // Desktop Detection
+        
         $desktopKeywords = ['windows nt', 'macintosh', 'linux', 'cros', 'x11'];
 
         foreach ($desktopKeywords as $keyword) {
             if (strpos($userAgent, $keyword) !== false) {
-                return false; // Detected a desktop identifier, so it's not a mobile device
+                return false; 
             }
         }
 
         if (isset($_SERVER['HTTP_USER_AGENT'])) {
-            // Define an array of mobile device keywords to check against
+            
             $mobileKeywords = ['android', 'iphone', 'ipad', 'ipod', 'windows phone', 'blackberry', 'bb10', 'webos', 'symbian', 'playbook', 'kindle', 'silk', 'opera mini', 'opera mobi', 'palm'];
 
-            // Check if the user agent contains any of the mobile device keywords
+            
             foreach ($mobileKeywords as $keyword) {
                 if (strpos($userAgent, $keyword) !== false) {
-                    return true; // Found a match, so it's a mobile device
+                    return true; 
                 }
             }
         }
@@ -418,22 +432,22 @@ class wps_ic_crit_corpus
     }
 
 
-    // v7.10.657 (B1-R2) — a real stylesheet is never an HTML DOCUMENT. A soft-404 (HTTP 200
-    // carrying an error page) or a server that answers a missing .css with its 404 template
-    // otherwise gets concatenated into the combined bundle; the crit generator then reads the
-    // bundle, sees markup, and fails the whole gen as css_stub. isHtml() is too loose for this
-    // (CSS legitimately contains `<` inside content:/SVG data URIs), so match document markers
-    // near the start only — those cannot occur in a valid stylesheet.
+    
+    
+    
+    
+    
+    
     public function wpc_looks_like_html_doc($s)
     {
         if (!is_string($s) || $s === '') {
             return false;
         }
-        // v7.10.659 — START-anchored (was: match anywhere in the first 512 bytes). An error page
-        // BEGINS with the doctype or a document root tag; valid CSS never does. The old form
-        // could misflag a stylesheet whose first rule carried an HTML tag in a content: string
-        // — same false-positive class the JS twin hit on document.write. Retightened to match
-        // the combine_js detector exactly.
+        
+        
+        
+        
+        
         $head = strtolower(ltrim($s));
         return strncmp($head, '<!doctype html', 14) === 0
             || strncmp($head, '<html', 5) === 0
@@ -442,10 +456,10 @@ class wps_ic_crit_corpus
             || strncmp($head, '<body', 5) === 0;
     }
 
-    // v7.10.642 — liveness SIDECAR, never the artifacts: their mtime feeds the
-    // content-derived ?hash and a touch would re-bust caches daily. Written only
-    // after a real artifact was emitted, so an empty dir never reads as live (or
-    // as existing). The retention sweep reads this marker to spare the key dir.
+    
+    
+    
+    
     private function wpc_mark_combined_dir_live()
     {
         try {
@@ -457,20 +471,20 @@ class wps_ic_crit_corpus
         }
     }
 
-    // v7.10.646 — the ?hash= input is the CONTENT, nothing else (service canary
-    // receipt: byte-identical file, different hash every fetch — .642 keyed on
-    // mtime:size and this writer rewrites identical bytes on every uncached render,
-    // so the key rotated without the content changing). Byte-identical rewrites are
-    // skipped entirely: mtime holds still, IO is saved, and the .md5 sidecar written
-    // alongside is the emission's O(1) hash source.
+    
+    
+    
+    
+    
+    
     public function wpc_write_if_changed($file_name)
     {
-        // B1-R2 (write-side belt) — never emit a .css that is actually an HTML document. If a
-        // soft-404 slipped past the fetch guard (or a source was assembled from cached HTML),
-        // writing it hands the crit generator a stub stylesheet and kills the gen. Skipping the
-        // write leaves no combined file for this lane, so the page falls back to its original
-        // sheets (fail-open) instead of serving markup on a .css URL. Not marked as written, so
-        // the sweep does not treat a refused poison-file as a real emission.
+        
+        
+        
+        
+        
+        
         if ($this->wpc_looks_like_html_doc($this->current_file)) {
             if ($this->log_criticalCombine) {
                 $this->logger->log('Refused to write HTML-containing combined CSS: ' . $file_name, true);
@@ -481,12 +495,12 @@ class wps_ic_crit_corpus
         $this->current_file = (string) preg_replace('#/\*wp_block_styles_on_demand_placeholder:[0-9a-f]+\*/#i', '', $this->current_file);
         $content_md5 = md5($this->current_file);
         if (!@is_file($file_path) || (string) @file_get_contents($file_path . '.md5') !== $content_md5) {
-            // v7.21.276 — ATOMIC. The in-place rewrite of a ~1MB sheet leaves a long
-            // truncated-partial window, and the crit generator races ITSELF: its render
-            // rebuilds this file, then the pod fetches it milliseconds later (beucomply
-            // homepage: src=82b from a 1,001,890b sheet; reproduced from outside — one
-            // hammer request caught 103,339b of a 103,661b transfer). tmp+rename means a
-            // concurrent reader always sees a complete file, old or new.
+            
+            
+            
+            
+            
+            
             $tmp_path = $file_path . '.tmp-' . wpc_tmp_token();
             if (wpc_fs_put($tmp_path, $this->current_file) !== false && @rename($tmp_path, $file_path)) {
                 wpc_fs_put($file_path . '.md5', $content_md5);
@@ -497,12 +511,12 @@ class wps_ic_crit_corpus
         $this->wpc_written_files[] = $file_name;
     }
 
-    // v7.10.644 — overwrite-only contract: purges no longer delete the dir, so a build
-    // that produces FEWER files than its predecessor must clear its own lane's leftovers
-    // (they would be emitted as stale extras forever). Runs only after the fresh set is
-    // fully written — the old files stay valid until that moment, no absence window.
-    // Each device sweeps only its own names, so a desktop render never deletes the handset's
-    // file or the reverse.
+    
+    
+    
+    
+    
+    
     public function wpc_sweep_unwritten_combined_files()
     {
         try {
@@ -512,9 +526,9 @@ class wps_ic_crit_corpus
                     continue;
                 }
                 if (self::$isMobile && strpos($base_name, 'wps_mobile_') !== 0) {
-                    // .276: wps_combined.css is DESKTOP-owned now — the old carve-out (which
-                    // let legacy mobile sweep its own stale copy) would delete the desktop
-                    // artifact on every mobile render.
+                    
+                    
+                    
                     continue;
                 }
                 if (!in_array($base_name, $this->wpc_written_files, true)) {
@@ -542,25 +556,25 @@ class wps_ic_crit_corpus
         $leftOut = $this->collect_only && strpos($tag, '<link') !== false && preg_match('/href=["\'](.*?)["\']/', $tag, $leftOutHref)
             ? $leftOutHref[1] : '';
 
-        // Consent-platform CSS never rides a combined bundle — the bundle defers.
+        
         if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_consent_family($tag)) {
             if ($leftOut !== '') { $this->corpus_sheets[$leftOut] = 'left-out'; }
             return $tag;
         }
 
-        // v7.21.289 — NEVER EAT OUR OWN MACHINERY. The combiner matched any
-        // rel="stylesheet" link and any <style>: the href-less used-css REST link
-        // (rel=stylesheet + data-wpc-rest, armed post-load by the boot) fell through the
-        // src gate and was SWALLOWED — staging served the ucss-boot with zero links to
-        // arm, the .286 gesture gate correctly read none, and every timer restore ran
-        // (cmb + post css + fonts on the lab wire). The <style> arm could equally absorb
-        // parked late-faces into a live bundle. Anything wpc-owned returns untouched.
+        
+        
+        
+        
+        
+        
+        
         if (preg_match('/\bid=["\']wpc-|\bdata-wpc-|type=["\']wpc\//i', $tag)) {
             if ($leftOut !== '') { $this->corpus_sheets[$leftOut] = 'left-out'; }
             return $tag;
         }
 
-        // Check if the CSS is Excluded
+        
         if (self::$excludes->strInArray($tag, $this->allExcludes)) {
             if ($this->log_criticalCombine) {
                 $this->logger->log('It is excluded.', true);
@@ -569,13 +583,13 @@ class wps_ic_crit_corpus
             return $tag;
         }
 
-        // If it has ie9 tag exclude by default
+        
         if (strpos($tag, 'ie9') !== false) {
             if ($leftOut !== '') { $this->corpus_sheets[$leftOut] = 'left-out'; }
             return $tag;
         }
 
-        // Extract media query if present
+        
         if (preg_match('/media=["\']([^"\']+)["\']/', $tag, $media_match)) {
             $media_query = $media_match[1];
             if ($this->log_criticalCombine) {
@@ -661,13 +675,13 @@ class wps_ic_crit_corpus
 
 
         $content = preg_replace('/^[\pZ\pC]+|[\pZ\pC]+$/u', '', $content);
-        // Prepending alone left ANY font-display the source already declared in place, and CSS
-        // last-wins — so on every face that declared its own (Divi's ETmodules: block) our value
-        // was silently a no-op and the original policy stood. Strip first, then prepend.
-        // v7.21.135 — this writer hardcoded swap, ignoring both the dropdown and the shared
-        // resolver (the .02 one-display-policy violated by one more lane). 'off' leaves faces
-        // exactly as authored; text faces resolve per family through the same resolver every
-        // other emitter uses; icon fonts stay block (never swap — the Divi "3" glyph lesson).
+        
+        
+        
+        
+        
+        
+        
         $settings = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : [];
         $fontDisplayRaw = (is_array($settings) && !empty($settings['font-display']))
             ? strtolower((string) $settings['font-display']) : 'smart';
@@ -675,10 +689,10 @@ class wps_ic_crit_corpus
         $content = preg_replace_callback('/@font-face\s*\{([^}]*)\}/is', function ($m) use ($fontDisplayRaw) {
             $body = (string) preg_replace('/(?:^|;)\s*font-display\s*:\s*[a-zA-Z-]+\s*(?=;|$)/i', '', $m[1]);
             $body = ltrim($body, "; \t\r\n");
-            // swap on an ICON font renders the raw codepoint in the fallback face — Divi's menu
-            // arrow is content:"3", so swap paints a literal "3" until the icon font lands, then
-            // reflows to the glyph (visible character change + a metric shift). Icon fonts must
-            // stay block: invisible, then correct. Never swap.
+            
+            
+            
+            
             $disp = 'swap';
             $fontFamily = preg_match('/font-family\s*:\s*["\']?([^"\';}]+)/i', $body, $wpc_ff)
                 ? trim($wpc_ff[1], " \t\"'") : '';
@@ -723,8 +737,8 @@ class wps_ic_crit_corpus
             $url = 'https:' . $url;
         }
 
-        // Fetched serially per external sheet on an uncached render — an unbounded
-        // timeout multiplies across sheets, so cap each hard.
+        
+        
         $args = array('timeout' => (int) apply_filters('wpc_combine_fetch_timeout', 3), 'user-agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36', 'headers' => array('Accept' => 'text/css,*/*;q=0.1', 'Accept-Language' => 'en-US,en;q=0.9',));
         if ($this->remote_deadline !== null) {
             $left = $this->remote_deadline - microtime(true);
@@ -734,7 +748,7 @@ class wps_ic_crit_corpus
             $args['timeout'] = min((float) $args['timeout'], $left);
         }
 
-        $data = wp_remote_get($url, $args);
+        $data = wpc_asset_fetch_get($url, $args);
 
 
         if (is_wp_error($data)) {
@@ -755,11 +769,11 @@ class wps_ic_crit_corpus
 
         $body = wp_remote_retrieve_body($data);
 
-        // B1-R2 — a 200 does not mean it is CSS. A server answering a missing sheet with its
-        // HTML error template (soft-404) passes the code check; reject it here so it can never
-        // reach the bundle. Content-Type is the first signal; the body is the belt for servers
-        // that mislabel or omit it. Rejecting returns false, and the caller leaves the sheet
-        // un-combined (fail-open) rather than poisoning the combined file.
+        
+        
+        
+        
+        
         $content_type = strtolower((string) wp_remote_retrieve_header($data, 'content-type'));
         if (strpos($content_type, 'text/html') !== false || $this->wpc_looks_like_html_doc($body)) {
             if ($this->log_criticalCombine) {
@@ -788,12 +802,12 @@ class wps_ic_crit_corpus
         return wpc_hmwp_real_path($path, self::$site_url, $this->hmwp_prefixes());
     }
 
-    /**
-     * The path on disk of one of this site's files named by address or by root-relative path: a zone
-     * address is unwrapped to the address behind it, the query is dropped, and the plugin, includes,
-     * uploads and theme directories are used where the path names them, ABSPATH for the rest. The
-     * path is not checked to exist.
-     */
+    
+
+
+
+
+
     public function local_file_path($url)
     {
         if ($this->hmwpReplace && !$this->hmwp_map_on) {
@@ -820,34 +834,34 @@ class wps_ic_crit_corpus
             $path = ltrim($this->hmwp_real_path($path), '/');
         }
 
-        // Upload Dir Path
+        
         $uploadDir = wp_upload_dir();
         $uploadDir = $uploadDir['basedir'];
 
-        // Includes Path
+        
         $includesPath = ABSPATH . WPINC;
 
-        // Theme Dir Path (Without Active Theme)
+        
         $themePath = get_theme_root();
 
-        // $path relative is example: wp-content/plugins/jeg-elementor-kit/assets/css/elements/main.css
+        
         if (strpos($path, 'wp-content/plugins/') !== false) {
-            // Plugins DIR: WP_PLUGIN_DIR
+            
             $pathExploded = explode('wp-content/plugins/', $path);
             $justPath = $pathExploded[1];
             $finalPath = WP_PLUGIN_DIR . '/' . $justPath;
         } else if (strpos($path, 'wp-includes/') !== false) {
-            // Uploads DIR: wp_upload_dir()
+            
             $pathExploded = explode('wp-includes/', $path);
             $justPath = $pathExploded[1];
             $finalPath = $includesPath . '/' . $justPath;
         } else if (strpos($path, 'wp-content/uploads/') !== false) {
-            // Uploads DIR: wp_upload_dir()
+            
             $pathExploded = explode('wp-content/uploads/', $path);
             $justPath = $pathExploded[1];
             $finalPath = $uploadDir . '/' . $justPath;
         } else if (strpos($path, 'wp-content/themes/') !== false) {
-            // Themes Dir: TEMPLATEPATH
+            
             $pathExploded = explode('wp-content/themes/', $path);
             $justPath = $pathExploded[1];
             $finalPath = $themePath . '/' . $justPath;
@@ -887,7 +901,7 @@ class wps_ic_crit_corpus
 
         if (!$content) {
 
-            /** Workaround if file_get_contents failed */ global $wp_filesystem;
+             global $wp_filesystem;
 
             if (!function_exists('WP_Filesystem')) {
                 require_once ABSPATH . 'wp-admin/includes/file.php';
@@ -922,7 +936,7 @@ class wps_ic_crit_corpus
         $matched_url = trim($matched_url);
         $matched_url = trim($matched_url, " \t\n\r\0\x0B'\"");
 
-        // Skip already-rewritten / external / data URLs
+        
         if ($matched_url === '') return '';
         if (stripos($matched_url, 'data:') === 0) return $matched_url;
 
@@ -948,31 +962,31 @@ class wps_ic_crit_corpus
         $scheme = $parsed_asset['scheme'] ?? ($home['scheme'] ?? 'https');
         $host = $parsed_asset['host'] ?? ($home['host'] ?? '');
 
-        // If it's already absolute (http/https or protocol-relative), just normalize
+        
         if (preg_match('~^https?://~i', $matched_url)) {
             $absolute = $matched_url;
         } elseif (strpos($matched_url, '//') === 0) {
             $absolute = $scheme . ':' . $matched_url;
         } else {
-            // Build base directory of the asset (CSS) file
+            
             $asset_path = $parsed_asset['path'] ?? '/';
             $base_dir = rtrim(str_replace(basename($asset_path), '', $asset_path), '/');
 
             if (strpos($matched_url, '/') === 0) {
-                // Root-relative
+                
                 $path = $matched_url;
             } else {
-                // Relative to CSS directory
+                
                 $path = $base_dir . '/' . $matched_url;
             }
 
-            // Normalize /./ and /../ segments
+            
             $path = $this->normalize_path($path);
 
             $absolute = $scheme . '://' . $host . $path;
         }
 
-        // Apply your "serve" logic BUT return plain URL (no url("..."))
+        
         $lower = strtolower($matched_url);
 
         $is_img = (strpos($lower, '.jpg') !== false || strpos($lower, '.jpeg') !== false || strpos($lower, '.png') !== false || strpos($lower, '.gif') !== false || strpos($lower, '.svg') !== false || strpos($lower, '.webp') !== false);
@@ -1005,9 +1019,9 @@ class wps_ic_crit_corpus
         return $absolute;
     }
 
-    /**
-     * Normalize a URL path by resolving /./ and /../ segments.
-     */
+    
+
+
     private function normalize_path(string $path): string
     {
         $is_abs = (strpos($path, '/') === 0);
@@ -1031,12 +1045,12 @@ class wps_ic_crit_corpus
         $html = $html[0];
         $optOutParents = $optOutParents ?? wpc_css_opt_out_parents($html);
 
-        // Run for Cookie Compliant CSS
+        
         if (!empty($_GET['testCompliant'])) {
             $html = $this->cookieCompliantCSS($html);
         }
 
-        // STEP 1: Extract and preserve all <script> tags (including their content)
+        
         $script_placeholders = [];
         $script_counter = 0;
 
@@ -1056,7 +1070,7 @@ class wps_ic_crit_corpus
             }, $html);
         }
 
-        // STEP 2: Now process CSS (scripts are temporarily removed)
+        
         $html = preg_replace_callback($this->patterns, function ($match) use ($optOutParents, $documentBase) {
             $tag = $match[0];
             $otherLink = isset($match['other_link']);
@@ -1083,7 +1097,7 @@ class wps_ic_crit_corpus
             $html = str_replace($placeholder, $original_noscript, $html);
         }
 
-        // STEP 3: Restore all <script> tags
+        
         foreach ($script_placeholders as $placeholder => $original_script) {
             $html = str_replace($placeholder, $original_script, $html);
         }
@@ -1097,11 +1111,11 @@ class wps_ic_crit_corpus
         if (preg_match($pattern, $html, $matches)) {
             $script_content = $matches[1];
 
-            // 2. Extract the JSON: var complianz = {...};
+            
             if (preg_match('/var complianz\s*=\s*(\{.*?\});/s', $script_content, $json_match)) {
                 $json_string = $json_match[1];
 
-                // 3. Decode JSON to PHP array
+                
                 $complianz = json_decode($json_string, true);
 
 
@@ -1110,10 +1124,10 @@ class wps_ic_crit_corpus
                     $banner_id = $complianz['user_banner_id'] ?? '1';
                     $type = $complianz['consenttype'] ?? 'optin';
 
-                    // 4. Replace placeholders
+                    
                     $css_file_final = str_replace(['{banner_id}', '{type}'], [$banner_id, $type], $css_file);
 
-                    // 5. Insert <link> before </head>
+                    
 
                     if (!empty($_GET['dbgCmplz']) && $_GET['dbgCmplz'] == 'inject-entities') {
                         $link_tag = htmlentities("<link rel='stylesheet' id='wpc-cmplz-banner' href='" . $css_file_final . "' type='text/css' media='all' />");
@@ -1126,7 +1140,7 @@ class wps_ic_crit_corpus
                     if (preg_match($pattern, $html, $matches)) {
                         $matched_script = $matches[0];
 
-                        // Debug match
+                        
                         $html = str_replace($matched_script, $link_tag, $html);
                     } else {
                         return 'REGEX DID NOT MATCH';

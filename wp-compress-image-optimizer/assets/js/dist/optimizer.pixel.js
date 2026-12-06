@@ -1,4 +1,4 @@
-// IsMobile
+
 var mobileWidth = 1;
 var wpcIsMobile = false;
 var jsDebug = false;
@@ -17,26 +17,26 @@ function checkMobile() {
 
 checkMobile();
 
-/**
- * v7.21.197 — RE-ARM FOR DOM-INJECTED MARKUP.
- * Every lane in these bundles snapshots its images at DOMContentLoaded (and at best once
- * more on the first scroll — onScroll removes itself). Markup injected LATER by a "Load
- * More", an infinite scroll, an AJAX filter or any partial re-render was therefore never
- * processed, and its images sat on the rewriter's placeholder forever. Field receipt:
- * harmonytree.net/our-work, where Responsive Lightbox's Load More injects a fully rendered
- * page of parked <img>. Sibling of the quiet-wire re-arm in cdn-rewrite.php (wpc-qw-restore).
- * Each bundle calls this once with its own rescan entry point; that entry point must be safe
- * to re-run, since it is called again for every injected batch.
- * childList only + the match test means a lane's own src writes cannot re-enter the callback.
- *
- * Armed only once the document has finished parsing: the initial markup is scanned by each
- * bundle's own DOMContentLoaded pass, so the observer exists only for markup injected after
- * that. These bundles run as a synchronous <script> in <head>; armed at execution, the
- * observer saw every parser chunk that added a parked <img> as "injected", re-ran the scan,
- * and each scan's getBoundingClientRect() reads forced a full layout of the half-parsed page
- * (mvcustom.be, ticket 12247: 3-4 forced layouts of ~200 ms each before DOMContentLoaded at
- * 4x CPU).
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 var wpcInjectedObserver = null;
 
 function wpcWatchInjected(rescan, sel) {
@@ -163,7 +163,7 @@ function SetupNewApiURL(newApiURL, imgWidth, imageElement) {
 
     return newApiURL;
 }
-// OK
+
 function srcSetUpdateWidth(srcSetUrl, imageWidth, imageElement) {
 
     if (imageElement.classList.contains('wpc-excluded-adaptive')) {
@@ -172,7 +172,7 @@ function srcSetUpdateWidth(srcSetUrl, imageWidth, imageElement) {
 
     var srcSetWidth = srcSetUrl.split(' ').pop();
     if (srcSetWidth.endsWith('w')) {
-        // Remove w from width string
+        
         var Width = srcSetWidth.slice(0, -1);
         if (parseInt(Width) <= 5) {
             Width = 1;
@@ -187,7 +187,7 @@ function srcSetUpdateWidth(srcSetUrl, imageWidth, imageElement) {
     }
     return srcSetUrl;
 }
-// OK
+
 function getSrcset(sourceArray, imageWidth, imageElement) {
     var changedSrcset = '';
 
@@ -202,14 +202,14 @@ function getSrcset(sourceArray, imageWidth, imageElement) {
         changedSrcset += newApiURL + ",";
     });
 
-    return changedSrcset.slice(0, -1); // Remove last comma
+    return changedSrcset.slice(0, -1); 
 }
-// OK
+
 function listHas(list, keyword) {
     var found = false;
-    // old-browser safe: classList is a DOMTokenList whose .forEach is unsupported on
-    // some engines (the "a.forEach is not a function" crash that halted lazy/adaptive + the
-    // WooCommerce gallery + Elementor). Iterate a real array with a for-loop + indexOf instead.
+    
+    
+    
     var _wpcArr = Array.prototype.slice.call(list || []);
     for (var _i = 0; _i < _wpcArr.length; _i++) {
         if (String(_wpcArr[_i]).indexOf(keyword) !== -1) {
@@ -226,9 +226,9 @@ function listHas(list, keyword) {
 
 }
 
-// v7.21.197 — observers hoisted to module scope: runLazy() is re-run for every injected
-// batch, and a fresh pair per call would leak observers and re-process the whole page.
-// data-wpc-lz marks what has already been claimed.
+
+
+
 var wpcBgObserver = null;
 var wpcLazyObserver = null;
 var wpcLazyOnEntries = null;
@@ -298,7 +298,7 @@ function runLazy() {
                     var lazyImage = entry.target;
                     if (wpcLazyLaneHolds(lazyImage)) return;
 
-                    // Integrations
+                    
                     masonry = lazyImage.closest(".masonry");
                     owlSlider = lazyImage.closest(".owl-carousel");
                     SlickSlider = lazyImage.closest(".slick-slider");
@@ -313,9 +313,9 @@ function runLazy() {
                         console.log(slides);
                     }
 
-                    /**
-                     * Is SlickSlider/List?
-                     */
+                    
+
+
                     if (SlickSlider || SlickList || slides || owlSlider || masonry) {
                         if (typeof lazyImage.dataset.src !== 'undefined' && lazyImage.dataset.src != '') {
                             newApiURL = lazyImage.dataset.src;
@@ -323,7 +323,7 @@ function runLazy() {
                             newApiURL = lazyImage.src;
                         }
 
-                        // Check and update the srcset attribute if data-srcset exists
+                        
                         if (lazyImage.dataset.srcset) {
                             wpcSetImageUrl(lazyImage, 'srcset', lazyImage.dataset.srcset);
                         }
@@ -334,7 +334,7 @@ function runLazy() {
                         lazyImage.classList.add("wpc-remove-lazy");
                         lazyImage.classList.remove("wps-ic-lazy-image");
 
-                        // Remove Dataset
+                        
                         if (lazyImage.dataset.src) {
                             lazyImage.removeAttribute('data-src');
                         }
@@ -371,13 +371,13 @@ function runLazy() {
                         console.log('Image Stuff END');
                     }
 
-                    // if (isMobile) {
-                    //     imgWidth = mobileWidth;
-                    // }
+                    
+                    
+                    
 
-                    /**
-                     * Setup Image SRC only if srcset is empty
-                     */
+                    
+
+
                     if ((typeof lazyImage.dataset.src !== 'undefined' && lazyImage.dataset.src != '')) {
                         newApiURL = lazyImage.dataset.src;
 
@@ -388,9 +388,9 @@ function runLazy() {
                             wpcSetImageUrl(lazyImage, 'srcset', lazyImage.dataset.srcset);
                         }
 
-                        // Handle <picture> <source> lazy loading — promote the lazy AVIF/WebP
-                        // <source data-srcset> so the browser self-selects the right format once
-                        // (no eager pre-fetch + no runLazy re-fetch double-load). Mirrors local/lazy.js.
+                        
+                        
+                        
                         var parentPicture = lazyImage.closest('picture');
                         if (parentPicture) {
                             parentPicture.querySelectorAll('source[data-srcset]').forEach(function(s) {
@@ -412,7 +412,7 @@ function runLazy() {
                     lazyImage.classList.add("ic-fade-in");
                     lazyImage.classList.remove("wps-ic-lazy-image");
 
-                    //lazyImage.removeAttribute('data-src'); => Had issues with Woo Zoom
+                    
                     srcSetAPI = '';
                     if (typeof lazyImage.srcset !== 'undefined' && lazyImage.srcset != '') {
                         srcSetAPI = newApiURL = lazyImage.srcset;
@@ -439,7 +439,7 @@ function runLazy() {
                     }
                     lazyImage.removeAttribute('data-srcset');
 
-                    //lazyImage.classList.remove("lazy");
+                    
                     wpcLazyObserver.unobserve(lazyImage);
                 }
             });
@@ -457,7 +457,7 @@ function runLazy() {
         });
 
     } else {
-        // Possibly fall back to event handlers here
+        
     }
 }
 
@@ -471,7 +471,7 @@ function onScroll() {
     window.removeEventListener('scroll', onScroll);
 }
 
-// Attach the scroll event listener
+
 window.addEventListener('scroll', onScroll);
 
 wpcWatchInjected(runLazy, "img[data-wpc-loaded='true']");

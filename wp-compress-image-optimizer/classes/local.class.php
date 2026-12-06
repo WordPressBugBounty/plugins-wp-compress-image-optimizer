@@ -1,20 +1,28 @@
 <?php
-
-
 /**
- * The bulk page's library counts and the bulk-restore population. It sends nothing:
- * bulk compress and restore run through wps_ic_ajax's v2 drains.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/local.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
 class wps_ic_local
 {
 
     private static $uncompressedImages;
     private static $compressedImages;
 
-    /**
-     * Preparing images for restore to send to API
-     * @return Array Array of images
-     */
+    
+
+
+
     public function prepareRestoreImages()
     {
         global $wpdb;
@@ -28,7 +36,7 @@ class wps_ic_local
         $bulkStatus = get_option('wps_ic_BulkStatus');
         if (!$bulkStatus) $bulkStatus = [];
 
-        // Values to prepare
+        
         $post_type = 'attachment';
         $wpc_mimes_pi = function_exists('wpc_optimizable_mimes')
             ? array_values(wpc_optimizable_mimes())
@@ -36,7 +44,7 @@ class wps_ic_local
         $wpc_mimes_ph = implode(', ', array_fill(0, count($wpc_mimes_pi), '%s'));
 
 
-        // UNCOMPRESSED (exclude excluded images)
+        
         $queryUncompressed = $wpdb->get_results(
             $wpdb->prepare(
                 "
@@ -63,7 +71,7 @@ class wps_ic_local
             )
         );
 
-        // COMPRESSED (exclude excluded images)
+        
         $queryCompressed = $wpdb->get_results(
             $wpdb->prepare(
                 "

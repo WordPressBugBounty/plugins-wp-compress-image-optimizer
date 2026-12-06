@@ -1,16 +1,24 @@
 <?php
-/*
- * The render compartment: "the page looks wrong", "an optimization did not apply on this page",
- * "logged in it looks fine".
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/doctor/compartments/render.php
  *
- * What decides how this page is rendered before the stage table runs: the page's own settings,
- * whether the URL matches an exclude pattern (through the plugin's own matcher), whether logged-in
- * visitors bypass the pipeline, the legacy levers, and the settings the lane is chosen from (the
- * lane itself is chosen inside the rewriter's constructor, which has no reader of its own, so the
- * inputs are shown and the probe's trace answers what ran). From the journal: the last slow-render
- * profile for the key and the render's shed, breaker and never-blank receipts. The opt-in probe
- * renders the page with ?wpc_stages=1 and reads the stage trace back as rows.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
 if (!class_exists('wps_ic_doctor_render')) {
     class wps_ic_doctor_render extends wps_ic_doctor_compartment
     {
@@ -33,7 +41,7 @@ if (!class_exists('wps_ic_doctor_render')) {
             } elseif (!function_exists('wpc_url_is_excluded')) {
                 $facts[] = self::fact('URL exclude match', self::unavailable('wpc_url_is_excluded'), 'fn:wpc_url_is_excluded');
             } else {
-                // The rewriter matches host + path without the query (wps_cdn_rewrite::dontRunif).
+                
                 $hostPath = (string) parse_url($ctx->url, PHP_URL_HOST) . (string) parse_url($ctx->url, PHP_URL_PATH);
                 $matched = wpc_url_is_excluded($hostPath, $patterns);
                 $facts[] = self::fact('URL exclude match', $matched === false ? 'none' : $matched, 'fn:wpc_url_is_excluded');
@@ -82,12 +90,12 @@ if (!class_exists('wps_ic_doctor_render')) {
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => []];
         }
 
-        /**
-         * One cookie-less GET of <url>?wpc_stages=1 per device, the stage trace read back as rows.
-         * A diagnostic render (X-WPC-Diag) never asks for crit; it can store a copy as a visit would.
-         * No trace means the render bailed or left in the envelope (or a cached copy answered); the
-         * status and size are reported and nothing further is guessed.
-         */
+        
+
+
+
+
+
         public function probe(wps_ic_doctor_context $ctx)
         {
             $started = time();
@@ -117,16 +125,16 @@ if (!class_exists('wps_ic_doctor_render')) {
                 $out[$device] = $row;
             }
             $out['ended'] = gmdate('Y-m-d H:i:s\Z');
-            // A missing trace is explained by what the render wrote (rewrite-shed, a bail's line).
+            
             $out['receipts_since_start'] = wps_ic_doctor_cache::receipts_since($ctx, $started);
             return $out;
         }
 
-        /**
-         * The <!-- wpc-stages: ... --> comment of a page as rows [stage, bytes, ms, skip], or null
-         * when the page carries none. The runner spaces out every double dash inside the comment
-         * ('- -'), which a skip reason undoes here.
-         */
+        
+
+
+
+
         public static function stage_rows($html)
         {
             $start = strrpos((string) $html, '<!-- wpc-stages:');

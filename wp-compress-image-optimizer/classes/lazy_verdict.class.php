@@ -1,81 +1,89 @@
 <?php
-
 /**
- * The one owner of an <img>'s lazy/eager verdict: which `loading` it carries, and why.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/lazy_verdict.class.php
  *
- * Seven writers used to decide it with seven input sets, and every builder appended its own
- * `loading` after copying the page's. dbmwebdesign.de (CDN off, native lazy) listed its hero in
- * "Exclude from Lazy" and the local lane never read that list (it read two legacy options the
- * single-site UI cannot write); the theme's `loading="eager"` was copied behind our
- * `loading="lazy"`, and the browser obeys the first. The CDN lane read the list through two
- * readers with two rules, only on pages with a post id. Each writer now asks here, once per tag,
- * and writes exactly what it is told.
- *
- *   forTag($tag, $url, $withinLeadingCount, $hiddenReason)  the verdict for one rendered <img>
- *   forTagPreBuffer($tag, $url)                       the reduced verdict before the buffer exists
- *   applyLoading($tag, $verdict)                      the one attribute writer
- *   hiddenReason($tag, $deviceHiddenImages)           rule 4's input, for the lanes' own counts
- *   foldVerdict($tag, $url)                           'above' | 'below' | 'unknown': where the crit service's own
- *                                                      measurement of this page's first screen puts the image
- *   measuredBelow($tag, $url)                         the fold verdict is 'below' (a fetchpriority writer's refusal)
- *   belowFirstScreen($tag, $url)                      the measurement puts the image below every served device's first screen, hero_fold or not
- *   listedFirstScreen($tag, $url)                     the measurement lists the image on every served device's first screen and names it as the LCP of none
- *   priorityReason($tag, $url)                        rule 6's input, for the CDN eager build
- *   lcpIdentity($document)                            the page's LCP as the fetchpriority rule reads it (known, type, file keys)
- *   keepsHigh($tag, $url, $anotherHigh)               whether a tag or a preload may carry fetchpriority="high" (WHO KEEPS)
- *   listMatches($tag, $url)                           the exclude list's matcher
- *   listMatchesMarkup($markup, $class)                the same list over arbitrary markup (video); #class entries read $class
- *   receipt($uri)                                     the one lazy-verdict receipt of the render
- *
- * PRECEDENCE, first match wins: (1) lazy and native lazy both off: keep; (2) another plugin owns
- * lazy loading: keep; (3) a JS lazy library or a slider engine owns the tag: keep; (4) the markup
- * hides it on this device, or the census puts it below the fold: lazy; (5) the exclude list or an
- * author marker class: eager; (6) the page's fetchpriority="high" or the measured LCP
- * image: eager; (7) the page's loading="eager": eager; (8) inside the leading count: eager;
- * (9) otherwise lazy, except a logo, which keeps the page's attribute (never ours to make lazy). `keep` means the builder writes nothing about `loading` and the page's own
- * attribute stays; a lane parks an image (placeholder + data-src) only when the verdict is lazy.
- *
- * THE FOLD (policy.hero_fold). Where the page's own lcp.json is stamped with `leg_status`, the
- * service's list of first-screen images (`atf_images`) is a measurement: an image on a measured
- * leg's list, or the LCP itself, is above the fold (rule 4 does not take it and it is eager
- * past the leading count: 'measured-above'); an image a measured leg did not list is below it
- * (rule 4: lazy, no leading slot) unless the list was cut (a cut for narrowness alone, images under `min_w` CSS px, does not count), was read on the plugin's own optimized
- * page (not held by that when a svc 3.198.365 document stamps the leg `atf_complete` true and policy.atf_complete_lazy is on), or was carried from a measurement more than seven days old; anything else is unknown
- * and keeps the positional rule above. A device-blind host (a combined crit) asks both legs:
- * above when either lists it, below only when both measured legs agree. A leading count a
- * person chose (a non-default lazySkipCount, a per-page skip, the lever lazy_skip) keeps the
- * positional rule whatever the legs say. The measured LCP image is never made lazy by the
- * fold, on any lane.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 final class wps_ic_lazy_verdict
 {
-    /** A teaser is small when its measured painted area times this is at most the measured hero's painted area. */
+    
     const TEASER_AREA_DIVISOR = 4;
 
-    /** Author markers: an image carrying one of these class words is never lazy (rule 5). */
+    
     const MARKER_CLASS_WORDS = ['skip-lazy', 'notlazy', 'nolazy', 'show-on-hover'];
 
-    /** Class words of JS lazy libraries that swap their own placeholder (rule 3). */
+    
     const LIBRARY_CLASS_WORDS = ['lazyload', 'b-lazy', 'jet-image', 'breakdance', 'data-lazy'];
 
-    /** A spacer file named in src, with the real image in data-src (a lazy loader's placeholder), not a resized rendition of a picture. */
+    
     const SPACER_SRC_PATTERN = '/(?:spacer|pixel|1x1)[^\/]*\.(?:gif|png)$/i';
 
-    /** The class words that keep a tag out of Negotiated Delivery, as that lane has always matched
-     *  them (whole words, case-insensitive); the builders then decide the tag. */
+    
+
     const NEGOTIATION_OPT_OUT_PATTERN = '/\b(skip-lazy|notlazy|nolazy|breakdance|jet-image|data-lazy)\b/i';
 
-    /** Slider engines that position their own images (rule 3), matched by token on the class:
-     *  a substring 'rs' used to hit 'colors', 'doctors' and 'sponsors' (columbuschiropractors). */
+    
+
     const SLIDER_ENGINE_PATTERN = '/(?:^|[^a-z0-9])rs[-_]|rs-lazyload|revslider|rev_slider|lgx_app|dynamic-image/';
 
-    /** Default-off preservation of img tags owned by a slider's script loader. */
+    
     public static function sliderImgVerbatimOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('slider_img_verbatim') === 1;
     }
 
-    /** Whether this img has a slider lazy-load attribute, an engine class token or a module ancestor. */
+    
     public static function sliderImgOwned($tag, $inModule = false)
     {
         if (!preg_match('/^<img(?=[\s\/>])/i', (string) $tag)) { return false; }
@@ -84,7 +92,7 @@ final class wps_ic_lazy_verdict
                 html_entity_decode(self::attributeValue($tag, 'class'), ENT_QUOTES));
     }
 
-    /** Owned tags and their byte offsets, including noscript and template copies, excluding raw text and comments. */
+    
     public static function sliderImgTags($html, &$scanError = null)
     {
         $scanError = false;
@@ -129,7 +137,7 @@ final class wps_ic_lazy_verdict
         return $tags;
     }
 
-    /** Park every owned occurrence under its own collision-free text token. */
+    
     public static function parkSliderImages($html, array &$stash, &$scanError = null)
     {
         $stash = [];
@@ -147,7 +155,7 @@ final class wps_ic_lazy_verdict
         return $html;
     }
 
-    /** @var array Original image tags available to readers while their occurrence tokens protect writers. */
+    
     private $sliderImages = [];
     private $excludedImages = [];
     private $imageReadMarkup = [];
@@ -155,7 +163,7 @@ final class wps_ic_lazy_verdict
     private $excludedTokenPattern = '';
     private $sliderNegotiated = [];
 
-    /** Share this render's parked occurrences with document readers. */
+    
     public function setSliderImages(array $images)
     {
         $this->sliderImages = $images;
@@ -180,13 +188,13 @@ final class wps_ic_lazy_verdict
         return $this->excludedImages !== [];
     }
 
-    /** Resolve an occurrence for a reader without putting its tag into the writer's buffer. */
+    
     public function imageTag($tag)
     {
         return $this->sliderImages[$tag] ?? $this->excludedImages[$tag] ?? $tag;
     }
 
-    /** The current image facts of an occurrence, available only to readers. */
+    
     public function imageReaderTag($tag)
     {
         if (!isset($this->imageReadMarkup[$tag])) {
@@ -199,7 +207,7 @@ final class wps_ic_lazy_verdict
         return $markup;
     }
 
-    /** Retain decisions from a writer's read-only walk without changing the parked tag. */
+    
     public function noteImageRead($token, $facts)
     {
         if (isset($this->excludedImages[$token])) {
@@ -228,7 +236,7 @@ final class wps_ic_lazy_verdict
         $this->noteImageReadTag($token, $tag);
     }
 
-    /** Retain a pure tag transform for readers while the original stays parked. */
+    
     public function noteImageReadTag($token, $tag)
     {
         if ($this->imageTag($token) !== $token && is_string($tag) && preg_match('/^<img\b/i', $tag)) {
@@ -239,7 +247,7 @@ final class wps_ic_lazy_verdict
         }
     }
 
-    /** Include parked occurrences in a document-order scan. The caller supplies the regex body. */
+    
     public function imageScanPattern($pattern, $includeSliderImages = true)
     {
         if ($includeSliderImages && $this->sliderTokenPattern !== '') {
@@ -248,7 +256,7 @@ final class wps_ic_lazy_verdict
         return $this->excludedTokenPattern === '' ? $pattern : '(?:' . $this->excludedTokenPattern . '|' . $pattern . ')';
     }
 
-    /** A read-only view of the current document with every parked image in its original position. */
+    
     public function imageReadDocument($html, $includeSliderImages = true)
     {
         if (!$includeSliderImages) {
@@ -276,20 +284,20 @@ final class wps_ic_lazy_verdict
         }
     }
 
-    /** Reserve the slots Negotiated Delivery read for an owned occurrence. */
+    
     public function noteSliderNegotiated($token, $position)
     {
         $this->sliderNegotiated[$token] = true;
         $this->noteNegotiatedImage($position);
     }
 
-    /** A later builder skips the occurrence already counted by Negotiated Delivery. */
+    
     public function sliderWasNegotiated($token)
     {
         return isset($this->sliderNegotiated[$token]);
     }
 
-    /** Image addresses carried by an owned tag, including the slider's own data attributes. */
+    
     public static function sliderImgUrls($tag, array $attributes = [])
     {
         $urls = [];
@@ -315,39 +323,39 @@ final class wps_ic_lazy_verdict
         return array_keys($urls);
     }
 
-    /** Every reason a verdict can carry, in the receipt's order. */
+    
     const REASONS = ['list', 'marker', 'logo', 'theme-priority', 'measured-lcp', 'theme-eager', 'slot',
         'past-count', 'device-hidden', 'below-fold', 'lib-owned', 'off', 'override', 'measured-above', 'fold-below', 'hidden-slide', 'slide-below', 'listing-img-lazy', 'loading-fill-lazy', 'measured-first-screen', 'wc-gallery-main'];
 
     const SLIDE_LAZY_MARK = 'data-wpc-slide-lazy';
 
-    /** A carried-forward first-screen list older than this is not a measurement of this page now. */
+    
     const CARRIED_MAX_AGE = 604800;
 
-    /** @var string  'cdn' or 'local'. */
+    
     private $lane;
-    /** @var bool  Viewport lazy loading (placeholder + data-src) is on for this render. */
+    
     private $viewportLazy;
-    /** @var bool  The lane that builds this render's <img> can park one (placeholder + data-src).
-     *              False on the CDN lane while Negotiated Delivery stands viewport parking down
-     *              (wps_rewriteLogic::$lazyEnabled '0') although the setting is on. Read only by
-     *              rule 3's generic-slider test. */
+    
+
+
+
     private $parksViewport;
-    /** @var bool  Native lazy loading (loading="lazy") is on for this render. */
+    
     private $nativeLazy;
-    /** @var bool  Another plugin owns lazy loading (Perfmatters, WP Rocket). */
+    
     private $overridden;
-    /** @var int  The leading count: how many painted images stay eager, after the per-page value. */
+    
     private $leadingCount;
-    /** @var array  The images this device does not paint, when the owner was handed the set. */
+    
     private $deviceHiddenImages;
-    /** @var string[]  The exclude list, normalised (lower case, trimmed, unique). */
+    
     private $excludeList;
-    /** @var bool|null  The leading count is a person's choice (or a lever's): the measured fold stands down. Read on first use. */
+    
     private $countPinned = null;
-    /** @var array  stem => 'above'|'below'|'unknown' for this render. */
+    
     private $foldMemo = [];
-    /** @var array  stem => bool: the trusted fold puts the file below the first screen on every render device. */
+    
     private $trustedBelowMemo = [];
     private $negotiatedTookFirst = false;
     private $foldCounts = ['above' => 0, 'below' => 0, 'unknown' => 0];
@@ -356,35 +364,35 @@ final class wps_ic_lazy_verdict
     private $reasonCounts = [];
     private $duplicatesStripped = 0;
     private $receiptWritten = false;
-    /** @var array Original page-owned listing images and priority tags, keyed by id or file, at most 4096. */
+    
     private $listingProtected = [];
     private $listingEnabled = false;
     private $listingProtectionFull = false;
-    /** @var array|null Person-owned lazy/CDN exclusions for the final native fill. */
+    
     private $fillExcludes = null;
-    /** @var int  Tags a builder kept on their own data-src this render (dataSrcIsLazySlot false):
-     *            never JS-lazied, adaptive-swapped or parked. Receipt `page-data-src-kept`. */
+    
+
     private $pageDataSrcKept = 0;
 
-    /** @var bool  Negotiated Delivery walked this render's buffer in document order. */
+    
     private $documentWalked = false;
-    /** @var int  Leading-slot candidates seen so far by that walk (the last one's position). */
+    
     private $documentPosition = 0;
-    /** @var int  Leading slots that walk gave to images Negotiated Delivery built. */
+    
     private $negotiatedLeadingSlots = 0;
 
-    /** @var array|null  Verdicts the the_content picture lane acted on before this request's
-     *                   render existed (applyPreBufferLoading): ['eager' =>, 'lazy' =>, 'kept' =>,
-     *                   'why' => [reason => n]]. The render's receipt takes them in and clears them. */
+    
+
+
     private static $preBufferTally = null;
 
 
-    /**
-     * @param array $seed  lane, viewportLazy, parksViewport (default: viewportLazy), nativeLazy,
-     *                     overridden, leadingCount, deviceHiddenImages, excludeList (null: read
-     *                     wpc-excludes['lazy']). viewportLazy and nativeLazy are the request's
-     *                     settings; parksViewport is what the building lane can do with them.
-     */
+    
+
+
+
+
+
     public function __construct(array $seed = [])
     {
         $this->lane = isset($seed['lane']) ? (string) $seed['lane'] : 'cdn';
@@ -403,16 +411,16 @@ final class wps_ic_lazy_verdict
         $this->listingEnabled = self::listingImgLazyOn();
     }
 
-    /**
-     * An owner for a caller outside a render (a pre-buffer filter, Negotiated Delivery called
-     * without a render owner): the request's own flags, as mainInit() resolved them when it ran,
-     * the settings otherwise.
-     */
+    
+
+
+
+
     public static function forRequest()
     {
-        // One owner per request for the pre-buffer writers (every Modern Delivery <picture> and
-        // every the_content image asks). Keyed on its inputs, so a process that serves several
-        // requests (the suites, WP-CLI) never answers one request with another's flags.
+        
+        
+        
         static $memo = [];
         $settings = function_exists('get_option') && defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : [];
         $settings = is_array($settings) ? $settings : [];
@@ -447,7 +455,7 @@ final class wps_ic_lazy_verdict
         ]);
     }
 
-    /** Original element identities and authored priorities for the plan's render. */
+    
     private $planTargets = [];
     private $planAuthorHigh = [];
     private $planPriorityReceipts = [];
@@ -462,11 +470,11 @@ final class wps_ic_lazy_verdict
     private $recordElements = [];
     private $planRenderedHtml = null;
     private $planRenderedElements = [];
-    /** @var array Pre-buffer picture priorities, in occurrence order for each built IMG. */
+    
     private static $planBuiltPriorities = [];
     private static $planBuiltPrioritiesUsed = false;
 
-    /** Retain the authorship of priorities written before the render's pristine buffer exists. */
+    
     public static function notePlanBuiltPriority($markup, $original)
     {
         if ((!wps_ic_atf_observation::planOn() && (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('preload_lcp_only') !== 1))
@@ -477,7 +485,7 @@ final class wps_ic_lazy_verdict
         self::$planBuiltPriorities[$image[0]][] = strtolower(self::listingAttribute($original, 'fetchpriority')) === 'high';
     }
 
-    /** The current render's plan owner, including callers without a context argument. */
+    
     private static function planRenderOwner()
     {
         if (!class_exists('wps_ic_atf_observation') || (!wps_ic_atf_observation::planOn()
@@ -487,7 +495,7 @@ final class wps_ic_lazy_verdict
         return $ctx !== null && $ctx->lazyVerdict instanceof self ? $ctx->lazyVerdict : null;
     }
 
-    /** The effective priority verb; only an absent priority may follow an image preload. */
+    
     public static function planPriority($device)
     {
         $verbs = wps_ic_atf_observation::plan($device);
@@ -500,7 +508,7 @@ final class wps_ic_lazy_verdict
         return $priority;
     }
 
-    /** Executable image tags, with source offsets and a stable original-document index. */
+    
     private static function planImages($html, &$nodes = null)
     {
         if (function_exists('do_action')) { do_action('wpc_plan_document_scan'); }
@@ -555,14 +563,14 @@ final class wps_ic_lazy_verdict
         return $images;
     }
 
-    /** Original live nodes from the shared image, plan and background matching pass. */
+    
     public static function originalNodes($html)
     {
         $owner = self::planRenderOwner();
         return $owner !== null && $owner->planOriginal === $html ? $owner->planOriginalNodes : null;
     }
 
-    /** Observe whole-document matching fallbacks through the existing test walk seam. */
+    
     public static function noteMatchScan($html)
     {
         $ctx = class_exists('wps_ic_render_pipeline', false) ? wps_ic_render_pipeline::currentContext() : null;
@@ -570,7 +578,7 @@ final class wps_ic_lazy_verdict
             && stripos($html, '<html') !== false && function_exists('do_action')) { do_action('wpc_plan_document_scan'); }
     }
 
-    /** Project a whole-document presence question onto its indexed live file candidates. */
+    
     public static function renderedFileMarkup($html, $url)
     {
         $ctx = class_exists('wps_ic_render_pipeline', false) ? wps_ic_render_pipeline::currentContext() : null;
@@ -578,14 +586,14 @@ final class wps_ic_lazy_verdict
         return $owner === null || $owner->planOriginal === null ? null : self::backgroundElementMarkup($html, $owner->planOriginal, $url);
     }
 
-    /** Whether this render already owns its original matching index. */
+    
     public static function hasMatchDocument()
     {
         $ctx = class_exists('wps_ic_render_pipeline', false) ? wps_ic_render_pipeline::currentContext() : null;
         return $ctx !== null && $ctx->lazyVerdict instanceof self && $ctx->lazyVerdict->planOriginal !== null;
     }
 
-    /** The live head is a bounded source for CSS added after original element binding. */
+    
     private static function matchHead($html)
     {
         $at = stripos($html, '<head');
@@ -594,7 +602,7 @@ final class wps_ic_lazy_verdict
         return preg_replace('/<!--.*?-->|<(script|noscript|template)\b[^>]*>.*?<\/\1\s*>/is', '', substr($html, $at, $end - $at));
     }
 
-    /** Relevant indexed images, backgrounds and foreign preload targets for the legacy slots. */
+    
     public static function preloadMarkup($html, array $keys, $readImages)
     {
         $ctx = wps_ic_render_pipeline::currentContext();
@@ -631,7 +639,7 @@ final class wps_ic_lazy_verdict
         return implode('', array_keys($pieces));
     }
 
-    /** A current tag or style block selected by its original node token. */
+    
     private static function renderedNode($html, array $node)
     {
         $at = self::markedOffset($html, 'data-wpc-plan-node="node_' . $node['index'] . '"');
@@ -640,7 +648,7 @@ final class wps_ic_lazy_verdict
         return $start !== false && preg_match('/\G(?:<style\b[^>]*>.*?<\/style\s*>|<[a-z][\w:-]*\b' . wps_rewriteLogic::TAG_TAIL . ')/is', $html, $tag, 0, $start) ? $tag[0] : '';
     }
 
-    /** Slide and gallery membership recorded during the original document's matching walk. */
+    
     public static function originalLaterSlide($url, $selector)
     {
         $owner = self::planRenderOwner();
@@ -664,7 +672,7 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /** Rendered CSS fragments for a file explicitly painted in the original document. */
+    
     public static function backgroundElementMarkup($html, $original, $url, $selector = '')
     {
         $nodes = self::originalNodes($original);
@@ -690,7 +698,7 @@ final class wps_ic_lazy_verdict
         return $head . implode('', $fragments);
     }
 
-    /** Exact original file equality; delivery rendition matching remains the URL owner's job. */
+    
     private static function planNames($tag, $url)
     {
         $sources = [self::listingAttribute($tag, 'src')];
@@ -712,7 +720,7 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /** A supported selector is a tie-break between exact original file matches. */
+    
     public static function planElement($html, array $entry, &$why = null)
     {
         $owner = self::planRenderOwner();
@@ -740,7 +748,7 @@ final class wps_ic_lazy_verdict
         return $element;
     }
 
-    /** Delivered measurements bind by the URL owner's rendition; plans retain exact URLs. */
+    
     public static function recordElement($html, array $entry, &$why = null)
     {
         $owner = self::planRenderOwner();
@@ -782,7 +790,7 @@ final class wps_ic_lazy_verdict
         return $element;
     }
 
-    /** File candidates explicitly listed by an image or picture source. */
+    
     private static function imageAddresses($tag)
     {
         $urls = [];
@@ -801,7 +809,7 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    /** Whether an indexed token is outside inert markup in the rendered document. */
+    
     private static function liveMarkupAt($html, $at)
     {
         $before = substr($html, 0, $at);
@@ -815,7 +823,7 @@ final class wps_ic_lazy_verdict
         return $open === false || ($close !== false && $close > $open);
     }
 
-    /** Locate the live occurrence of a private render token, ignoring inert copies. */
+    
     private static function markedOffset($html, $token)
     {
         $from = 0;
@@ -827,7 +835,7 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /** The selected original element's rendered tag or picture, before preload resolution. */
+    
     public static function planElementMarkup($html, array $element, array $entry)
     {
         $owner = self::planRenderOwner();
@@ -864,7 +872,7 @@ final class wps_ic_lazy_verdict
         return $tag;
     }
 
-    /** Bind service targets to original tags before delivery rewrites their attributes. */
+    
     public function startPlanPriority($html, array $devices)
     {
         $preloadOnly = function_exists('wpc_policy_cohort') && wpc_policy_cohort('preload_lcp_only') === 1;
@@ -965,7 +973,7 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /** Null means the plan leaves the current priority rule in charge. */
+    
     public function planHighAllowed($tag)
     {
         $owner = self::planRenderOwner();
@@ -988,7 +996,7 @@ final class wps_ic_lazy_verdict
         return preg_replace('/^<img\b/i', '<img fetchpriority="high"' . ($owned ? '' : ' loading="eager"'), $tag, 1);
     }
 
-    /** A lazy loader's URL attributes remain owned by that loader. */
+    
     public static function planJsOwned($tag)
     {
         foreach (['data-src', 'data-lazy-src', 'data-srcset', 'data-lazy-srcset'] as $field) {
@@ -1001,14 +1009,14 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /** A directed priority on a JS-owned image changes only fetchpriority. */
+    
     public function planKeepsLoading($tag)
     {
         $owner = self::planRenderOwner() ?? $this;
         return $owner->planTagChosen($tag, true) && self::planJsOwned($tag);
     }
 
-    /** Close the render's identity window, including inert markup and stopped/AMP renders. */
+    
     public static function stripPlanIdentity($html)
     {
         if (!is_string($html) || stripos($html, 'data-wpc-plan-') === false) { return $html; }
@@ -1025,14 +1033,14 @@ final class wps_ic_lazy_verdict
         return is_string($out) ? $out : $html;
     }
 
-    /** A nonempty wire token for the original element's zero-based index. */
+    
     private static function planTagIndex($tag)
     {
         $value = self::listingAttribute($tag, 'data-wpc-plan-image');
         return preg_match('/^image_([0-9]+)$/D', $value, $index) ? (int) $index[1] : null;
     }
 
-    /** The priority owner's final write; authored highs are preserved and counted separately. */
+    
     public function finishPlanPriority($html, array $devices)
     {
         $applied = []; $jsOwned = []; $skipped = $this->planPrioritySkipped; $passthrough = 0;
@@ -1138,11 +1146,11 @@ final class wps_ic_lazy_verdict
             $at = key($found);
             $image = $found[$at];
             $original = $elements[$index];
-            $settingWhy = !$this->lazyLoadingOn() ? 'setting_off'
-                : (self::listMatches($original['tag'], (string) ($original['urls'][0] ?? ''), $this->excludeList) || self::carriesMarker($original['tag']) || self::elementNoLazy($original['tag']) ? 'excluded'
+            $held = $this->planLazyHeld($original['tag'], (string) ($original['urls'][0] ?? ''));
+            $settingWhy = $held !== '' ? $held
                 : (self::pageWroteEager($original['tag']) || self::pageWroteEager($image['tag']) ? 'author_loading'
                 : (in_array(strtolower(self::listingAttribute($original['tag'], 'fetchpriority')), ['high', 'low'], true) ? 'author_priority'
-                : ($this->countPinned() && $index < $this->leadingCount ? 'leading_count' : ''))));
+                : ($this->countPinned() && $index < $this->leadingCount ? 'leading_count' : '')));
             if ($settingWhy !== '') { $rules->record('lazy', $legs, $settingWhy, $index); continue; }
             $addresses = self::imageAddresses($image['tag']);
             foreach (array_merge([$original['tag']], $original['sources']) as $tag) {
@@ -1171,41 +1179,47 @@ final class wps_ic_lazy_verdict
         return wps_ic_plan_rules::edit($html, $edits);
     }
 
-    /** The AMP squash turns viewport lazy off for the render; native lazy stays as it was. */
+    
     public function squashViewportLazy()
     {
         $this->viewportLazy = false;
         $this->parksViewport = false;
     }
 
-    /** True when the render lazy-loads at all: a lazy mode is on and the page has not overridden it. */
+    public function planLazyHeld($tag, $url)
+    {
+        if (!$this->lazyLoadingOn()) { return 'setting_off'; }
+        return self::listMatches($tag, (string) $url, $this->excludeList) || self::carriesMarker($tag) || self::elementNoLazy($tag) ? 'excluded' : '';
+    }
+
+    
     public function lazyLoadingOn()
     {
         return ($this->viewportLazy || $this->nativeLazy) && !$this->overridden;
     }
 
-    /** The leading count after the per-page value: how many painted images stay eager. */
+    
     public function leadingCount()
     {
         return $this->leadingCount;
     }
 
-    /*
-     * ONE LEADING COUNT FOR THE PAGE. The leading count is the first N painted images in document
-     * order, whichever lane builds them. Negotiated Delivery runs over the whole buffer before the
-     * builder, and each used to count only its own images: on staging /pricing/ (per-page count
-     * 9) the ninth image Negotiated Delivery built sat at document position 21, so nine
-     * screenshots far down the page were made eager over WordPress's loading="lazy" and quiet-wire
-     * no longer parked them, while the builder gave its own nine slots to icons as far as position
-     * 15 (12 fetchpriority="high"; 7 on 7.26.00, which did not read the per-page count on the CDN
-     * lane and let Negotiated Delivery keep WordPress's lazy). /wp-rocket-alternative/ (count 4) showed
-     * the same with ND images at positions 12-14. So Negotiated Delivery walks every <img> in
-     * document order and numbers the slot candidates (the CDN builder's own counting rule:
-     * slotCandidate() and no hidden reason), takes its own slots from that numbering, and the
-     * builder's count is what that walk left for the images it builds.
-     */
+    
 
-    /** Start Negotiated Delivery's document-order walk for this render. */
+
+
+
+
+
+
+
+
+
+
+
+
+
+    
     public function startDocumentWalk()
     {
         $this->documentWalked = true;
@@ -1213,7 +1227,7 @@ final class wps_ic_lazy_verdict
         $this->negotiatedLeadingSlots = 0;
     }
 
-    /** Forget a walk that did not finish (Negotiated Delivery returned the buffer unchanged). */
+    
     public function abandonDocumentWalk()
     {
         $this->documentWalked = false;
@@ -1221,11 +1235,11 @@ final class wps_ic_lazy_verdict
         $this->negotiatedLeadingSlots = 0;
     }
 
-    /**
-     * The next <img> of the walk, in document order: its position among the leading-slot
-     * candidates, or 0 when it takes no slot (not a candidate, or hidden on this device / below
-     * the fold).
-     */
+    
+
+
+
+
     public function takeDocumentPosition($tag, $hiddenReason)
     {
         if ($hiddenReason !== '' || !self::slotCandidate($tag)) {
@@ -1234,7 +1248,7 @@ final class wps_ic_lazy_verdict
         return ++$this->documentPosition;
     }
 
-    /** Negotiated Delivery built the image at this walk position. */
+    
     public function noteNegotiatedImage($position)
     {
         if ($position > 0 && $position <= $this->leadingCount) {
@@ -1245,7 +1259,7 @@ final class wps_ic_lazy_verdict
         }
     }
 
-    /** True while the page's first image is still open to a builder: with the one-high rule on, until some writer has taken the page's one high; with it off, until Negotiated Delivery built the first image. */
+    
     public function firstSlotFree()
     {
         if (self::firstNTrimOn() && class_exists('wps_rewriteLogic') && property_exists('wps_rewriteLogic', 'firstNHighGiven')) {
@@ -1254,29 +1268,29 @@ final class wps_ic_lazy_verdict
         return !$this->negotiatedTookFirst;
     }
 
-    /**
-     * The $firstImage a builder hands priorityFor(): with the one-high rule on, any image while no writer has taken the page's
-     * high (highAllowed then picks the first that is not a logo or icon, the one counter shared by every lane); with it off,
-     * the lane's own first image ($laneCount === 1; 0 for a lane with no count) while Negotiated Delivery has not built it.
-     */
+    
+
+
+
+
     public function firstImageOpen($laneCount)
     {
         return self::firstNTrimOn() ? $this->firstSlotFree() : ((int) $laneCount === 1 && $this->firstSlotFree());
     }
 
-    /** True when the tag names the file a measured stem or file name stands for. */
+    
     public function namesFile($tag, $stemOrFile)
     {
         $key = self::fileKey((string) $stemOrFile);
         return $key !== '' && self::fileKey($this->tagUrl((string) $tag)) === $key;
     }
 
-    /**
-     * A builder's leading count once Negotiated Delivery took its slots: the lane's own count
-     * less the leading slots that walk gave to images it built, so the builder's first N
-     * counted images are the remaining candidates inside the page's first N. The lane's count is
-     * returned as it is when no walk ran (Negotiated Delivery off).
-     */
+    
+
+
+
+
+
     public function leadingCountAfterNegotiated($laneLeadingCount)
     {
         if (!$this->documentWalked) {
@@ -1285,30 +1299,30 @@ final class wps_ic_lazy_verdict
         return max(0, (int) $laneLeadingCount - $this->negotiatedLeadingSlots);
     }
 
-    /**
-     * The CDN builder's test for a tag it counts toward the leading slots before the hidden test:
-     * not a tag an earlier pass already built, not a placeholder or spinner. The builder skips
-     * such a tag uncounted (wps_rewriteLogic::replaceImageTagsDo); the document walk must number
-     * exactly the tags the builder numbers.
-     */
+    
+
+
+
+
+
     public static function slotCandidate($tag)
     {
         return !self::alreadyBuilt($tag) && !self::isPlaceholderTag($tag) && !self::namesNoImage($tag);
     }
 
-    /** An address a browser can fetch: not empty, not a bare fragment, not about: or javascript:. */
+    
     public static function isImageAddress($address)
     {
         $address = trim((string) $address);
         return $address !== '' && !preg_match('/^(?:#|about:|javascript:)/i', $address);
     }
 
-    /**
-     * A tag with no file for any builder to start from: none of src, data-src, data-cp-src, data-oi,
-     * the first srcset candidate or data-mk-image-src-set holds an address (isImageAddress). A page
-     * script fills such a tag itself (data-pzsrc, data-agu), so every lane returns it untouched and
-     * uncounted; a builder given it resolved the missing address to the site root.
-     */
+    
+
+
+
+
+
     public static function namesNoImage($tag)
     {
         $tag = (string) $tag;
@@ -1343,7 +1357,7 @@ final class wps_ic_lazy_verdict
         return isset($match[3]) ? $match[3] : (isset($match[2]) && $match[2] !== '' ? $match[2] : $match[1]);
     }
 
-    /** A tag a CDN pass already built (the CDN builder returns it untouched). */
+    
     public static function alreadyBuilt($tag)
     {
         $tag = (string) $tag;
@@ -1353,7 +1367,7 @@ final class wps_ic_lazy_verdict
             || strpos($tag, 'wps-ic-lazy-image') !== false;
     }
 
-    /** A data: image, a blank or a spinner/placeholder file (the CDN builder returns it untouched). */
+    
     public static function isPlaceholderTag($tag)
     {
         $tag = (string) $tag;
@@ -1363,17 +1377,17 @@ final class wps_ic_lazy_verdict
     }
 
 
-    /**
-     * The verdict for one rendered <img>.
-     *
-     * @param string      $tag                 the tag as the page wrote it (its class, its own
-     *                                          loading and fetchpriority are read here)
-     * @param string      $imageUrl            the image's URL as the lane resolved it
-     * @param bool        $withinLeadingCount  the lane's own position test (rule 8)
-     * @param string|null $hiddenReason        '' / 'device-hidden' / 'below-fold' when the lane
-     *                                          already worked it out; null to work it out here
-     * @return array  ['loading' => 'eager'|'lazy'|'keep', 'why' => reason, 'owner' => 'library'|'slider'|'']
-     */
+    
+
+
+
+
+
+
+
+
+
+
     public function forTag($tag, $imageUrl, $withinLeadingCount, $hiddenReason = null, $boxReserved = false, $listingContext = null)
     {
         $owner = self::planRenderOwner() ?? $this;
@@ -1383,8 +1397,8 @@ final class wps_ic_lazy_verdict
         $tag = (string) $tag;
         $imageUrl = (string) $imageUrl;
         if ($this->listingEnabled && $listingContext === null) { $this->rememberListingImage($tag, $imageUrl); }
-        // Rule 6's input is carried on every verdict ('priority'): the CDN builder's eager build
-        // reads it whatever rule decided `loading`, as it did before the verdict existed.
+        
+        
         $priority = $this->priorityReason($tag, $imageUrl);
         $verdict = $this->decide($tag, $imageUrl, $withinLeadingCount, $hiddenReason, $priority, $boxReserved);
         if ($this->listingEnabled && $listingContext !== null) {
@@ -1441,12 +1455,12 @@ final class wps_ic_lazy_verdict
         return self::isLogo($class, $imageUrl) ? self::verdict('keep', 'logo') : self::verdict('lazy', 'past-count');
     }
 
-    /**
-     * The reduced verdict for a writer that runs before the buffer exists (Modern Delivery's two
-     * builders, the the_content picture lane): no position and no device set exist there, so
-     * only rules 1-3, 5 and 7 apply. `lazy`/'past-count' means none of them matched; the caller's
-     * own LCP heuristic then decides whether the image is eager.
-     */
+    
+
+
+
+
+
     public static function forTagPreBuffer($tag, $imageUrl)
     {
         $owner = self::forRequest();
@@ -1469,16 +1483,16 @@ final class wps_ic_lazy_verdict
         return self::isLogo($class, (string) $imageUrl) ? self::verdict('keep', 'logo') : self::verdict('lazy', 'past-count');
     }
 
-    /**
-     * The `loading` of an <img> a pre-buffer writer wraps (the the_content picture lane). With the
-     * CDN off the CDN-off builder never sees a tag inside that <picture> (the picture stash hides
-     * it), so this is the tag's last `loading` decision. An eager verdict (the exclude list, an
-     * author marker, the theme's loading="eager") goes through the one writer's replace
-     * semantics; a lazy one is added only where the caller's own test allows it ($lazyAllowed:
-     * native lazy on, no `loading` yet, not its eager LCP marker); `keep` leaves the tag. The lane
-     * used to decide only whether to ADD lazy, so a listed vitals.jpg kept WordPress core's
-     * loading="lazy" and quiet-wire parked it (staging A/B, 2026-10-09).
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function applyPreBufferLoading($tag, $imageUrl, $lazyAllowed)
     {
         $verdict = self::forTagPreBuffer($tag, $imageUrl);
@@ -1493,11 +1507,11 @@ final class wps_ic_lazy_verdict
         return $tag;
     }
 
-    /**
-     * Count a verdict the picture lane acted on, for the render's one receipt. Without it the
-     * receipt missed that lane's decisions: staging, CDN off, read list:1 while the listed
-     * vitals.jpg it wrapped was eager on the page.
-     */
+    
+
+
+
+
     private static function tallyPreBuffer(array $verdict)
     {
         if (self::$preBufferTally === null) {
@@ -1508,7 +1522,7 @@ final class wps_ic_lazy_verdict
         self::$preBufferTally['why'][$verdict['why']] = (isset(self::$preBufferTally['why'][$verdict['why']]) ? self::$preBufferTally['why'][$verdict['why']] : 0) + 1;
     }
 
-    /** Rules 1-3: settings off, another plugin, a library or slider engine. Null: none applies. */
+    
     private function ownershipVerdict($tag, $class)
     {
         if (!$this->viewportLazy && !$this->nativeLazy) {
@@ -1526,15 +1540,15 @@ final class wps_ic_lazy_verdict
         return null;
     }
 
-    /**
-     * Rule 3's input: 'library' when a JS lazy library owns the tag (a library class word, a
-     * data-lazy* attribute, a data-src behind a placeholder src), 'slider' when a slider engine
-     * positions it, '' otherwise. Generic slide/swiper images are the slider's only where the
-     * render does not park them: viewport lazy parks them by default (v7.21.264, columbus
-     * Section-3: a whole band of slides fetched with no gesture), the wpc_park_slider_imgs
-     * filter turns that off, and native lazy never stamps them (a transformed slide marked lazy
-     * stays blank until it is slid into view).
-     */
+    
+
+
+
+
+
+
+
+
     private function libraryOwner($tag, $class)
     {
         if (self::libraryMarked($tag, $class) || self::dataSrcIsLazySlot($tag)) {
@@ -1553,19 +1567,19 @@ final class wps_ic_lazy_verdict
         return '';
     }
 
-    /** Whether the native-only listing lane is enabled for this render. */
+    
     public static function listingImgLazyOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('listing_img_lazy') === 1;
     }
 
-    /** The listing stage's admission: default off, and no lazy changes on AMP. */
+    
     public static function listingImgGate($ctx)
     {
         return !self::listingImgLazyOn() ? 'cohort-off' : (!empty($ctx->isAmp) ? 'amp' : true);
     }
 
-    /** Native-only loading is written on completed delivery tags, after the LCP writers and stash restoration. */
+    
     public static function listingImgStage($html, $ctx)
     {
         if (!self::listingImgLazyOn() || !($ctx->lazyVerdict instanceof self)) {
@@ -1586,19 +1600,19 @@ final class wps_ic_lazy_verdict
         return $out;
     }
 
-    /** Default-off final native fill of measured below-screen images with no loading attribute. */
+    
     public static function loadingFillOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('loading_fill_lazy') === 1;
     }
 
-    /** Final fill leaves AMP documents to their existing writers. */
+    
     public static function loadingFillGate($ctx)
     {
         return !self::loadingFillOn() ? 'cohort-off' : (!empty($ctx->isAmp) ? 'amp' : true);
     }
 
-    /** Add native loading after quiet wire and every delivery/stash writer has finished. */
+    
     public static function loadingFillStage($html, $ctx)
     {
         if (!self::loadingFillOn() || !($ctx->lazyVerdict instanceof self)) { return $html; }
@@ -1619,7 +1633,7 @@ final class wps_ic_lazy_verdict
         return $out;
     }
 
-    /** Completed images keep their document bytes except for one inserted native loading attribute. */
+    
     private function loadingFillImages($html, $pristine, $overrideWp)
     {
         $counts = ['made' => 0, 'kept' => array_fill_keys(['slider', 'masonry', 'loadmore', 'first_screen', 'no_measure', 'changed', 'unverified_bg',
@@ -1709,7 +1723,7 @@ final class wps_ic_lazy_verdict
         return [implode('', $parts), $counts];
     }
 
-    /** Identity through URL rewriting and parking; repeated files are paired in live document order. */
+    
     private function loadingFillImageKey($tag, array $attrs)
     {
         $url = isset($attrs['src']) ? (string) $attrs['src'] : '';
@@ -1744,7 +1758,7 @@ final class wps_ic_lazy_verdict
         return $keys;
     }
 
-    /** A person's lazy/CDN exclusions, author markers and settings take precedence over native fill. */
+    
     private function loadingFillExcluded(array $attrs)
     {
         $class = isset($attrs['class']) ? (string) $attrs['class'] : '';
@@ -1774,13 +1788,13 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /**
-     * Candidates are all scanned images outside noscript, including existing loading attributes.
-     * Unsafe scans hold all candidates as no_container.
-     * First hold wins: loading (in loadingFillImages), override, excluded, slider, masonry, loadmore,
-     * no_container, header, small, js_lazy, not_image, preloaded, first_screen, no_measure, before_fold_mark, no_box.
-     * Changed measured documents stand the whole pass down before individual holds.
-     */
+    
+
+
+
+
+
+
     private function loadingFillKeep($tag, array $image, array $scan, array $evidence, $intent)
     {
         $attrs = $image['attrs'];
@@ -1861,13 +1875,13 @@ final class wps_ic_lazy_verdict
         return $style === null || preg_match('/(?:^|;)\s*position\s*:\s*(?:(?:fixed|(?:-webkit-)?sticky|absolute|inherit|revert(?:-layer)?)\s*(?=[!;]|$)|var\()/i', $style) !== 0;
     }
 
-    /** The browser's decoded value of a listing attribute, without changing the legacy verdict inputs. */
+    
     private static function listingAttribute($tag, $name)
     {
         return html_entity_decode(self::attributeValue($tag, $name), ENT_QUOTES, 'UTF-8');
     }
 
-    /** Retain page ownership and high priority before a delivery writer or the priority demoter changes those attributes. */
+    
     public function rememberListingImage($tag, $url = '')
     {
         if (!$this->listingEnabled || stripos(self::listingAttribute($tag, 'class'), 'dynamic-image') === false) {
@@ -1896,7 +1910,7 @@ final class wps_ic_lazy_verdict
         $this->listingProtected[$key] = $why;
     }
 
-    /** A stable key across URL rewriting; repeated unlabelled uses of one file share the safer intent. */
+    
     private function listingImageKey($tag, $url)
     {
         $id = self::listingAttribute($tag, 'id');
@@ -1905,7 +1919,7 @@ final class wps_ic_lazy_verdict
         return $file === '' ? '' : 'file:' . sha1($file);
     }
 
-    /** Evaluate only dynamic-image-only keep verdicts with a known grid and fresh first-screen facts. */
+    
     private function listingVerdict($tag, $imageUrl, array $kept, array $context)
     {
         if (!$this->viewportLazy || !$this->nativeLazy || $this->overridden || $this->countPinned()) {
@@ -1983,7 +1997,7 @@ final class wps_ic_lazy_verdict
         return self::verdict('lazy', 'listing-img-lazy');
     }
 
-    /** One bounded, balanced tag walk maps each dynamic image to its grid before any loading attribute is changed. */
+    
     private function listingImages($html)
     {
         $counts = ['made' => 0, 'kept' => array_fill_keys(['slider', 'masonry', 'loadmore', 'first_screen', 'no_measure', 'changed', 'unverified_bg', 'no_container',
@@ -2045,7 +2059,7 @@ final class wps_ic_lazy_verdict
         return [implode('', $parts), $counts];
     }
 
-    /** The two optional lazy passes share freshness and document presence without changing the fold readers. */
+    
     private function firstScreenEvidence(array $scan, $strict)
     {
         $out = ['measured' => true, 'changed' => false, 'unverified_bg' => false, 'first_screen' => [], 'known' => null, 'mark' => -1];
@@ -2083,7 +2097,7 @@ final class wps_ic_lazy_verdict
         return $out;
     }
 
-    /** File identity for the optional lazy passes, preserving dots within a file stem. */
+    
     private static function listingFileKey($address)
     {
         $address = strtolower(trim((string) $address));
@@ -2096,7 +2110,7 @@ final class wps_ic_lazy_verdict
         return preg_match('/[a-z0-9\x80-\xff]/', $key) ? $key : '';
     }
 
-    /** File identities named by background declarations, excluding comments and other CSS URL uses. */
+    
     private static function listingBackgroundKeys($css)
     {
         $keys = [];
@@ -2115,11 +2129,11 @@ final class wps_ic_lazy_verdict
         return array_keys($keys);
     }
 
-    /**
-     * One bounded walk records candidate files and their first tag or background carrier position.
-     * At most 4 MiB, 50,000 tags, 256 ancestors, 4,096 images/grids/preload keys, and 64 KiB per tag.
-     * Stylesheet carriers are a superset from terminal selector compounds.
-     */
+    
+
+
+
+
     private function listingContainers($html, $fill = false, $overrodeWp = false)
     {
         $out = ['images' => [], 'grids' => [], 'preloads' => [], 'pictures' => [], 'present' => [], 'posters' => [], 'why' => ''];
@@ -2458,7 +2472,7 @@ final class wps_ic_lazy_verdict
         return $out;
     }
 
-    /** The <img> tags of $html inside an element carrierContainer names, as a tag => true map; null when the scan stopped at a cap, $why then names the cap. */
+    
     public function carrierTags($html, &$why = null, &$count = null)
     {
         $scan = $this->listingContainers($html, true);
@@ -2478,7 +2492,7 @@ final class wps_ic_lazy_verdict
         return $set;
     }
 
-    /** A slider or logo-strip element itself: never html, head or body, and a has-/is-/with-/no- class word only says what a wrapper holds. */
+    
     private static function carrierContainer($name, array $attrs, $inTablist)
     {
         if ($name === 'html' || $name === 'head' || $name === 'body') {
@@ -2514,7 +2528,7 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /** Slider classes, elements and declarative engine attributes shared by both final loading passes. */
+    
     private static function sliderContainer($name, array $attrs, $inTablist)
     {
         foreach (['data-slider_options', 'data-flickity', 'data-slick', 'data-splide', 'data-bs-ride', 'data-ride', 'data-glide-el', 'data-swiper', 'data-carousel', 'data-slider'] as $attribute) {
@@ -2532,7 +2546,7 @@ final class wps_ic_lazy_verdict
             || (bool) preg_match('/(?:^|\s)(?:owl(?:[-_][a-z0-9_-]+)?|splide(?:__[a-z-]+)?|(?:js-)?flickity(?:[-_][a-z0-9_-]+)?|carousel-cell|swiper(?:[-_][a-z0-9_-]+)?|slick(?:[-_][a-z0-9_-]+)?|n2-ss(?:[-_][a-z0-9_-]+)?|(?:rs|sr7)[-_][a-z0-9_-]+|(?:tp-)?rev[-_]?slider(?:[-_][a-z0-9_-]+)?|elementor-(?:image-carousel|carousel|main-swiper|swiper|widget-(?:image-carousel|media-carousel|slides|nested-carousel|loop-carousel))(?:[-_][a-z0-9_-]+)?|jet-listing-grid__slider|flexslider|flex-viewport|et_pb_slider|et_pb_slides|tns-[^\s]+)(?=\s|$)/i', isset($attrs['class']) ? (string) $attrs['class'] : '');
     }
 
-    /** Grids whose layout or next batch is owned by script. */
+    
     private static function gridContainer($class, array $attrs)
     {
         $masonry = (bool) preg_match('/(?:masonry|isotope)/i', $class);
@@ -2547,19 +2561,19 @@ final class wps_ic_lazy_verdict
         return ['masonry' => $masonry, 'loadmore' => $loadmore];
     }
 
-    /**
-     * Whose is an <img>'s data-src: a lazy loader's slot for the real image (true), or an
-     * attribute the page wrote for its own scripts (false)? A slot is a data-src behind a src that
-     * is not the image (none, empty, a data: URI, a placeholder, blank, spacer, pixel or 1x1 gif or png file), or on a tag a JS
-     * lazy library marks (LIBRARY_CLASS_WORDS, a data-lazy* attribute). Only a slot may be taken
-     * over by our builders; any other data-src reaches the browser as the page wrote it.
-     *
-     * Observed failure: WooCommerce writes every product gallery image with a real src (the
-     * woocommerce_single size) and data-src = the full-size file, which its zoom reads first. The
-     * builders took every data-src for a lazy slot, used it as the image and dropped it, so the
-     * zoom loaded the 600 px rendition instead of the 1999 px original (rosella.com.co, ticket
-     * 12244).
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     public static function dataSrcIsLazySlot($tag)
     {
         $tag = (string) $tag;
@@ -2574,7 +2588,7 @@ final class wps_ic_lazy_verdict
             || self::srcIsSpacerFile($src);
     }
 
-    /** Whether a JS lazy loader owns this tag's image slot: a data-src behind a placeholder src or a library mark, a data-lazy-src (Rocket, Jetpack), or the vanilla `lazy` class on a data-src whatever its src. */
+    
     public static function loaderOwnsSlot($tag)
     {
         $tag = (string) $tag;
@@ -2591,29 +2605,29 @@ final class wps_ic_lazy_verdict
             && !preg_match('/-(?!1x1\.)\d+x\d+\.(?:gif|png)$/i', $path);
     }
 
-    /** A JS lazy library's mark on the tag: one of its class words or a data-lazy* attribute. */
+    
     private static function libraryMarked($tag, $class)
     {
         return (bool) array_intersect(self::classWords($class), self::LIBRARY_CLASS_WORDS)
             || (bool) preg_match('/\sdata-lazy[a-z-]*(?:\s*=|[\s>\/])/i', (string) $tag);
     }
 
-    /**
-     * Negotiated Delivery leaves a tag alone when its class carries one of its opt-out words
-     * (NEGOTIATION_OPT_OUT_PATTERN): the builders then decide it. The set is that lane's own; the
-     * verdict's marker and library words are wider and decide only `loading`, never the lane.
-     */
+    
+
+
+
+
     public static function classOptsOutOfNegotiation($class)
     {
         return (bool) preg_match(self::NEGOTIATION_OPT_OUT_PATTERN, (string) $class);
     }
 
-    /**
-     * Rule 4's input, worked out once for both lanes: 'device-hidden' when the markup hides the
-     * image on this device, 'hidden-slide' when it sits in a carousel slide marked aria-hidden="true" or an inline display:none slide of a MetaSlider/FlexSlider container (the measured LCP never),
-     * 'below-fold' when the census measured it below the fold, '' otherwise.
-     * Such an image never takes a leading slot and always ends lazy.
-     */
+    
+
+
+
+
+
     public function hiddenReason($tag, $deviceHiddenImages)
     {
         if (!empty($deviceHiddenImages) && function_exists('wpc_device_hidden_has')) {
@@ -2660,7 +2674,7 @@ final class wps_ic_lazy_verdict
         return class_exists('wps_ic_atf_observation') && wps_ic_atf_observation::heroFold();
     }
 
-    /** The measured LCP <img> is never put below the fold: policy.hero_fold, or the lever hero_eager set on ("on" is the only value it accepts). */
+    
     private function heroEagerOn()
     {
         if ($this->foldOn()) {
@@ -2670,7 +2684,7 @@ final class wps_ic_lazy_verdict
         return $lever === 'on' || $lever === 1 || $lever === '1' || $lever === true;
     }
 
-    /** The tag's own file address: src, else data-src, else data-cp-src. */
+    
     private function tagUrl($tag)
     {
         foreach (['src', 'data-src', 'data-cp-src'] as $attribute) {
@@ -2701,7 +2715,7 @@ final class wps_ic_lazy_verdict
     public const IMAGE_ZONE_SOURCE = '^/(?:[a-z][a-z0-9_-]*:[^/?#]*/)*?(?:u|a):((?:https?:)?//[^/?#]+(?:[/?#].*)?)$';
     public const DEFERRED_IMAGE_SRC = ['data-wpc-qw-src', 'data-src', 'data-lazy-src', 'data-cp-src'];
 
-    /** The file key of an address: its name after -scaled, -WxH and the extension. A next-gen copy written beside the original under its full name (hero.jpg.webp, hero-768x384.png.avif) is the original's file (crit, hub 152). */
+    
     private static function fileKey($address)
     {
         $key = self::stemOf($address);
@@ -2748,12 +2762,12 @@ final class wps_ic_lazy_verdict
             && ((!$a[2] && !$b[2]) || $a[1] === '' || $b[1] === '' || $a[1] === $b[1]);
     }
 
-    /**
-     * Where the crit service's measurement of this page's first screen puts one image: 'above',
-     * 'below', or 'unknown' (see THE FOLD on the class). Always 'unknown' while the site's
-     * switch is off, while a person's leading count stands, and for a page whose own lcp.json
-     * carries no `leg_status`.
-     */
+    
+
+
+
+
+
     public function foldVerdict($tag, $imageUrl = '')
     {
         if (!$this->foldOn() || $this->countPinned()) {
@@ -2787,22 +2801,22 @@ final class wps_ic_lazy_verdict
         return $answer;
     }
 
-    /** The per-site switch of the hero-only fetch priority (policy.fetchpriority_hero). */
+    
     public function heroPriorityOn()
     {
         return (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('fetchpriority_hero') === 1);
     }
 
-    /**
-     * The fetch priority an image gets under policy.fetchpriority_hero, for every writer of one:
-     * 'high' only on the page's measured LCP <img> of this device (of either device on a
-     * device-blind host), or, while the page has no lcp.json of its own, on its first image
-     * ($firstImage, the lane's own count); nothing when the document is there and its LCP is
-     * text, a background or unknown. 'low' only on an image this verdict made lazy because the
-     * measurement puts it below the first screen. '' leaves the lane's own rule (the site's own
-     * preload list, a theme's attribute) alone. A measured-below image is never 'high'.
-     * $verdict is what forTag() answered for the tag.
-     */
+    
+
+
+
+
+
+
+
+
+
     public function priorityFor($tag, $imageUrl, $firstImage, array $verdict, $withPlan = true)
     {
         $plan = $withPlan ? $this->planHighAllowed($tag) : null;
@@ -2819,20 +2833,20 @@ final class wps_ic_lazy_verdict
         return $this->keepsHigh($tag, $imageUrl, !$firstImage, $withPlan) ? 'high' : '';
     }
 
-    /** True when the fold verdict for the image is 'below': a writer of fetchpriority="high" refuses it. */
+    
     public function measuredBelow($tag, $imageUrl = '')
     {
         return $this->foldVerdict($tag, $imageUrl) === 'below';
     }
 
-    /** The devices this render's HTML is served to: both under combined crit, else the requesting one. */
+    
     private static function servedDevices()
     {
         return (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_combined_crit_on') && wps_rewriteLogic::wpc_combined_crit_on())
             ? ['mobile', 'desktop'] : [(function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile()) ? 'mobile' : 'desktop'];
     }
 
-    /** True when the crit service's measurement puts the image on the first screen of at least one device this render serves (its first-screen list names the file, or it is that device's LCP). The quiet wire never parks such an image. $exact reads the full current URL key without fallback. */
+    
     public function aboveOnServedDevice($tag, $imageUrl = '', $exact = false)
     {
         $url = (string) $imageUrl;
@@ -2851,13 +2865,13 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /**
-     * True when the crit service's measurement puts the image below the first screen of every device this render
-     * serves, with policy.hero_fold on or off: each leg is measured and lists neither the image nor the LCP under
-     * that file, and its list was not cut, read on the plugin's own page or carried from a measurement more than
-     * seven days old. Anything else, a file it cannot name included, is false.
-     * $exact reads the full current URL key without fallback.
-     */
+    
+
+
+
+
+
+
     public function belowFirstScreen($tag, $imageUrl = '', $exact = false)
     {
         $url = (string) $imageUrl;
@@ -2877,11 +2891,11 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    /**
-     * True when the crit service's measurement lists the image on the first screen of every device this render serves and names it as the LCP of none of them (cohort img_hold_first_screen):
-     * each leg is measured, its first-screen list is there and carries the file, and neither the LCP element's names nor the url of one of its candidates (the images that were the LCP before the last one) do. A leg that is not measured, has no list, or lists another file is false,
-     * and so is every image while a leading count a person chose stands (a non-default lazySkipCount, a per-page skip, the lever lazy_skip): the person decides which images wait.
-     */
+    
+
+
+
+
     public function listedFirstScreen($tag, $imageUrl = '')
     {
         if ($this->countPinned()) {
@@ -2927,11 +2941,11 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    /**
-     * True when the measurement puts the image on the first screen of every device this render serves as a teaser of the hero (cohort img_after_hero, switch off_img_hold_teasers): it is listed
-     * and named the LCP of none (listedFirstScreen), the measured LCP element states its painted box and the hero's own first-screen row on that device gives the box's top (heroBoxTop), the image's measured top is at or under the bottom of that box, and its painted area is at most
-     * 1/TEASER_AREA_DIVISOR of the hero's. An entry without a top or a size, an LCP without a box (text, video, unknown), an image used more than once on the page with any use outside that, is false.
-     */
+    
+
+
+
+
     public function teaserBelowHero($tag, $imageUrl = '')
     {
         if (!$this->listedFirstScreen($tag, $imageUrl)) {
@@ -2974,7 +2988,7 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    /** The top of the measured LCP element's box on one device: the lowest top among the hero's own first-screen rows that state the element's box; null when the element names no picture or no such row exists. */
+    
     private static function heroBoxTop(array $element, array $rows, $heroW, $heroH)
     {
         $name = isset($element['stem']) && is_string($element['stem']) && $element['stem'] !== '' ? $element['stem'] : (isset($element['url']) && is_string($element['url']) ? $element['url'] : '');
@@ -3024,7 +3038,7 @@ final class wps_ic_lazy_verdict
         return 'below';
     }
 
-    /** True when the <img> or <iframe> tag matches an entry of the element list no_lazy_sel (a tag name, #id and .classes compound). */
+    
     public static function elementNoLazy($tag)
     {
         $entries = function_exists('wpc_element_list') ? wpc_element_list('no_lazy_sel') : [];
@@ -3048,7 +3062,7 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /** Rule 5: the exclude list, an author marker class. '' when none. */
+    
     private function authorEagerReason($tag, $class, $imageUrl)
     {
         if (self::listMatches($tag, $imageUrl, $this->excludeList) || self::elementNoLazy($tag)) {
@@ -3065,13 +3079,13 @@ final class wps_ic_lazy_verdict
         return (bool) array_intersect(self::classWords(self::classOf($tag)), self::MARKER_CLASS_WORDS);
     }
 
-    /**
-     * The logo exception to rule 9: `logo` in the file URL or the class (a WordPress logo
-     * excepted). Both builders never made a logo lazy, and the page's own attribute stayed; the
-     * verdict keeps that past the leading count. Inside the count, or as the measured LCP image,
-     * a logo is eager like any other image. Making it eager would also have overridden WordPress's loading="lazy" on every
-     * partner-logo strip below the fold (staging: wix-logo.svg, logo-speed.jpg).
-     */
+    
+
+
+
+
+
+
     private static function isLogo($class, $imageUrl)
     {
         $lowerUrl = strtolower((string) $imageUrl);
@@ -3079,11 +3093,11 @@ final class wps_ic_lazy_verdict
             && strpos($lowerUrl, 'wordpress') === false;
     }
 
-    /**
-     * Rule 6's input: 'theme-priority' when the page wrote fetchpriority="high" on the tag,
-     * 'measured-lcp' when the file is the page's measured LCP <img> for either device, ''
-     * otherwise. The wpc_lcp_force_eager filter turns both off for one image.
-     */
+    
+
+
+
+
     public function priorityReason($tag, $imageUrl)
     {
         $reason = '';
@@ -3108,10 +3122,10 @@ final class wps_ic_lazy_verdict
 
     const WC_GALLERY_SLOT = '~<[a-z][^>]*\bclass\s*=\s*(["\'])[^"\']*(?<![\w-])woocommerce-product-gallery__image(?![\w-])[^"\']*\1[^>]*>~i';
 
-    /** @var array|null  [document, the first WooCommerce gallery <img> of it or ''], read once per render document. */
+    
     private static $wcMainMemo = null;
 
-    /** The first <img> inside the first .woocommerce-product-gallery__image of the render's document, when it is the product's main image (data-large_image or class wp-post-image). */
+    
     private static function wcGalleryMainOf($document)
     {
         if (self::$wcMainMemo !== null && self::$wcMainMemo[0] === $document) {
@@ -3141,7 +3155,7 @@ final class wps_ic_lazy_verdict
         return $main;
     }
 
-    /** True for the product's main gallery image unless the page's measured LCP is a different one. */
+    
     public function wcGalleryMainTag($tag)
     {
         $document = self::$identityDocument;
@@ -3165,7 +3179,7 @@ final class wps_ic_lazy_verdict
         return !$identity['known'] || array_intersect($this->tagKeys($main, ''), $identity['keys']) !== [];
     }
 
-    /** The page wrote loading="eager" on the tag. */
+    
     public static function pageWroteEager($tag)
     {
         return (bool) preg_match('/\sloading\s*=\s*(["\']?)eager\1/i', (string) $tag);
@@ -3253,7 +3267,7 @@ final class wps_ic_lazy_verdict
         return !function_exists('apply_filters') || apply_filters('wpc_lcp_copy_low', true) !== false;
     }
 
-    /** The hidden-slide rule is on unless WPC_HIDDEN_SLIDE_DEFER_OFF, cohort off_hidden_slide_defer or the wpc_hidden_slide_defer filter turns it off. */
+    
     public static function hiddenSlideDeferOn()
     {
         if (defined('WPC_HIDDEN_SLIDE_DEFER_OFF') && WPC_HIDDEN_SLIDE_DEFER_OFF) {
@@ -3265,7 +3279,7 @@ final class wps_ic_lazy_verdict
         return !function_exists('apply_filters') || apply_filters('wpc_hidden_slide_defer', true) !== false;
     }
 
-    /** The trusted-fold slot rule is on unless WPC_FIRST_N_MEASURED_FOLD_OFF, cohort off_first_n_measured_fold or the wpc_first_n_measured_fold filter turns it off. */
+    
     public static function firstNMeasuredFoldOn()
     {
         if (defined('WPC_FIRST_N_MEASURED_FOLD_OFF') && WPC_FIRST_N_MEASURED_FOLD_OFF) {
@@ -3277,12 +3291,12 @@ final class wps_ic_lazy_verdict
         return !function_exists('apply_filters') || apply_filters('wpc_first_n_measured_fold', true) !== false;
     }
 
-    /**
-     * True when an image inside the leading count keeps its slot but is not eager: the service's complete, trusted
-     * measurement (every render device measured, every atf_complete stamp true, svc 3.198.365 or later, whatever
-     * policy.hero_fold and policy.atf_complete_lazy say) lists neither the file nor the LCP on any of them and
-     * puts it below the first screen. A leg anything less than that, a file the fold names, and a leading count a person chose answer false.
-     */
+    
+
+
+
+
+
     private function trustedFoldBelow($tag, $imageUrl)
     {
         if (!self::firstNMeasuredFoldOn() || $this->countPinned() || !class_exists('wps_ic_atf_observation')) {
@@ -3309,13 +3323,13 @@ final class wps_ic_lazy_verdict
         return $this->trustedBelowMemo[$key];
     }
 
-    /** True when the verdict for this file inside the count was made lazy by the trusted fold (the slot stays counted): a writer of fetchpriority="high" refuses it. */
+    
     public function slotTrimmed($tag, $imageUrl = '')
     {
         return $this->trustedFoldBelow($tag, $imageUrl);
     }
 
-    /** The first-N trim and the one-high rule are on unless WPC_FIRST_N_TRIM_OFF or cohort off_first_n_trim turns them off. */
+    
     public static function firstNTrimOn()
     {
         if (defined('WPC_FIRST_N_TRIM_OFF') && WPC_FIRST_N_TRIM_OFF) {
@@ -3324,25 +3338,25 @@ final class wps_ic_lazy_verdict
         return !(function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_first_n_trim') === 1);
     }
 
-    /**
-     * WHO KEEPS fetchpriority="high". One question, one answer, for every writer of it (the first-N
-     * image writers through highAllowed(), the guessed image preloads through backgroundHighAllowed(),
-     * the fetchpriority_hero writers through priorityFor()) and for the one pass that takes it off
-     * markup somebody else wrote (wps_cdn_rewrite::stage_lcp_demote_competitors). Rule (Denis,
-     * 2026-10-23, mvcustom.be ticket 12234): on a page whose LCP the service identified, only the LCP
-     * file keeps high, in any form; on a page it did not identify, the first image that is neither a
-     * logo nor icon-sized, once. Three readers used to answer it from three sets of fields: hartwood.biz's
-     * phone banner, the <img> of the background LCP's own file, was refused by the writer and kept by
-     * the strip (ticket 12072), and on greenvalleytint.com the CDN lane and the CDN-off lane gave the
-     * page's high to different pictures (fixture A/B, 2026-10-28).
-     */
+    
 
-    /** @var string|null  The running render's document, where an <img> LCP must be found (noteRenderDocument). */
+
+
+
+
+
+
+
+
+
+
+
+    
     private static $identityDocument = null;
-    /** @var array|null  ['sig' => the inputs it was read from, 'identity' => what lcpIdentity() answered]. */
+    
     private static $identityMemo = null;
 
-    /** The render's pristine document (stage_prelude): an <img> LCP that no tag of it carries is not this page's LCP. */
+    
     public static function noteRenderDocument($html)
     {
         self::$identityDocument = (is_string($html) && $html !== '') ? $html : null;
@@ -3354,20 +3368,20 @@ final class wps_ic_lazy_verdict
         }
     }
 
-    /**
-     * The page's LCP as the priority rule reads it, from the page's own lcp.json, one leg per device
-     * this render serves: ['known' => bool, 'type' => 'img'|'bg'|'text'|'video' (legs joined by '+'),
-     * or 'unmeasured' (no leg) | 'withheld', 'keys' => the file keys that keep high, 'src' =>
-     * 'json'|'derived']. An <img> leg gives the image's file key, a background leg ('bg', or the
-     * observer's older 'bg-img') the background file's key, a text or video leg none. A leg with no
-     * element is skipped (hartwood.biz: mobile null, desktop the background). A leg it cannot place, an
-     * <img> no tag of the render's document carries (another page state, a device twin the crit does
-     * not serve), a background without a file, a type it does not know, or a leg the service holds back
-     * or says it could not tell (lcpHeld, lcpUnknown), makes the page 'withheld'
-     * (DEVELOPING §3.4): demoting against a wrong identity takes high from the real LCP. With the
-     * one-high rule off (off_first_n_trim) a page with no <img> leg is withheld too: that kill restores
-     * the writers of 7.26.12, which knew only an <img> LCP.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
     public function lcpIdentity($document = null)
     {
         if (is_string($document)) { $document = $this->imageReadDocument($document); }
@@ -3394,12 +3408,12 @@ final class wps_ic_lazy_verdict
             if (empty($element)) {
                 continue;
             }
-            // The service's own withholding is read whatever policy.hero_fold says: a leg it holds back
-            // (lever_view.action hold) or says it could not tell (lcpUnknown: leg not measured, LCP read
-            // failed) is not an identity to strip against, even when a type came through (DEVELOPING §3.4).
-            // The container gate on 2026-10-28 (t1610 ZW4 "bg held") stripped the page's highs against a
-            // background the service held. A leg with no element at all stays skipped (hartwood.biz:
-            // mobile null, desktop the background).
+            
+            
+            
+            
+            
+            
             if (!empty($withheldByService[$device])) {
                 $placed = false;
                 break;
@@ -3435,7 +3449,7 @@ final class wps_ic_lazy_verdict
         return $identity;
     }
 
-    /** True when an <img> of the render's document names the file $key; with no document known (a pre-buffer writer), true. */
+    
     private function documentCarries($key)
     {
         foreach ($this->sliderImages as $tag) {
@@ -3458,7 +3472,7 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /** The file keys of every address a tag names ($url, src, data-src, data-cp-src, data-wpc-fb, each srcset candidate). */
+    
     private function tagKeys($tag, $url, $listing = false)
     {
         $addresses = [(string) $url];
@@ -3486,21 +3500,21 @@ final class wps_ic_lazy_verdict
         return array_keys($keys);
     }
 
-    /** @var string  The file key keepsHigh() gave the page's one high on a page whose LCP is not identified; valid while wps_rewriteLogic::$firstNHighGiven stands (reset per render with it). */
+    
     private static $grantedKey = '';
 
-    /**
-     * Whether $tag (an <img>, or '' for a preload of $url) may carry fetchpriority="high". Identified
-     * page: only when a file it names has an LCP file key (the LCP <img> and its device twins, the <img>
-     * of a background LCP's file), whatever else is high. Any other page: one file per render, the
-     * first image asked that is neither a logo nor icon-sized while the page's one high is free
-     * ($anotherHigh: a high the caller already knows of); the answer takes that high and remembers the
-     * file, so every later ask for the same file is yes and every other is no, whichever writer or the
-     * strip asks. One fetchpriority=high per page (7.26.13, Denis accepted) holds on both lanes: on
-     * greenvalleytint.com (no measurement) WordPress core's high on the logo survived on the CDN-off
-     * lane, which passes that tag through unbuilt, while the CDN lane gave the high to the background
-     * preload (fixture A/B, 2026-10-28). With the one-high rule off, any image while no other high is known.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     public function keepsHigh($tag, $url = '', $anotherHigh = false, $withPlan = true)
     {
         $plan = $withPlan ? $this->planHighAllowed($tag) : null;
@@ -3508,7 +3522,7 @@ final class wps_ic_lazy_verdict
         return $this->highGrant($tag, $url, $anotherHigh, true);
     }
 
-    /** keepsHigh() without taking the grant: the answer for $tag as the page's high stands now. A tag naming no file cannot take it. */
+    
     public function highFree($tag, $url = '')
     {
         return $this->highGrant($tag, $url, false, false);
@@ -3548,7 +3562,7 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    /** Whether this eager first-N image may carry fetchpriority=high: never one the trusted fold made lazy; every one with the one-high rule off; else keepsHigh(). */
+    
     public function highAllowed($tag, $imageUrl, $alreadyGiven, $withPlan = true)
     {
         $plan = $withPlan ? $this->planHighAllowed($tag) : null;
@@ -3562,10 +3576,10 @@ final class wps_ic_lazy_verdict
         return $this->keepsHigh($tag, $imageUrl, $alreadyGiven, $withPlan);
     }
 
-    /**
-     * Whether a guessed image preload (above-the-fold background, header logo, hero hint, crit background, Modern Delivery) for $address may carry
-     * fetchpriority=high: keepsHigh() for the address, the header logo never on a page whose LCP is not identified. Takes the page's one high through the shared counter.
-     */
+    
+
+
+
     public function backgroundHighAllowed($address, $anotherHigh, $logo = false)
     {
         if (!self::firstNTrimOn()) {
@@ -3585,7 +3599,7 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    /** An SVG, or an image whose every declared side is under 200 px (icon, badge, avatar), is not the hero. */
+    
     private static function iconSized($tag, $url)
     {
         if (preg_match('/\.svg(?:[?#]|$)/i', (string) $url)) {
@@ -3603,7 +3617,7 @@ final class wps_ic_lazy_verdict
         return $declared > 0;
     }
 
-    // Same device set foldVerdict() / priorityFor() read.
+    
     private function renderDevices()
     {
         return (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_combined_crit_on') && wps_rewriteLogic::wpc_combined_crit_on())
@@ -3611,13 +3625,13 @@ final class wps_ic_lazy_verdict
     }
 
 
-    /**
-     * The one attribute writer. Strips every `loading` from the built tag and writes the
-     * verdict's value once, right after `<img`. `keep` returns the tag as built, with the page's
-     * own attribute. An eager verdict is written only where it replaces an attribute the tag
-     * carried: eager is what the browser does without one, and an unconditional loading="eager"
-     * on every leading image made logo_rightsize read each header logo as "over" and lazify it.
-     */
+    
+
+
+
+
+
+
     public function applyLoading($tag, array $verdict)
     {
         $this->record($verdict);
@@ -3677,7 +3691,7 @@ final class wps_ic_lazy_verdict
         return is_string($written) ? $written : $tag;
     }
 
-    /** Count one verdict a writer acted on, for the receipt. */
+    
     public function record(array $verdict)
     {
         $side = $verdict['loading'] === 'keep' ? 'kept' : $verdict['loading'];
@@ -3689,13 +3703,13 @@ final class wps_ic_lazy_verdict
         }
     }
 
-    /**
-     * The exclude list's matcher. An entry `#name` matches as a substring of the class
-     * attribute; any other entry as a substring of the image URL (the src, or data-src when the
-     * src is a data: placeholder), tested as written and with the WordPress size suffix removed
-     * (-WxH, -scaled, @2x before the extension), so `name.webp` matches `name-1024x439.webp`.
-     * Case-insensitive. srcset candidates, alt text and the file on disk are not matched.
-     */
+    
+
+
+
+
+
+
     public static function listMatches($tag, $imageUrl, $list = null)
     {
         $list = $list === null ? self::excludeList() : $list;
@@ -3730,7 +3744,7 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    /** Case-insensitive substring matching in markup, with #class entries matched in the class value. */
+    
     public static function listMatchesMarkup($markup, $class)
     {
         $markup = strtolower((string) $markup);
@@ -3752,10 +3766,10 @@ final class wps_ic_lazy_verdict
         return $className !== '' && $class !== '' && strpos($class, $className) !== false;
     }
 
-    /** The one exclude list: wpc-excludes['lazy'], site-wide, normalised. */
+    
     public static function excludeList()
     {
-        // Normalised once per stored value: logo_rightsize and the video keep decision ask per tag.
+        
         static $memoRaw = null, $memoList = [];
         $excludes = function_exists('get_option') ? get_option('wpc-excludes') : [];
         $raw = is_array($excludes) && isset($excludes['lazy']) ? $excludes['lazy'] : [];
@@ -3766,7 +3780,7 @@ final class wps_ic_lazy_verdict
         return $memoList;
     }
 
-    /** Entries trimmed, lower case, unique, empty ones dropped; a string is one entry per line. */
+    
     public static function normaliseList($list)
     {
         if (is_string($list)) {
@@ -3782,14 +3796,14 @@ final class wps_ic_lazy_verdict
         return array_keys($normalised);
     }
 
-    /**
-     * The one lazy-verdict receipt of this render, written at image_pins beside img-sizing.
-     * dup_stripped counts tags whose built string carried more than one `loading` when the
-     * writer saw it: zero once no builder appends its own, so a re-added append shows here.
-     * eager / lazy / kept count verdicts, not written attributes: an eager verdict on a tag that
-     * carried no `loading` writes nothing (the browser default). The counts include the verdicts
-     * the the_content picture lane acted on before the render; pre_buffer says how many.
-     */
+    
+
+
+
+
+
+
+
     public function receipt($uri = '')
     {
         if ($this->receiptWritten || !function_exists('wpc_cache_first_log')) {
@@ -3826,23 +3840,23 @@ final class wps_ic_lazy_verdict
             'why' => array_filter($this->reasonCounts),
             'dup_stripped' => $this->duplicatesStripped,
             'pre_buffer' => $preBufferCount,
-            // The leading slots Negotiated Delivery's images took (null: no walk); the builders
-            // were left `count` less this.
+            
+            
             'nd_slots' => $this->documentWalked ? $this->negotiatedLeadingSlots : null,
         ]);
     }
 
-    /** A builder kept one tag on the page's own data-src (it asked dataSrcIsLazySlot()). */
+    
     public function notePageDataSrcKept()
     {
         $this->pageDataSrcKept++;
     }
 
-    /**
-     * `page-data-src-kept {lane, n}`: why a page's gallery is not lazy-loaded or swapped by us.
-     * Sampled, one line an hour per page: a WooCommerce product page writes such tags on every
-     * render by design. No line when no tag was kept.
-     */
+    
+
+
+
+
     private function pageDataSrcReceipt($uri)
     {
         if ($this->pageDataSrcKept === 0) {
@@ -3861,7 +3875,7 @@ final class wps_ic_lazy_verdict
         wpc_cache_first_log('page-data-src-kept', '', $uri, $fields);
     }
 
-    /** What the receipt would say, for the trace and the checks. */
+    
     public function counts()
     {
         return $this->verdictCounts + ['why' => array_filter($this->reasonCounts), 'dup_stripped' => $this->duplicatesStripped];

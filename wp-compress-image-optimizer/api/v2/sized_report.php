@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: api/v2/sized_report.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 define('WPC_V2_DIRECT_ENTRY', true);
 define('WPC_V2_SKIP_METHOD_GUARD', true);

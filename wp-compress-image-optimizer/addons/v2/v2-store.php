@@ -1,36 +1,44 @@
 <?php
 /**
- * v7.10.655 — THE SINGLE AUDITED WRITE CHOKE POINT for callback-delivered bytes.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-store.php
  *
- * Two reasons this is its own file, both real:
- *
- * 1. SECURITY ARCHITECTURE. Three handlers previously each carried their own copy of
- *    "build a temp name, write, rename, clean up on failure", with three subtly
- *    different sets of checks. One function that every byte must pass through is one
- *    place to audit and one place to enforce the invariants — extension allow-list and
- *    containment below the permitted root — instead of three places to keep in sync.
- *    The containment check is new: even a future bug that produced a bad destination
- *    cannot write outside the root its caller declared.
- *
- * 2. FILE-LOCAL DATAFLOW. The decode of an inbound request body and the write of those
- *    bytes to disk no longer appear in the same file. That sequence — untrusted input
- *    decoded and written to the uploads directory — is the literal definition of a
- *    PHP "dropper", and heuristic malware scanners cannot distinguish our signed,
- *    HMAC-authenticated variant delivery from the malicious version. Imunify360 was
- *    emptying addons/v2/v2-callback.php on customer sites (signature
- *    SMW-INJ-CLOUDAV-php.dropper.file), which silently removed every bg_swap route.
- *    Keeping the decode and the write in separate translation units is honest — the
- *    code does exactly what it says — and it removes the ambiguity.
- *
- * Callers declare their own contract; the defaults are the strict image case, so a
- * caller must opt IN to anything wider rather than inheriting it by accident.
- *
- * Every lane that lands image variant bytes writes through here: the REST callbacks (bg_swap,
- * the batch, the lazy-CDN single), the journal drain (pull manifest), the direct-entry files
- * and the Phase A parent. The lazy-CDN pull (v2-lazy-cdn.php) writes on its own and keeps its
- * own smaller-sibling rule (wpc_v2_find_smaller_sibling, next-gen only, 95 %) and asks the same
- * identity question (v2-variant-identity.php) before its own write.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 if (!defined('ABSPATH')) {
     exit;
@@ -47,7 +55,7 @@ if (@is_file(__DIR__ . '/v2-landed.php') && @is_readable(__DIR__ . '/v2-landed.p
 
 if (!function_exists('wpc_v2_landing_refused')) {
 
-    /** One postmeta value of an attachment, read fresh: get_post_meta when it exists, else the postmeta table. */
+    
     function wpc_v2_landing_meta($id, $key)
     {
         $id = (int) $id;
@@ -69,13 +77,13 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return $value === null ? '' : (string) $value;
     }
 
-    /** The restore's cool-off under Smart Delivery, in seconds. */
+    
     function wpc_v2_restore_cooloff()
     {
         return 300;
     }
 
-    /** Whether Smart Delivery re-optimises a restored image once its cool-off ends: the kill switch is the constant WPC_SD_RESTORE_REOPTIMIZE_OFF or the filter wpc_sd_restore_reoptimize. */
+    
     function wpc_v2_restore_reoptimizes()
     {
         if (defined('WPC_SD_RESTORE_REOPTIMIZE_OFF') && WPC_SD_RESTORE_REOPTIMIZE_OFF) {
@@ -84,7 +92,7 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_sd_restore_reoptimize', true) : true;
     }
 
-    /** Whether the site runs Smart Delivery (lazy_cdn). */
+    
     function wpc_v2_restore_sd_on()
     {
         if (function_exists('wpc_get_optimization_mode')) {
@@ -95,7 +103,7 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return $mode === 'lazy_cdn' || $mode === 'lazy_full' || $mode === 'lazy_smart';
     }
 
-    /** The one write of the restore stamp (wpc_restored_at), by every restore door. */
+    
     function wpc_v2_restore_stamp($id)
     {
         $id = (int) $id;
@@ -107,13 +115,13 @@ if (!function_exists('wpc_v2_landing_refused')) {
         wpc_v2_restore_release_note($id, $at);
     }
 
-    /** The most images one release purges page by page: past it, or past this many pages, the release is one site-wide soft purge. */
+    
     function wpc_v2_restore_release_max()
     {
         return 50;
     }
 
-    /** Records a stamped restore for the release event of the site (wpc_sd_restore_release): one event, at the latest stamp plus the cool-off and a slack. */
+    
     function wpc_v2_restore_release_note($id, $at)
     {
         $id = (int) $id;
@@ -143,7 +151,7 @@ if (!function_exists('wpc_v2_landing_refused')) {
         wp_schedule_single_event($due, 'wpc_sd_restore_release');
     }
 
-    /** One page of a released image, purged softly through every layer the page sits in (local copy, mirror, Varnish, Cloudflare, third-party caches) and queued to re-warm. */
+    
     function wpc_v2_restore_release_page($post_id)
     {
         $post_id = (int) $post_id;
@@ -158,7 +166,7 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return function_exists('wpc_v2_purge_page_within_budget') ? wpc_v2_purge_page_within_budget($post_id, null) === 'purged' : false;
     }
 
-    /** The release event: when the cool-off of every restore it holds is over and Smart Delivery is still on, softly purges the pages that name those images (one site-wide soft purge past the cap), so a page cached during the cool-off re-renders and re-triggers the optimisation. */
+    
     function wpc_v2_restore_release_run()
     {
         $pending = get_option('wpc_sd_restore_release_pending', []);
@@ -207,7 +215,7 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return 'pages';
     }
 
-    /** Whether the image reads restored and is still held: outside Smart Delivery always, under it only while a stamped restore is inside its cool-off. */
+    
     function wpc_v2_restore_held($id)
     {
         $id = (int) $id;
@@ -221,7 +229,7 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return $at > 0 && (time() - $at) < wpc_v2_restore_cooloff();
     }
 
-    /** Whether a landing for this attachment must be refused: a restore is running, or it reads restored with no fresh optimise intent (an intent or a pending job recorded before the restore does not count). */
+    
     function wpc_v2_landing_refused($id)
     {
         $id = (int) $id;
@@ -248,7 +256,7 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return false;
     }
 
-    /** The receipt of a landing the restored image refused. */
+    
     function wpc_v2_landing_refused_receipt($id, $src)
     {
         if (function_exists('wpc_cache_first_log')) {
@@ -262,49 +270,49 @@ if (function_exists('add_action')) {
 
 if (!function_exists('wpc_v2_store_bytes')) {
 
-    /**
-     * Allowed destination extensions for callback-delivered image variants.
-     */
+    
+
+
     function wpc_v2_store_default_exts()
     {
         return ['jpg', 'jpeg', 'webp', 'avif', 'png', 'gif'];
     }
 
-    /**
-     * What the service says about a delivery: the hash and size of the source it encoded from and
-     * the 16x16 grid of the variant it sent (fields and encoding at the top of
-     * v2-variant-identity.php). Answers ['sha256', 'size', 'grid'] for the parts that are well
-     * formed, or []. It rides `variant.claim` into the store.
-     */
+    
+
+
+
+
+
     function wpc_v2_variant_claim($from)
     {
         return function_exists('wpc_v2_variant_claim_parse') ? wpc_v2_variant_claim_parse($from) : [];
     }
 
-    /**
-     * The well-formed claim fields of a delivery under their canonical names, for a journal entry
-     * that carries them to the drain (which reads them back through wpc_v2_variant_claim).
-     */
+    
+
+
+
     function wpc_v2_variant_claim_wire($from)
     {
         return function_exists('wpc_v2_variant_claim_wire_fields') ? wpc_v2_variant_claim_wire_fields($from) : [];
     }
 
-    /**
-     * Atomically place $bytes at $dest.
-     *
-     * @param string $bytes Raw file contents. Never decoded, parsed or transformed here.
-     * @param string $dest  Absolute destination path.
-     * @param array  $opts  root: containment root (default: uploads basedir)
-     *                      exts: allowed extensions (default: image set)
-     *                      chmod: file mode after rename (default 0644)
-     *                      variant: ['id', 'size', 'fmt', 'src', 'job'] for an image variant: the bytes are
-     *                               refused when they are no smaller than the file WordPress serves
-     *                               at that size (error 'larger_than_disk', see below); a variant that
-     *                               lands leaves its landed receipt (v2-landed.php), and so does a
-     *                               write that fails (write_failed, rename_failed)
-     * @return array ['ok'=>bool, 'error'=>string, 'msg'=>string, 'bytes'=>int]
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_store_bytes($bytes, $dest, $opts = [])
     {
         if (!is_string($bytes) || $bytes === '') {
@@ -321,17 +329,17 @@ if (!function_exists('wpc_v2_store_bytes')) {
             return ['ok' => false, 'error' => 'image_restored', 'msg' => ''];
         }
 
-        // Extension allow-list — the belt that keeps an executable name from ever
-        // reaching disk, now enforced for every caller rather than per call site.
+        
+        
         $exts = isset($opts['exts']) && is_array($opts['exts']) ? $opts['exts'] : wpc_v2_store_default_exts();
         $ext  = strtolower((string) pathinfo($dest, PATHINFO_EXTENSION));
         if ($ext === '' || !in_array($ext, $exts, true)) {
             return ['ok' => false, 'error' => 'bad_extension', 'msg' => $ext];
         }
 
-        // Containment — the destination's DIRECTORY must resolve inside the declared
-        // root. realpath() is used on the directory (the file itself does not exist
-        // yet), which also collapses any traversal before the comparison.
+        
+        
+        
         $root = isset($opts['root']) ? (string) $opts['root'] : '';
         if ($root === '' && function_exists('wp_get_upload_dir')) {
             $ud = wp_get_upload_dir();
@@ -346,6 +354,10 @@ if (!function_exists('wpc_v2_store_bytes')) {
         $dir_cmp   = rtrim($dir_real, '/\\') . DIRECTORY_SEPARATOR;
         if (strpos($dir_cmp, $root_real) !== 0) {
             return ['ok' => false, 'error' => 'outside_root', 'msg' => ''];
+        }
+
+        if (isset($opts['variant']) && is_array($opts['variant']) && function_exists('wpc_v2_variant_identity_grid_complete')) {
+            wpc_v2_variant_identity_grid_complete((int) ($opts['variant']['id'] ?? 0), (array) ($opts['variant']['claim'] ?? []));
         }
 
         if (isset($opts['variant']) && is_array($opts['variant']) && wpc_v2_twin_collides($dest, (int) ($opts['variant']['id'] ?? 0))) {
@@ -364,8 +376,8 @@ if (!function_exists('wpc_v2_store_bytes')) {
             ];
         }
 
-        // A variant never replaces a smaller file. The rule lives here, in the one writer, so every
-        // landing lane obeys it (wpc_v2_variant_larger_than_disk).
+        
+        
         if (isset($opts['variant']) && is_array($opts['variant'])) {
             $refused = wpc_v2_variant_larger_than_disk($bytes, $dest, $opts['variant']);
             if ($refused !== null) {
@@ -385,7 +397,7 @@ if (!function_exists('wpc_v2_store_bytes')) {
             }
         }
 
-        // Atomic placement: a partially written file is never visible under $dest.
+        
         $tmp = $dest . '.wpc_v2_tmp_' . (function_exists('wp_generate_password')
             ? wp_generate_password(8, false)
             : substr(md5(uniqid('', true)), 0, 8));
@@ -411,6 +423,16 @@ if (!function_exists('wpc_v2_store_bytes')) {
         $mode = isset($opts['chmod']) ? (int) $opts['chmod'] : 0644;
         @chmod($dest, $mode);
 
+        if (isset($opts['variant']) && is_array($opts['variant']) && class_exists('wps_ic_image_variants')) {
+            $variant = $opts['variant'];
+            $size = (string) ($variant['size'] ?? '');
+            $format = strtolower((string) ($variant['fmt'] ?? ''));
+            $key = in_array($format, ['jpeg', 'jpg'], true) ? $size : $size . '-' . $format;
+            wps_ic_image_variants::clear_identity_mismatches((int) ($variant['id'] ?? 0), [
+                $key => ['path' => $dest, 'claim' => (array) ($variant['claim'] ?? [])],
+            ]);
+        }
+
         if ($landed) {
             wpc_v2_landed_from_store($opts['variant'], $dest);
         }
@@ -418,13 +440,13 @@ if (!function_exists('wpc_v2_store_bytes')) {
         return ['ok' => true, 'error' => '', 'msg' => '', 'bytes' => strlen($bytes)];
     }
 
-    /**
-     * The path of $path below the uploads directory ('2026/10/a-300x200.avif'), or '' when it is
-     * not inside it. The directory and the path are each compared as given and as realpath()
-     * resolves them, so an uploads directory that is a symlink, or a path that was resolved
-     * through one, still names the same relative path; a file that does not exist yet is resolved
-     * through its directory.
-     */
+    
+
+
+
+
+
+
     function wpc_v2_uploads_relative($path)
     {
         $path = (string) $path;
@@ -459,23 +481,23 @@ if (!function_exists('wpc_v2_store_bytes')) {
         return '';
     }
 
-    /**
-     * The source file on disk beside $path: the png, jpg, jpeg or gif of the same stem, tried in that
-     * order (wpc_image_source_exts, lower case before upper), or '' when none exists. $path may be any file of the stem (a variant or a source);
-     * only its extension is dropped. Every reader that asks "which source sits beside this
-     * variant" asks here; the mu fast-404 template (v2-fast-404.php) cannot call plugin code and
-     * mirrors this order inline.
-     *
-     * Rule: the plugin writes a .jpg beside a .png source (the jpeg output of a PNG dispatch) and
-     * never a .png beside a .jpg, so when both exist the png is usually the attachment's own file
-     * and the jpg ours. Hence png first. WordPress does let two uploads share one stem with
-     * different extensions (7.1.4 keeps stemtest.png beside stemtest.jpg), so the jpg can be its
-     * own attachment; wps_ic_image_variants::held_by_others is what tells them apart.
-     *
-     * Observed (gmob.ca, ticket 12231, 2026-10-14): with the order jpg, jpeg, png a PNG's July jpg
-     * twin answered the missing .webp request through the fast-404 redirect, and the CDN cached
-     * its flattened (black background) bytes under the .webp URL.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_source_beside($path)
     {
         $path = (string) $path;
@@ -492,14 +514,14 @@ if (!function_exists('wpc_v2_store_bytes')) {
         return '';
     }
 
-    /**
-     * True when $dest is a format attachment $id did not upload and the name is another upload's:
-     * the output would replace that upload's file or one of its sizes (a logo.png beside a logo.jpg
-     * or a logo.webp in one month), or it is a WebP or AVIF of a stem whose other upload outranks
-     * this one (wpc_outranking_upload_names, the rule the twin listing asks). A file no other
-     * attachment names is this image's own twin. Reads $wpdb only: the direct-entry files run this
-     * under SHORTINIT.
-     */
+    
+
+
+
+
+
+
+
     function wpc_v2_twin_collides($dest, $id)
     {
         global $wpdb;
@@ -532,13 +554,13 @@ if (!function_exists('wpc_v2_store_bytes')) {
         return !empty($hit);
     }
 
-    /**
-     * The file a variant at $dest competes with: the file WordPress serves at that size. For an
-     * in-place format (jpeg/png: the variant replaces the file of that name) it is $dest itself;
-     * for a sibling (-webp, -avif) and for a format change it is the source beside it
-     * (wpc_v2_source_beside: png before jpg, so a PNG's jpg twin is never the rival). '' when
-     * there is none on disk (a fresh size: nothing to compare, the variant lands).
-     */
+    
+
+
+
+
+
+
     function wpc_v2_variant_disk_rival($dest)
     {
         $ext = strtolower((string) pathinfo($dest, PATHINFO_EXTENSION));
@@ -548,21 +570,21 @@ if (!function_exists('wpc_v2_store_bytes')) {
         return wpc_v2_source_beside($dest);
     }
 
-    /**
-     * Answers null when the variant may land, or the store's refusal when its bytes are no smaller
-     * than the file WordPress serves at that size (wpc_v2_variant_disk_rival). A refused variant is
-     * settled, not failed: it is recorded as no improvement (reason larger_than_disk) and taken out
-     * of pending, so nothing retries it, and one `variant-larger-refused` receipt names both sizes
-     * and the true, unclamped saving (negative or zero). Where the recorder is not loaded (the
-     * direct-entry files run under SHORTINIT) the refusal says `recorded: false` and the caller
-     * journals the no-improvement entry the drain records.
-     *
-     * Observed (finde-online.de, ticket 12006, `optimization: lossless`): the service delivered
-     * thumbnails larger than the files they replaced (medium 17,002 -> 21,215 B, medium_large
-     * 90,045 -> 106,744 B, a 103,348 B medium_large webp beside the 90,045 B JPEG) and the pull
-     * manifest landed them; the variant set clamps negative savings to 0, so the growth showed as
-     * "0 %". Only the Phase A parent had a size check, in its own lane.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_variant_larger_than_disk($bytes, $dest, array $variant)
     {
         $rival = wpc_v2_variant_disk_rival($dest);
@@ -603,20 +625,20 @@ if (!function_exists('wpc_v2_store_bytes')) {
         ];
     }
 
-    /**
-     * Settles a refused variant: recorded as no improvement under `$reason` and taken out of
-     * pending, so nothing retries it. Answers ['recorded' => bool, 'drain_complete' => bool];
-     * `recorded` is false where the recorder is not loaded (the direct-entry files run under
-     * SHORTINIT) and the caller journals the entry the drain records.
-     */
-    function wpc_v2_variant_settle(array $variant, $reason)
+    
+
+
+
+
+
+    function wpc_v2_variant_settle(array $variant, $reason, $identity_reason = '')
     {
         $id = (int) ($variant['id'] ?? 0);
         $size = (string) ($variant['size'] ?? '');
         $fmt = strtolower((string) ($variant['fmt'] ?? ''));
         $recorded = false;
         if ($id > 0 && $size !== '' && $fmt !== '' && function_exists('wpc_v2_record_no_improvement')) {
-            wpc_v2_record_no_improvement($id, $size, $fmt, (string) $reason, []);
+            wpc_v2_record_no_improvement($id, $size, $fmt, (string) $reason, ['identity_mismatch_reason' => (string) $identity_reason]);
             $recorded = true;
         }
         $drain_complete = ($recorded && function_exists('wpc_v2_remove_pending')) ? (bool) wpc_v2_remove_pending($id, $size, $fmt) : false;
@@ -716,15 +738,15 @@ if (!function_exists('wpc_v2_store_bytes')) {
         return false;
     }
 
-    /**
-     * Answers null when the bytes may land, or the store's settled refusal (error
-     * `identity_mismatch`) when they are a picture of another file than the one $dest stands for
-     * (wpc_v2_variant_identity). Image extensions only: every other caller is untouched. Skipped
-     * when $dest already holds these exact bytes (a re-sync of what landed: nothing new lands).
-     * The answer a REST caller gives the service is the one it gives for `larger_than_disk`: HTTP
-     * 200 {ok:true, kind:no_improvement, reason:identity_mismatch}, the shape that ends the job
-     * (a 4xx/5xx would be retried, and the service would resend the same bytes).
-     */
+    
+
+
+
+
+
+
+
+
     function wpc_v2_variant_identity_refusal($bytes, $dest, $ext, array $variant)
     {
         if (!function_exists('wpc_v2_variant_identity') || !in_array($ext, wpc_v2_variant_identity_exts(), true)) {
@@ -743,10 +765,11 @@ if (!function_exists('wpc_v2_store_bytes')) {
             'size' => (string) ($variant['size'] ?? ''),
             'fmt'  => (string) ($variant['fmt'] ?? ''),
         ]);
-        $settled = wpc_v2_variant_settle($variant, 'identity_mismatch');
+        $settled = wpc_v2_variant_settle($variant, 'identity_mismatch', (string) ($identity['reason'] ?? ''));
         return [
             'ok'             => false,
             'error'          => 'identity_mismatch',
+            'identity_mismatch_reason' => (string) ($identity['reason'] ?? ''),
             'msg'            => (string) ($identity['reason'] ?? '') . ':' . (string) ($identity['distance'] ?? ''),
             'bytes'          => strlen((string) $bytes),
             'settled'        => true,
@@ -755,4 +778,79 @@ if (!function_exists('wpc_v2_store_bytes')) {
         ];
     }
 
+}
+
+if (!function_exists('wpc_v2_variant_filename')) {
+    function wpc_v2_variant_filename($imageID, $size_label, $format)
+    {
+        $imageID = (int) $imageID;
+        $label   = (string) $size_label;
+        $ext     = strtolower((string) $format);
+        $ext     = $ext === 'jpeg' ? 'jpg' : $ext;
+        if ($imageID <= 0 || $ext === '') {
+            return '';
+        }
+        if ((!function_exists('get_attached_file') || !function_exists('wp_get_attachment_metadata')) && defined('ABSPATH') && defined('WPINC')) {
+            require_once ABSPATH . WPINC . '/post.php';
+        }
+        if (!function_exists('get_attached_file')) {
+            return '';
+        }
+        $attached = get_attached_file($imageID);
+        if (!is_string($attached) || $attached === '') {
+            return '';
+        }
+        $fit = function ($name) {
+            return strlen($name) > 255 ? '' : $name;
+        };
+        $swap = function ($file) use ($ext, $fit) {
+            $base = basename((string) $file);
+            $dot  = strrpos($base, '.');
+            return ($dot === false || $dot === 0) ? '' : $fit(substr($base, 0, $dot) . '.' . $ext);
+        };
+        if ($label === 'scaled' || $label === '') {
+            return $swap($attached);
+        }
+        $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($imageID) : [];
+        $original = $attached;
+        if (is_array($meta) && !empty($meta['original_image'])) {
+            $original = dirname($attached) . '/' . basename((string) $meta['original_image']);
+        }
+        if ($label === 'original') {
+            return $swap($original);
+        }
+        if (is_array($meta) && !empty($meta['sizes'][$label]['file'])) {
+            $sub = basename((string) $meta['sizes'][$label]['file']);
+            $dot = strrpos($sub, '.');
+            return $fit($dot === false ? $sub . '.' . $ext : substr($sub, 0, $dot) . '.' . $ext);
+        }
+        if (preg_match('/^[1-9]\d{0,4}x[1-9]\d{0,4}$/', $label) === 1) {
+            $name = basename($attached);
+            $dot  = strrpos($name, '.');
+            $stem = preg_replace('/-scaled$/', '', $dot === false ? $name : substr($name, 0, $dot));
+            return $stem === '' ? '' : $fit($stem . '-' . $label . '.' . $ext);
+        }
+        return '';
+    }
+}
+
+if (!function_exists('wpc_v2_journal_filename_unsafe')) {
+    function wpc_v2_journal_filename_unsafe($filename)
+    {
+        $filename = (string) $filename;
+        $segs     = explode('.', strtolower($filename));
+        $last     = end($segs);
+        $danger   = ['php','php3','php4','php5','php6','php7','php8','phps','pht','phtml','phar','shtml','xhtml','html','htm','svg','svgz','js','mjs','jsp','asp','aspx','cgi','pl','py','sh','exe','dll','htaccess','ini','sql','phpt'];
+        if ($filename === '' || $filename[0] === '.' || strpos($filename, "\0") !== false
+            || count($segs) < 2
+            || !in_array($last, ['jpg','jpeg','png','gif','webp','avif'], true)) {
+            return true;
+        }
+        foreach (array_slice($segs, 0, -1) as $seg) {
+            if (in_array($seg, $danger, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

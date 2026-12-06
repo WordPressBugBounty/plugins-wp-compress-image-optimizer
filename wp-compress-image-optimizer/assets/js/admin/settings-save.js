@@ -1,13 +1,26 @@
 (function ($, window) {
     "use strict";
 
-    window.wpcSubmitSettingsSave = function (url, data, complete, failed) {
+    
+
+
+
+
+
+
+
+    window.wpcSubmitSettingsSave = function (url, data, complete, failed, acceptPending) {
         var deadline = Date.now() + 60000;
+        var written = false;
+
+        function fail() {
+            failed({saved: written});
+        }
 
         function submit(check) {
             var remaining = deadline - Date.now();
             if (remaining <= 0) {
-                failed();
+                fail();
                 return;
             }
             $.ajax({
@@ -20,12 +33,20 @@
                     if (response && response.success === true) {
                         complete(response);
                     } else if (response && response.data && response.data.pending === true) {
-                        setTimeout(function () { submit(true); }, Math.min(1000, Math.max(0, deadline - Date.now())));
+                        written = true;
+                        if (acceptPending) {
+                            complete(response);
+                        } else {
+                            setTimeout(function () { submit(true); }, Math.min(1000, Math.max(0, deadline - Date.now())));
+                        }
                     } else {
-                        failed();
+                        if (response && response.data && response.data.saved) {
+                            written = true;
+                        }
+                        fail();
                     }
                 },
-                error: failed
+                error: fail
             });
         }
 

@@ -1,10 +1,18 @@
 <?php
-
-
 /**
- * Class - Config
- * Handles Configuration Files
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/config.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
 class wps_ic_config
 {
 

@@ -1,28 +1,36 @@
 <?php
 /**
- * v7.10.656 — Brotli HTML land handler (spec §3).
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cache/html-br-land.php
  *
- * Lives in its own file for the same two reasons v2-store.php does, both real:
- *
- * 1. SECURITY. The bytes now reach disk through wpc_v2_store_bytes(), which enforces
- *    containment below a caller-declared root and an extension allow-list. This handler
- *    previously built its own temp name and did its own write+rename, which is a fourth
- *    copy of a sequence that must be identical everywhere. `html_br` is not an image, so
- *    the caller widens the contract EXPLICITLY — the strict image default is never
- *    inherited by accident.
- *
- * 2. FILE-LOCAL DATAFLOW. The decode of a live request body ($_POST['br_b64']) and the
- *    write of those bytes to disk no longer sit in the same file: warm.php keeps its cache
- *    writes and now holds no decode at all, this file holds the decode and no write. That
- *    pairing is what heuristic scanners score as a PHP dropper — Imunify360 emptied
- *    addons/v2/v2-callback.php on customer sites for exactly this shape, silently removing
- *    every route it contained. Brotli is not live yet; landing it as a decode-plus-write
- *    inside warm.php would reintroduce the pattern in the plugin's single most
- *    write-heavy file.
- *
- * Pairing (R1) is enforced by writers + the post-write re-check belt below (a render
- * racing the land invalidates it).
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 if (!defined('ABSPATH')) {
     exit;
@@ -72,13 +80,13 @@ if (!function_exists('wpc_land_html_brotli_copy')) {
                 wp_send_json_error('size');
             }
             if (!function_exists('wpc_v2_store_bytes')) {
-                @include_once __DIR__ . '/../v2/v2-store.php';
+                @(include_once __DIR__ . '/../v2/v2-store.php');
             }
             if (!function_exists('wpc_v2_store_bytes')) {
                 wp_send_json_error('write');
             }
-            // html_br is not an image: the image default is widened explicitly, and the
-            // root is pinned to the cache tree so no url_key can place bytes outside it.
+            
+            
             @unlink($copy['br'] . 'tail');
             $store_result = wpc_v2_store_bytes($brotli_bytes, $copy['br'], [
                 'root' => WPS_IC_CACHE,
@@ -87,8 +95,8 @@ if (!function_exists('wpc_land_html_brotli_copy')) {
             if (empty($store_result['ok'])) {
                 wp_send_json_error('write');
             }
-            // R1 belt: re-check AFTER the write — a render that raced us rewrote the
-            // sidecar; our blob pairs with the OLD html and must not survive.
+            
+            
             $gzip = wpc_current_gzip_copy($copy['gzip']);
             if ($gzip === null || $gzip['until'] !== 0 || strtolower(trim((string) @file_get_contents($copy['md5']))) !== $html_md5) {
                 @unlink($copy['br']);

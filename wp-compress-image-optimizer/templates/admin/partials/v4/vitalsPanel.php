@@ -1,4 +1,12 @@
 <?php
+
+
+
+
+
+
+
+
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -11,8 +19,8 @@ $wpc_vp_daily = get_option('wpc_vitals_daily', []);
 if (!is_array($wpc_vp_daily)) {
     $wpc_vp_daily = [];
 }
-// v7.10.863 — SAME-DAY DATA: today's day-file joins the chart before the nightly rollup runs,
-// so the panel shows real measurements minutes after install instead of tomorrow.
+
+
 if (function_exists('wpc_vitals_today_partial')) {
     $wpc_vp_tp = wpc_vitals_today_partial();
     if (is_array($wpc_vp_tp)) {
@@ -20,7 +28,7 @@ if (function_exists('wpc_vitals_today_partial')) {
     }
 }
 
-// Day keys only (Ymd, ascending) — weekly 'w:' compaction keys are history, not chart rows.
+
 $wpc_vp_days = [];
 foreach ($wpc_vp_daily as $wpc_vp_k => $wpc_vp_v) {
     if (preg_match('/^\d{8}$/', (string) $wpc_vp_k) && is_array($wpc_vp_v)) {
@@ -32,8 +40,8 @@ $wpc_vp_n     = count($wpc_vp_days);
 $wpc_vp_cur   = array_slice($wpc_vp_days, max(0, $wpc_vp_n - 28), 28, true);
 $wpc_vp_prior = $wpc_vp_n > 28 ? array_slice($wpc_vp_days, max(0, $wpc_vp_n - 56), min(28, $wpc_vp_n - 28), true) : [];
 
-// Safari INP rides its own bucket lane (inp_s) so engines stay comparable in exports; for the
-// single chip the two lanes merge — a visitor is a visitor.
+
+
 $wpc_vp_merge_inp = function ($days) {
     foreach ($days as $k => $d) {
         foreach (['m', 'd'] as $dev) {
@@ -62,22 +70,22 @@ if (!empty($wpc_vp_curM)) {
 
 $wpc_vp_fmt = function ($val, $metric) {
     if ($val <= 0) {
-        return ['—', ''];
+        return ["\u{2014}", ''];
     }
     if ($metric === 'cls') {
         return [number_format($val / 1000, 2), ''];
     }
     return $val < 1000 ? [(string) $val, 'ms'] : [rtrim(rtrim(number_format($val / 1000, 1), '0'), '.'), 's'];
 };
-// CWV thresholds (good / needs-improvement) — CLS values ×1000 to match the bucket edges.
+
 $wpc_vp_TH = ['lcp' => [2500, 4000], 'inp' => [200, 500], 'cls' => [100, 250], 'ttfb' => [800, 1800]];
 
 $wpc_vp_baseline = get_option('wpc_vitals_baseline');
 $wpc_vp_base_lcp = (is_array($wpc_vp_baseline) && !empty($wpc_vp_baseline['lcp_m_p75'])) ? (int) $wpc_vp_baseline['lcp_m_p75'] : 0;
-// v7.10.833 — LIVE BASELINE: p75 of the ?disableWPC=true cohort (bm/bd lanes). When enough
-// bypass samples exist it beats the first-week capture — on Link-and-Go sites the first week
-// is ALREADY optimized traffic, so the stored number undersells the product. Field-to-field,
-// same days, same visitor mix, zero effect on real visitors.
+
+
+
+
 $wpc_vp_bsamp = ['m' => 0, 'd' => 0];
 $wpc_vp_blive = ['m' => 0, 'd' => 0];
 foreach (['m' => 'bm', 'd' => 'bd'] as $wpc_vp_bl_dev => $wpc_vp_bl_lane) {
@@ -86,19 +94,19 @@ foreach (['m' => 'bm', 'd' => 'bd'] as $wpc_vp_bl_dev => $wpc_vp_bl_lane) {
             $wpc_vp_bsamp[$wpc_vp_bl_dev] += array_sum($wpc_vp_bl_d[$wpc_vp_bl_lane]['lcp']);
         }
     }
-    // v7.21.97 — a ?disableWPC visit is a DELIBERATE probe of the disabled state, not field
-    // traffic that accumulates on its own; one honest measurement is a valid baseline. No
-    // sample-count gate — the minter still builds toward 8 so the p75 refines.
+    
+    
+    
     if ($wpc_vp_bsamp[$wpc_vp_bl_dev] >= 1) {
         $wpc_vp_blive[$wpc_vp_bl_dev] = (int) wpc_vitals_p75($wpc_vp_cur, $wpc_vp_bl_lane, 'lcp');
     }
 }
 $wpc_vp_base_src = 'firstweek';
-// v7.21.96 — LIVE-BASELINE RATCHET: a measured without-plugin p75 is too expensive to lose
-// to the rolling window. Once a device leg reaches 8 samples, its p75 persists into the
-// baseline option (lcp_{m,d}_p75_live + ts); when the window later thins below 8, the
-// persisted live value carries the ghost for up to 120 days instead of the line vanishing.
-// A live measurement always outranks first-week capture; per-device, never cross-filled.
+
+
+
+
+
 $ratchet_now = time();
 $baseline_dirty = false;
 $baseline_samples_raw = $wpc_vp_bsamp;
@@ -129,11 +137,11 @@ if ($wpc_vp_blive['m'] > 0) {
 if ($wpc_vp_blive['d'] > 0 && $wpc_vp_base_src === 'firstweek') {
     $wpc_vp_base_src = 'live';
 }
-// v7.10.835 — BASELINE SANITY GATE: a stored first-week "before" that is not higher than the
-// current p75 is contaminated capture (Link-and-Go sites' first week is already optimized
-// traffic), never a real regression — showing it would tell the user the plugin slowed them
-// down based on bad data. Suppress it per device; the live ?disableWPC cohort is a true
-// concurrent A/B and is NEVER gated — if it reads worse, that is honest and stays.
+
+
+
+
+
 $wpc_vp_curp = [
     'm' => (int) wpc_vitals_p75($wpc_vp_curM, 'm', 'lcp'),
     'd' => (int) wpc_vitals_p75($wpc_vp_curM, 'd', 'lcp'),
@@ -156,9 +164,9 @@ foreach (['m', 'd'] as $wpc_vp_dev) {
         if ($cur > 0) {
             $dot = $cur <= $wpc_vp_TH[$wpc_vp_metric][0] ? 'good' : ($cur <= $wpc_vp_TH[$wpc_vp_metric][1] ? 'ni' : 'poor');
         } elseif ($wpc_vp_metric === 'cls') {
-            // p75 of 0 with real samples = every visit shifted NOTHING — the best possible
-            // score, not missing data. Bucket 0's edge is 0, so the >0 test alone reads a
-            // perfect site as "na" and have4 (all four chips) could never unlock.
+            
+            
+            
             $cls_samples = 0;
             foreach ($wpc_vp_curM as $cls_day) {
                 if (!empty($cls_day[$wpc_vp_dev]['cls']) && is_array($cls_day[$wpc_vp_dev]['cls'])) {
@@ -218,14 +226,14 @@ foreach (['m', 'd'] as $wpc_vp_dev) {
     }
 }
 
-// Per-day chart series (sample-scaled counts; per-day p75 LCP per device, 0 → null gap).
+
 $wpc_vp_labels = $wpc_vp_cached = $wpc_vp_rendered = [];
 $wpc_vp_lcp = ['m' => [], 'd' => []];
-// v7.21.27 — WebKit (every iOS browser + macOS Safari) has no largest-contentful-paint
-// entry type, so an iOS-majority site's mobile lane collects views/ttfb/fcp forever but
-// zero LCP — and the timeline stayed permanently on its "numbers appear as they report
-// in" empty state. FCP IS available on WebKit: build its per-day series so the chart can
-// fall back to an honestly-labeled first-paint line when a device leg has no LCP at all.
+
+
+
+
+
 $wpc_vp_fcp = ['m' => [], 'd' => []];
 $wpc_vp_lcpq = ['m' => ['p25' => [], 'p50' => []], 'd' => ['p25' => [], 'p50' => []]];
 $wpc_vp_views28 = $wpc_vp_hits28 = $wpc_vp_raw28 = 0;
@@ -263,10 +271,10 @@ $wpc_vp_fmt_all28 = $wpc_vp_sampled
     ? esc_html__('%s interacting visits (sampled) in the past 28 days', WPS_IC_TEXTDOMAIN)
     : esc_html__('%s interacting visits in the past 28 days', WPS_IC_TEXTDOMAIN);
 
-// v7.21.28 — the empty state must name its cause, not promise blindly: per-device window
-// totals of paint samples (fcp) and of ANY metrics-record signal (lcp+fcp+ttfb). met=0 with
-// views landing means the metrics beacon itself never arrives (blocked endpoint class);
-// fn>0 below the floor means samples are accumulating and the line is coming.
+
+
+
+
 $wpc_vp_fmeta = ['m' => ['fn' => 0, 'met' => 0], 'd' => ['fn' => 0, 'met' => 0]];
 foreach ($wpc_vp_curM as $meta_day) {
     foreach (['m', 'd'] as $meta_device) {
@@ -279,7 +287,7 @@ foreach ($wpc_vp_curM as $meta_day) {
     }
 }
 
-// Banner: field-to-field improvement once the baseline exists; calm measuring line otherwise.
+
 $wpc_vp_cur_lcp_m  = (int) wpc_vitals_p75($wpc_vp_curM, 'm', 'lcp');
 $wpc_vp_banner     = '';
 $wpc_vp_banner_sub = '';
@@ -297,7 +305,7 @@ if ($wpc_vp_base_lcp > 0 && $wpc_vp_cur_lcp_m > 0 && $wpc_vp_cur_lcp_m < $wpc_vp
         . ' · ' . sprintf(__('%d%% served from cache', WPS_IC_TEXTDOMAIN), $wpc_vp_share);
 }
 
-// v7.10.831 — per-day p75 matrix for every vital (same per-day slice call the LCP series uses).
+
 $wpc_vp_matrix = ['m' => [], 'd' => []];
 foreach (['lcp', 'inp', 'cls', 'ttfb'] as $wpc_vp_mm) {
     foreach (['m', 'd'] as $wpc_vp_dv) {
@@ -313,8 +321,8 @@ foreach ($wpc_vp_curM as $wpc_vp_k => $wpc_vp_d) {
     }
 }
 
-// v7.10.863 — the Timeline draws only the days that recorded anything (compact, well-spaced);
-// the Details matrix keeps the full 28-day calendar with blanks. tlx = data-bearing indices.
+
+
 $wpc_vp_tlidx = [];
 $day_index = 0;
 foreach ($wpc_vp_curM as $timeline_day) {
@@ -324,9 +332,9 @@ foreach ($wpc_vp_curM as $timeline_day) {
     $day_index++;
 }
 
-// v7.10.831 — CAUSALITY MARKERS: the actions the plugin took, pinned to the days they happened.
-// Source: the cflog journal (rotating jsonl) + the link-preset journal; whitelisted, friendly-
-// labeled, one marker per event type per day, capped at 6 (highest-priority first).
+
+
+
 $wpc_vp_events = [];
 if (function_exists('wpc_vitals_panel_events')) {
     $wpc_vp_events = wpc_vitals_panel_events($wpc_vp_curM);
@@ -373,9 +381,9 @@ if (function_exists('wpc_vitals_panel_events')) {
     usort($wpc_vp_events, function ($a, $b) { return $a['i'] <=> $b['i']; });
 }
 
-// v7.10.845 — EXPERIENCE SPECTRUM + REGIONS + CLAIM PICKER.
-// One bar answers everything at rest: fully-optimized (cached-cohort median), typical (p50),
-// slowest-quarter start (p75), Google's 2.5s tick, and — honesty-gated — the "without" ghost.
+
+
+
 $wpc_vp_lanecount = function ($days, $lane, $metric) {
     $n = 0;
     foreach ($days as $d) {
@@ -383,8 +391,8 @@ $wpc_vp_lanecount = function ($days, $lane, $metric) {
     }
     return $n;
 };
-// Whitelabel: every customer-facing "WP Compress" in this panel resolves through the same
-// brand source the admin menu uses; WL builds override it, stock installs read 'WP Compress'.
+
+
 $wpc_vp_brand = function_exists('wpc_get_plugin_name') ? wpc_get_plugin_name() : __('WP Compress', WPS_IC_TEXTDOMAIN);
 $wpc_vp_spec = [];
 foreach (['m', 'd'] as $wpc_vp_sd) {
@@ -396,9 +404,9 @@ foreach (['m', 'd'] as $wpc_vp_sd) {
         : ($wpc_vp_blive['d'] > 0 ? $wpc_vp_blive['d']
             : ((is_array($wpc_vp_baseline) && !empty($wpc_vp_baseline['lcp_d_p75'])) ? (int) $wpc_vp_baseline['lcp_d_p75'] : 0));
     $wpc_vp_sp75 = (int) wpc_vitals_p75($wpc_vp_curM, $wpc_vp_sd, 'lcp');
-    // Ghost gate: live cohort, gap >=25% or >=600ms — a knockout or nothing. v7.21.97 —
-    // no sample-count gate: the bypass lane is a deliberate probe, one measurement is a
-    // valid disabled baseline. The gap gate stays — a small delta never headlines.
+    
+    
+    
     $wpc_vp_ghost = 0;
     if ($wpc_vp_base_src === 'live' && $wpc_vp_bsamp[$wpc_vp_sd] >= 1 && $wpc_vp_sbase > 0 && $wpc_vp_sp75 > 0
         && ($wpc_vp_sbase >= $wpc_vp_sp75 * 1.25 || $wpc_vp_sbase - $wpc_vp_sp75 >= 600)) {
@@ -414,7 +422,7 @@ foreach (['m', 'd'] as $wpc_vp_sd) {
         'ghost' => $wpc_vp_ghost,
     ];
 }
-// Regions: shown only when >=2 regions carry >=20 views across the window.
+
 $wpc_vp_regnames = [1 => 'NA', 2 => 'EU', 3 => 'APAC', 4 => 'LATAM', 5 => 'MEA'];
 $wpc_vp_regv = [];
 foreach ($wpc_vp_curM as $wpc_vp_rd) {
@@ -440,8 +448,8 @@ foreach ($wpc_vp_regv as $wpc_vp_rg => $wpc_vp_rc) {
         'p75' => $wpc_vp_rp75, 'ser' => $wpc_vp_rser];
 }
 if (count($wpc_vp_reg) < 2) { $wpc_vp_reg = []; }
-// Claim picker: strongest TRUE claim wins the banner. 1) gated counterfactual · 2) instant
-// share · 3) the existing improvement line (already computed above) · 4) measuring line.
+
+
 $wpc_vp_specm = $wpc_vp_spec['m'];
 $wpc_vp_bpair = null;
 if ($wpc_vp_specm['ghost'] > 0 && $wpc_vp_bsamp['m'] >= 30 && $wpc_vp_cur_lcp_m > 0) {
@@ -473,10 +481,10 @@ if ($wpc_vp_specm['ghost'] > 0 && $wpc_vp_bsamp['m'] >= 30 && $wpc_vp_cur_lcp_m 
         . ' · ' . sprintf(__('%d%% served from cache', WPS_IC_TEXTDOMAIN), $wpc_vp_share);
 }
 
-// v7.10.855 — SAMPLE PREVIEW for a brand-new install: zero recorded views AND no p75 means
-// every state below would be an empty box. Instead the panel renders a full, clearly-badged
-// example dataset so a fresh user sees what the system delivers; the collecting card and the
-// banner say plainly that it is sample data, and the first real measurements replace it.
+
+
+
+
 $wpc_vp_demo = ($wpc_vp_views28 < 1 && $wpc_vp_cur_lcp_m < 1 && apply_filters('wpc_vitals_sample_preview', true));
 if ($wpc_vp_demo) {
     $wpc_vp_labels = $wpc_vp_cached = $wpc_vp_rendered = [];
@@ -532,14 +540,14 @@ if ($wpc_vp_demo) {
     $wpc_vp_banner = __('This is a sample preview — measuring your real visitors has started.', WPS_IC_TEXTDOMAIN);
     $wpc_vp_banner_sub = __('Every number shown is example data so you can explore the views. Your own measurements replace it automatically — starting with today\'s very first visits.', WPS_IC_TEXTDOMAIN);
 }
-// v7.10.905 — MATURITY GATE: a device leg's real-visitor aggregates display only once the
-// lane holds enough samples to mean anything (default 50 LCP samples, or 5 distinct days).
-// Below that, first-day capture is dominated by the owner's own uncached test visits —
-// install churn, purges, background tabs — and a p75 of a dozen such hits is not "your
-// visitors". Immature legs are nulled at this single choke point, so every consumer
-// (timeline line, spectrum, chips, matrix, banner pair) degrades through the same empty
-// paths the demo handover already exercises, and the Initial Speed Check seeds the
-// timeline instead. Mature legs are untouched.
+
+
+
+
+
+
+
+
 $wpc_vp_mat = ['m' => ['n' => 0, 'days' => 0, 'ok' => 1], 'd' => ['n' => 0, 'days' => 0, 'ok' => 1]];
 if (!$wpc_vp_demo && (!function_exists('apply_filters') || apply_filters('wpc_vitals_maturity_gate', true))) {
     $wpc_vp_matmin = function_exists('apply_filters') ? (int) apply_filters('wpc_vitals_mature_n', 50) : 50;
@@ -569,12 +577,12 @@ if (!$wpc_vp_demo && (!function_exists('apply_filters') || apply_filters('wpc_vi
             }
             $wpc_vp_spec[$wpc_vp_gdv] = ['opt' => 0, 'p50' => 0, 'p75' => 0, 'n' => 0, 'hn' => 0, 'sh1' => -1, 'ghost' => 0];
         }
-        // The FCP fallback lane matures on its OWN sample counts — an iOS-heavy leg
-        // can hold hundreds of fcp samples while its lcp count stays 0 forever.
-        // v7.21.28 — STRUCTURAL EMPTINESS RELAXES THE FLOOR: when the leg's LCP count
-        // is zero across the whole window (WebKit can't produce it — waiting is
-        // pointless), the alternative to a 12-sample First-paint line is an empty box
-        // forever. The standard floor still governs whenever LCP samples exist.
+        
+        
+        
+        
+        
+        
         $fcp_samples = 0;
         $fcp_days = 0;
         foreach ($wpc_vp_curM as $fcp_day) {
@@ -948,12 +956,12 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
         }
         var ACCG = accGrey();
         var NS = 'http://www.w3.org/2000/svg';
-        // v7.21.35 — some admin pages carry a third-party script that wraps
-        // document.createElementNS and hands back namespace-less Elements: setAttribute works
-        // but .style is undefined, so the first cosmetic style write threw and blanked every
-        // chart (buyganodermacoffeeonline receipt: 'Cannot set properties of undefined
-        // (setting animationDelay)'). Detect the breakage once, recover a clean factory from
-        // a hidden same-origin frame, and name the condition in the console.
+
+
+
+
+
+
         var svgFactory = null;
         function wpcCreateSvgViaParser(namespaceUri, tagName) {
             var holder = document.createElement('div');
@@ -971,7 +979,7 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             svgFactory = wpcCreateSvgViaParser;
             try {
                 brokenFactorySource = String(document.createElementNS).replace(/\s+/g, ' ').slice(0, 240);
-                console.warn('WP Compress vitals: createElementNS is returning wrong-namespace elements on this page right now — switched to parser-based SVG creation. Active implementation at that moment: ' + brokenFactorySource);
+                console.warn('WP Compress vitals: createElementNS is returning wrong-namespace elements on this page right now \u2014 switched to parser-based SVG creation. Active implementation at that moment: ' + brokenFactorySource);
             } catch (sourceErr) {}
         }
         setTimeout(function () {
@@ -1002,7 +1010,7 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
         var VPBRAND = '<?php echo esc_js(sprintf(__('Without %s', WPS_IC_TEXTDOMAIN), $wpc_vp_brand)); ?>';
         var VPBRANDU = VPBRAND.toUpperCase();
 
-        function fmtMs(v) { return v == null ? '—' : (v < 1000 ? Math.round(v) + 'ms' : (Math.round(v / 100) / 10) + 's'); }
+        function fmtMs(v) { return v == null ? '\u2014' : (v < 1000 ? Math.round(v) + 'ms' : (Math.round(v / 100) / 10) + 's'); }
         function esc(t) { var d = document.createElement('span'); d.textContent = t; return d.innerHTML; }
         function el(n, a) {
             var e = svgFactory ? svgFactory(NS, n) : document.createElementNS(NS, n);
@@ -1037,9 +1045,9 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
 
         var region = 0;
         var animOn = true;
-        // ── Experience spectrum: one log-scaled bar, every marker a measured cohort.
-        // Region-filtered views keep the bar (region p75 replaces the site markers; the ghost
-        // never shows regionally — there is no per-region bypass cohort to back it). ──
+
+
+
         function drawSpectrum() {
             var wrap = document.getElementById('wpc-vp-spectrum');
             if (!wrap) { return; }
@@ -1145,7 +1153,7 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             wrap.appendChild(svg);
         }
 
-        // ── Region chips: resting frame shows all; one tap filters the timeline ──
+
         function drawRegions() {
             var row = document.getElementById('wpc-vp-regions');
             if (!row) { return; }
@@ -1261,7 +1269,7 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             b.addEventListener('click', function () { applyChipPhase(b.getAttribute('data-wpc-cpct')); });
         });
 
-        // ── Causality timeline: p75 line over the pre-optimization band, journal markers pinned ──
+
         function wpcTimelinePickSeries(l, f) {
             var i, hl = false, hf = false;
             for (i = 0; i < l.length; i++) { if (l[i] != null) { hl = true; break; } }
@@ -1388,10 +1396,10 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             var baseKey = document.getElementById('wpc-vp-tlkey-base');
             if (baseKey) {
                 baseKey.style.display = (base > 0) ? '' : 'none';
-                // v7.21.99 — the legend names the hatched REGION (the counterfactual delta),
-                // not the dashed line: the line already labels itself in-chart with its
-                // source (Without WP Compress / Speed Check / Before optimization), so the
-                // legend carries the outcome. Renders only when a real baseline exists.
+
+
+
+
                 var baseKeyLab = document.getElementById('wpc-vp-tlkey-baselabel');
                 if (baseKeyLab) { baseKeyLab.textContent = '<?php echo esc_js(__('Time your visitors never waited', WPS_IC_TEXTDOMAIN)); ?>'; }
             }
@@ -1534,7 +1542,7 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             });
         }
 
-        // ── Details: 4×N vitals matrix, Google-threshold colors ──
+
         function drawMatrix() {
             var mx = document.getElementById('wpc-vp-matrix');
             if (!mx) { return; }
@@ -1655,13 +1663,13 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             });
         });
 
-        // ── v7.10.863 FIRST SPEED CHECK: load the homepage as a genuine first-time visitor
-        // (cookieless credentialless iframes — the logged-in admin's cookies never touch the
-        // render, so the page cache and every optimization engage exactly as for a stranger).
-        // Sequence: without the plugin first, then a prime pass, then the fully optimized
-        // serve; the parent reads each frame's real LCP and the result card states its source
-        // plainly. The frames' beacons seed the without/with lanes, so the charts fill the
-        // same day via the today-partial. Kill filter: wpc_vitals_speed_check.
+
+
+
+
+
+
+
         function scFrame(url, w, h, dwell, measure) {
             return new Promise(function (resolve) {
                 var f = document.createElement('iframe');
@@ -1899,9 +1907,9 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
                 scText('<b><?php echo esc_js(__('Initial Speed Check', WPS_IC_TEXTDOMAIN)); ?></b> · <?php echo esc_js(__('your homepage painted in', WPS_IC_TEXTDOMAIN)); ?> <b class="wpc-vp-scfast">' + fmtMs(rm.on) + '</b> <?php echo esc_js(__('for a first-time visitor', WPS_IC_TEXTDOMAIN)); ?> · ' + when, true);
             }
         }
-        // The measured result lands on the Timeline immediately: the without-number becomes the
-        // striped baseline band and the optimized paint becomes today's point — per device leg,
-        // only where the server has nothing yet (real lanes overwrite on the next load).
+
+
+
         function scInject(r) {
             if (VP.demo || !r || r.e !== 1) { return; }
             var chg = false;
@@ -1944,11 +1952,11 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             }
         })();
         var scCred = 'credentialless' in HTMLIFrameElement.prototype;
-        // v7.21.27 — the check's result was localStorage-only: a second admin (other
-        // browser, other machine, or Safari/Firefox where credentialless iframes don't
-        // exist so the check can never run) saw an empty panel on the same site. Every
-        // completed result is now POSTed to the server, and viewers with no local copy
-        // seed from the server one.
+
+
+
+
+
         function scSave(r) {
             try {
                 if (!VP.scn || typeof ajaxurl === 'undefined' || !window.fetch) { return; }
@@ -1961,11 +1969,11 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
         }
         try {
             var scStored = JSON.parse(localStorage.getItem('wpcVpSC') || 'null');
-            // v7.21.28 — MIGRATION: scSave only fired on NEW runs, so an admin whose
-            // browser already held a fresh record displayed it locally and never
-            // uploaded — the server record stayed empty and every other viewer stayed
-            // blank until the local copy expired. Upload the existing record whenever
-            // the server has none (or an older one).
+
+
+
+
+
             if (scStored && scStored.e === 1 && (!VP.scr || (VP.scr.t || 0) < (scStored.t || 0))) { scSave(scStored); }
             if (!(scStored && scStored.e === 1) && VP.scr && VP.scr.e === 1) { scStored = VP.scr; }
             if (VP.sc && scStored && scStored.e === 1 && scLeg(scStored, 'm')) { scCard(scStored, false); scInject(scStored); }
@@ -2048,12 +2056,12 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             }
         } catch (e) {}
         if (!scRes && typeof scCard === 'function') { scCard(null, false); }
-        // ── silent baseline minter: the ?disableWPC cohort minted from THIS admin browser
-        // (homepage only, invisible iframes, never a real visitor) until each device leg
-        // holds 8 samples. v7.21.96 — runs for ANY deficient leg, no longer gated behind
-        // the speed-check being unavailable: sc's own iframes are best-effort (desktop leg
-        // nested behind the mobile leg's success), and a device whose leg never fills has
-        // no "Without" line at all. Both minters can overlap; bypass pings are cohort-only.
+
+
+
+
+
+
         try {
             if (VP.bl && (VP.bl.m > 0 || VP.bl.d > 0) && VP.bl.u && document.visibilityState === 'visible') {
                 var blLast = parseInt(localStorage.getItem('wpcVpBlRun') || '0', 10);
@@ -2140,7 +2148,7 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             subEl.textContent = cfg.i18nMonth + '  ·  ' + fmt(msYear) + ' ' + cfg.i18nYear + '  ·  ' + fmt(msTotal) + ' ' + cfg.i18nTotal;
         }
         paint();
-        // live tail: real beacons landing in today's day-file while the tab is open
+
         if (!cfg.n || typeof ajaxurl === 'undefined' || !window.fetch) { return; }
         var off = -1, polling = false;
         function landed(pts, sample) {

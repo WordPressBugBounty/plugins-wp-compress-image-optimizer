@@ -1,18 +1,26 @@
 <?php
-
 /**
- * Answers one question for every writer that wraps an <img> in a <picture>: would the wrap change
- * which author CSS rules match that <img> or its siblings. A rule whose subject is the <img> (or a
- * sibling of it) behind a child, adjacent or general-sibling combinator, a structural pseudo-class
- * on the <img>, or a :has() that reaches it, stops matching once a <picture> sits between the
- * <img> and its old parent. A rule counts only when its whole left context can match the ancestors
- * the <img> really has: child steps match the exact ancestor, descendant steps some higher one,
- * sibling steps keep the ancestors. A selector inside :not(), :is() or :where() counts like a bare one,
- * whatever it names as its subject. The writer that gets true keeps the <img> and serves it without
- * the wrap. A compound or step this class cannot evaluate, a stylesheet it cannot read in full and a
- * rule list past its cap count as a match (noted as picwrap-unknown), and a page with no such rule
- * keeps the wrap.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/picture_wrap.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 class wps_ic_picture_wrap
 {
     const KILL = 'off_picwrap_guard';
@@ -29,31 +37,36 @@ class wps_ic_picture_wrap
 
     const VOID_TAGS = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
 
-    /** @var array|null  The <img> tags of the buffer last scanned whose wrap is unsafe, keyed by the tag as written. */
+    
     private static $blocked = null;
 
-    /** @var array  Parsed tests per local sheet, keyed by file and mtime. */
+    private static $blockAll = false;
+
+    private static $readFailed = false;
+
+    
     private static $sheetTests = [];
 
-    /** @var string  Digest of the inline <style> text last parsed, and the tests it gave. */
+    
     private static $inlineKey = '';
 
     private static $inlineTests = [];
 
-    /** @var array  [name, attributes] per open tag read, keyed by the tag as written. */
+    
     private static $openTags = [];
 
-    /** False when the guard is switched off: the cohort off_picwrap_guard, or the filter wpc_picwrap_guard returning false. */
+    
     public static function on()
     {
         $on = !function_exists('wpc_avif_switch') || wpc_avif_switch(self::KILL);
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_picwrap_guard', $on) : $on;
     }
 
-    /** Reads the buffer once: the rules it carries, then the <img> tags that a wrap would unmatch. */
+    
     public static function scan($html)
     {
         self::$blocked = null;
+        self::$blockAll = false;
         self::$openTags = [];
         if (!self::on()) {
             return;
@@ -65,13 +78,15 @@ class wps_ic_picture_wrap
         $tests = array_merge(self::pageTests($html, []), self::elementTests());
         if ($tests) {
             self::$blocked = self::blockedTags($html, $tests);
+            self::$blockAll = self::$blocked === null;
         }
     }
 
-    /** The same read for markup that has no stylesheet of its own yet: the sheets the page has enqueued, their inline additions and the output already sent stand in. */
+    
     public static function scanContent($content)
     {
         self::$blocked = null;
+        self::$blockAll = false;
         self::$openTags = [];
         if (!self::on()) {
             return;
@@ -83,28 +98,34 @@ class wps_ic_picture_wrap
         $tests = array_merge(self::pageTests($content . self::headMarkup(), self::enqueuedSheets()), self::elementTests());
         if ($tests) {
             self::$blocked = self::blockedTags($content, $tests);
+            self::$blockAll = self::$blocked === null;
         }
     }
 
     public static function release()
     {
         self::$blocked = null;
+        self::$blockAll = false;
         self::$openTags = [];
     }
 
-    /** True when this <img>, as the buffer wrote it, must not get a <picture> parent. */
+    
     public static function blocks($imgTag)
     {
-        return self::$blocked !== null && isset(self::$blocked[(string) $imgTag]);
+        return self::$blockAll || (self::$blocked !== null && isset(self::$blocked[(string) $imgTag]));
     }
 
-    /** True when no rule in $tests stops matching the <img> or its siblings once the <img> sits in a <picture>; $chain holds the open tags of its ancestors, outermost first. */
+    
     public static function wrapSafe($imgTag, array $chain, array $tests, $pos = null)
     {
+        self::$readFailed = false;
         $img = self::tagAttrs((string) $imgTag);
         $ancestors = [];
         foreach ($chain as $openTag) {
             $ancestors[] = self::openTag((string) $openTag);
+        }
+        if (self::$readFailed) {
+            return false;
         }
         $rooted = $ancestors && $ancestors[0][0] === 'html';
         foreach ($tests as $test) {
@@ -127,7 +148,7 @@ class wps_ic_picture_wrap
         return true;
     }
 
-    /** The element list no_picture_wrap_sel as tests: an <img> that matches an entry itself, or whose parent element does, is never wrapped. */
+    
     private static function elementTests()
     {
         $tests = [];
@@ -144,17 +165,33 @@ class wps_ic_picture_wrap
         return $tests;
     }
 
-    /** The selectors of a stylesheet text that a <picture> parent can unmatch, as tests. */
+    
     public static function testsForCss($css)
     {
-        $css = (string) preg_replace('~/\*.*?\*/~s', '', (string) $css);
+        $bare = preg_replace('~/\*.*?\*/~s', '', (string) $css);
+        if (!is_string($bare)) {
+            return [self::unknownTest('rules')];
+        }
+        $css = $bare;
         $tests = [];
-        if (!preg_match_all('~([^{};]+)\{~', $css, $found)) {
+        $listed = preg_match_all('~(?<![^{};])([^{};]+)\{~', $css, $found);
+        if ($listed === false) {
+            return [self::unknownTest('rules')];
+        }
+        if ($listed === 0) {
             return [];
         }
         foreach ($found[1] as $prelude) {
             $prelude = trim($prelude);
-            if ($prelude === '' || $prelude[0] === '@' || !preg_match('#[>+~]|:(?:first|last|only|nth)-|:has\(#i', $prelude)) {
+            if ($prelude === '' || $prelude[0] === '@') {
+                continue;
+            }
+            $shaped = preg_match('#[>+~]|:(?:first|last|only|nth)-|:has\(#i', $prelude);
+            if ($shaped === false) {
+                $tests['unknown'] = self::unknownTest('rules');
+                break;
+            }
+            if ($shaped === 0) {
                 continue;
             }
             foreach (self::splitTop($prelude, ',') as $selector) {
@@ -170,7 +207,7 @@ class wps_ic_picture_wrap
         return array_values($tests);
     }
 
-    /** A test every <img> matches: the answer for what this class cannot read in full. */
+    
     private static function unknownTest($why)
     {
         if (function_exists('wpc_render_belt_note')) {
@@ -182,7 +219,10 @@ class wps_ic_picture_wrap
     private static function pageTests($html, array $extraSheets)
     {
         $tests = [];
-        if (preg_match_all('~<style\b[^>]*>(.*?)</style>~is', $html, $styles)) {
+        $styled = preg_match_all('~<style\b[^>]*>(.*?)</style>~is', $html, $styles);
+        if ($styled === false) {
+            $tests['unknown'] = self::unknownTest('rules');
+        } elseif ($styled > 0) {
             $inline = implode("\n", $styles[1]);
             $key = strlen($inline) . ':' . md5($inline);
             if (self::$inlineKey !== $key) {
@@ -194,13 +234,23 @@ class wps_ic_picture_wrap
             }
         }
         $hrefs = $extraSheets;
-        if (preg_match_all('~<link\b[^>]*>~i', $html, $links)) {
+        $linked = preg_match_all('~<link\b[^>]*>~i', $html, $links);
+        if ($linked === false) {
+            $tests['unknown'] = self::unknownTest('sheets');
+        } elseif ($linked > 0) {
+            self::$readFailed = false;
             foreach ($links[0] as $link) {
                 foreach (self::tagAttrs($link) as $value) {
-                    if (preg_match('~^[^\s"\'<>]+\.css(?:[?#][^\s"\'<>]*)?$~i', trim($value))) {
+                    $sheet = preg_match('~^[^\s"\'<>]+\.css(?:[?#][^\s"\'<>]*)?$~i', trim($value));
+                    if ($sheet === false) {
+                        self::$readFailed = true;
+                    } elseif ($sheet === 1) {
                         $hrefs[] = trim($value);
                     }
                 }
+            }
+            if (self::$readFailed) {
+                $tests['unknown'] = self::unknownTest('sheets');
             }
         }
         $seen = [];
@@ -226,7 +276,7 @@ class wps_ic_picture_wrap
         return array_values($tests);
     }
 
-    /** The file a stylesheet href names on this site: the uploads and content roots first, then any other path under the install. */
+    
     private static function sheetFile($href)
     {
         $file = method_exists('wps_cdn_rewrite', 'localSheetPath') ? wps_cdn_rewrite::localSheetPath($href) : '';
@@ -276,7 +326,7 @@ class wps_ic_picture_wrap
         return self::$sheetTests[$key] = $tests;
     }
 
-    /** The markup a fragment cannot see of its own page: the inline additions to enqueued styles and what the output buffer already holds (the head). */
+    
     private static function headMarkup()
     {
         $out = '';
@@ -325,7 +375,11 @@ class wps_ic_picture_wrap
             }
         }
         $pattern = '~<!--.*?-->|<(script|style|noscript|template|textarea)\b[^>]*>.*?</\1\s*>|<(/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+)>~is';
-        if (!preg_match_all($pattern, $html, $found, PREG_SET_ORDER)) {
+        $read = preg_match_all($pattern, $html, $found, PREG_SET_ORDER);
+        if ($read === false) {
+            return null;
+        }
+        if ($read === 0) {
             return $blocked;
         }
         foreach ($found as $token) {
@@ -391,7 +445,7 @@ class wps_ic_picture_wrap
         return $blocked;
     }
 
-    /** Gives the verdict for the <img> tags that sit directly in $stack[$at], once its element count is known ($complete) or not. */
+    
     private static function settle(array $stack, $at, $complete, array $tests, array &$verdict, array &$blocked)
     {
         $frame = $stack[$at];
@@ -411,7 +465,7 @@ class wps_ic_picture_wrap
         }
     }
 
-    /** False only when a structural pseudo-class of the compound is certain not to match an <img> at $pos (index and count among its element siblings and among its <img> siblings; a count of null is unknown). */
+    
     private static function positionMatches(array $c, $pos)
     {
         if (empty($c['p']) || !is_array($pos)) {
@@ -448,7 +502,7 @@ class wps_ic_picture_wrap
         return true;
     }
 
-    /** True when the An+B of an :nth-*() argument holds for the 1-based $k, and for any argument it cannot read. */
+    
     private static function nthMatches($arg, $k)
     {
         $arg = strtolower(trim((string) $arg));
@@ -472,16 +526,24 @@ class wps_ic_picture_wrap
         return true;
     }
 
-    /** @return array  [lowercase name, attributes] of an open tag, read once per buffer. */
+    
     private static function openTag($tag)
     {
-        if (!isset(self::$openTags[$tag])) {
-            self::$openTags[$tag] = [preg_match('~^<([a-zA-Z][\w:-]*)~', $tag, $name) ? strtolower($name[1]) : '', self::tagAttrs($tag)];
+        if (isset(self::$openTags[$tag])) {
+            return self::$openTags[$tag];
         }
-        return self::$openTags[$tag];
+        $named = preg_match('~^<([a-zA-Z][\w:-]*)~', $tag, $name);
+        $open = [$named === 1 ? strtolower($name[1]) : '', self::tagAttrs($tag)];
+        if ($named === false) {
+            self::$readFailed = true;
+        }
+        if (!self::$readFailed) {
+            self::$openTags[$tag] = $open;
+        }
+        return $open;
     }
 
-    /** True when the steps of $ctx from $at on, read right to left from an element whose parent is $ancestors[$pos], can all match. */
+    
     private static function contextMatches(array $ctx, $at, $pos, array $ancestors, $rooted, array &$memo)
     {
         if ($at >= count($ctx)) {
@@ -598,7 +660,11 @@ class wps_ic_picture_wrap
     private static function tagAttrs($tag)
     {
         $attrs = [];
-        if (preg_match_all('~\s([^\s"\'=/>]+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>"\']+)))?~', preg_replace('~^<[^\s>/]+~', '', $tag), $found, PREG_SET_ORDER)) {
+        $rest = preg_replace('~^<[^\s>/]+~', '', $tag);
+        $read = is_string($rest) ? preg_match_all('~\s([^\s"\'=/>]+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>"\']+)))?~', $rest, $found, PREG_SET_ORDER) : false;
+        if ($read === false) {
+            self::$readFailed = true;
+        } elseif ($read > 0) {
             foreach ($found as $one) {
                 $value = isset($one[4]) ? $one[4] : (isset($one[3]) && $one[3] !== '' ? $one[3] : (isset($one[2]) ? $one[2] : ''));
                 $attrs[strtolower($one[1])] = html_entity_decode($value, ENT_QUOTES);
@@ -607,7 +673,7 @@ class wps_ic_picture_wrap
         return $attrs;
     }
 
-    /** @return array  ['i' => the <img> compound, 'h' => the compounds it shares its element with inside :not()/:is()/:where(), 'x' => [[compound, combinator to its right], ...] nearest first] per way a <picture> parent unmatches this selector. */
+    
     private static function selectorTests($selector, array $prefix = [], $inside = false)
     {
         $parts = self::parts($selector);
@@ -659,7 +725,7 @@ class wps_ic_picture_wrap
         return $tests;
     }
 
-    /** @return array  The compounds left of parts[$at], nearest first, each with the combinator that joins it to the one on its right. */
+    
     private static function context(array $parts, $at)
     {
         $out = [];
@@ -670,7 +736,7 @@ class wps_ic_picture_wrap
         return $out;
     }
 
-    /** @return array  [combinator before, compound text] in order; '' before the first, ' ' for descendant. */
+    
     private static function parts($selector)
     {
         $out = [];
@@ -754,7 +820,7 @@ class wps_ic_picture_wrap
         return array_filter(array_map('trim', $out), 'strlen');
     }
 
-    /** The comma-separated selectors inside every `:name(` of a compound, for the names given. */
+    
     private static function pseudoArguments($compound, array $names)
     {
         $out = [];
@@ -783,7 +849,7 @@ class wps_ic_picture_wrap
         return $out;
     }
 
-    /** @return array  ['t' => the element names an :is()/:where() list can match (null when a member can be any element), 'm' => the member compounds (null when a member is not one compound)]. */
+    
     private static function listInfo($list)
     {
         $types = [];
@@ -817,7 +883,7 @@ class wps_ic_picture_wrap
         return ['t' => $types, 'm' => $members];
     }
 
-    /** @return array|null  null for a compound with a pseudo-element, which an <img> cannot carry. */
+    
     private static function compound($text)
     {
         $c = ['t' => '', 'i' => '', 'c' => [], 'a' => [], 'u' => 0, 's' => 0, 'n' => [], 'l' => [], 'p' => []];

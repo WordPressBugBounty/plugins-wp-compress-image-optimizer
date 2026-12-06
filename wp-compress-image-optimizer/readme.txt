@@ -5,7 +5,7 @@ Tags:  wpcompress, performance, image optimization, cache, speed
 Requires PHP: 8.0
 Requires at least: 6.5
 Tested up to: 7.1
-Stable tag: 7.31.10
+Stable tag: 7.31.22
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -221,6 +221,12 @@ Yes, in addition to our incredible live chat support you can visit our help desk
 6. Example Results from Aggressive Mode + Smart Optimization
 
 == Changelog ==
+
+= 7.31.22 =
+* Faster First Paint and Script Delay Improvements
+* Improved Script Compatibility With Theme Libraries
+* Critical CSS, Page Cache and Update Stability Improvements
+* Security Hardening
 
 = 7.31.10 =
 * Fixed A Critical Error When Updating By Zip Upload From 7.31.02 Or Older.

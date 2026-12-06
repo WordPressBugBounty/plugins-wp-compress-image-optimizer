@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/logger.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 class wps_ic_logger
 {
 
@@ -10,7 +18,7 @@ class wps_ic_logger
 
 	public function __construct($folder = '')
 	{
-		// Get user agent
+		
 		$this->userAgent = isset($_SERVER['HTTP_USER_AGENT']) ? $_SERVER['HTTP_USER_AGENT'] : 'Unknown';
 		$protocol = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http';
 		$this->full_url = $protocol . "://" . (isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '') . preg_replace('/[?#].*$/s', '', isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '');
@@ -26,10 +34,10 @@ class wps_ic_logger
 			$this->logFile = WPS_IC_LOG . $this->folderSanitized . '/' . $datetime . '.log';
 		}
 
-		// Create Dir
+		
 		$this->createDir();
 
-		// Log the initial request information
+		
 		$this->log_request_info();
 	}
 
@@ -52,16 +60,16 @@ class wps_ic_logger
 		return $this;
 	}
 
-	/**
-	 * Log request information at initialization
-	 */
+	
+
+
 	private function log_request_info() {
 		$time = date('Y-m-d H:i:s') . sprintf('.%03d', round(microtime(true) * 1000) % 1000);
 
 		$logEntry = $time . " | INIT | UA: " . $this->userAgent . PHP_EOL;
 		$logEntry .= 'URL: ' . $this->full_url . PHP_EOL;
 
-		// Add PHP backtrace below the full URL
+		
 		$backtrace = debug_backtrace();
 		$logEntry .= 'BACKTRACE: ' . PHP_EOL;
 		foreach ($backtrace as $index => $trace) {
@@ -79,7 +87,7 @@ class wps_ic_logger
 		}
 		$logEntry .= PHP_EOL;
 
-		// Append log entry to file
+		
 		wpc_fs_put($this->logFile, $logEntry, FILE_APPEND | LOCK_EX);
 	}
 
@@ -93,7 +101,7 @@ class wps_ic_logger
 			$logEntry = $time . " | SUCCESS | Message: " . $message . PHP_EOL;
 		}
 
-		// Append log entry to log.txt
+		
 		wpc_fs_put($this->logFile, $logEntry, FILE_APPEND | LOCK_EX);
 	}
 }

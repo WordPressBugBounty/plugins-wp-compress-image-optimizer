@@ -1,17 +1,33 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-direct-entry.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+
 include_once __DIR__ . '/../cache/wpc-fs.php';
 if (!defined('ABSPATH')) {
     exit;
+}
+if (!is_file(__DIR__ . '/v2-service.php')) {
+    if (function_exists('wpc_plugin_dependency_load')) {
+        wpc_plugin_dependency_load('addons/v2/v2-service.php', 'callable', 'wpc_v2_orchestrator_url');
+    }
+    return;
 }
 require_once __DIR__ . '/v2-service.php';
 
 if (!function_exists('wpc_v2_callback_url')) {
 
-/**
- * Returns the active callback URL for the /optimize-v2 envelope. Caches the
- * result per-request so multiple v2-client calls in the same request don't
- * thrash get_option.
- */
+
+
+
+
+
 function wpc_v2_callback_url($endpoint = 'bg_swap') {
     static $cache = [];
     if (isset($cache[$endpoint])) return $cache[$endpoint];
@@ -27,7 +43,7 @@ function wpc_v2_callback_url($endpoint = 'bg_swap') {
 
 
 function wpc_v2_probe_direct_entry($force = false) {
-    // Rate-limit re-probes to once per hour unless forced.
+    
     if (!$force) {
         $last_at = (int) get_option('wpc_v2_direct_entry_probe_at', 0);
         if ($last_at > 0 && (time() - $last_at) < HOUR_IN_SECONDS) {
@@ -43,15 +59,15 @@ function wpc_v2_probe_direct_entry($force = false) {
     set_transient('wpc_v2_probe_token', $token, MINUTE_IN_SECONDS);
 
     $url = plugins_url('api/v2/health.php', WPC_CC_PLUGIN_FILE);
-    $r   = wp_remote_post($url, [
+    $r   = wpc_tls_request('wp_remote_post', $url, [
         'timeout'   => 5,
-        'sslverify' => false,
+        'sslverify' => wpc_tls_loopback_sslverify($url),
         'blocking'  => true,
         'headers'   => ['X-WPC-Probe' => '1'],
         'body'      => ['probe_token' => $token],
     ]);
 
-    // Always update probe-at so we don't re-probe on every page load.
+    
     update_option('wpc_v2_direct_entry_probe_at', time(), false);
 
     if (is_wp_error($r)) {
@@ -66,12 +82,12 @@ function wpc_v2_probe_direct_entry($force = false) {
     if ($code !== 200) {
         update_option('wpc_v2_direct_entry_healthy', 0, false);
         update_option('wpc_v2_direct_entry_last_error', 'http_' . $code, false);
-        // Persistent 403 = host-level PHP-execution deny in the plugin dir
-        // (nginx hardening — Cloudways template class; .htaccess is Apache-only
-        // there). No amount of hourly re-probing changes server config: after 3
-        // consecutive 403s, stretch re-probes to daily and surface an admin
-        // notice carrying the exact nginx exception the host needs (Automa/680-
-        // site fleet report: ~half their installs sat in this state silently).
+        
+        
+        
+        
+        
+        
         if ($code === 403) {
             $forbidden_streak = (int) get_option('wpc_v2_direct_entry_403s', 0) + 1;
             update_option('wpc_v2_direct_entry_403s', $forbidden_streak, false);
@@ -86,14 +102,14 @@ function wpc_v2_probe_direct_entry($force = false) {
     delete_option('wpc_v2_direct_entry_403s');
 
     if ($body !== $token) {
-        // Host didn't run the PHP (returned source/text) or the round-trip
-        // broke (transient lost, SHORTINIT crash). Either way: no direct entry.
+        
+        
         update_option('wpc_v2_direct_entry_healthy', 0, false);
         update_option('wpc_v2_direct_entry_last_error', 'token_mismatch', false);
         return ['ok' => false, 'reason' => 'token_mismatch', 'detail' => 'body=' . substr($body, 0, 100)];
     }
 
-    // Optional journal-writable flag from probe response header
+    
     $headers = wp_remote_retrieve_headers($r);
     $journal_ok = '1';
     if (is_object($headers) || is_array($headers)) {
@@ -102,8 +118,8 @@ function wpc_v2_probe_direct_entry($force = false) {
     }
     update_option('wpc_v2_direct_entry_journal_ok', $journal_ok === '1' ? 1 : 0, false);
 
-    // If direct entry works but uploads/journal isn't writable, we still fall
-    // back to REST — batch handler needs to write bytes + journal entries.
+    
+    
     if ($journal_ok !== '1') {
         update_option('wpc_v2_direct_entry_healthy', 0, false);
         update_option('wpc_v2_direct_entry_last_error', 'journal_not_writable', false);
@@ -156,12 +172,12 @@ function wpc_v2_probe_after_update()
     return false;
 }
 
-// Plugin activation hook (fires once on activate)
+
 register_activation_hook(WPC_CC_PLUGIN_FILE, function () {
     wpc_v2_probe_direct_entry(true);
 });
 
-// Re-probe when apikey is saved/rotated (option update hook)
+
 add_action('update_option_wps_ic_options', function ($old_value, $new_value) {
     $old_key = is_array($old_value) ? ($old_value['api_key'] ?? '') : '';
     $new_key = is_array($new_value) ? ($new_value['api_key'] ?? '') : '';
@@ -172,15 +188,15 @@ add_action('update_option_wps_ic_options', function ($old_value, $new_value) {
 
 
 add_action('admin_init', function () {
-    // Probe is a blocking loopback — skip it on admin-ajax; it'll run on the
-    // next regular page load instead.
+    
+    
     if (function_exists('wp_doing_ajax') && wp_doing_ajax()) return;
     if (get_option('wpc_v2_direct_entry_probe_at', null) === null) {
         wpc_v2_probe_direct_entry(true);
     }
 }, 999);
 
-// Manual re-detect AJAX (for admin "Re-detect" button)
+
 add_action('wp_ajax_wpc_v2_redetect_direct_entry', function () {
     if (!current_user_can('manage_wpc_settings')) {
         wp_send_json_error('forbidden');
@@ -198,7 +214,7 @@ add_action('wp_ajax_nopriv_wpc_v2_journal_drain', 'wpc_v2_journal_drain_handler'
 
 
 function wpc_v2_journal_drain_handler() {
-    // Auth via HMAC with the connected key in 'wps_ic'.
+    
     $apikey = function_exists('wpc_v2_get_apikey') ? wpc_v2_get_apikey() : '';
     if ($apikey === '') {
         wp_die('', '', ['response' => 200]);
@@ -274,7 +290,7 @@ function wpc_v2_journal_note_progress($drained, $remaining) {
     $n = (is_array($s) ? (int) (isset($s['noprog']) ? $s['noprog'] : 0) : 0) + 1;
     $until = 0;
     if ($n >= 3) {
-        $until = time() + (int) min(900 * pow(2, $n - 3), 7200); // 15m, 30m, 1h, 2h cap
+        $until = time() + (int) min(900 * pow(2, $n - 3), 7200); 
         error_log(sprintf('[wpc_v2_journal_drain] no-progress x%d — backing off until %s (files=%d)', $n, gmdate('H:i:s', $until), $remaining));
     }
     wpc_fs_put($f, json_encode(['noprog' => $n, 'until' => $until]));
@@ -320,14 +336,8 @@ function wpc_v2_journal_abandon_receipts(array $items) {
             wpc_v2_landed_failure($it['imageID'], $it['size'], $it['format'], $it['dest'], $it['lane'], $it['job'], 'pull_abandoned');
         }
         if ($it['sha256'] !== '' && function_exists('wpc_v2_pull_kept_original_key') && function_exists('wpc_v2_ack_landed_only') && wpc_v2_ack_landed_only() && wpc_v2_journal_attachment_exists($it['imageID'])) {
-            $row = [
-                'imageID'   => (string) $it['imageID'],
-                'sizeLabel' => $it['size'],
-                'format'    => $it['format'],
-                'reason'    => 'pull_abandoned',
-                'sha256'    => $it['sha256'],
-            ];
-            $failed[wpc_v2_pull_kept_original_key($row)] = $row;
+            $row = wpc_v2_failed_receipt_row($it['imageID'], $it['size'], $it['format'], 'pull_abandoned', $it['sha256']);
+            $failed[wpc_v2_pull_kept_original_key(['imageID' => $it['imageID'], 'sizeLabel' => $it['size'], 'format' => $it['format'], 'sha256' => $it['sha256']])] = $row;
         }
     }
     return $failed;
@@ -398,6 +408,20 @@ function wpc_v2_journal_send_abandon_acks(array $receipts) {
     }
 }
 
+function wpc_v2_journal_unplaced_key($sizeLabel, $format, $sha) {
+    return (string) $sizeLabel . '|' . (string) $format . '|' . (string) $sha;
+}
+
+function wpc_v2_journal_unplaced_row($imageID, array $e, $reason) {
+    return wpc_v2_failed_receipt_row(
+        $imageID,
+        isset($e['sizeLabel']) ? $e['sizeLabel'] : '',
+        isset($e['format']) ? $e['format'] : '',
+        $reason,
+        isset($e['bytes_sha256']) ? $e['bytes_sha256'] : ''
+    );
+}
+
 function wpc_v2_journal_file_pulled(array $entries, array $pulled_bytes_by_url) {
     foreach ($entries as $e) {
         if (!is_array($e) || empty($e['sizeLabel']) || empty($e['format'])) continue;
@@ -411,10 +435,10 @@ function wpc_v2_journal_file_pulled(array $entries, array $pulled_bytes_by_url) 
     return true;
 }
 
-/**
- * The actual drain loop. Extracted so the WP cron safety net can call it
- * directly (no HMAC needed when triggered by cron).
- */
+
+
+
+
 function wpc_v2_journal_drain_run() {
     if (function_exists('wpc_landed_pages_drain')) {
         wpc_landed_pages_drain();
@@ -424,21 +448,21 @@ function wpc_v2_journal_drain_run() {
     }
     @ini_set('max_execution_time', '30');
     if (function_exists('ignore_user_abort')) {
-        @ignore_user_abort(true);
+        @wpc_host_call('ignore_user_abort', true);
     }
 
-    // v7.10.472 — the recurring-hook audit found this the ONLY high-frequency recurrence
-    // (5 min) with no load/memory shed: every other one already has it. It is otherwise well
-    // belted (restore yield, backoff, GET_LOCK(0), 8s wall budget, 200-file cap), so this is
-    // the last belt missing.
-    // BUT a shed that never lifts is a LEAK: the stale-file abandonment below runs INSIDE this
-    // drain, so on a permanently loaded box (busy: load1 38-52 on 2 cores all day) skipping
-    // forever means nothing ever reclaims the journal. Shed at most N consecutive times, then
-    // force one drain through regardless — shedding must bound the work, never abandon it.
+    
+    
+    
+    
+    
+    
+    
+    
     if (function_exists('wpc_under_pressure') && wpc_under_pressure()
         && apply_filters('wpc_v2_journal_shed_on_pressure', true)) {
         $shed_count  = (int) get_option('wpc_v2_journal_shed_n', 0);
-        $shed_max = max(1, (int) apply_filters('wpc_v2_journal_shed_max', 6)); // ~30 min at 5-min cadence
+        $shed_max = max(1, (int) apply_filters('wpc_v2_journal_shed_max', 6)); 
         if ($shed_count < $shed_max) {
             update_option('wpc_v2_journal_shed_n', $shed_count + 1, false);
             error_log('[wpc_v2_journal_drain] shed_pressure n=' . ($shed_count + 1) . '/' . $shed_max);
@@ -450,7 +474,7 @@ function wpc_v2_journal_drain_run() {
         update_option('wpc_v2_journal_shed_n', 0, false);
     }
 
-    // Yield to a foreground bulk restore. The journal drain is the heaviest
+    
 
 
     if (function_exists('wpc_v2_active_restore_count') && wpc_v2_active_restore_count() > 0) {
@@ -462,7 +486,7 @@ function wpc_v2_journal_drain_run() {
     global $wpdb;
     $got = wpc_worker_lock('wpc_v2_journal_drain', 0) ? 1 : 0;
     if (!$got) {
-        // Another drain chain is already running. Bail silently.
+        
         return;
     }
 
@@ -502,7 +526,7 @@ function wpc_v2_journal_drain_run() {
                 $files = array_merge($fresh_files, $again_files);
             }
 
-            // Group entries by imageID
+            
             $by_image = [];
             foreach ($files as $file) {
                 $raw = @file_get_contents($file);
@@ -525,8 +549,8 @@ function wpc_v2_journal_drain_run() {
                     ];
                 }
                 $by_image[$imageID]['file_entries'][$file] = [];
-                // Each file's payload['entries'] is a wrapped structure:
-                //   ['flush_reason' => ..., 'received_ms' => ..., 'entries' => [...actual entries...]]
+                
+                
                 if (isset($payload['entries']) && is_array($payload['entries'])) {
                     $inner = isset($payload['entries']['entries']) ? $payload['entries']['entries'] : $payload['entries'];
                     if (is_array($inner)) {
@@ -589,6 +613,12 @@ function wpc_v2_journal_drain_run() {
 
 
                 $result = wpc_v2_journal_merge_for_image($imageID, $group['jobId'], $group['entries'], $pulled_bytes_by_url);
+                $unplaced_waiting = [];
+                if (!empty($result['unplaced']) && wpc_v2_journal_attachment_exists($imageID)) {
+                    foreach ($result['unplaced'] as $unplaced_row) {
+                        $unplaced_waiting[wpc_v2_journal_unplaced_key($unplaced_row['sizeLabel'], $unplaced_row['format'], isset($unplaced_row['sha256']) ? $unplaced_row['sha256'] : '')] = $unplaced_row;
+                    }
+                }
 
 
                 if ($result['ok']) {
@@ -597,6 +627,15 @@ function wpc_v2_journal_drain_run() {
                         if (empty($result['any_pull_failed']) || wpc_v2_journal_file_pulled($group['file_entries'][$file], $pulled_bytes_by_url)) {
                             @unlink($file);
                             $total_files_drained++;
+                            foreach ($unplaced_waiting as $waiting_key => $waiting_row) {
+                                foreach (isset($group['file_entries'][$file]) ? $group['file_entries'][$file] : [] as $file_entry) {
+                                    if (is_array($file_entry) && wpc_v2_journal_unplaced_key(isset($file_entry['sizeLabel']) ? $file_entry['sizeLabel'] : '', isset($file_entry['format']) ? $file_entry['format'] : '', isset($file_entry['bytes_sha256']) ? $file_entry['bytes_sha256'] : '') === $waiting_key) {
+                                        $abandon_receipts[] = $waiting_row;
+                                        unset($unplaced_waiting[$waiting_key]);
+                                        break;
+                                    }
+                                }
+                            }
                         } else {
                             $kept++;
                             $retained_names[basename($file)] = 1;
@@ -652,8 +691,8 @@ function wpc_v2_journal_drain_run() {
         wpc_v2_landed_flush();
     }
 
-    // Self-chain if files remain OR a pending-fire marker is set. The marker is
-    // set when a batch handler hits the fire throttle and skips firing; without
+    
+    
 
 
     $pending_fire = (int) get_transient('wpc_v2_journal_pending_fire');
@@ -669,12 +708,12 @@ function wpc_v2_journal_drain_run() {
     }
 }
 
-/**
- * Merge N journal entries for one image into ic_local_variants under a single
- * GET_LOCK + single update_post_meta. Then recompute_savings if appropriate.
- *
- * @return array ['ok' => bool, 'reason' => string|null, 'merged' => int]
- */
+
+
+
+
+
+
 function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array $pulled_bytes_by_url = []) {
     if (empty($entries)) {
         return ['ok' => true, 'merged' => 0, 'reason' => 'no_entries'];
@@ -686,16 +725,22 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
     $merged = 0;
     $merged_keys = [];
     $any_drain_complete_signal = false;
+    $identity_writes = [];
+    $grid_complete = null;
+    $identity_refusals = [];
     $any_pull_failed = false;
-    // The entries this journal lands; the variant-set owner merges them under its lock.
+    
     $landed = [];
+    $unplaced = [];
     $now = time();
     $now_ms = (int) round(microtime(true) * 1000);
     $t0_ms = (int) get_transient('wpc_v2_t0_ms_' . $imageID);
 
     foreach ($entries as $e) {
         if (!is_array($e) || empty($e['sizeLabel']) || empty($e['format'])) continue;
-
+        if ((wpc_v2_variant_claim($e)['grid_complete'] ?? null) === 336) {
+            $grid_complete = 336;
+        }
 
         if (isset($e['source']) && $e['source'] === 'lazycdn') {
             if (function_exists('wpc_v2_lazy_cdn_ingest')) {
@@ -714,9 +759,11 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
         $type = isset($e['type']) ? (string) $e['type'] : 'persisted';
 
         if ($type === 'no_improvement') {
+            unset($identity_writes[$key], $identity_refusals[$key]);
             $entry = [
                 'bg_no_improvement'     => true,
                 'no_improvement_reason' => isset($e['reason']) ? (string) $e['reason'] : 'no_improvement',
+                'identity_mismatch_reason' => (string) ($e['identity_mismatch_reason'] ?? ''),
                 'baseline_kb'           => isset($e['baselineKb']) ? (float) $e['baselineKb'] : 0.0,
                 'phase_b_v2'            => true,
                 'phase_b_direct_entry'  => true,
@@ -729,8 +776,13 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             continue;
         }
         if ($type === 'idempotent_noop') {
-            // Already on disk; no meta change needed beyond touching bg_upgraded_ms
-            // so heartbeat picks up the re-arrival.
+            if (!empty($landed[$key]['bg_no_improvement']) && ($landed[$key]['no_improvement_reason'] ?? '') !== 'identity_mismatch') {
+                $landed[$key]['bg_no_improvement'] = false;
+                $landed[$key]['no_improvement_reason'] = '';
+                $landed[$key]['identity_mismatch_reason'] = '';
+            }
+            
+            
             $landed[$key] = array_merge($landed[$key] ?? [], [
                 'bg_upgraded'    => $now,
                 'bg_upgraded_ms' => $now_ms,
@@ -753,31 +805,28 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             }
             $dest_dir = isset($e['dest_dir']) ? (string) $e['dest_dir'] : '';
             $filename = isset($e['filename']) ? (string) $e['filename'] : '';
+            if ($filename === '') {
+                $filename = wpc_v2_variant_filename($imageID, $sz, $fmt);
+            }
+            if ($dest_dir === '' && function_exists('get_attached_file') && get_attached_file((int) $imageID)) {
+                $dest_dir = dirname((string) get_attached_file((int) $imageID));
+            }
             if ($dest_dir === '' || $filename === '') {
-                error_log(sprintf('[wpc_v2_journal_merge] missing_dest_or_filename imageID=%d sizeLabel=%s format=%s', $imageID, $sz, $fmt));
+                error_log(sprintf('[wpc_v2_journal_merge] no_target imageID=%d sizeLabel=%s format=%s', $imageID, $sz, $fmt));
+                $unplaced[] = wpc_v2_journal_unplaced_row($imageID, $e, 'no_target');
                 continue;
             }
 
 
             $filename = basename($filename);
-            $j_segs   = explode('.', strtolower($filename));
-            $j_last   = end($j_segs);
-            $j_danger = ['php','php3','php4','php5','php6','php7','php8','phps','pht','phtml','phar','shtml','xhtml','html','htm','svg','svgz','js','mjs','jsp','asp','aspx','cgi','pl','py','sh','exe','dll','htaccess','ini','sql','phpt'];
-            $j_unsafe = ($filename === '' || $filename[0] === '.' || strpos($filename, "\0") !== false
-                || count($j_segs) < 2
-                || !in_array($j_last, ['jpg','jpeg','png','gif','webp','avif'], true));
-            if (!$j_unsafe) {
-                foreach (array_slice($j_segs, 0, -1) as $j_seg) {
-                    if (in_array($j_seg, $j_danger, true)) { $j_unsafe = true; break; }
-                }
-            }
-            if ($j_unsafe) {
+            if (wpc_v2_journal_filename_unsafe($filename)) {
                 error_log(sprintf('[wpc_v2_journal_merge] reject_unsafe_filename imageID=%d fn=%s', (int) $imageID, substr($filename, 0, 60)));
+                $unplaced[] = wpc_v2_journal_unplaced_row($imageID, $e, 'unsafe_filename');
                 continue;
             }
             $dest = $dest_dir . '/' . $filename;
 
-            // Idempotent fast path: if same bytes already on disk, no write.
+            
             $skip_write = false;
             if (file_exists($dest) && filesize($dest) === strlen($raw)
                 && hash_file('sha256', $dest) === hash('sha256', $raw)) {
@@ -789,12 +838,23 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             if (!$skip_write) {
                 $put = wpc_v2_store_bytes($raw, $dest, ['variant' => ['id' => $imageID, 'size' => $sz, 'fmt' => $fmt, 'src' => (string) ($e['source'] ?? 'journal'), 'job' => (string) $jobId, 'claim' => wpc_v2_variant_claim($e)]]);
                 if (!empty($put['settled'])) {
-                    // Settled by the store (no improvement, out of pending): nothing lands.
+                    $landed[$key] = array_merge($landed[$key] ?? [], [
+                        'bg_no_improvement' => true,
+                        'no_improvement_reason' => (string) $put['error'],
+                        'identity_mismatch_reason' => (string) ($put['identity_mismatch_reason'] ?? ''),
+                    ]);
+                    unset($identity_writes[$key]);
+                    if (($put['error'] ?? '') === 'identity_mismatch') {
+                        $identity_refusals[$key] = true;
+                    } else {
+                        unset($identity_refusals[$key]);
+                    }
+                    
                     $any_drain_complete_signal = true;
                     continue;
                 }
                 if (empty($put['ok'])) {
-                    // errno + bytes on failure so disk-full vs perms-denied vs missing-dir are distinguishable.
+                    
                     error_log(sprintf(
                         '[wpc_v2_journal_merge] %s imageID=%d sz=%s fmt=%s bytes=%d dest_tail=%s msg=%s',
                         (string) $put['error'], (int) $imageID, (string) $sz, (string) $fmt, strlen($raw),
@@ -803,13 +863,13 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
                     continue;
                 }
             }
-            // Patch into an inline-bytes shape so the 'persisted' block below
-            // handles it. bytes_size from actual bytes, not service-supplied.
+            
+            
             $e['bytes_path'] = $dest;
             $e['bytes_size'] = strlen($raw);
 
         }
-        // Default: 'persisted'
+        
         $orig_size = isset($e['originalSize']) ? (int) $e['originalSize'] : 0;
         $bytes_size = isset($e['bytes_size']) ? (int) $e['bytes_size'] : 0;
         $savings = ($orig_size > 0 && $bytes_size > 0)
@@ -839,8 +899,8 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             'phase_b_v2'          => true,
             'phase_b_direct_entry' => true,
         ];
-        // Persist bytes_sha256 so pull-manifest can dedupe pre-flight (skip
-        // variants already on disk via push).
+        
+        
         if (!empty($e['bytes_sha256'])) {
             $entry['bytes_sha256'] = (string) $e['bytes_sha256'];
         }
@@ -853,14 +913,21 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
         }
         if (isset($e['q']))      $entry['q']      = (int) $e['q'];
         if (isset($e['bumped'])) $entry['bumped'] = (string) $e['bumped'];
+        unset($identity_refusals[$key]);
+        $identity_writes[$key] = ['path' => (string) ($e['bytes_path'] ?? ''), 'claim' => wpc_v2_variant_claim($e)];
+        if (!empty($landed[$key]['bg_no_improvement']) && ($landed[$key]['no_improvement_reason'] ?? '') !== 'identity_mismatch') {
+            $entry['bg_no_improvement'] = false;
+            $entry['no_improvement_reason'] = '';
+            $entry['identity_mismatch_reason'] = '';
+        }
         $landed[$key] = array_merge($landed[$key] ?? [], $entry);
         $merged_keys[] = $key;
         $merged++;
         $any_drain_complete_signal = true;
 
 
-        // Heartbeat on each merged variant so the chip animation ticks up
-        // in real time during pull-driven landings.
+        
+        
         $chip_fmt  = strtoupper((string) $fmt);
         $chip_size = ucfirst(str_replace(['_', '-'], ' ', (string) $sz));
         $compressing = get_post_meta($imageID, 'ic_compressing', true);
@@ -885,7 +952,7 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             'bg_variant_size' => $chip_size,
         ], 300);
 
-        // Remove from wpc_v2_pending_$id (mirrors REST handler's behavior)
+        
         if (function_exists('wpc_v2_remove_pending')) {
             $drain_complete = wpc_v2_remove_pending($imageID, $sz, $fmt);
             if ($drain_complete) {
@@ -906,8 +973,8 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
                     update_option('wpc_v2_drain_alive_until_ms', $extend_to, false);
                 }
 
-                // Log which specific variants are missing, by diffing on-disk
-                // keys against the full expected size×format matrix.
+                
+                
                 $img_variants = get_post_meta($imageID, 'ic_local_variants', true);
                 if (is_array($img_variants)) {
                     $cnt_j = 0; $cnt_w = 0; $cnt_a = 0;
@@ -967,8 +1034,8 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             }
         }
     }
-    // The owner promotes the image (any landed variant counts on this lane).
-    wps_ic_image_variants::record($imageID, $landed, 'direct-entry', ['any_variant' => true]);
+    
+    wps_ic_image_variants::record($imageID, $landed, 'direct-entry', ['any_variant' => true, 'grid_complete' => $grid_complete, 'identity_refusals' => array_keys($identity_refusals), 'identity_writes' => $identity_writes]);
 
     if (!empty($merged_keys)) {
         wp_cache_delete($imageID, 'post_meta');
@@ -1002,25 +1069,23 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
         $imageID_for_shutdown = (int) $imageID;
         add_action('shutdown', function () use ($imageID_for_shutdown) {
             if (function_exists('wpc_finish_request')) { wpc_finish_request(); } elseif (function_exists('fastcgi_finish_request')) { @fastcgi_finish_request(); }
-            // Invalidate HTML cache for pages referencing this attachment so the
-            // next render emits natural URLs, not stale CDN transform URLs.
+            
+            
             if (function_exists('wpc_v2_purge_html_for_attachment')) {
                 wpc_v2_purge_html_for_attachment($imageID_for_shutdown, 'direct-entry');
             }
         }, 0);
     }
 
-    return ['ok' => true, 'merged' => $merged, 'reason' => null, 'any_pull_failed' => $any_pull_failed];
+    return ['ok' => true, 'merged' => $merged, 'reason' => null, 'any_pull_failed' => $any_pull_failed, 'unplaced' => $unplaced];
 }
 
-/**
- * List up to $limit .jsonl files in the journal dir, oldest first.
- */
+
+
+
 function wpc_v2_journal_list_files($limit = 50) {
-    $up = wp_get_upload_dir();
-    if (empty($up['basedir'])) return [];
-    $dir = rtrim($up['basedir'], '/\\') . '/wpci-journal';
-    if (!is_dir($dir)) return [];
+    $dir = function_exists('wpc_v2_journal_queue_dir') ? wpc_v2_journal_queue_dir(false) : '';
+    if ($dir === '') return [];
     $files = [];
     $dh = @opendir($dir);
     if (!$dh) return [];
@@ -1034,13 +1099,14 @@ function wpc_v2_journal_list_files($limit = 50) {
     return $files;
 }
 
-/**
- * Fire loopback drain from within WP context (used by self-chain + cron).
- * Direct-entry handlers use their own wpc_v2_journal_fire_loopback() since
- * they may not have wp_remote_post available in SHORTINIT.
- */
+
+
+
+
+
 function wpc_v2_journal_fire_loopback_from_wp() {
-    // Canonical helper (reads the connected key in 'wps_ic').
+    if (function_exists('wpc_upgrade_in_progress') && wpc_upgrade_in_progress()) { return; }
+    
     $apikey = function_exists('wpc_v2_get_apikey') ? wpc_v2_get_apikey() : '';
     if ($apikey === '') return;
     $ts = time();
@@ -1074,7 +1140,7 @@ function wpc_v2_journal_fire_loopback_from_wp() {
     }
 }
 
-// ─── WP cron safety net (every 5 min) ────────────────────────────────────
+
 
 add_action('wpc_v2_journal_drain_cron', 'wpc_v2_journal_drain_run');
 
@@ -1100,7 +1166,7 @@ add_action('init', function () {
     }
 }, 100);
 
-// Cleanup on plugin deactivation
+
 register_deactivation_hook(WPC_CC_PLUGIN_FILE, function () {
     $ts = wp_next_scheduled('wpc_v2_journal_drain_cron');
     if ($ts) wp_unschedule_event($ts, 'wpc_v2_journal_drain_cron');

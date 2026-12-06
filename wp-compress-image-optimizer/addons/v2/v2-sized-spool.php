@@ -1,9 +1,30 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-sized-spool.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include __DIR__ . '/../cache/wpc-shim.php';
+}
 if (!defined('ABSPATH')) exit;
 
+if (!is_file(__DIR__ . '/v2-report-stamp.php')) {
+    if (function_exists('wpc_plugin_dependency_load')) {
+        wpc_plugin_dependency_load('addons/v2/v2-report-stamp.php', 'callable', 'wpc_report_stamp_door_key');
+    }
+    return;
+}
 require_once __DIR__ . '/v2-report-stamp.php';
-require_once __DIR__ . '/v2-level.php';
-require_once __DIR__ . '/../cdn/delivery-resolver.php';
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/v2/v2-level.php', 'callable', 'wpc_v2_level_for_setting')) {
+    return;
+}
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/cdn/delivery-resolver.php', 'class', 'WPC_Delivery_Resolver')) {
+    return;
+}
 
 if (!defined('WPC_SIZED_SPOOL_LIMIT')) {
     define('WPC_SIZED_SPOOL_LIMIT', 200);
@@ -40,7 +61,7 @@ if (!defined('WPC_SIZED_REPORT_PROOF_DAYS')) {
 }
 
 if (!function_exists('wpc_sized_trigger_spool_live')) {
-    /** The entries of a stored spool that are still worth sending: arrays queued within the last hour. */
+    
     function wpc_sized_trigger_spool_live($spool, $now = 0)
     {
         $now = (int) $now > 0 ? (int) $now : time();
@@ -55,7 +76,7 @@ if (!function_exists('wpc_sized_trigger_spool_live')) {
 }
 
 if (!function_exists('wpc_sized_trigger_spool_commit')) {
-    /** Writes a drain's result back: only the entries it settled leave and only the ones it changed are replaced, so an item spooled meanwhile stays. Answers the spool as stored. */
+    
     function wpc_sized_trigger_spool_commit(array $before, array $after)
     {
         $current = get_option('wpc_szt_spool79', []);
@@ -73,7 +94,7 @@ if (!function_exists('wpc_sized_trigger_spool_commit')) {
 }
 
 if (!function_exists('wpc_sized_trigger_entry_held')) {
-    /** True for a spool entry the service answered with a no-op and that waits for its `next` time. */
+    
     function wpc_sized_trigger_entry_held($entry, $now = 0)
     {
         $now = (int) $now > 0 ? (int) $now : time();
@@ -82,7 +103,7 @@ if (!function_exists('wpc_sized_trigger_entry_held')) {
 }
 
 if (!function_exists('wpc_sized_trigger_spool_room')) {
-    /** How many more items the spool takes: a held entry gives way to a new item, so it holds no room. */
+    
     function wpc_sized_trigger_spool_room()
     {
         $now = time();
@@ -98,7 +119,7 @@ if (!function_exists('wpc_sized_trigger_spool_room')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstone_version')) {
-    /** The policy version a tombstone is judged against; null when the policy reader is not loaded. */
+    
     function wpc_sized_trigger_tombstone_version()
     {
         return function_exists('wpc_policy_version') ? (int) wpc_policy_version() : null;
@@ -106,7 +127,7 @@ if (!function_exists('wpc_sized_trigger_tombstone_version')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones_raw')) {
-    /** The unexpired stored tombstones: md5 of an origin_url => ['u' => lapse time, 'v' => policy version seen or null, 'r' => reason], and for a kept-original entry 'q' => the synced quality level it was recorded under ('' when unrecorded) and, when stored, 'e' => the level the service reported encoding at. */
+    
     function wpc_sized_trigger_tombstones_raw($now = 0)
     {
         $now = (int) $now > 0 ? (int) $now : time();
@@ -129,7 +150,7 @@ if (!function_exists('wpc_sized_trigger_tombstones_raw')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones')) {
-    /** The tombstones in force: md5 of an origin_url => the time it lapses. One stored under another policy version than the current is void, and so is a kept-original entry judged at another quality level than the one the service last acknowledged. */
+    
     function wpc_sized_trigger_tombstones($now = 0)
     {
         static $memo = null;
@@ -158,7 +179,7 @@ if (!function_exists('wpc_sized_trigger_tombstones')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstoned')) {
-    /** True when the service answered a no-op for this origin_url often enough that it was dropped, within the last day and under the current policy version. */
+    
     function wpc_sized_trigger_tombstoned($originUrl, $tombs = null)
     {
         $tombs = is_array($tombs) ? $tombs : wpc_sized_trigger_tombstones();
@@ -167,7 +188,7 @@ if (!function_exists('wpc_sized_trigger_tombstoned')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstone_add')) {
-    /** Tombstones origin_urls for a day with the reason and the policy version seen, keeping the newest WPC_SIZED_TOMB_CAP. Each entry is a URL or ['url' => , 'reason' => ]. */
+    
     function wpc_sized_trigger_tombstone_add($originUrls)
     {
         $now = time();
@@ -185,7 +206,7 @@ if (!function_exists('wpc_sized_trigger_tombstone_add')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones_trim')) {
-    /** Keeps the newest WPC_SIZED_TOMB_CAP origin_url tombstones and, apart from them, the newest WPC_SIZED_KEPT_CAP kept-original entries. */
+    
     function wpc_sized_trigger_tombstones_trim(array $tombs)
     {
         $kept = [];
@@ -209,7 +230,7 @@ if (!function_exists('wpc_sized_trigger_tombstones_trim')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_rel')) {
-    /** The upload-relative path without its extension of a variant file or its origin_url ('2026/10/logo-1164x700'); '' when it has none. */
+    
     function wpc_sized_kept_original_rel($location)
     {
         $path = (string) preg_replace('/[?#].*$/', '', (string) $location);
@@ -230,7 +251,7 @@ if (!function_exists('wpc_sized_kept_original_rel')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_key')) {
-    /** The tombstone key of one file at one size in one format: md5 of its upload-relative path and the format ('webp', anything else avif). */
+    
     function wpc_sized_kept_original_key($location, $format)
     {
         $rel = wpc_sized_kept_original_rel($location);
@@ -239,7 +260,7 @@ if (!function_exists('wpc_sized_kept_original_key')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_add')) {
-    /** Remembers for WPC_SIZED_KEPT_DAYS that the service's variant at $absPath lost to the smaller file the site already holds, so that file at that size in that format is not asked for again; true only when the entry reads back as written. The entry is stamped with the level the service last acknowledged; $encQuality, when it is a name of the service's shape, is stored trimmed and lower-cased beside it as the level the service reported encoding at and takes no part in holding or voiding it. */
+    
     function wpc_sized_kept_original_add($absPath, $attachmentId = 0, $encQuality = '')
     {
         $format = strtolower((string) pathinfo((string) $absPath, PATHINFO_EXTENSION));
@@ -271,7 +292,7 @@ if (!function_exists('wpc_sized_kept_original_add')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_levels')) {
-    /** The levels the kept-original entry for $absPath was stored with: ['q' => name] and, when it has one, ['e' => name]; [] when no entry is held for it. */
+    
     function wpc_sized_kept_original_levels($absPath)
     {
         $format = strtolower((string) pathinfo((string) $absPath, PATHINFO_EXTENSION));
@@ -283,7 +304,7 @@ if (!function_exists('wpc_sized_kept_original_levels')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_held')) {
-    /** True when this file at this size in this format was kept as the original within the last WPC_SIZED_KEPT_DAYS, under the current policy version and at the level the service last acknowledged. $tombs comes from wpc_sized_trigger_tombstones(), which drops the entries either has voided. */
+    
     function wpc_sized_kept_original_held($originUrl, $format, $tombs = null)
     {
         $tombs = is_array($tombs) ? $tombs : wpc_sized_trigger_tombstones();
@@ -293,7 +314,7 @@ if (!function_exists('wpc_sized_kept_original_held')) {
 }
 
 if (!function_exists('wpc_sized_kept_skip_note')) {
-    /** Counts an ask left unsent because its variant was kept as the original and journals the count once when the request ends. */
+    
     function wpc_sized_kept_skip_note($n = 1)
     {
         static $count = 0;
@@ -319,7 +340,7 @@ if (!function_exists('wpc_sized_kept_skip_note')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_clear_attachment')) {
-    /** Lifts the kept-original entries of an attachment: those recorded for its id and those on a file under the stem of its file or its original. Returns how many were lifted. */
+    
     function wpc_sized_kept_original_clear_attachment($attachmentId, $meta = null)
     {
         $held = get_option(WPC_SIZED_TOMB_OPTION, []);
@@ -362,7 +383,7 @@ if (!function_exists('wpc_sized_kept_original_clear_attachment')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones_clear')) {
-    /** Lifts the tombstones of the given origin_urls. Returns how many were lifted. */
+    
     function wpc_sized_trigger_tombstones_clear($originUrls)
     {
         $held = get_option(WPC_SIZED_TOMB_OPTION, []);
@@ -385,7 +406,7 @@ if (!function_exists('wpc_sized_trigger_tombstones_clear')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones_clear_attachment')) {
-    /** Lifts the tombstones on every file URL of an attachment whose metadata was regenerated or edited: the full file, the original and each size of $meta. */
+    
     function wpc_sized_trigger_tombstones_clear_attachment($attachmentId, $meta = null)
     {
         $held = get_option(WPC_SIZED_TOMB_OPTION, []);
@@ -473,16 +494,16 @@ if (!function_exists('wpc_sized_trigger_spool_add')) {
 }
 
 if (!function_exists('wpc_sized_trigger_outcomes')) {
-    /**
-     * What the service's /v2/sized-trigger answer says of each item sent: [index => ['done'] |
-     * ['noop', reason] | ['fail']], read from results[] and never from the top-level ok (the door
-     * answers 200 ok:true whatever happened to the items). An entry that carries origin_url is matched
-     * to its item by it, otherwise by position; an entry whose sizeLabel disagrees with the item at its
-     * position, a count that differs, or an item with no entry is 'mismatch'. A body with no results[]
-     * is 'no-results'. accepted:true (dedup_source included) is done; accepted:false with no_op:true,
-     * or the shape a no-op had before no_op existed (status 200, error http_200, reason 'unknown'), is
-     * a no-op; any other accepted:false is a failure.
-     */
+    
+
+
+
+
+
+
+
+
+
     function wpc_sized_trigger_outcomes($body, array $chunk)
     {
         $json = json_decode((string) $body, true);
@@ -539,11 +560,11 @@ if (!function_exists('wpc_sized_trigger_outcomes')) {
 }
 
 if (!function_exists('wpc_sized_trigger_noop_hold')) {
-    /**
-     * One no-op answer for a spool entry: its own counter nn goes up (never n, which counts failures),
-     * and it waits 10 minutes after the first, 30 after the second; the WPC_SIZED_NOOP_HOLDS-th removes
-     * it. Returns 'held' or 'dropped'; the caller tombstones what was dropped.
-     */
+    
+
+
+
+
     function wpc_sized_trigger_noop_hold(array &$spool, $key, $now)
     {
         $nn = (isset($spool[$key]['nn']) ? (int) $spool[$key]['nn'] : 0) + 1;
@@ -560,7 +581,7 @@ if (!function_exists('wpc_sized_trigger_noop_hold')) {
 }
 
 if (!function_exists('wpc_sized_trigger_noop_count')) {
-    /** Adds [reason => n] to the running count the health check reports: {at, reasons: {reason: count}}. */
+    
     function wpc_sized_trigger_noop_count(array $reasons)
     {
         if (empty($reasons)) {
@@ -576,7 +597,7 @@ if (!function_exists('wpc_sized_trigger_noop_count')) {
 }
 
 if (!function_exists('wpc_sized_trigger_next_delay')) {
-    /** Seconds until a spool next has something to send: 60 when an entry is ready now, else the wait of the earliest held one. */
+    
     function wpc_sized_trigger_next_delay(array $spool, $now = 0)
     {
         $now = (int) $now > 0 ? (int) $now : time();
@@ -592,12 +613,12 @@ if (!function_exists('wpc_sized_trigger_next_delay')) {
 }
 
 if (!function_exists('wpc_encode_on_view_decide')) {
-    /**
-     * Whether a site is in the encode-on-view cohort, from the four facts that decide it: the policy's
-     * cohorts, a Lite plan, a multisite network and the zone name. The one answer for the plugin
-     * (wpc_encode_on_view_on) and for the report door (api/v2/sized_report.php), which boots no plugin
-     * and so hands it the stored values.
-     */
+    
+
+
+
+
+
     function wpc_encode_on_view_decide($cohorts, $lite, $multisite, $zone)
     {
         return is_array($cohorts) && isset($cohorts['encode_on_view']) && (int) $cohorts['encode_on_view'] === 1
@@ -606,13 +627,13 @@ if (!function_exists('wpc_encode_on_view_decide')) {
 }
 
 if (!function_exists('wpc_encode_on_view_format')) {
-    /**
-     * The one format an encode-on-view site's files are made in: the lower of the person's next-gen
-     * ceiling (WPC_Delivery_Resolver::effective_ceiling over the stored settings) and the service's
-     * policy.formats ('avif' when it names none), as 'avif', 'webp' or 'off'. The trigger, the report
-     * door (which boots no plugin and is handed the stored values) and the page script's gate all ask
-     * this; a policy that asks for more than the person allows does not widen it.
-     */
+    
+
+
+
+
+
+
     function wpc_encode_on_view_format($settings, $policy_formats)
     {
         $rank = ['off' => 0, 'webp' => 1, 'avif' => 2];
@@ -625,7 +646,7 @@ if (!function_exists('wpc_encode_on_view_format')) {
 }
 
 if (!function_exists('wpc_encode_on_view_format_now')) {
-    /** wpc_encode_on_view_format() over this site's stored settings and the policy it holds. */
+    
     function wpc_encode_on_view_format_now()
     {
         return wpc_encode_on_view_format(get_option(defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings', []), function_exists('wpc_policy_formats') ? wpc_policy_formats() : 'avif');
@@ -633,11 +654,11 @@ if (!function_exists('wpc_encode_on_view_format_now')) {
 }
 
 if (!function_exists('wpc_encode_on_view_format_for')) {
-    /**
-     * The format one browser's view is encoded in: the site's format ($ceiling, from wpc_encode_on_view_format) when the
-     * browser did not say or says avif, 'webp' when it says webp, and 'off' when the site's format is off. Anything else
-     * the browser sends is no answer.
-     */
+    
+
+
+
+
     function wpc_encode_on_view_format_for($ceiling, $browser)
     {
         if ($ceiling !== 'avif' && $ceiling !== 'webp') {
@@ -648,10 +669,10 @@ if (!function_exists('wpc_encode_on_view_format_for')) {
 }
 
 if (!function_exists('wpc_sized_encode_done')) {
-    /**
-     * True when a file has nothing to encode: its format is 'off', or the twin of that format ('.avif' or
-     * '.webp') is already beside it. $path_no_ext is the file's path without its extension.
-     */
+    
+
+
+
     function wpc_sized_encode_done($path_no_ext, $format)
     {
         if ($format === 'off') {
@@ -662,12 +683,12 @@ if (!function_exists('wpc_sized_encode_done')) {
 }
 
 if (!function_exists('wpc_sized_report_query_selects_content')) {
-    /**
-     * True when a request's query string picks which content the path shows, so the path alone does not
-     * name the page: any key WordPress itself reads as a query variable ($wp->public_query_vars: p,
-     * page_id, s, cat, paged, a registered taxonomy or post type, a plugin's own). Tracking and cache-bust
-     * keys (utm_*, fbclid, ver) do not. Without the list every key counts.
-     */
+    
+
+
+
+
+
     function wpc_sized_report_query_selects_content($keys, $public_vars)
     {
         $keys = array_map('strval', array_keys(array_flip((array) $keys)));
@@ -679,7 +700,7 @@ if (!function_exists('wpc_sized_report_query_selects_content')) {
 }
 
 if (!function_exists('wpc_sized_report_page_ok')) {
-    /** True for a page path a report may name: rooted, at most 200 characters, in the characters a WordPress path is made of, no dot segment. */
+    
     function wpc_sized_report_page_ok($page)
     {
         return is_string($page) && $page !== '' && strlen($page) <= 200 && preg_match('#^/[A-Za-z0-9/_.%~-]*$#', $page) === 1 && strpos($page, '..') === false;
@@ -687,12 +708,12 @@ if (!function_exists('wpc_sized_report_page_ok')) {
 }
 
 if (!function_exists('wpc_sized_report_stamp')) {
-    /**
-     * The stamp a page's report script carries for one file it shows: a keyed hash of the page's path
-     * and the file's path under the site's stamp secret (wpc_report_stamp_door_key). It has no date: a
-     * stored page never expires, and a stamp that did would strand the images only that page shows.
-     * Verified by wpc_sized_report_stamp_valid().
-     */
+    
+
+
+
+
+
     function wpc_sized_report_stamp($page, $file)
     {
         $mac = wpc_report_stamp_mac('sized-report|' . (string) $page . '|' . (string) $file, true);
@@ -701,7 +722,7 @@ if (!function_exists('wpc_sized_report_stamp')) {
 }
 
 if (!function_exists('wpc_sized_report_stamp_valid')) {
-    /** True when $given is the stamp of this page and file under the site's stamp secret. */
+    
     function wpc_sized_report_stamp_valid($page, $file, $given)
     {
         if (!is_string($given) || $given === '') {
@@ -713,7 +734,7 @@ if (!function_exists('wpc_sized_report_stamp_valid')) {
 }
 
 if (!function_exists('wpc_sized_report_proof_key')) {
-    /** A short fingerprint of the stamp secret the proof was earned under; '' when there is none. */
+    
     function wpc_sized_report_proof_key()
     {
         $key = wpc_report_stamp_door_key();
@@ -722,7 +743,7 @@ if (!function_exists('wpc_sized_report_proof_key')) {
 }
 
 if (!function_exists('wpc_sized_report_proof_note')) {
-    /** The door records that a report for a real file, carrying a stamp, reached it: {at, k, d}, the time, the secret's fingerprint and the door ('ajax' or 'direct'); written at most once an hour per secret and door. */
+    
     function wpc_sized_report_proof_note($door = 'direct')
     {
         $key = wpc_sized_report_proof_key();
@@ -743,11 +764,11 @@ if (!function_exists('wpc_sized_report_proof_note')) {
 }
 
 if (!function_exists('wpc_sized_report_proven')) {
-    /**
-     * True when the door answered a stamped report within WPC_SIZED_REPORT_PROOF_DAYS under the site's
-     * current stamp secret: the page-to-door path works on this host and the stamps the stored pages carry
-     * still verify. A new secret voids it, because every stored page's stamp is then refused.
-     */
+    
+
+
+
+
     function wpc_sized_report_proven()
     {
         $held = get_option(WPC_SIZED_REPORT_PROOF_OPTION, []);
@@ -800,7 +821,7 @@ if (!defined('WPC_SIZED_FALLBACK_PER_TICK')) {
 }
 
 if (!function_exists('wpc_sized_report_end')) {
-    /** Answers a report with its verdict as the body and header, never cached, and ends the request. */
+    
     function wpc_sized_report_end($status, $verdict)
     {
         http_response_code($status);
@@ -878,7 +899,7 @@ if (!function_exists('wpc_sized_report_request')) {
 if (!function_exists('wpc_sized_report_file')) {
     function wpc_sized_report_file($path, $uploads)
     {
-        if (!is_string($path) || strlen($path) > 300 || strpos($path, '..') !== false || preg_match('~[\x00-\x1f?#\\\\]~', $path)) {
+        if (!is_string($path) || strlen($path) > 300 || array_intersect(['..', '.'], preg_split('~[/\\\\]+~', $path)) !== [] || preg_match('~[\x00-\x1f?#\\\\]~', $path)) {
             return null;
         }
         $base = rtrim((string) parse_url($uploads['baseurl'], PHP_URL_PATH), '/') . '/';
@@ -886,7 +907,7 @@ if (!function_exists('wpc_sized_report_file')) {
             return null;
         }
         $rel = rawurldecode(substr($path, strlen($base)));
-        if (strpos($rel, '..') !== false || strpos($rel, "\0") !== false) {
+        if (array_intersect(['..', '.'], preg_split('~[/\\\\]+~', $rel)) !== [] || strpos($rel, "\0") !== false) {
             return null;
         }
         $abs = rtrim($uploads['basedir'], '/\\') . '/' . $rel;
@@ -989,7 +1010,7 @@ if (!function_exists('wpc_sized_report_remember_page')) {
 }
 
 if (!function_exists('wpc_sized_report_stamp_seen_note')) {
-    /** Keeps up to WPC_SIZED_STAMP_SEEN_ROWS stamps a report carried that verified under the current stamp secret, per secret fingerprint, for the last three secrets: {fingerprint: {md5(page|file): stamp}}. A stamp is public in the page that carries it, so what is kept is what a rotated secret can be told apart by, never the secret. */
+    
     function wpc_sized_report_stamp_seen_note($page, $file, $stamp)
     {
         $key = wpc_sized_report_proof_key();
@@ -1010,7 +1031,7 @@ if (!function_exists('wpc_sized_report_stamp_seen_note')) {
 }
 
 if (!function_exists('wpc_sized_report_stamp_rotated')) {
-    /** True when this page and file carried, under a stamp secret the site no longer holds, exactly the stamp the report carries now: the one proof a refused stamp is a rotated secret and not a guess. False when the site holds no stamp secret or the pair was never recorded. */
+    
     function wpc_sized_report_stamp_rotated($page, $file, $given)
     {
         $key = wpc_sized_report_proof_key();
@@ -1032,7 +1053,7 @@ if (!function_exists('wpc_sized_report_stamp_rotated')) {
 }
 
 if (!function_exists('wpc_sized_report_stamp_refused_note')) {
-    /** Records that the door refused a stamp that verified under a stamp secret the site no longer holds (wpc_sized_report_stamp_rotated), at most once an hour. A refusal with no such proof writes nothing. */
+    
     function wpc_sized_report_stamp_refused_note()
     {
         $now = time();
@@ -1044,10 +1065,10 @@ if (!function_exists('wpc_sized_report_stamp_refused_note')) {
 }
 
 if (!function_exists('wpc_sized_report_process')) {
-    /**
-     * One visitor's report, checked and spooled, answered as [status, verdict]: reads $_POST and $_SERVER, writes the spool, the
-     * duplicate guards, the asked pages, the budget, the proof and the ledger; sends nothing out and ends nothing.
-     */
+    
+
+
+
     function wpc_sized_report_process($door)
     {
         $format = wpc_sized_report_format();
@@ -1152,7 +1173,7 @@ if (!function_exists('wpc_sized_report_process')) {
 }
 
 if (!function_exists('wpc_sized_report_handle')) {
-    /** The report door's one body, called by the admin-ajax entry and by api/v2/sized_report.php: answers [status, verdict] and counts the verdict for the SLO block. */
+    
     function wpc_sized_report_handle($door)
     {
         $out = wpc_sized_report_process($door === 'ajax' ? 'ajax' : 'direct');
@@ -1176,7 +1197,7 @@ if (!function_exists('wpc_sized_report_handle')) {
 }
 
 if (!function_exists('wpc_sized_report_ajax')) {
-    /** The report door on admin-ajax for logged-in and logged-out visitors: a POST of at most 4096 bytes, answered from the spool with no request out. */
+    
     function wpc_sized_report_ajax()
     {
         wpc_close_output_buffers(false);
@@ -1198,7 +1219,7 @@ if (!function_exists('wpc_sized_report_ajax')) {
 }
 
 if (!function_exists('wpc_sized_slo_buffer')) {
-    /** The counts and landing times this request adds to the SLO option, written once when it ends. */
+    
     function &wpc_sized_slo_buffer()
     {
         static $buffer = ['c' => [], 'v' => [], 'hooked' => false];
@@ -1207,7 +1228,7 @@ if (!function_exists('wpc_sized_slo_buffer')) {
 }
 
 if (!function_exists('wpc_sized_slo_keys')) {
-    /** The counters of the SLO option: the report verdicts, then items requested and items landed. */
+    
     function wpc_sized_slo_keys()
     {
         return ['queued', 'exists', 'budget', 'other', 'req', 'land'];
@@ -1225,7 +1246,7 @@ if (!function_exists('wpc_sized_slo_hook')) {
 }
 
 if (!function_exists('wpc_sized_slo_note')) {
-    /** Adds $n to one counter; the option is written once, when the request ends. */
+    
     function wpc_sized_slo_note($key, $n = 1)
     {
         if (!in_array($key, wpc_sized_slo_keys(), true)) {
@@ -1238,7 +1259,7 @@ if (!function_exists('wpc_sized_slo_note')) {
 }
 
 if (!function_exists('wpc_sized_slo_latency')) {
-    /** Records one landing's time from the ask to the file, in seconds. */
+    
     function wpc_sized_slo_latency($seconds)
     {
         $buffer =& wpc_sized_slo_buffer();
@@ -1248,7 +1269,7 @@ if (!function_exists('wpc_sized_slo_latency')) {
 }
 
 if (!function_exists('wpc_sized_slo_flush')) {
-    /** Folds this request's counts into the one SLO option (hourly counts for 24 hours, the last 50 landing times): one write, none when there is nothing to add. */
+    
     function wpc_sized_slo_flush()
     {
         $buffer =& wpc_sized_slo_buffer();
@@ -1281,7 +1302,7 @@ if (!function_exists('wpc_sized_slo_flush')) {
 }
 
 if (!function_exists('wpc_sized_slo_percentile')) {
-    /** The nearest-rank percentile ($p from 1 to 100) of a list of numbers; null for an empty list. */
+    
     function wpc_sized_slo_percentile($values, $p)
     {
         $values = array_values(array_map('intval', (array) $values));
@@ -1294,7 +1315,7 @@ if (!function_exists('wpc_sized_slo_percentile')) {
 }
 
 if (!function_exists('wpc_sized_ledger')) {
-    /** The items the report door asked the service for and has not seen land: {md5(origin_url|format): {p: path without extension, u: origin url, f: format, a: attachment, w: width, t: asked at, r: asked again at, x: fell back at}}. */
+    
     function wpc_sized_ledger()
     {
         $ledger = get_option(WPC_SIZED_LEDGER_OPTION, []);
@@ -1303,7 +1324,7 @@ if (!function_exists('wpc_sized_ledger')) {
 }
 
 if (!function_exists('wpc_sized_ledger_add')) {
-    /** Writes the rows the door just spooled ({p, u, f, a, w}) into the ledger: one write, at most WPC_SIZED_LEDGER_CAP rows (the oldest give way), none older than a day. */
+    
     function wpc_sized_ledger_add($rows)
     {
         if (!$rows) {
@@ -1333,12 +1354,12 @@ if (!function_exists('wpc_sized_ledger_add')) {
 }
 
 if (!function_exists('wpc_sized_ledger_landed')) {
-    /**
-     * The one place a landing is counted when it happens: a twin written at $dest that the report door asked for leaves the ledger,
-     * counts as landed, and its time from the ask to the file is recorded. wpc_v2_landed_receipt() calls it for every file any lane
-     * lands; the pull-cron tick still counts the ones that appeared by another route (a row leaves the ledger once, so no landing counts twice).
-     * Answers whether a ledger row matched.
-     */
+    
+
+
+
+
+
     function wpc_sized_ledger_landed($dest)
     {
         $dest = (string) $dest;
@@ -1379,14 +1400,25 @@ if (!function_exists('wpc_sized_ledger_landed')) {
 }
 
 if (!function_exists('wpc_sized_ledger_tick')) {
-    /**
-     * Reads the ledger against the disk on the 5-minute pull cron, before the spool drains. A twin on disk is a landing (its time from
-     * the ask to the file is counted). One not landed 10 minutes after the ask is asked for once more (back in the spool); one still
-     * not landed 30 minutes after the ask and 10 minutes after its second ask falls back to wpc_v2_sized_trigger_queue's first-render dispatch for that size and is not
-     * asked again. At most WPC_SIZED_RETRY_PER_TICK re-asks and WPC_SIZED_FALLBACK_PER_TICK fallbacks a tick; a row older than a day
-     * is dropped. Answers [landed, asked again, fell back].
-     */
+    
+
+
+
+
+
+
     function wpc_sized_ledger_tick()
+    {
+        $out = wpc_sized_ledger_walk();
+        if (function_exists('wpc_v2_landed_heal_tick')) {
+            wpc_v2_landed_heal_tick();
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('wpc_sized_ledger_walk')) {
+    function wpc_sized_ledger_walk()
     {
         $ledger = wpc_sized_ledger();
         if (!$ledger) {
@@ -1447,11 +1479,11 @@ if (!function_exists('wpc_sized_ledger_tick')) {
 }
 
 if (!function_exists('wpc_sized_slo_block')) {
-    /**
-     * The healthcheck's encode_on_view block, the one reader of the SLO counters and the ledger: armed (and why not), the door the last
-     * proof came through and when, the age of the last pull tick, the live spool, the last 24 hours' report verdicts and requested and
-     * landed items, the p50 and p95 of the last landing times, and the items asked 30 minutes ago and not landed.
-     */
+    
+
+
+
+
     function wpc_sized_slo_block()
     {
         $now = time();
@@ -1495,7 +1527,7 @@ if (!function_exists('wpc_sized_slo_block')) {
 }
 
 if (!function_exists('wpc_sized_variants_stats')) {
-    /** How many ideal widths the images carry (post meta wpc_ideal_widths): one query of at most 500 rows, kept for an hour. */
+    
     function wpc_sized_variants_stats()
     {
         $held = get_transient('wpc_sd_variants');
@@ -1524,7 +1556,7 @@ if (!function_exists('wpc_sized_variants_stats')) {
 }
 
 if (!function_exists('wpc_sized_health_echo')) {
-    /** The landing health the policy sync carries: the SLO block's own figures, the loopback verdict and the variation counts. */
+    
     function wpc_sized_health_echo()
     {
         $b = wpc_sized_slo_block();

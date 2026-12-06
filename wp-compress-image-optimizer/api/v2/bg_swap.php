@@ -1,17 +1,33 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: api/v2/bg_swap.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 
 define('WPC_V2_DIRECT_ENTRY', true);
 require __DIR__ . '/_shared.php';
+if (is_file(__DIR__ . '/../../addons/cache/wpc-trace.php')) {
+    require_once __DIR__ . '/../../addons/cache/wpc-trace.php';
+}
+if (!function_exists('wpc_trace_log')) {
+    function wpc_trace_log($line)
+    {
+    }
+}
 
 $entry_t  = microtime(true);
-$body_raw = file_get_contents('php://input');
+$body_raw = wpc_v2_direct_body(wpc_v2_inbound_max_bytes());
 if (!is_string($body_raw) || $body_raw === '') {
     wpc_v2_direct_respond(400, ['error' => 'empty_body']);
 }
 
 $sig_header = isset($_SERVER['HTTP_X_WPC_SIG']) ? (string) $_SERVER['HTTP_X_WPC_SIG'] : '';
-// The inbound verifier the REST callbacks use: size, signature (cb_secret first), fetch host, inline bytes.
+
 $hmac = wpc_v2_inbound_verify('direct_bg_swap', $sig_header, $body_raw, ['scope' => 'write', 'auth_status' => 401]);
 if (!$hmac['ok']) {
     wpc_v2_direct_respond($hmac['status'], ['error' => $hmac['status'] === 401 ? 'auth' : $hmac['reason'], 'reason' => $hmac['detail']]);
@@ -56,7 +72,7 @@ if ($jobId !== '') {
 
 wpc_v2_direct_require_journal_room($imageID, $jobId);
 
-// No-improvement signal
+
 if (!empty($body['noImprovement']) || (isset($body['bumped']) && (string) $body['bumped'] === 'source_already_optimal')) {
     $reason = !empty($body['noImprovement'])
         ? (isset($body['reason']) ? (string) $body['reason'] : 'no_improvement')
@@ -66,8 +82,9 @@ if (!empty($body['noImprovement']) || (isset($body['bumped']) && (string) $body[
         'sizeLabel'  => $size_label,
         'format'     => $format,
         'reason'     => $reason,
+        'identity_mismatch_reason' => (string) ($body['identity_mismatch_reason'] ?? ''),
         'baselineKb' => isset($body['baselineKb']) ? (float) $body['baselineKb'] : 0.0,
-    ]];
+    ] + wpc_v2_variant_claim_wire($body)];
     $journal_file = wpc_v2_journal_write($imageID, $jobId, [
         'flush_reason' => 'single',
         'received_ms'  => (int) round($entry_t * 1000),
@@ -76,7 +93,7 @@ if (!empty($body['noImprovement']) || (isset($body['bumped']) && (string) $body[
     if ($journal_file === false) {
         wpc_v2_direct_respond(503, ['error' => 'journal_unavailable', 'retry_via' => 'rest']);
     }
-    error_log(sprintf(
+    wpc_trace_log(sprintf(
         '[wpc_v2_bg_swap_single_timing] direct_entry=yes imageID=%d job=%s size=%s fmt=%s kind=%s total_handler_ms=%.1f',
         $imageID, substr($jobId, 0, 8), $size_label, $format, $reason,
         (microtime(true) - $entry_t) * 1000
@@ -85,8 +102,8 @@ if (!empty($body['noImprovement']) || (isset($body['bumped']) && (string) $body[
     wpc_v2_direct_respond(200, ['ok' => true, 'kind' => $reason, 'direct_entry' => true]);
 }
 
-// Derived only for a body that carries bytes: a size-floor POST has none and names no file
-// (see the REST twin, wpc_v2_handle_bg_swap()).
+
+
 if ($filename === '') {
     $filename = wpc_v2_direct_derive_filename($imageID, $size_label, $format);
     if ($filename === '') {
@@ -94,7 +111,7 @@ if ($filename === '') {
     }
 }
 
-// Resolve bytes
+
 $raw = null;
 if ($b64 !== '') {
     $raw = base64_decode($b64, true);
@@ -116,14 +133,14 @@ if (!wpc_v2_journal_ensure_dir()) {
     wpc_v2_direct_respond(503, ['error' => 'journal_unavailable', 'retry_via' => 'rest']);
 }
 
-// Atomic disk write
+
 $persist = wpc_v2_direct_persist_bytes($imageID, $filename, $raw, $size_label, $format, 'direct_bg_swap', wpc_v2_variant_claim($body), $jobId);
 if (($persist['refused'] ?? '') !== '') {
-    // Refused by the store (no smaller than the file WordPress serves at this size, or a picture of another file): settled as no improvement, not written.
+    
     $journal_file = wpc_v2_journal_write($imageID, $jobId, [
         'flush_reason' => 'single',
         'received_ms'  => (int) round($entry_t * 1000),
-        'entries'      => [['type' => 'no_improvement', 'sizeLabel' => $size_label, 'format' => $format, 'reason' => (string) $persist['refused'], 'baselineKb' => 0.0]],
+        'entries'      => [['type' => 'no_improvement', 'sizeLabel' => $size_label, 'format' => $format, 'reason' => (string) $persist['refused'], 'identity_mismatch_reason' => (string) ($persist['identity_mismatch_reason'] ?? ''), 'baselineKb' => 0.0] + wpc_v2_variant_claim_wire($body)],
     ]);
     if ($journal_file === false) {
         wpc_v2_direct_respond(503, ['error' => 'journal_unavailable', 'retry_via' => 'rest']);
@@ -147,7 +164,7 @@ $journal_entries = [[
     'q'            => isset($body['q']) ? (int) $body['q'] : 0,
     'bumped'       => isset($body['bumped']) ? (string) $body['bumped'] : '',
     'ms'           => isset($body['ms']) ? (int) $body['ms'] : 0,
-]];
+] + wpc_v2_variant_claim_wire($body)];
 $journal_file = wpc_v2_journal_write($imageID, $jobId, [
     'flush_reason' => 'single',
     'received_ms'  => (int) round($entry_t * 1000),
@@ -157,14 +174,14 @@ if ($journal_file === false) {
     wpc_v2_direct_respond(503, ['error' => 'journal_unavailable', 'retry_via' => 'rest']);
 }
 
-error_log(sprintf(
+wpc_trace_log(sprintf(
     '[wpc_v2_bg_swap_single_timing] direct_entry=yes imageID=%d job=%s size=%s fmt=%s bytes=%d kind=%s total_handler_ms=%.1f',
     $imageID, substr($jobId, 0, 8), $size_label, $format, $persist['bytes_size'],
     !empty($persist['idempotent']) ? 'idempotent_noop' : 'persisted',
     (microtime(true) - $entry_t) * 1000
 ));
 
-// Trigger drain on threshold (less likely with single-variant, but consistent)
+
 $threshold = defined('WPC_V2_JOURNAL_DRAIN_THRESHOLD') ? (int) WPC_V2_JOURNAL_DRAIN_THRESHOLD : 5;
 if (wpc_v2_journal_count() >= $threshold) {
     register_shutdown_function('wpc_v2_journal_fire_loopback');

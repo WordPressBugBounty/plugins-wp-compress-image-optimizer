@@ -1,4 +1,15 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-recovery.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include __DIR__ . '/../cache/wpc-shim.php';
+}
 
 
 if (!defined('ABSPATH')) {
@@ -6,24 +17,24 @@ if (!defined('ABSPATH')) {
 }
 
 if (!function_exists('wpc_v2_pull_recover')) {
-    /**
-     * Clear local pull-state and re-point the cursor.
-     *
-     * @param string $mode 'fresh' (skip backlog) | 'resync' (re-pull all)
-     * @return array Summary of what was cleared/changed.
-     */
+    
+
+
+
+
+
     function wpc_v2_pull_recover($mode = 'resync')
     {
         $mode = ($mode === 'fresh') ? 'fresh' : 'resync';
         $out  = ['mode' => $mode];
 
 
-        // 'flag_off' when wpc_v2_pull_enabled() is false (DB wipe cleared the site option /
-        // its zone+cdn inputs). Without this the drain never runs no matter the cursor.
+        
+        
         update_site_option('wpc_v2_pull_enabled', 1);
         $out['pull_flag'] = 'enabled (wpc_v2_pull_enabled=1)';
 
-        // 1) File-based drain journal (queued-for-drain entries). Stale entries
+        
 
         if (function_exists('wpc_v2_journal_list_files')) {
             $deleted = 0;
@@ -35,15 +46,15 @@ if (!function_exists('wpc_v2_pull_recover')) {
             $out['journal_files_deleted'] = $deleted;
         }
 
-        // 2) On-upload compress queue (wpc_compress_queue).
+        
         if (class_exists('wps_local_compress') && method_exists('wps_local_compress', 'queue_clear')) {
             wps_local_compress::queue_clear();
         } else {
             delete_option('wpc_compress_queue');
         }
 
-        // 3) Pending-variant transients (best effort — they also TTL out, and on
-        //    an external object cache they aren't in the options table).
+        
+        
         global $wpdb;
         $out['pending_transients_deleted'] = (int) $wpdb->query(
             "DELETE FROM {$wpdb->options}
@@ -51,10 +62,10 @@ if (!function_exists('wpc_v2_pull_recover')) {
                  OR option_name LIKE '\\_transient\\_timeout\\_wpc\\_v2\\_pending\\_%'"
         );
 
-        // 4) The cursor — the gate that decides what the NEXT drain pulls.
+        
         if ($mode === 'fresh') {
-            // Jump forward so GET /optimize-v2/manifest?since=<now> returns only
-            // entries created AFTER this reset → the stale backlog is skipped even
+            
+            
 
             $now_ms = (int) round(microtime(true) * 1000);
             update_option('wpc_v2_pull_cursor_ms', $now_ms, false);
@@ -78,17 +89,17 @@ if (!function_exists('wpc_v2_pull_recover')) {
 }
 
 if (!function_exists('wpc_v2_pull_status')) {
-    /**
-     * Read-only snapshot of the local pull-state (diagnostic).
-     * @return array
-     */
+    
+
+
+
     function wpc_v2_pull_status()
     {
         global $wpdb;
         $queue  = class_exists('wps_local_compress') ? wps_local_compress::queue_ids() : get_option('wpc_compress_queue', []);
         $cursor = (int) get_option('wpc_v2_pull_cursor_ms', 0);
         return [
-            'pull_enabled'       => (function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled()) ? 'on' : 'OFF — drain bails flag_off; click Run drain inline to fix',
+            'pull_enabled'       => (function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled()) ? 'on' : "OFF \u{2014} drain bails flag_off; click Run drain inline to fix",
             'cursor_ms'          => $cursor,
             'cursor_human'       => $cursor > 0 ? gmdate('Y-m-d H:i:s', (int) ($cursor / 1000)) . ' UTC' : 'unset (0)',
             'journal_files'      => function_exists('wpc_v2_journal_list_files')
@@ -111,7 +122,7 @@ if (!function_exists('wpc_v2_pull_draintest')) {
         $cursor = (int) get_option('wpc_v2_pull_cursor_ms', 0);
         $out = [
             'pull_enabled'   => [
-                'result'   => (function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled()) ? 'ON' : 'OFF — tick bails flag_off (THE BUG)',
+                'result'   => (function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled()) ? 'ON' : "OFF \u{2014} tick bails flag_off (THE BUG)",
                 'option'    => get_site_option('wpc_v2_pull_enabled', '(absent -> default = zone && live-cdn)'),
                 'zone_ok'  => (function_exists('wpc_v2_get_zone_id') && wpc_v2_get_zone_id()) ? 'yes' : 'NO',
                 'live_cdn' => (defined('WPS_IC_SETTINGS') && is_array($s = get_option(WPS_IC_SETTINGS)) && !empty($s['live-cdn']) && (string) $s['live-cdn'] === '1') ? 'yes' : 'NO',
@@ -129,7 +140,7 @@ if (!function_exists('wpc_v2_pull_draintest')) {
             return $out;
         }
 
-        // Step 1 — the live manifest GET (since=cursor). Most likely failure point.
+        
         $fetch = wpc_v2_pull_manifest_fetch($cursor, 50, 0);
         $out['manifest_GET'] = [
             'ok'            => !empty($fetch['ok']),
@@ -159,7 +170,7 @@ if (!function_exists('wpc_v2_pull_draintest')) {
                 'failing'         => !empty($failing) ? $failing : '(none — entry is valid; the break is downstream at placement)',
             ];
 
-            // Egress test, now with the CORRECT key.
+            
             $url = isset($v0['fetchUrl']) ? (string) $v0['fetchUrl'] : '';
             if ($url !== '') {
                 $head = wp_remote_head($url, ['timeout' => 8]);
@@ -190,7 +201,7 @@ if (!function_exists('wpc_v2_pull_drainrun')) {
         $out['drain_running_transient'] = get_transient('wpc_v2_drain_running') ?: 'none';
         $out['cursor_before'] = (int) get_option('wpc_v2_pull_cursor_ms', 0);
 
-        // Resolve the first entry's on-disk target BEFORE, to confirm placement after.
+        
         $target = '';
         if (function_exists('wpc_v2_pull_manifest_fetch')) {
             $f = wpc_v2_pull_manifest_fetch($out['cursor_before'], 5, 0);
@@ -202,12 +213,12 @@ if (!function_exists('wpc_v2_pull_drainrun')) {
         $out['sample_target']        = $target !== '' ? $target : '(could not resolve imageID -> path)';
         $out['sample_target_before'] = ($target !== '' && file_exists($target)) ? 'exists' : 'missing';
 
-        // 1) Tick — GET + queue + journal write (also fires a loopback; harmless here).
+        
         $out['tick_result'] = function_exists('wpc_v2_pull_manifest_tick')
             ? wpc_v2_pull_manifest_tick(50, 0)
             : '(wpc_v2_pull_manifest_tick missing)';
 
-        // 2) Journal drain INLINE — the actual fetch + write, bypassing the loopback.
+        
         if (function_exists('wpc_v2_journal_drain_run')) {
             wpc_v2_journal_drain_run();
             $out['journal_drain'] = 'ran inline';
@@ -215,7 +226,7 @@ if (!function_exists('wpc_v2_pull_drainrun')) {
             $out['journal_drain'] = '(wpc_v2_journal_drain_run missing)';
         }
 
-        // 3) Did the sample file land?
+        
         $out['sample_target_after'] = $target !== ''
             ? (file_exists($target) ? 'PLACED OK' : 'STILL MISSING')
             : '(n/a)';
@@ -226,7 +237,7 @@ if (!function_exists('wpc_v2_pull_drainrun')) {
     }
 }
 
-// ── Admin URL trigger (manage_options + nonce) ──────────────────────────────
+
 add_action('admin_init', function () {
     if (empty($_GET['wpc_v2_pull_recover'])) {
         return;
@@ -260,7 +271,7 @@ add_action('admin_init', function () {
         }
     }
 
-    // Render status/result + one-click action buttons (the nonce is baked in).
+    
     $base    = admin_url('index.php');
     $nonce   = wp_create_nonce('wpc_v2_pull_recover');
     $u_fresh  = esc_url(add_query_arg(['wpc_v2_pull_recover' => 'fresh',  '_wpcnonce' => $nonce], $base));
@@ -276,7 +287,7 @@ add_action('admin_init', function () {
     $html .= '<p style="margin-top:16px;">';
     $html .= '<a href="' . $u_draintest . '" style="' . $btn . 'background:#00a32a;color:#fff;">&#9654; Run drain test (verbose)</a>';
     $html .= '<a href="' . $u_drainrun . '" style="' . $btn . 'background:#8c1d8c;color:#fff;" '
-           . 'onclick="return confirm(\'Run the REAL drain inline now? Fetches + writes the queued variant bytes to disk (recovers them). Safe — it only places what the orch already has.\')">&#9654;&#9654; Run drain inline (place bytes)</a>';
+           . 'onclick="return confirm(\'Run the REAL drain inline now? Fetches + writes the queued variant bytes to disk (recovers them). Safe &mdash; it only places what the orch already has.\')">&#9654;&#9654; Run drain inline (place bytes)</a>';
     $html .= '<a href="' . $u_fresh . '" style="' . $btn . 'background:#d63638;color:#fff;" '
            . 'onclick="return confirm(\'Run FRESH recovery? Advances the cursor past the backlog + clears local pull-state. Re-optimize with Bulk afterwards.\')">Run Fresh (skip backlog)</a>';
     $html .= '<a href="' . $u_resync . '" style="' . $btn . 'background:#2271b1;color:#fff;" '
@@ -286,7 +297,7 @@ add_action('admin_init', function () {
     wp_die($html, 'WPC Phase-B Recovery', ['response' => 200]);
 });
 
-// ── WP-CLI: wp wpc-v2-recover <fresh|resync|status> ─────────────────────────
+
 if (defined('WP_CLI') && WP_CLI) {
     WP_CLI::add_command('wpc-v2-recover', function ($args) {
         $mode = isset($args[0]) ? (string) $args[0] : 'status';
@@ -316,12 +327,12 @@ if (!function_exists('wpc_cdn_debug_sync_line')) {
     {
         $result = is_array($result) ? $result : [];
         if (!empty($result['ok'])) {
-            return 'LANDED (HTTP ' . (int) ($result['http_code'] ?? 0) . ') — the service has this site\'s current version + cname now';
+            return 'LANDED (HTTP ' . (int) ($result['http_code'] ?? 0) . ") \u{2014} the service has this site's current version + cname now";
         }
         if (function_exists('wpc_v2_config_sync_busy') && wpc_v2_config_sync_busy($result)) {
-            return 'BUSY, retry — a policy pull holds the shared claim (' . (string) $result['reason'] . '); run this step again in a minute';
+            return "BUSY, retry \u{2014} a policy pull holds the shared claim (" . (string) $result['reason'] . '); run this step again in a minute';
         }
-        return 'FAILED — http_code=' . (int) ($result['http_code'] ?? 0) . ' reason=' . (string) ($result['reason'] ?? '?')
+        return "FAILED \u{2014} http_code=" . (int) ($result['http_code'] ?? 0) . ' reason=' . (string) ($result['reason'] ?? '?')
             . '  <- this is the exact thing to fix; nothing downstream can work until it lands';
     }
 }
@@ -405,13 +416,13 @@ add_action('template_redirect', function () {
     if (!function_exists('current_user_can') || !current_user_can('manage_options')) { return; }
 
 
-    // v7.21.16 — ONE-CLICK FIX. Runs the whole unstick sequence synchronously and reports each
-    // step's REAL outcome in words: clear every gate that could swallow the sync (breaker, lock,
-    // selfheal backoffs), arm force-provision, POST /v2/config inline and show ok/http_code/reason,
-    // probe the orchestrator transport independently (names DNS/timeout/blocked distinctly),
-    // re-run the cname verification, then print the umbrella verdict AFTER. The nonce param is
-    // wps_ic_nonce on purpose: the .517 admission guard treats it as an explicit WPC interaction,
-    // so the POST runs inline instead of deferring to cron.
+    
+    
+    
+    
+    
+    
+    
     if ($_GET['wpc_cdn_debug'] === 'fix') {
         if (empty($_GET['wps_ic_nonce']) || !wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['wps_ic_nonce'])), 'wpc_cdn_fix')) {
             wp_die('WPC: that link expired — reload the debug page and click the button again.');
@@ -419,7 +430,7 @@ add_action('template_redirect', function () {
         if (function_exists('wpc_render_guard_disarm')) { wpc_render_guard_disarm(); }
         $steps = array();
 
-        // 1. Clear everything that can silently swallow the sync.
+        
         delete_transient('wpc_mc_down');
         delete_transient('wpc_v2_deferred_sync_lock');
         delete_option('wpc_v2_selfheal_attempts');
@@ -429,10 +440,10 @@ add_action('template_redirect', function () {
         update_option('wpc_v2_force_provision', 1, false);
         $steps['gates cleared'] = 'breaker, sync lock, selfheal backoffs, reverify throttle — all reset; force-provision armed';
 
-        // 2. Independent transport probe FIRST — if this fails, the sync verdict is pre-explained.
+        
         $orch = function_exists('wpc_v2_orchestrator_url') ? (string) wpc_v2_orchestrator_url() : '';
         if ($orch !== '') {
-            $tp = wp_remote_get(rtrim($orch, '/') . '/v2/config', ['timeout' => 8, 'sslverify' => true]);
+            $tp = wpc_tls_request('wp_remote_get', rtrim($orch, '/') . '/v2/config', ['timeout' => 8, 'sslverify' => true]);
             $steps['orchestrator reachable'] = wpc_cdn_debug_transport_line($tp);
         } else {
             $steps['orchestrator reachable'] = '(no orchestrator URL configured)';
@@ -444,7 +455,7 @@ add_action('template_redirect', function () {
             $steps['server clock skew'] = $clock_skew . 's' . ($clock_skew > 120 ? '  <- BAD CLOCK: signed syncs 401 (ts_skew) — fix the server time' : ' (fine)');
         }
 
-        // 3. The sync itself, inline, with its REAL verdict.
+        
         $zid = '';
         if (function_exists('wpc_v2_get_zone_id')) { $zid = (string) wpc_v2_get_zone_id(); }
         if ($zid === '') { $zid = trim((string) get_option('ic_custom_cname')); }
@@ -456,7 +467,7 @@ add_action('template_redirect', function () {
             $steps['config sync'] = 'SKIPPED — no zone id or cname configured on this site';
         }
 
-        // 4. Cname verification (rides the bypass token as of .14).
+        
         if (function_exists('wpc_v2_cf_cname_reverify')) {
             $rv = wpc_v2_cf_cname_reverify(false);
             $cnameVerified = get_option('wpc_cf_cname_verified');
@@ -465,9 +476,9 @@ add_action('template_redirect', function () {
                 : 'not verified yet' . (is_array(get_option('wpc_cf_verify_challenged2114')) ? '  <- Cloudflare CHALLENGED the probe — see the notice / trips table' : '');
         }
 
-        // 5. Verdict AFTER the sequence + purge so a lifted state re-renders immediately.
+        
         $safe_now = wpc_cdn_debug_safe_mode();
-        $after = function_exists('wpc_v2_zone_cdn_suppressed') ? (wpc_v2_zone_cdn_suppressed() ? 'STILL SUPPRESSED — read the trips table for the remaining trip' : 'SERVING — suppression lifted') : '(n/a)';
+        $after = function_exists('wpc_v2_zone_cdn_suppressed') ? (wpc_v2_zone_cdn_suppressed() ? "STILL SUPPRESSED \u{2014} read the trips table for the remaining trip" : "SERVING \u{2014} suppression lifted") : '(n/a)';
         if ($safe_now['on']) {
             $after = 'STILL SHEDDING — safe mode is on (source: ' . ($safe_now['source'] === '' ? 'unknown' : $safe_now['source']) . '), no page is rewritten';
         }
@@ -483,16 +494,16 @@ add_action('template_redirect', function () {
         wp_die('<h2>WP Compress — one-click fix, step by step</h2><table style="font:13px/1.5 -apple-system,sans-serif;border-collapse:collapse;">' . $step_rows . '</table><p style="margin-top:16px;"><a href="' . $back . '">&larr; Back to the debug panel</a></p>', 'WPC — fix report', array('response' => 200));
     }
 
-    // v7.21.19 — CF INSPECTOR: rules as DEPLOYED, bot-fight state, security level, and the
-    // last firewall events for the cdn host — the read that names WHO is challenging the
-    // fonts, from wp-admin, with the site's own stored token. Nobody needs dashboard access.
+    
+    
+    
     if ($_GET['wpc_cdn_debug'] === 'cf') {
         if (function_exists('wpc_render_guard_disarm')) { wpc_render_guard_disarm(); }
         $inspector_cf = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : false;
         if (!is_array($inspector_cf) || empty($inspector_cf['token']) || empty($inspector_cf['zone'])) {
             wp_die('WPC: no Cloudflare integration credentials stored on this site — the inspector needs the CF token the plugin uses to write rules.');
         }
-        if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) { @include_once WPS_IC_DIR . '/addons/cf-sdk/cf-sdk.php'; }
+        if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR')) { @(include_once WPS_IC_DIR . '/addons/cf-sdk/cf-sdk.php'); }
         $inspector_cname  = defined('WPS_IC_CF_CNAME') ? trim((string) get_option(WPS_IC_CF_CNAME, '')) : '';
         $inspector_api  = new WPC_CloudflareAPI((string) $inspector_cf['token']);
         $inspection  = method_exists($inspector_api, 'wpc_cf_inspect_security_layers') ? $inspector_api->wpc_cf_inspect_security_layers((string) $inspector_cf['zone'], $inspector_cname) : ['errors' => ['sdk too old']];
@@ -552,7 +563,7 @@ add_action('template_redirect', function () {
             }
             update_option('wpc-excludes', $ex);
         }
-        // Take effect immediately: drop the autoloaded option bucket + the excludes key, purge HTML cache.
+        
         if (function_exists('wp_cache_delete')) { wp_cache_delete('alloptions', 'options'); wp_cache_delete('wpc-excludes', 'options'); }
         if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'removeHtmlCacheFiles')) { wps_ic_cache::removeHtmlCacheFiles('all'); }
         $back = esc_url(add_query_arg(array('wpc_cdn_debug' => '1'), home_url('/')));
@@ -569,7 +580,7 @@ add_action('template_redirect', function () {
     $g  = function ($a, $k) { return (is_array($a) && array_key_exists($k, $a)) ? var_export($a[$k], true) : '(unset)'; };
     $on = function ($v) { return in_array($v, array("'1'", '1', 'true', "'on'"), true); };
 
-    // Rewriter's RESOLVED state this request (public statics; may be unset if it didn't init this request).
+    
     $rw_cdn  = (class_exists('wps_cdn_rewrite') && isset(wps_cdn_rewrite::$cdnEnabled)) ? var_export(wps_cdn_rewrite::$cdnEnabled, true) : '(not initialized this request)';
     $rw_set  = (class_exists('wps_cdn_rewrite') && isset(wps_cdn_rewrite::$settings) && is_array(wps_cdn_rewrite::$settings)) ? wps_cdn_rewrite::$settings : null;
     $rw_zone = (class_exists('wps_cdn_rewrite') && isset(wps_cdn_rewrite::$zone_name)) ? (wps_cdn_rewrite::$zone_name === '' ? '(empty/blanked)' : (string) wps_cdn_rewrite::$zone_name) : '(n/a)';

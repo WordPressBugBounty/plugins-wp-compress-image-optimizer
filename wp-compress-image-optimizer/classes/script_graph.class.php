@@ -1,31 +1,39 @@
 <?php
-
 /**
- * The script dependency graph of a page, answered to the doctor's assets compartment
- * (addons/doctor/compartments/assets.php).
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/script_graph.class.php
  *
- * A request that carries both disableWPC=true (the plugin does not load: the page is what
- * WordPress built) and wpc_script_graph=1 gets one HTML comment at the end of the footer:
- *
- *   <!-- wpc-script-graph: {"v":1,"handles":{"jquery":["jquery-core","jquery-migrate"],...}} -->
- *
- * The handles are every script WordPress printed on the page plus every handle they depend on,
- * aliases included, each with the dependencies it registered. Names only: no source, no inline
- * data. Any "--" in the JSON is written as two JSON-escaped hyphens, so the comment cannot close early.
- * wp-compress.php requires this file on a request that names wpc_script_graph and arms it there.
- *
- *   arm()               hook the comment onto the footer when the request asks for it
- *   print_comment()     print the comment
- *   comment($scripts)   the comment for a WP_Scripts instance
- *   graph($scripts)     handle => dependencies
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 if (!class_exists('wps_ic_script_graph')) {
     class wps_ic_script_graph
     {
-        /** The schema of the JSON a reader checks. */
+        
         const VERSION = 1;
 
-        /** Hooks the footer comment when the request carries both parameters; whether it did. */
+        
         public static function arm()
         {
             if (!isset($_GET['wpc_script_graph']) || !is_string($_GET['wpc_script_graph']) || $_GET['wpc_script_graph'] !== '1'
@@ -36,13 +44,13 @@ if (!class_exists('wps_ic_script_graph')) {
             return true;
         }
 
-        /** Prints the comment for this request's scripts. */
+        
         public static function print_comment()
         {
             echo self::comment(isset($GLOBALS['wp_scripts']) ? $GLOBALS['wp_scripts'] : null);
         }
 
-        /** The comment for $scripts; '' when the graph cannot be encoded. */
+        
         public static function comment($scripts)
         {
             $json = json_encode(['v' => self::VERSION, 'handles' => (object) self::graph($scripts)], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -52,11 +60,11 @@ if (!class_exists('wps_ic_script_graph')) {
             return '<!-- wpc-script-graph: ' . str_replace('--', '\u002d\u002d', $json) . ' -->';
         }
 
-        /**
-         * Every handle in $scripts->done, in the order WordPress printed them, then every handle
-         * any of them depends on, each as handle => the dependencies it registered. A handle with
-         * no registration has none.
-         */
+        
+
+
+
+
         public static function graph($scripts)
         {
             $registered = self::registrations($scripts);
@@ -134,21 +142,435 @@ if (!class_exists('wps_ic_script_graph')) {
             return is_object($scripts) && isset($scripts->registered) && is_array($scripts->registered) ? $scripts->registered : [];
         }
 
-        public static function scripts($html)
+        public static function scripts($html, $includeAfterHeroLoader = false)
         {
-            $pattern = '~<!--.*?(?:-->|$)|<(style|textarea|noscript|title)\b[^>]*>.*?</\1\s*>'
-                . '|(</?template\b(?:[^>"\']++|"[^"]*"|\'[^\']*\')*>)|' . self::SCRIPT_TAG . '~is';
-            preg_match_all($pattern, $html, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+            $scan = self::scan($html);
+            return $includeAfterHeroLoader && $scan['afterHeroLoader'] !== null
+                ? array_merge($scan['scripts'], [$scan['afterHeroLoader']]) : $scan['scripts'];
+        }
+
+        public static function paired_scripts($html)
+        {
+            $scan = self::scan($html);
+            return $scan['nativeForeignScripts'] === [] ? $scan['scripts']
+                : array_values(array_diff_key($scan['scripts'], $scan['nativeForeignScripts']));
+        }
+
+        public static function opening_tags($html)
+        {
+            $tags = [];
+            foreach (self::paired_scripts($html) as $tag) {
+                $tags[] = [[substr($tag[0][0], 0, $tag[2][1] - $tag[0][1]), $tag[0][1]], $tag[1]];
+            }
+            return $tags;
+        }
+
+        public static function foreign_offsets($html)
+        {
+            return self::scan($html)['foreign'];
+        }
+
+        public static function body_close_offset($html)
+        {
+            return self::scan($html)['bodyClose'];
+        }
+
+        public static function body_insert_offset($html)
+        {
+            $scan = self::scan($html);
+            return $scan['bodyClose'] !== null ? $scan['bodyClose'] : $scan['eofAt'];
+        }
+
+        private static function scan($html)
+        {
+            static $lastHtml, $last;
+            $html = (string) $html;
+            if ($lastHtml === $html) {
+                return $last;
+            }
+            $length = strlen($html);
+            $blank = " \t\n\r\f";
+            $htmlVoid = ['area', 'base', 'br', 'col', 'embed', 'hr', 'image', 'img', 'input', 'keygen', 'link',
+                'meta', 'param', 'source', 'track', 'wbr'];
             $scripts = [];
-            $templateDepth = 0;
-            foreach ($matches as $match) {
-                if (!empty($match[2][0])) {
-                    $templateDepth = $match[2][0][1] === '/' ? max(0, $templateDepth - 1) : $templateDepth + 1;
-                } elseif ($templateDepth === 0 && isset($match[4])) {
-                    $scripts[] = [$match[0], $match[3], $match[4]];
+            $afterHeroLoader = $afterHeroScriptAt = null;
+            $stack = [];
+            $inert = 0;
+            $parents = [];
+            $parentNames = [];
+            $foreignAt = [];
+            $nativeForeignScripts = [];
+            $bang = null;
+            $bodyClose = null;
+            $stop = null;
+            $at = 0;
+            while (($at = strpos($html, '<', $at)) !== false) {
+                $namespace = $parents ? end($parents)[1] : '';
+                $next = $at + 1 < $length ? $html[$at + 1] : '';
+                if ($next === '!' || $next === '?') {
+                    if ($namespace !== '' && substr_compare($html, '<![CDATA[', $at, 9) === 0) {
+                        $close = strpos($html, ']]>', $at + 9);
+                        $at = $close === false ? $length : $close + 3;
+                        continue;
+                    }
+                    if (substr_compare($html, '<!--', $at, 4) === 0) {
+                        $from = $at + 4;
+                        if (substr_compare($html, '>', $from, 1) === 0) {
+                            $at = $from + 1;
+                            continue;
+                        }
+                        if (substr_compare($html, '->', $from, 2) === 0) {
+                            $at = $from + 2;
+                            continue;
+                        }
+                        $close = strpos($html, '-->', $from);
+                        if ($bang === null || ($bang !== false && $bang < $from)) {
+                            $bang = strpos($html, '--!>', $from);
+                        }
+                        if ($close === false || $bang !== false && $bang < $close) {
+                            $close = $bang;
+                        }
+                        if ($close === false) {
+                            $stop = $at;
+                            break;
+                        }
+                        $at = $close + ($close === $bang ? 4 : 3);
+                        continue;
+                    }
+                    $end = strpos($html, '>', $at + 2);
+                    $at = $end === false ? $at + 2 : $end + 1;
+                    continue;
+                }
+                $closing = $next === '/';
+                $start = $at + ($closing ? 2 : 1);
+                $first = $start < $length ? ord($html[$start]) | 32 : 0;
+                if ($first < 97 || $first > 122) {
+                    $at = $start;
+                    continue;
+                }
+                if (!$parents && strpos($closing ? 'bt' : 'imnpstx', chr($first)) === false) {
+                    $end = self::tag_end($html, $start);
+                    if ($end === false) {
+                        $stop = $at;
+                        break;
+                    }
+                    $at = $end + 1;
+                    continue;
+                }
+                $nameEnd = $start + strcspn($html, $blank . '/>', $start);
+                $name = strtolower(substr($html, $start, $nameEnd - $start));
+                $selfClosing = !$closing && ($parents || $name === 'svg' || $name === 'math') ? false : null;
+                $end = self::tag_end($html, $nameEnd, $selfClosing);
+                if ($end === false) {
+                    $stop = $at;
+                    break;
+                }
+                if ($closing) {
+                    if ($name === 'br' || $name === 'p') {
+                        self::leave_foreign($parents, $parentNames);
+                    }
+                    $closedNamespace = '';
+                    if (isset($parentNames[$name])) {
+                        $depth = end($parentNames[$name]);
+                        $closedNamespace = $parents[$depth][1];
+                        if ($closedNamespace === '' || end($parents)[1] !== '') {
+                            while (count($parents) > $depth) {
+                                self::pop_parent($parents, $parentNames);
+                            }
+                        }
+                    }
+                    if ($closedNamespace === '' && $name === 'template' && $stack) {
+                        $inert -= array_pop($stack);
+                    } elseif ($name === 'body' && $inert === 0 && $namespace === '') {
+                        $bodyClose = $at;
+                    }
+                    $at = $end + 1;
+                    continue;
+                }
+                if ($parents) {
+                    [$parent, $namespace, $integration] = end($parents);
+                    if ($integration === 'html' || ($integration === 'text' && $name !== 'mglyph' && $name !== 'malignmark')
+                        || ($namespace === 'math' && $parent === 'annotation-xml' && $name === 'svg')) {
+                        $namespace = '';
+                    } elseif ($namespace !== '' && self::foreign_breakout($name, $html, $nameEnd, $end)) {
+                        self::leave_foreign($parents, $parentNames);
+                        $namespace = '';
+                    }
+                }
+                if ($namespace === '' && ($name === 'svg' || $name === 'math')) {
+                    $namespace = $name;
+                }
+                if ($namespace !== '' && $name !== 'script') {
+                    if (!$selfClosing) {
+                        $parentNames[$name][] = count($parents);
+                        $parents[] = [$name, $namespace, self::foreign_integration($namespace, $name, $html, $nameEnd, $end)];
+                    }
+                    $at = $end + 1;
+                    continue;
+                }
+                if ($name === 'template') {
+                    if ($inert === 0 && substr($html, $at, $end - $at + 1) === '<template data-wpc-after-hero>') {
+                        $afterHeroScriptAt = $end + 1;
+                    }
+                    $mode = strtolower(trim((string) (wps_ic_jquery_dependency::attributes(substr($html, $nameEnd, $end - $nameEnd))['shadowrootmode'] ?? '')));
+                    $held = $mode === 'open' || $mode === 'closed' ? 0 : 1;
+                    $stack[] = $held;
+                    $inert += $held;
+                }
+                if ($name === 'plaintext') {
+                    $stop = $at;
+                    break;
+                }
+                if (in_array($name, ['style', 'textarea', 'noscript', 'title', 'xmp', 'iframe', 'noembed', 'noframes'], true)) {
+                    if (self::closer($html, $name, $end + 1, $after) === false) {
+                        $stop = $at;
+                        break;
+                    }
+                    $at = $after;
+                    continue;
+                }
+                if ($name !== 'script') {
+                    if ($parents && !in_array($name, $htmlVoid, true)) {
+                        $parentNames[$name][] = count($parents);
+                        $parents[] = [$name, '', ''];
+                    }
+                    $at = $end + 1;
+                    continue;
+                }
+                $attributes = substr($html, $nameEnd, $end - $nameEnd);
+                if ($namespace !== '' && $selfClosing) {
+                    $attrs = wps_ic_jquery_dependency::attributes($attributes);
+                    if (!isset($attrs['src']) && !isset($attrs['href']) && !isset($attrs['xlink:href'])) {
+                        $at = $end + 1;
+                        continue;
+                    }
+                    $bodyEnd = $after = $end + 1;
+                } else {
+                    $bodyEnd = $namespace !== '' ? self::closer($html, 'script', $end + 1, $after) : self::script_closer($html, $end + 1, $after);
+                    if ($bodyEnd === false) {
+                        $stop = $at;
+                        break;
+                    }
+                }
+                $ownLoader = $at === $afterHeroScriptAt && substr($html, $after, 11) === '</template>'
+                    && (wps_ic_jquery_dependency::attributes($attributes)['id'] ?? '') === 'wpc-delay-v3-loader';
+                if ($inert === 0 || $ownLoader) {
+                    if ($namespace !== '') {
+                        $foreignAt[$at] = true;
+                        $attrs = wps_ic_jquery_dependency::attributes($attributes);
+                        if ($selfClosing || isset($attrs['href']) || isset($attrs['xlink:href'])) {
+                            $nativeForeignScripts[count($scripts)] = true;
+                        }
+                    }
+                    $tag = [
+                        [substr($html, $at, $after - $at), $at],
+                        [$attributes, $nameEnd],
+                        [substr($html, $end + 1, $bodyEnd - $end - 1), $end + 1],
+                    ];
+                    if ($ownLoader) {
+                        $afterHeroLoader = $tag;
+                    } else {
+                        $scripts[] = $tag;
+                    }
+                }
+                $at = $after;
+            }
+            $lastHtml = $html;
+            $last = [
+                'scripts' => $scripts,
+                'afterHeroLoader' => $afterHeroLoader,
+                'nativeForeignScripts' => $nativeForeignScripts,
+                'bodyClose' => $bodyClose,
+                'foreign' => $foreignAt,
+                'eofAt' => $stop !== null && $inert === 0 && $namespace === '' ? $stop : null,
+            ];
+            return $last;
+        }
+
+        private static function foreign_integration($namespace, $name, $html, $from, $end)
+        {
+            if ($namespace === 'svg') {
+                return in_array($name, ['foreignobject', 'desc', 'title'], true) ? 'html' : '';
+            }
+            if (in_array($name, ['mi', 'mo', 'mn', 'ms', 'mtext'], true)) {
+                return 'text';
+            }
+            if ($name === 'annotation-xml') {
+                $attrs = wps_ic_jquery_dependency::attributes(substr($html, $from, $end - $from));
+                if (in_array(strtolower(self::decode($attrs['encoding'] ?? '')), ['text/html', 'application/xhtml+xml'], true)) {
+                    return 'html';
                 }
             }
-            return $scripts;
+            return '';
+        }
+
+        private static function foreign_breakout($name, $html, $from, $end)
+        {
+            static $htmlTags = [
+                'b' => true, 'big' => true, 'blockquote' => true, 'body' => true, 'br' => true, 'center' => true,
+                'code' => true, 'dd' => true, 'div' => true, 'dl' => true, 'dt' => true, 'em' => true, 'embed' => true,
+                'h1' => true, 'h2' => true, 'h3' => true, 'h4' => true, 'h5' => true, 'h6' => true, 'head' => true,
+                'hr' => true, 'i' => true, 'img' => true, 'li' => true, 'listing' => true, 'menu' => true, 'meta' => true,
+                'nobr' => true, 'ol' => true, 'p' => true, 'pre' => true, 'ruby' => true, 's' => true,
+                'small' => true, 'span' => true, 'strong' => true, 'strike' => true, 'sub' => true, 'sup' => true,
+                'table' => true, 'tt' => true, 'u' => true, 'ul' => true, 'var' => true,
+            ];
+            if ($name === 'font') {
+                $attrs = wps_ic_jquery_dependency::attributes(substr($html, $from, $end - $from));
+                return isset($attrs['color']) || isset($attrs['face']) || isset($attrs['size']);
+            }
+            return isset($htmlTags[$name]);
+        }
+
+        private static function leave_foreign(array &$parents, array &$parentNames)
+        {
+            while ($parents) {
+                [, $namespace, $integration] = end($parents);
+                if ($namespace === '' || $integration !== '') {
+                    break;
+                }
+                self::pop_parent($parents, $parentNames);
+            }
+        }
+
+        private static function pop_parent(array &$parents, array &$parentNames)
+        {
+            [$name] = array_pop($parents);
+            array_pop($parentNames[$name]);
+            if (!$parentNames[$name]) {
+                unset($parentNames[$name]);
+            }
+        }
+
+        private static function closer($html, $name, $from, &$after)
+        {
+            $needle = '</' . $name;
+            $size = strlen($needle);
+            $at = self::delimited($html, $needle, $from);
+            return $at === false ? false : self::end_tag($html, $at, $size, $after);
+        }
+
+        private static function script_closer($html, $from, &$after, &$commentSearchEnd = null)
+        {
+            $state = 0;
+            $at = $from;
+            $close = $dash = $open = -1;
+            $commentWindow = null;
+            $commentFrom = $from;
+            while (true) {
+                if ($close !== false && $close < $at) {
+                    $close = self::delimited($html, '</script', $at);
+                    $commentWindow = null;
+                }
+                if ($close === false) {
+                    return false;
+                }
+                if ($state === 0) {
+                    if ($commentWindow === null) {
+                        $commentFrom = $at;
+                        $commentWindow = substr($html, $at, $close - $at);
+                        $commentSearchEnd = $commentFrom + strlen($commentWindow);
+                    }
+                    $comment = strpos($commentWindow, '<!--', $at - $commentFrom);
+                    if ($comment === false) {
+                        return self::end_tag($html, $close, 8, $after);
+                    }
+                    $state = 1;
+                    $at = $commentFrom + $comment + 2;
+                    continue;
+                }
+                if ($dash !== false && $dash < $at) {
+                    $dash = strpos($html, '-->', $at);
+                }
+                if ($state === 1 && $open !== false && $open < $at) {
+                    $open = self::delimited($html, '<script', $at);
+                }
+                $next = $state === 1 ? $open : false;
+                if ($dash !== false && $dash < $close && ($next === false || $dash < $next)) {
+                    $state = 0;
+                    $at = $dash + 3;
+                } elseif ($next !== false && $next < $close) {
+                    $state = 2;
+                    $at = $next + 7;
+                } elseif ($state === 1) {
+                    return self::end_tag($html, $close, 8, $after);
+                } else {
+                    $state = 1;
+                    $at = $close + 8;
+                }
+            }
+        }
+
+        private static function delimited($html, $needle, $from)
+        {
+            $size = strlen($needle);
+            $length = strlen($html);
+            for ($at = $from; ($at = stripos($html, $needle, $at)) !== false; $at += $size) {
+                if ($at + $size < $length && strpos(" \t\n\r\f/>", $html[$at + $size]) !== false) {
+                    return $at;
+                }
+            }
+            return false;
+        }
+
+        private static function end_tag($html, $at, $size, &$after)
+        {
+            $end = $html[$at + $size] === '>' ? $at + $size : self::tag_end($html, $at + $size);
+            if ($end === false) {
+                return false;
+            }
+            $after = $end + 1;
+            return $at;
+        }
+
+        private static function tag_end($html, $from, &$selfClosing = null)
+        {
+            $length = strlen($html);
+            $gt = strpos($html, '>', $from);
+            if ($gt === false) {
+                return false;
+            }
+            if (($selfClosing === null || $html[$gt - 1] !== '/')
+                && strcspn($html, "\"'", $from, $gt - $from) === $gt - $from) {
+                return $gt;
+            }
+            $blank = " \t\n\r\f";
+            $at = $from;
+            while ($at < $length) {
+                $at += strspn($html, $blank, $at);
+                if ($at >= $length) {
+                    return false;
+                }
+                if ($html[$at] === '/') {
+                    $at++;
+                    if ($at < $length && $html[$at] === '>') {
+                        $selfClosing = true;
+                        return $at;
+                    }
+                    continue;
+                }
+                if ($html[$at] === '>') {
+                    return $at;
+                }
+                $at += 1 + strcspn($html, $blank . '/=>', $at + 1);
+                $at += strspn($html, $blank, $at);
+                if ($at < $length && $html[$at] === '=') {
+                    $at += 1 + strspn($html, $blank, $at + 1);
+                    if ($at >= $length) {
+                        return false;
+                    }
+                    if ($html[$at] === '"' || $html[$at] === "'") {
+                        $quote = strpos($html, $html[$at], $at + 1);
+                        if ($quote === false) {
+                            return false;
+                        }
+                        $at = $quote + 1;
+                    } else {
+                        $at += strcspn($html, $blank . '>', $at);
+                    }
+                }
+            }
+            return false;
         }
 
         public static function decode($value)

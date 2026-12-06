@@ -1,9 +1,17 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-customer-purge.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
-    include_once __DIR__ . '/../cache/wpc-shim.php';
+    include __DIR__ . '/../cache/wpc-shim.php';
 }
 if (!defined('ABSPATH')) {
-    exit; // Exit if accessed directly
+    exit; 
 }
 
 
@@ -61,8 +69,8 @@ if (!function_exists('wpc_customer_purge')) {
 
         $blocking = (bool) $blocking;
 
-        // Build the handles first (no I/O), then collect. This keeps the shape
-        // ready for a curl_multi parallel variant; for now we collect serially.
+        
+        
         $cf_handle   = wpc_purge_cf_async($apikey, $mode, $urls, $blocking);
         $orch_handle = wpc_purge_orch_async($apikey, $mode, $urls, $reason, $blocking);
 
@@ -109,12 +117,12 @@ if (!function_exists('wpc_customer_purge')) {
 
 
 if (!function_exists('wpc_purge_cf_async')) {
-    /**
-     * Build a CF purge handle if the customer's CF integration is connected.
-     * No I/O here — wpc_collect_cf() fires the API call(s).
-     *
-     * @return array handle ['type'=>'cf'|'skipped', ...]
-     */
+    
+
+
+
+
+
     function wpc_purge_cf_async($apikey, $mode, $urls, $blocking = true)
     {
         if (!class_exists('wps_ic_cloudflare') || !class_exists('WPC_CloudflareAPI')) {
@@ -131,6 +139,7 @@ if (!function_exists('wpc_purge_cf_async')) {
             return ['type' => 'skipped', 'reason' => 'incomplete_cf_settings'];
         }
 
+        $hosts = $mode === 'all' ? wps_ic_cf_rules::purge_hosts($cf_settings['zone']) : [];
         return [
             'type'       => 'cf',
             'zone'       => (string) $cf_settings['zone'],
@@ -138,6 +147,7 @@ if (!function_exists('wpc_purge_cf_async')) {
             'mode'       => $mode,
             'blocking'   => (bool) $blocking,
             'urls'       => $mode === 'urls' ? wpc_normalize_urls_for_cf($urls) : [],
+            'hosts'      => $hosts,
             'started_at' => microtime(true),
         ];
     }
@@ -155,9 +165,15 @@ if (!function_exists('wpc_collect_cf')) {
             ];
         }
 
-        // Fire-and-forget path for restore-triggered purges: this never blocks.
-        if (empty($handle['blocking'])) {
-            $chunks = wpc_cf_fire_nonblocking($handle['token'], $handle['zone'], $handle['mode'], $handle['urls']);
+        $scoped = $handle['mode'] === 'all';
+        $blocking = !empty($handle['blocking']);
+        if ($scoped && empty($handle['hosts'])) {
+            return ['connected' => true, 'ok' => true, 'scoped' => false, 'reason' => 'no_site_hosts'];
+        }
+        $scope = $scoped ? ['scoped' => true, 'hosts' => $handle['hosts']] : [];
+
+        if (!$blocking && !$scoped) {
+            $chunks = wpc_cf_fire_nonblocking($handle['token'], $handle['zone'], $handle['urls']);
             return [
                 'connected'    => true,
                 'ok'           => true,
@@ -175,10 +191,19 @@ if (!function_exists('wpc_collect_cf')) {
         $errors       = [];
 
         try {
-            if ($handle['mode'] === 'all') {
-                $resp = $cf->purgeCache($handle['zone']);
+            if ($scoped) {
+                $resp = $cf->purgeByHosts($handle['zone'], $handle['hosts'], $blocking);
                 $chunks_fired = 1;
                 if (wpc_cf_response_ok($resp)) {
+                    if (!$blocking) {
+                        return $scope + [
+                            'connected'    => true,
+                            'ok'           => true,
+                            'dispatched'   => true,
+                            'chunks_fired' => $chunks_fired,
+                            'zone'         => substr((string) $handle['zone'], 0, 8),
+                        ];
+                    }
                     $purged = 'all';
                 } else {
                     $errors[] = wpc_cf_extract_error($resp);
@@ -194,7 +219,7 @@ if (!function_exists('wpc_collect_cf')) {
                     }
                     $err = wpc_cf_extract_error($resp);
                     $errors[] = $err;
-                    // On a rate-limit error, retry once after a 500ms back-off.
+                    
                     if (wpc_cf_is_rate_limit_error($err)) {
                         usleep(500000);
                         $resp = $cf->purgeFiles($handle['zone'], $chunk);
@@ -209,7 +234,7 @@ if (!function_exists('wpc_collect_cf')) {
             $errors[] = $e->getMessage();
         }
 
-        return [
+        return $scope + [
             'connected'      => true,
             'ok'             => empty($errors),
             'urls_purged'    => $purged,
@@ -222,13 +247,7 @@ if (!function_exists('wpc_collect_cf')) {
 }
 
 if (!function_exists('wpc_cf_fire_nonblocking')) {
-    /**
-     * Fire CF purge_cache fire-and-forget style (blocking=false). This bypasses
-     * the blocking SDK so a restore-triggered purge never waits on CloudFlare.
-     * mode=all sends purge_everything; mode=urls sends one non-blocking POST per
-     * chunk of 30. Returns the number of POSTs fired.
-     */
-    function wpc_cf_fire_nonblocking($token, $zone, $mode, $urls)
+    function wpc_cf_fire_nonblocking($token, $zone, $urls)
     {
         $endpoint = 'https://api.cloudflare.com/client/v4/zones/' . rawurlencode((string) $zone) . '/purge_cache';
         $headers  = [
@@ -243,11 +262,6 @@ if (!function_exists('wpc_cf_fire_nonblocking')) {
                 'timeout'  => 1,
             ]);
         };
-
-        if ($mode === 'all') {
-            $fire(['purge_everything' => true]);
-            return 1;
-        }
 
         $chunks = array_chunk((array) $urls, 30);
         foreach ($chunks as $chunk) {
@@ -279,11 +293,11 @@ if (!function_exists('wpc_normalize_urls_for_cf')) {
 }
 
 if (!function_exists('wpc_cf_response_ok')) {
-    /**
-     * WPC_CloudflareAPI returns a decoded array on success, or a WP_Error on
-     * HTTP/CF errors (see cf-sdk.php processResponse). A non-error array counts
-     * as success; if a 'success' key is present, honor it.
-     */
+    
+
+
+
+
     function wpc_cf_response_ok($resp)
     {
         if (empty($resp) || (function_exists('is_wp_error') && is_wp_error($resp))) {
@@ -382,11 +396,11 @@ if (!function_exists('wpc_collect_orch')) {
             ];
         }
 
-        // Fire-and-forget path for restore-triggered purges: sign, fire, return.
+        
         if (empty($handle['blocking'])) {
             $ts  = time();
             $sig = hash_hmac('sha256', $ts . '.' . hash('sha256', $body_raw), $apikey);
-            wp_remote_post($endpoint, [
+            wpc_tls_request('wp_remote_post', $endpoint, [
                 'timeout'   => 1,
                 'blocking'  => false,
                 'sslverify' => true,
@@ -410,7 +424,7 @@ if (!function_exists('wpc_collect_orch')) {
         $post = function () use ($endpoint, $apikey, $body_raw) {
             $ts  = time();
             $sig = hash_hmac('sha256', $ts . '.' . hash('sha256', $body_raw), $apikey);
-            return wp_remote_post($endpoint, [
+            return wpc_tls_request('wp_remote_post', $endpoint, [
                 'timeout'   => 8,
                 'sslverify' => true,
                 'headers'   => [
@@ -497,6 +511,10 @@ if (!function_exists('wpc_customer_purge_attachment_urls')) {
             return [];
         }
 
+        $storedPath = function_exists('get_post_meta') ? get_post_meta($imageID, '_wp_attached_file', true) : '';
+        if ($storedPath && !is_string($storedPath)) {
+            return [];
+        }
         $main = function_exists('wp_get_attachment_url') ? wp_get_attachment_url($imageID) : '';
         if (!$main) {
             return [];
@@ -504,18 +522,17 @@ if (!function_exists('wpc_customer_purge_attachment_urls')) {
         $base_url = preg_replace('#/[^/]+$#', '', $main);
 
         $files = [basename($main)];
-        $meta  = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($imageID) : [];
-        if (is_array($meta)) {
-            if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
-                foreach ($meta['sizes'] as $sz) {
-                    if (!empty($sz['file'])) {
-                        $files[] = (string) $sz['file'];
-                    }
-                }
+        $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($imageID) : [];
+        $meta = is_array($meta) ? $meta : [];
+        foreach (is_array($meta['sizes'] ?? null) ? $meta['sizes'] : [] as $size) {
+            $file = is_array($size) ? ($size['file'] ?? null) : null;
+            if (is_string($file) && $file !== '') {
+                $files[] = $file;
             }
-            if (!empty($meta['original_image'])) {
-                $files[] = (string) $meta['original_image'];
-            }
+        }
+        $original = $meta['original_image'] ?? '';
+        if (is_string($original) && $original !== '') {
+            $files[] = $original;
         }
 
 
@@ -530,8 +547,9 @@ if (!function_exists('wpc_customer_purge_attachment_urls')) {
 
 
         $att_file_g = function_exists('get_attached_file') ? get_attached_file($imageID) : '';
-        if ($att_file_g) {
-            $stem_g = pathinfo((function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : '') ?: $att_file_g, PATHINFO_FILENAME);
+        if (is_string($att_file_g) && $att_file_g !== '') {
+            $originalPath = is_string($original) && function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : '';
+            $stem_g = pathinfo(is_string($originalPath) && $originalPath !== '' ? $originalPath : $att_file_g, PATHINFO_FILENAME);
             foreach (['avif', 'webp'] as $ext_g) {
                 foreach ((array) wpc_glob(preg_replace('/([*?\[\]{}])/', '[$1]', dirname($att_file_g) . '/' . $stem_g) . '-*.' . $ext_g, GLOB_NOESCAPE) as $gf) {
                     if ($gf) $files[] = basename($gf);

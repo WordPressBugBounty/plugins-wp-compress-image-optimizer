@@ -1,4 +1,15 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/integrations.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
+    include __DIR__ . '/../addons/cache/wpc-shim.php';
+}
 include_once(ABSPATH . 'wp-admin/includes/plugin.php');
 
 spl_autoload_register(function ($class_name) {
@@ -6,11 +17,11 @@ spl_autoload_register(function ($class_name) {
         $class_name = str_replace('wps_ic_', '', $class_name);
         $class_name = $class_name . '.php';
 
-        // Try main integrations folder first
+        
         if (file_exists(WPS_IC_DIR . 'integrations/' . $class_name)) {
             include WPS_IC_DIR . 'integrations/' . $class_name;
         }
-        // Try hosting subfolder
+        
         else if (file_exists(WPS_IC_DIR . 'integrations/hosting/' . $class_name)) {
             include WPS_IC_DIR . 'integrations/hosting/' . $class_name;
         }
@@ -62,7 +73,7 @@ class wps_ic_integrations extends wps_ic
     {
         $list = [];
 
-        //This should only be done in admin, it saves all needed fixes, notices, filters and hooks to option
+        
         $this->int_option['overrides'] = [];
         $this->int_option['front_filters'] = [];
         $this->int_option['admin_filters'] = [];
@@ -80,7 +91,7 @@ class wps_ic_integrations extends wps_ic
             new wps_ic_bridge(),
             new wps_ic_advanced_custom_fields(),
             new wps_ic_studiopress(),
-            // Cache Plugins
+            
             new wps_ic_wp_optimize(),
             new wps_ic_wp_super_cache(),
             new wps_ic_w3_total_cache(),
@@ -94,10 +105,10 @@ class wps_ic_integrations extends wps_ic
             new wps_ic_autoptimize(),
             new wps_ic_nginx_helper(),
             new wps_ic_varnish_http_purge(),
-            // CDN/Cloudflare
+            
             new wps_ic_cloudflare(),
             new wps_ic_wp_cloudflare_page_cache(),
-            // Hosting Providers
+            
             new wps_ic_pantheon(),
             new wps_ic_pressidium(),
             new wps_ic_pagely(),
@@ -140,7 +151,7 @@ class wps_ic_integrations extends wps_ic
             }
         }
 
-        // Write-on-change only: these ran as unconditional UPDATEs on every admin request
+        
         if (get_option('wps_ic_conflicts') !== $list) {
             update_option('wps_ic_conflicts', $list);
         }
@@ -148,10 +159,10 @@ class wps_ic_integrations extends wps_ic
             update_option('wps_ic_integrations', $this->int_option);
         }
 
-        //These are conflicted settings checks that dont have to run on every load.
-        // DURABLE gate (options, not transient): with a flushed object cache the transient
-        // guard dies and this block — including a SYNCHRONOUS Cloudflare API call and a
-        // possible purgeAll — ran on EVERY request. Once per 12h, stamped before the work.
+        
+        
+        
+        
         $checked_at = (int) get_option('wpc_conflicts_checked_at');
         if (time() - $checked_at < 43200) {
             return true;
@@ -160,6 +171,7 @@ class wps_ic_integrations extends wps_ic
             wpc_settings_save_queue('integration-checks');
             return;
         }
+        $conflictsStampWas = $checked_at;
         if (!$confirmed) {
             update_option('wpc_conflicts_checked_at', time(), false);
         }
@@ -172,17 +184,25 @@ class wps_ic_integrations extends wps_ic
             }
         }
 
-        //CF checks
+        
         $cf = get_option(WPS_IC_CF);
         if (!empty($cf) && !empty($cf['token'])){
-            require_once WPS_IC_DIR.'/addons/cf-sdk/cf-sdk.php';
+            if (!class_exists('WPC_CloudflareAPI') && !(function_exists('wpc_plugin_dependency_load') && wpc_plugin_dependency_load('addons/cf-sdk/cf-sdk.php', 'class', 'WPC_CloudflareAPI'))) {
+                return false;
+            }
             $cfsdk = new WPC_CloudflareAPI($cf['token']);
             $rocketSettings = $cfsdk->checkRocketLoader($cf['zone']);
+            if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($rocketSettings)) {
+                if (!$confirmed) {
+                    update_option('wpc_conflicts_checked_at', $conflictsStampWas, false);
+                }
+                return false;
+            }
             if (!$rocketSettings || $rocketSettings === 'failed to fetch rocket loader' || is_wp_error($rocketSettings)) {
                 if ($confirmed) {
                     return false;
                 }
-              // Do nothing!
+              
             } else {
                 if (isset($rocketSettings[$cf['zone']]['value']) && $rocketSettings[$cf['zone']]['value'] == 'on') {
                     if (!wpc_settings_save_operation_ok($cfsdk->setRocketLoader($cf['zone'], 'off')) && $confirmed) {
@@ -209,12 +229,12 @@ class wps_ic_integrations extends wps_ic
                 if (!empty($hooks) && is_array($hooks)) {
                     $owned = function_exists('wpc_builder_file_clear_hooks') ? wpc_builder_file_clear_hooks() : [];
                     foreach ($hooks as $hook => $data) {
-                        // A hook a builder fires after deleting its generated files has one owner,
-                        // the hard purge in warm.php. This list is an option that init() rewrites
-                        // only on some admin requests, so after an update it can still carry the
-                        // soft listener an older version registered (rig, 2026-10-01: Beaver's
-                        // clear ran that listener first and the hard purge found the request
-                        // already marked cleared).
+                        
+                        
+                        
+                        
+                        
+                        
                         if (isset($owned[$hook])) {
                             continue;
                         }

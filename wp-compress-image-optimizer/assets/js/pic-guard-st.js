@@ -1,10 +1,10 @@
 (function (L) {
-  // picture fidelity, structural pseudos (cohort pic_guard_struct). L: [s, x, o, m] per author rule whose subject is
-  // a type img with :first-child / :last-child / :nth-* / :*-of-type (the server's scan, `st`). Wrapped in its own
-  // <picture> after the <source>s, an img is always the last child and the only img there, so such a rule matches
-  // it where the author's markup did not (or the reverse). Per wrapped img: a = the rule where the img sits now
-  // (o on the img), b = the rule at the wrapper's position (x on the img, s on the wrapper). Where a and b differ,
-  // the img takes the wrapper's place, as the pic-guard does; every other <picture> stays as served.
+  
+  
+  
+  
+  
+  
   var d = document, n = 0;
   function own(p) {
     for (var c = p.firstElementChild; c; c = c.nextElementSibling) { if (c.tagName === 'IMG') return c; }
@@ -25,8 +25,8 @@
     }
     return false;
   }
-  // a sibling parsed later can flip :last-child / :nth-last-* of one tested earlier: test every wrapped child of
-  // each touched parent, again after any unwrap there (sibling positions moved)
+  
+  
   function P(par) {
     for (var k = 0; k < 8; k++) {
       var q = par.children, hit = false;
@@ -50,7 +50,7 @@
         for (var b = 0; b < ns.length; b++) {
           var t = ns[b];
           if (!t.tagName) continue;
-          // the parser may add a <picture> before its <img>: the img's own insertion re-tests it
+          
           var l = t.tagName === 'PICTURE' ? [t] : t.tagName === 'IMG' ? (t.parentNode && t.parentNode.tagName === 'PICTURE' ? [t.parentNode] : [])
             : (t.querySelectorAll ? t.querySelectorAll('picture.wpc-picture') : []);
           for (var c = 0; c < l.length; c++) { if (l[c].parentNode && s.indexOf(l[c].parentNode) === -1) s.push(l[c].parentNode); }

@@ -1,11 +1,28 @@
 <?php
-if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
-    include_once __DIR__ . '/../cache/wpc-shim.php';
-}
 /**
- * Plugin: WP Compress – Instant Performance & Speed Optimization
- * Description: Legitimate script handling for WP Compress Optimizer
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/cdn/cdn-rewrite.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+if (!function_exists('wpc_plugin_dependencies_ready') || !wpc_plugin_dependencies_ready(__DIR__ . '/../..')) {
+    $_SERVER['HTTP_DISABLEWPC'] = '1';
+    if (!defined('WPC_DECLARATIONS_ONLY')) {
+        define('WPC_DECLARATIONS_ONLY', true);
+    }
+    if (empty($GLOBALS['wpc_plugin_dependency_failure']) && function_exists('wpc_plugin_tree_stand_down')) {
+        $GLOBALS['wpc_plugin_dependency_failure'] = 'addons/cache/wpc-shim.php';
+        wpc_plugin_tree_stand_down(['addons/cache/wpc-shim.php']);
+    }
+    return;
+}
+
+
+
+
 
 if (!function_exists('wpc_force_natural')) {
 
@@ -23,8 +40,8 @@ if (!function_exists('wpc_force_natural')) {
             return $cached;
         }
         $on = defined('WPC_FORCE_NATURAL') && WPC_FORCE_NATURAL;
-        // UI setting (Other Optimizations → "Force Natural URLs"). Same effect as the constant; the
-        // constant/filter still win so a wp-config force can't be undone by a stale saved '0'.
+        
+        
         if (!$on && function_exists('get_option') && defined('WPS_IC_SETTINGS')) {
             $s = get_option(WPS_IC_SETTINGS);
             wpc_delivery_record_option($cached_inputs, WPS_IC_SETTINGS, $s, ['force-natural' => true]);
@@ -40,19 +57,19 @@ if (!function_exists('wpc_force_natural')) {
 }
 
 if (!function_exists('wpc_image_file_dims')) {
-    /**
-     * [width, height] of an image file on disk, or null when it cannot be read. The one place a
-     * render opens an image file to measure it; wps_ic_image_sizing::dimsFor() is its caller.
-     * Bounded: a path outside the site, a missing file or one over 10 MB answers null without
-     * a read. An SVG is read for its first 4 KB only: absolute root width/height, with the
-     * viewBox supplying missing dimensions (floats). The golden runner defines this function
-     * first and answers from a fixture's images.json, which is how the measured branch runs
-     * offline without image files.
-     */
+    
+
+
+
+
+
+
+
+
     function wpc_image_file_dims($path)
     {
         $path = (string) $path;
-        if ($path === '' || strpos($path, '..') !== false || !@is_file($path) || (int) @filesize($path) > 10485760) {
+        if ($path === '' || strpos($path, "\0") !== false || wpc_path_has_dot_segment($path) || !@is_file($path) || (int) @filesize($path) > 10485760) {
             return null;
         }
         if (preg_match('/\.svg$/i', $path)) {
@@ -99,11 +116,11 @@ if (!function_exists('wpc_image_file_dims')) {
 
 if (!function_exists('wpc_late_faces_flip_js')) {
 
-    // v7.10.732 — ONE splicer at the serve door. Fallback names were spliced per-writer
-    // (crit, used-css) and every uncovered writer left an unspliced same-selector rule that
-    // wins the cascade when its block arms — the stack silently loses its metric fallback
-    // mid-load. Runs over EVERY <style> block; wpc_css_insert_fallbacks is per-family
-    // idempotent per block and masks @font-face descriptors.
+    
+    
+    
+    
+    
     function wpc_stack_splice($html)
     {
         if (!is_string($html) || $html === '' || !function_exists('wpc_css_insert_fallbacks')
@@ -121,28 +138,28 @@ if (!function_exists('wpc_late_faces_flip_js')) {
         return is_string($out) ? $out : $html;
     }
 
-    // v7.10.924 — THE LANE CARRIES ITS OWN REMOVER. Every writer that banks @font-face rules
-    // into #wpc-late-faces media="not all" relied on the delay-v3 loader to flip it to
-    // media=all — but the lane is also emitted on pages where that loader never ships
-    // (dalton-roofing: 53 Poppins faces parked forever, wpcSwapLateBarrier undefined, zero
-    // font fetches, headline rendered the Arial metric fallback). A deferral is a promise
-    // something will undo it; this inline classic script is that promise, emitted WITH the
-    // lane. No-op when the delay loader flips first (media already all): load+4s sits behind
-    // the loader's own load+2.5s default, and the absolute 12s belt behind its 8s cap.
-    /**
-     * The late lane's own script. $firstScreen is the [family, weight] pairs the service measured
-     * on the page's first screen (wps_cdn_rewrite::wpc_first_screen_faces()); with them the script
-     * takes the first-screen families from that list and reads nothing of the page's layout, and
-     * with null it finds them from the visible text. A split .faces.css link that names its
-     * families (data-wpc-lf-fam) is attached at parse end only for a first-screen family its
-     * subset does not cover; a page with no delay loader attaches every remaining one when the
-     * lane flips. An empty $firstScreen says the first screen has no family outside the inline
-     * faces crit shipped (null still means unknown). With $atfAware, and in the shared file
-     * ($codeOnly), the faces in #wpc-atf-faces count as subsets like those in #wpc-font-faces.
-     * With $afterHero (cohort faces_after_lcp) the first-screen families are attached when window.wpcHeroPainted answers, at once on a page without the owner.
-     * With $heroMatch (wpc_lcp_entry_match()) they wait for the largest-contentful-paint entry of the measured hero image, else load + 100 ms, else its timer; the shared file ($codeOnly) always carries that code and reads the match from its config.
-     */
-    function wpc_late_faces_flip_js($firstScreen = null, $codeOnly = false, $atfAware = false, $afterHero = false, $heroMatch = null, $section = '', $icons = true)
+    
+    
+    
+    
+    
+    
+    
+    
+    
+
+
+
+
+
+
+
+
+
+
+
+
+    function wpc_late_faces_flip_js($firstScreen = null, $codeOnly = false, $atfAware = false, $afterHero = false, $heroMatch = null, $section = '', $icons = true, $shareFontLoads = true)
     {
         if (!apply_filters('wpc_late_faces_flip', true)) {
             return '';
@@ -197,6 +214,23 @@ function primaryFamily(stack){
 }
 function loadFace(face){try{return face.load();}catch(e){return Promise.reject(e);}}
 JS;
+        if ($shareFontLoads) {
+            $iconBase = substr($iconBase, 0, strpos($iconBase, 'function loadFace(')) . <<<'JS'
+function loadFace(face,src){
+    var m=String(src||"").match(/^\s*url\(\s*(?:"([^"]+)"|'([^']+)'|([^\s)]+))\s*\)(?:\s+format\([^)]*\))?\s*$/i);
+    var url=m&&(m[1]||m[2]||m[3]);
+    if(url&&!/^https?:\/\//i.test(url)){try{url=new URL(url,document.baseURI).href}catch(e){}}
+    try{
+        if(!url||!/^https?:\/\//i.test(url))return face.load();
+        var loads=window.__wpcFontLoads||(window.__wpcFontLoads=Object.create(null));
+        var start=function(){return face.load()};
+        var pending=loads[url]?loads[url].then(start,start):start();
+        loads[url]=pending;
+        return pending.catch(function(error){if(loads[url]===pending)delete loads[url];throw error});
+    }catch(e){return Promise.reject(e)}
+}
+JS;
+        }
         $iconScan = <<<'JS'
 function iconCandidate(face,ranges,families){
     var family=String(face.family||"").replace(/["']/g,"").trim().toLowerCase();
@@ -291,7 +325,9 @@ JS;
             . 'var k2=lfy(f);return lfm.hasOwnProperty(k2)?lfm[k2]:null};'
             . 'var lfo=function(l){var sn={},o=[],al=[],wn3={},ky=[];try{document.fonts.forEach(function(g){al.push(g);try{if(g.status==="loaded"||g.status==="loading"){var us=lfs(g);for(var b=0;us&&b<us.length;b++)sn[us[b]]=1}}catch(e){}})}catch(e){}'
             . 'for(var i=0;i<l.length;i++){ky[i]=null;try{if(lfs(l[i])){ky[i]=lfy(l[i]);var at=al.indexOf(l[i]);if(!wn3.hasOwnProperty(ky[i])||at>=wn3[ky[i]][1])wn3[ky[i]]=[i,at]}}catch(e){}}'
-            . 'for(var m=0;m<l.length;m++){if(ky[m]!==null){if(wn3[ky[m]][0]!==m)continue;var ul=lfm[ky[m]],ht=false;for(var c=0;c<ul.length;c++){if(sn[ul[c]]){ht=true;break}}if(ht)continue;for(var d=0;d<ul.length;d++)sn[ul[d]]=1}o.push(l[m])}return o};'
+            . 'for(var m=0;m<l.length;m++){if(ky[m]!==null){if(wn3[ky[m]][0]!==m)continue;var ul=lfm[ky[m]],ht=false;for(var c=0;c<ul.length;c++){if(sn[ul[c]]'
+            . ($shareFontLoads ? '||(window.__wpcFontLoads&&window.__wpcFontLoads[ul[c]])' : '')
+            . '){ht=true;break}}if(ht)continue;for(var d=0;d<ul.length;d++)sn[ul[d]]=1}o.push(l[m])}return o};'
             . 'var n=function(){try{if(nd)return;nd=true;if(!document.fonts||!document.fonts.forEach){nd=false;return}'
             . 'var candidates=[],families=Object.create(null),icons=false,text=false;'
             . 'document.fonts.forEach(function(f){try{if(f.status!=="unloaded"||f.display==="optional")return;'
@@ -333,10 +369,12 @@ JS;
             . 'for(var w in uw){if(+w>=lo&&+w<=hi){hit=true;break}}if(!hit||!d.src)continue;'
             . 'var range=d["unicode-range"],ranges=faceRanges(range),icon=privateUseRange(ranges);if(!icon&&pk(range,ranges)===-1)continue;'
             . 'try{var f=new FontFace((d["font-family"]||"").replace(/["\']/g,"").trim(),d.src,{weight:d["font-weight"]||"400",style:d["font-style"]||"normal",unicodeRange:range||"U+0-10FFFF",display:d["font-display"]||"auto"});'
-            . 'fl.push(f);if(icon){var ic=iconCandidate(f,ranges,families);icons.push(ic);heldIcons.push(ic)}else{loads.push(loadFace(f))}}catch(e){}}'
+            . 'fl.push(f);if(icon){var ic=iconCandidate(f,ranges,families);' . ($shareFontLoads ? 'ic.src=d.src;' : '')
+            . 'icons.push(ic);heldIcons.push(ic)}else{loads.push(loadFace(f' . ($shareFontLoads ? ',d.src' : '') . '))}}catch(e){}}'
             . 'var asCss=function(){ins(rs.join(""),"wpc-late-faces-atf-"+fk.replace(/[^a-z0-9]/g,""))};'
             . 'if(!fl.length){asCss();return}'
-            . 'if(icons.length){loads.push(new Promise(function(resolve){waiters.push(resolve)}).then(function(){return Promise.all(icons.filter(iconUsed).map(function(icon){return loadFace(icon.face)}))}))}'
+            . 'if(icons.length){loads.push(new Promise(function(resolve){waiters.push(resolve)}).then(function(){return Promise.all(icons.filter(iconUsed).map(function(icon){return loadFace(icon.face'
+            . ($shareFontLoads ? ',icon.src' : '') . ')}))}))}'
             . 'Promise.all(loads).then(function(){for(var i=0;i<fl.length;i++)document.fonts.add(fl[i])},asCss)})(hk,held[hk])}'
             . 'if(waiters.length)scanIconUse(families,function(){waiters.forEach(function(ready){ready()})},null,heldIcons);'
             . '}catch(x){}};' . ($section === 'late' ? '' : $heroJs . $firstRun);
@@ -363,7 +401,7 @@ JS;
 }
 
 if (!function_exists('wpc_lcp_entry_match_on')) {
-    /** Whether the late-faces flip may wait for the measured hero's paint. Off (WPC_LCP_ENTRY_MATCH_OFF, cohort off_lcp_entry_match, filter wpc_lcp_entry_match false) = it runs at once. */
+    
     function wpc_lcp_entry_match_on()
     {
         if (defined('WPC_LCP_ENTRY_MATCH_OFF') && WPC_LCP_ENTRY_MATCH_OFF) {
@@ -375,11 +413,11 @@ if (!function_exists('wpc_lcp_entry_match_on')) {
         return !function_exists('apply_filters') || apply_filters('wpc_lcp_entry_match', true) !== false;
     }
 
-    /**
-     * What the late-faces flip waits for: ['u' => the file names of the measured hero image, ['t' => timer cap ms]] read from
-     * wps_ic_atf_observation (the requesting device's, both devices under combined crit). null = do not wait: killed, no
-     * lcp.json, or a render device whose LCP is unknown, not an image, or names no file.
-     */
+    
+
+
+
+
     function wpc_lcp_entry_match()
     {
         if (!wpc_lcp_entry_match_on() || !class_exists('wps_ic_atf_observation')) {
@@ -424,7 +462,7 @@ if (!function_exists('wpc_lcp_entry_match_on')) {
 }
 
 if (!function_exists('wpc_rescan_late_faces_on')) {
-    /** Whether faces of a rescan-localized Google Fonts sheet that the first screen does not use are written late. Off (WPC_RESCAN_LATE_FACES_OFF, cohort off_rescan_late_faces, filter wpc_rescan_late_faces false) = every face eager. */
+    
     function wpc_rescan_late_faces_on()
     {
         if (defined('WPC_RESCAN_LATE_FACES_OFF') && WPC_RESCAN_LATE_FACES_OFF) {
@@ -439,16 +477,16 @@ if (!function_exists('wpc_rescan_late_faces_on')) {
 
 if (!function_exists('wpc_yield_checkpoints_pass')) {
 
-    // v7.10.707 — parser-yield checkpoints. With every script deferred, a large document parses
-    // as one unbroken slice: the first main-frame commit arrives late and heavy, first paint
-    // stamps after the whole document, and both measured failure modes key off that late mark
-    // (the frame-source quiet holds presentation ~1s; Lantern's cutoff race charges any font
-    // completing before the mark to FCP). Two tiny same-origin CLASSIC scripts — no async, no
-    // defer, no fetchpriority, no module — pause the parser at the ATF boundaries so the header
-    // and hero commit and paint early. The block is the feature. data-nodefer="1" keeps both
-    // engines off them; the caller runs after the delay pass. Anchors: before the <section>
-    // nearest above the first <h1>, and after the first </section> past it. Skips fail closed
-    // to untouched bytes.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     function wpc_yield_checkpoints_pass($html, $delayOn = false)
     {
         if (!$delayOn || !is_string($html) || strlen($html) < 150000
@@ -503,7 +541,7 @@ include_once WPS_IC_DIR . 'classes/atf_observation.class.php';
 include_once WPS_IC_DIR . 'classes/jquery_dependency.class.php';
 include_once WPS_IC_DIR . 'classes/asset_version.class.php';
 include_once WPS_IC_DIR . 'addons/v2/v2-level.php';
-include WPS_IC_DIR . 'addons/cdn/rewriteLogic.php';
+include_once WPS_IC_DIR . 'addons/cdn/rewriteLogic.php';
 include_once WPS_IC_DIR . 'addons/cdn/render-pipeline.php';
 include_once WPS_IC_DIR . 'addons/cdn/img-lqip.php';
 include_once WPS_IC_DIR . 'addons/cdn/si-reserve.php';
@@ -514,26 +552,29 @@ include_once WPS_IC_DIR . 'addons/cache/cacheHtml.php';
 
 class wps_cdn_rewrite
 {
+    use WPC_Cdn_Csp_Policy;
+    use WPC_Cdn_Missing_Family_Faces;
     const JQ_DEFER_GATE_OPEN = 'document.addEventListener("DOMContentLoaded",function(){var m=window.wpcJqueryDeferMarker;';
     const JQ_DEFER_GATE_OPEN_LATE = 'window.addEventListener("wpc-late-chain",function(){var m=window.wpcJqueryDeferMarker;';
+    const OWN_LOADER_LANE_TAG = '#<script type="wpc-late-script" data-wpc-late-first="1"( data-wpc-late-src="[^"]+" id="wpc-delay-v3-loader"[^>]*></script>)#';
 
-    /** The HTML comment a parked <picture> block leaves behind while the image passes run, minus
-     *  its index. One prefix for both render lanes: only one of them ever stashes in a given
-     *  render, and both restore before the WPC-comment sweep. It has to begin `<!--WPC` so that
-     *  sweep clears any placeholder a stop left behind. */
+    
+
+
+
     const PICTURE_STASH_PLACEHOLDER = '<!--WPC_PICTURE_';
 
     const IMG_RATIO_CSS = 'img:where([wpc-size][width][height]),img:where(.wpc-nd[width][height]),img:where([data-wpc-md][width][height]){height:auto}';
 
-    /** Persisted keys: the name is the constant, the string is what is already written to every
-     *  installed site's transients, so the value cannot change. */
+    
+
     const RENDER_BREAKER_TRANSIENT = 'wpc_render_breaker83';
     const RENDER_BREAKER_LOG_TRANSIENT = 'wpc_render_breaker83_log';
 
     public static $settings;
     public static $options;
-    /** @var bool|null  What criticalRunning() answered during the critical kick, or null when the
-     *  kick did not ask. Only the debugCriticalRunning receipt reads it. */
+    
+
     public $criticalRunning = null;
     public static $excluded_list;
     public static $default_excluded_list;
@@ -548,26 +589,26 @@ class wps_cdn_rewrite
     public static $brizyActive;
     public static $regExURL;
 
-    // Regexp Url & Dirs
+    
     public static $regExDir;
     public static $findImages;
     public static $apiUrl;
 
-    // Predefined API URLs
+    
     public static $apiAssetUrl;
     public static $updir;
 
-    // Site URL, Upload Dir
+    
     public static $home_url;
     public static $site_url;
     public static $site_url_scheme;
     public static $svg_placeholder;
 
-    // SVG Placeholder (empty svg)
+    
     public static $excludes;
 
 
-    // CSS / JS Variables
+    
     public static $fonts;
     public static $css;
     public static $css_img_url;
@@ -575,7 +616,7 @@ class wps_cdn_rewrite
     public static $js_minify;
     public static $replaceAllLinks;
 
-    // Image Compress Variables
+    
     public static $external_url_excluded;
     public static $externalUrlEnabled;
     public static $zone_test;
@@ -594,7 +635,7 @@ class wps_cdn_rewrite
     public static $keys;
     public static $delay_js_override;
 
-    //Overrides
+    
     public static $defer_js_override;
     public static $lazy_override;
     public static $rewriteLogic;
@@ -618,27 +659,28 @@ class wps_cdn_rewrite
     public function __construct()
     {
 
-        // Theme Integrations
-        require_once WPS_IC_DIR . 'integrations/themes/theme.integrations.php';
-        self::$themeIntegrations = new ThemeIntegrations();
+        
+        if (class_exists('ThemeIntegrations', false) || function_exists('wpc_plugin_dependency_load') && wpc_plugin_dependency_load('integrations/themes/theme.integrations.php', 'class', 'ThemeIntegrations')) {
+            self::$themeIntegrations = new ThemeIntegrations();
+        }
 
-        // Lazy Limits
+        
         self::$lazyLoadedImagesLimit = 1;
 
         self::$settings = function_exists('wpc_levered_settings') ? wpc_levered_settings(get_option(WPS_IC_SETTINGS)) : get_option(WPS_IC_SETTINGS);
         self::$excludes = get_option('wpc-excludes');
 
 
-        // Decide to Load new API or Old Api for Critical CSS
+        
         if (empty(self::$settings['mcCriticalCSS']) || self::$settings['mcCriticalCSS'] == 'mc') {
             include_once WPS_IC_DIR . 'addons/criticalCss/criticalCss-v2.php';
         } else {
-            // v7.10.515 — LEGACY BRANCH (mcCriticalCSS='api', set only by the debug tool).
-            // The service confirms crit-push exposes exactly one generation entry, /generate:
-            // there is no v1 gen path. This file's assets host also black-holes. Once loaded
-            // it WINS everywhere, because every criticalCss-v2 include is guarded on
-            // class_exists('wps_criticalCss') — so a debug toggle silently downgrades the
-            // whole site. Kept reachable for now, but journaled so it stops being invisible.
+            
+            
+            
+            
+            
+            
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('crit-v1-branch', '', '', ['mcCriticalCSS' => (string) self::$settings['mcCriticalCSS']]);
             }
@@ -689,13 +731,13 @@ class wps_cdn_rewrite
         }
     }
 
-    /**
-     * The leading count, resolved once for both lanes: the lazySkipCount setting (4 when unset),
-     * replaced by the page's own "skip lazy" value from the per-page popup
-     * (wpc-excludes['per_page_settings'][home|post id]['skip_lazy']). wps_rewriteLogic used to
-     * read a second copy from page_excludes, which the popup never writes, so with the CDN on the
-     * per-page value never worked (staging-home: 4 eager where the page asks for 3).
-     */
+    
+
+
+
+
+
+
     public static function lazy_leading_count()
     {
         $count = empty(self::$settings['lazySkipCount']) ? 4 : self::$settings['lazySkipCount'];
@@ -710,7 +752,7 @@ class wps_cdn_rewrite
         return (int) $count;
     }
 
-    /** The page's own "skip lazy" value from the per-page popup, null when it has none. */
+    
     private static function lazy_page_skip()
     {
         $pageKey = '';
@@ -729,14 +771,14 @@ class wps_cdn_rewrite
         return null;
     }
 
-    /** The service's lever lazy_skip as a leading count (0 to 12, 0 leaves no image eager), null when it is unset, blocked by a person's setting or not a count. */
+    
     private static function lazy_skip_lever()
     {
         $lever = function_exists('wpc_lever') ? wpc_lever('lazy_skip') : null;
         return (is_int($lever) || (is_string($lever) && ctype_digit($lever))) && (int) $lever >= 0 && (int) $lever <= 12 ? (int) $lever : null;
     }
 
-    /** True when the leading count is not the default: a lazySkipCount other than 4, a per-page skip, or the lever lazy_skip. */
+    
     public static function lazy_count_pinned()
     {
         $stored = isset(self::$settings['lazySkipCount']) ? (int) self::$settings['lazySkipCount'] : 0;
@@ -796,12 +838,12 @@ class wps_cdn_rewrite
 
         self::$isAjax = (function_exists("wp_doing_ajax") && wp_doing_ajax()) || (defined('DOING_AJAX') && DOING_AJAX);
 
-        // Don't run in admin side!
+        
         if (!empty($_SERVER['SCRIPT_URL']) && $_SERVER['SCRIPT_URL'] == "/wp-admin/customize.php") {
             return true;
         }
 
-        // TODO: Check this for wpadmin and frontend ajax
+        
         if (!self::$isAjax) {
             if (wp_is_json_request() || is_admin() || (!empty($_GET['action']) && $_GET['action'] == 'in-front-editor') || !empty($_GET['trp-edit-translation']) || !empty($_GET['elementor-preview']) || !empty($_GET['preview']) || !empty($_GET['PageSpeed']) || (!empty($_GET['fl_builder']) || isset($_GET['fl_builder'])) || isset($_GET['is-editor-iframe']) || !empty($_GET['et_fb']) || !empty($_GET['tatsu']) || !empty($_GET['tve']) || !empty($_GET['fb-edit']) || !empty($_GET['ct_builder']) || (!empty($_SERVER['SCRIPT_URL']) && $_SERVER['SCRIPT_URL'] == "/wp-admin/customize.php") || (!empty($_GET['page']) && $_GET['page'] == 'livecomposer_editor')) {
                 return true;
@@ -831,7 +873,7 @@ class wps_cdn_rewrite
             return self::dontRunifSkip('nostore-skip-disable-param');
         }
 
-        // URL exclusions (wildcard support) — auto-enabled when patterns exist
+        
         if (function_exists('wpc_request_excluded_from_plugin') && ($wpc_plugin_excluded_by = wpc_request_excluded_from_plugin()) !== false) {
             return self::dontRunifSkip('nostore-skip-plugin-excluded', is_string($wpc_plugin_excluded_by) ? $wpc_plugin_excluded_by : '');
         }
@@ -841,16 +883,16 @@ class wps_cdn_rewrite
             return self::dontRunifSkip('nostore-skip-editor');
         }
 
-        // Any hide login plugins active?
+        
         if (self::hiddenAdminArea()) {
             return self::dontRunifSkip('nostore-skip-hidden-login');
         }
 
-        //WP User Frontend check
+        
         if (class_exists('WP_User_Frontend')) {
             $content = get_post_field('post_content', get_the_ID());
 
-            // Check if the content contains wpuf shorcode
+            
             if (preg_match('/\[wpuf/', $content)) {
                 return self::dontRunifSkip('nostore-skip-wpuf');
             }
@@ -935,12 +977,12 @@ class wps_cdn_rewrite
             return self::dontRunifSkip('nostore-skip-editor');
         }
 
-        //GiveWP routes
+        
         if (isset($_GET['givewp-route'])) {
             return self::dontRunifSkip('nostore-skip-givewp');
         }
 
-        //Groundhogg calendar
+        
         if (!empty($_SERVER['REQUEST_URI'])) {
             if (strpos($_SERVER['REQUEST_URI'], '/gh/calendar')) {
                 return self::dontRunifSkip('nostore-skip-calendar');
@@ -953,9 +995,9 @@ class wps_cdn_rewrite
     public static function hiddenAdminArea()
     {
 
-        // AIOS
+        
         if (class_exists('AIO_WP_Security')) {
-            // Hide Login Exists
+            
             $configs = get_option('aio_wp_security_configs');
             if (!empty($configs['aiowps_login_page_slug'])) {
                 if (strpos($_SERVER['REQUEST_URI'], $configs['aiowps_login_page_slug']) !== false) {
@@ -964,9 +1006,9 @@ class wps_cdn_rewrite
             }
         }
 
-        // WPS Hide Login
+        
         if (class_exists('WPS\WPS_Hide_Login\Plugin')) {
-            // Hide Login Exists
+            
             $loginPage = get_option('whl_page');
             if (!empty($loginPage)) {
                 if (strpos($_SERVER['REQUEST_URI'], '/' . $loginPage) !== false) {
@@ -975,7 +1017,7 @@ class wps_cdn_rewrite
             }
         }
 
-        // Hide My WP - Ghost
+        
         if (class_exists('HMWP_Classes_ObjController')) {
             $option = get_option('hmwp_options');
 
@@ -1047,16 +1089,16 @@ class wps_cdn_rewrite
         return true;
     }
 
-    /**
-     * Milliseconds this request has spent inside render_buffer: the finished runs plus the one
-     * in progress. Both breaker trips (the in-pipeline budget and the shutdown slow-render check)
-     * judge this, not the request's wall time. The wall time counts the PHP worker queue and
-     * WordPress's own boot, which the plugin's pipeline neither causes nor can shed. Observed
-     * failure (hawkeye.design, 2026-10-08, right after a plugin upload, load 11): renders of
-     * 14.7-23.2 s, of which 9.4-14.6 s passed before WordPress reached init, tripped the breaker;
-     * every visitor render was then shed for 600 s, and a shed render is never stored, so no page
-     * could be cached for those ten minutes.
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function wpc_render_own_ms()
     {
         $ms = isset($GLOBALS['wpc_render_own_ms']) ? (int) $GLOBALS['wpc_render_own_ms'] : 0;
@@ -1093,7 +1135,7 @@ class wps_cdn_rewrite
         return true;
     }
 
-    /** Per-file ?icv= / ?js_icv= token (wps_ic_asset_version); the stored site hash only when the class is absent. */
+    
     public static function asset_version($url)
     {
         if (class_exists('wps_ic_asset_version')) {
@@ -1110,11 +1152,11 @@ class wps_cdn_rewrite
             return $url;
         }
 
-        // Check if url is maybe a relative URL (no http or https)
+        
         if (strpos($url, 'http') === false) {
-            // Check if url is maybe absolute but without http/s
+            
             if (strpos($url, '//') === 0) {
-                // Just needs http/s
+                
                 $url = 'https:' . $url;
             } else {
 
@@ -1177,7 +1219,7 @@ class wps_cdn_rewrite
         if (self::$randomHash != 0) {
             return $formatted_url . '?icv_random=' . self::$randomHash . $sprite_fragment;
         }
-        //}
+        
 
         return $formatted_url . $sprite_fragment;
     }
@@ -1238,7 +1280,7 @@ class wps_cdn_rewrite
             $wps_ic_cdn = new wps_cdn_rewrite();
         }
 
-        ob_start([$this, 'render_buffer_local']);
+        WPC_Callbacks::startOutput($this, 'render_buffer_local');
     }
 
     public function isActive()
@@ -1254,30 +1296,11 @@ class wps_cdn_rewrite
 
 
         if (strpos(strtolower($src), 'tweenmax') !== false) {
-            $urlGet = false;
-            // TODO: Move to default defers
-            $check = wp_http_validate_url($src);
-            if ($check || strpos($src, '//') === 0) {
-                if (strpos($src, 'http') === false) {
-                    $src = 'https:' . $src;
-                }
-                $urlGet = true;
-                $url = $src;
-            } else {
-                $url = get_home_url() . $src;
-            }
-
-            if ($urlGet) {
-                $scriptContent = (string) $this->get_script_content_url($url);
-                if ($scriptContent === '') {
-                    return $tag;
-                }
-                $tag = '<script type="text/javascript" class="wps-inline" id="tweenmax-js">' . $scriptContent . '</script>';
-            } else {
-                $tag = '<script type="text/javascript" class="wps-inline" id="tweenmax-js">' . $this->get_script_content($url) . '</script>';
-            }
-
-            return $tag;
+            $parts = parse_url($src);
+            $content = is_array($parts) && !isset($parts['host']) && !isset($parts['scheme'])
+                ? $this->get_script_content(rtrim(get_home_url(), '/') . '/' . ltrim($src, '/'))
+                : $this->get_script_content_url($src);
+            return $content === '' ? $tag : '<script type="text/javascript" class="wps-inline" id="tweenmax-js">' . $content . '</script>';
         }
 
         if (empty($this->inline_js) || !is_array($this->inline_js)) {
@@ -1307,19 +1330,19 @@ class wps_cdn_rewrite
                 $tag .= '<script type="text/javascript" id="' . $handle . '-js-before">' . $wp_scripts->registered[$handle]->extra['before'][1] . '</script>';
             }
 
-            // TODO: Make more elegant
+            
             if (strpos($handle, 'awesome') !== false) {
                 $tag .= '<script type="text/javascript" defer class="wps-inline" id="' . $handle . '-js">' . $this->get_script_content($url) . '</script>';
             } else {
                 if (strpos($handle, 'aio') !== false || strpos($handle, 'theme') !== false) {
                     $tag .= '<script type="text/javascript" class="wps-inline" id="' . $handle . '-js" defer>' . $this->get_script_content($url) . '</script>';
                 } else {
-                    // wpc-delay-script is INERT until the delay loader unmasks it, and this filter
-                    // is registered on script_loader_tag gated only on inline-js — it knows nothing
-                    // about whether a loader will exist. checkCache() skips the rewriter for every
-                    // logged-in request, and the delay gates additionally stand down for
-                    // manage_wpc_settings users, so masking here produced a script that never ran.
-                    // Mask only when an executor is actually going to be on the page.
+                    
+                    
+                    
+                    
+                    
+                    
                     $wpc_delay_executor = !(function_exists('is_user_logged_in') && is_user_logged_in())
                         && ((isset(self::$settings['delay-js-v2']) && self::$settings['delay-js-v2'] == '1')
                             || (isset(self::$settings['delay-js']) && self::$settings['delay-js'] == '1'))
@@ -1338,20 +1361,20 @@ class wps_cdn_rewrite
 
     public function get_script_content_url($url)
     {
-        if (empty(get_option(WPS_IC_OPTIONS)['api_key'])) {
+        if (empty(get_option(WPS_IC_OPTIONS)['api_key']) || wpc_asset_fetch_url($url) === '') {
             return '';
         }
-        // v7.10.532 — THE 40s RENDER. This runs inside the ob callback (render_buffer_cdn),
-        // once PER SCRIPT, with only a PER-CALL timeout: 8 unreachable scripts x 5s = 40s of
-        // blocking curl after the page body is already built. Receipted at 41,580 ms in a single
-        // OBCHAIN span, with the worker in FPM "Finishing" (invisible to request_slowlog_timeout)
-        // and its MySQL connection in Sleep (blocked outside the DB). Raw curl also bypasses the
-        // WP HTTP API, so our own http_n counter read 0 and hid it. Three belts, all fail-open:
-        // a REQUEST-WIDE budget, a shorter per-call cap, and a negative cache so one dead URL
-        // cannot re-cost the budget on every render.
+        
+        
+        
+        
+        
+        
+        
+        
         $key = 'wpc_surl_' . md5((string) $url);
         if (function_exists('get_transient') && get_transient($key)) {
-            return ''; // known-bad recently; inlining is an optimisation, never a requirement
+            return ''; 
         }
         $content_cache_key = 'wpc_surlc39_' . md5((string) $url);
         $cached_content = function_exists('get_transient') ? get_transient($content_cache_key) : false;
@@ -1375,13 +1398,10 @@ class wps_cdn_rewrite
         }
 
         $t0 = microtime(true);
-        $ch = curl_init();
-        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
-        curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
-        curl_setopt($ch, CURLOPT_TIMEOUT, (int) apply_filters('wpc_script_fetch_timeout', 2));
-        $data = curl_exec($ch);
-        curl_close($ch);
+        if (wpc_self_loopback_blocked($url)) { return ''; }
+        $response = wpc_asset_fetch_get($url, ['timeout' => (int) apply_filters('wpc_script_fetch_timeout', 2)]);
+        $data = !is_wp_error($response) && (int) wp_remote_retrieve_response_code($response) === 200
+            ? (string) wp_remote_retrieve_body($response) : '';
         $spent = (microtime(true) - $t0) * 1000;
         $GLOBALS['wpc_script_fetch_ms_spent'] += $spent;
         if (function_exists('wpc_prof_mark')) {
@@ -1418,14 +1438,10 @@ class wps_cdn_rewrite
         $path = explode('?', $path);
         $path = $path[0];
 
-        // TODO: What if file does not exist?
-        if (!file_exists(ABSPATH . $path)) {
-            // Can't just return empty , because it's in script tags, fix!!
-        }
+        if (!is_file(ABSPATH . $path)) { return ''; }
+        $content = (string) @file_get_contents(ABSPATH . $path);
 
-        $content = file_get_contents(ABSPATH . $path);
-
-        // Remove comments
+        
         $jsCode = preg_replace('#/\*.*?\*/#s', '', $content);
 
         return $jsCode;
@@ -1438,7 +1454,7 @@ class wps_cdn_rewrite
 
     public function dnsPrefetch()
     {
-        // Honor "Exclude from Plugin" — skip DNS prefetch / preconnect injection on excluded URLs
+        
         if (!self::dontRunif()) {
             return;
         }
@@ -1485,10 +1501,10 @@ class wps_cdn_rewrite
         }
 
 
-        /**
-         * TODO:
-         * check if external is enabled
-         */
+        
+
+
+
 
 
         if (!self::image_url_matching_site_url($src)) {
@@ -1500,12 +1516,12 @@ class wps_cdn_rewrite
             return $tag;
         }
         if (self::$cdnEnabled == '1' && self::$js == '1') {
-            // v7.10.720 - render-lane scripts ride the page origin (the {100x8} controlled
-            // proof). THIS tag-level writer is the third one - it minted the mirror form
-            // (zone + path + js_icv) at enqueue output, before any buffer pass, which is why
-            // the .719 belt never saw a swappable URL (receipted live on the settled .719
-            // mint: zone jquery + zone pixel with a working belt). Standdown at the writer;
-            // the defer handling below proceeds with the origin src unchanged.
+            
+            
+            
+            
+            
+            
             if (strpos($src, self::$zone_name) === false && !apply_filters('wpc_scripts_same_origin', true) && !wpc_tag_pins_integrity($tag)) {
                 $fileMinify = self::$js_minify;
                 if (self::isExcluded('js_minify', $src)) {
@@ -1539,7 +1555,7 @@ class wps_cdn_rewrite
                         }
                     }
                 } else {
-                    // FIXED: Only replace src in the opening script tag, not in any content after
+                    
                     $tag = preg_replace('/^(\s*<script[^>]*)\ssrc=["\']([^"\']*)["\']([^>]*>)/i', '$1 src="' . $src . '"$3', $tag);
                 }
             } else {
@@ -1556,7 +1572,7 @@ class wps_cdn_rewrite
                     return $tag;
                 }
 
-                // FIXED: Only replace src in the opening script tag, not in any content after
+                
                 $tag = preg_replace('/^(\s*<script[^>]*)\ssrc=["\']([^"\']*)["\']([^>]*>)/i', '$1 src="' . $src . '"$3', $tag);
             }
 
@@ -1621,19 +1637,19 @@ class wps_cdn_rewrite
         $path = (string) (function_exists('wp_parse_url')
             ? wp_parse_url($link, PHP_URL_PATH)
             : parse_url($link, PHP_URL_PATH));
-        // Real static asset: the .css/.js is in the PATH (a trailing ?ver= query is fine).
+        
         if (($hasCss && stripos($path, '.css') !== false) || ($hasJs && stripos($path, '.js') !== false)) {
             return false;
         }
-        // .css/.js appears ONLY in the query string → dynamic endpoint → leave on origin.
+        
         return true;
     }
 
     public static function is_excluded_link($link)
     {
-        /**
-         * Is the link in excluded list?
-         */
+        
+
+
         if (empty($link)) {
             return false;
         }
@@ -1654,7 +1670,7 @@ class wps_cdn_rewrite
         if (!empty(self::$excluded_list)) {
             foreach (self::$excluded_list as $i => $value) {
                 if (strpos($link, $value) !== false) {
-                    // Link is excluded
+                    
                     return true;
                 }
             }
@@ -1666,8 +1682,8 @@ class wps_cdn_rewrite
 
     public static function image_url_matching_site_url($image)
     {
-        // Single leading slash = root-relative local path.
-        // Double leading slash = protocol-relative external URL (e.g. //cdnjs.cloudflare.com/...) — treat as external.
+        
+        
         if (strpos($image, '//') !== 0 && (strpos($image, '/') === 0 || strpos($image, 'wp-content') === 0)) {
             return true;
         }
@@ -1696,10 +1712,10 @@ class wps_cdn_rewrite
         }
 
         if (strpos($stripped, $site_url) === false) {
-            // Image not on site
+            
             return false;
         } else {
-            // Image on site
+            
             return true;
         }
     }
@@ -1734,7 +1750,7 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    // TODO: IMPORANT! If you don't want to run it needs to return false!
+    
 
     public function adjust_style_tag($html, $handle, $href, $media)
     {
@@ -1770,7 +1786,7 @@ class wps_cdn_rewrite
     }
 
 
-    /** @var array  The address a loader src filter moved to the zone, keyed by the address it returned: restore_pinned_origin gives it back to a tag that carries integrity=. */
+    
     public static $zonedFrom = [];
 
     public function adjust_src_url($src)
@@ -1788,7 +1804,7 @@ class wps_cdn_rewrite
         return $out;
     }
 
-    /** The last word on a loader tag: one that carries integrity= keeps the address the page registered, not the zone's copy of it. Runs after every other tag filter, so an integrity attribute a plugin adds is seen. */
+    
     public function restore_pinned_origin($tag, $handle = '', $href = '')
     {
         $href = (string) $href;
@@ -1800,7 +1816,7 @@ class wps_cdn_rewrite
         return $out;
     }
 
-    /** SiteGround Optimizer's Combine CSS is switched on (its own option; SG's Options::is_enabled). */
+    
     private static function sg_combine_css_on()
     {
         static $combineOn = null;
@@ -1837,24 +1853,24 @@ class wps_cdn_rewrite
             return $src;
         }
 
-        // A WordPress core stylesheet keeps its origin URL while SiteGround Optimizer's Combine
-        // CSS is on. SG's combiner (Css_Combinator::is_excluded, SG 7.8.3) treats every <link>
-        // whose URL contains "wp-includes" as local whatever its host, removes the tag, and reads
-        // the file at ABSPATH . <url>; for a zone URL that path does not exist, so the sheet is
-        // replaced by an empty combined file. webdesign4u.com.au (2026-09-28): the media player
-        // sheets, left live because Divi's runtime runs at load, came out as
-        // siteground-optimizer-combined-css-d41d8cd9… (md5 of "") and the player's
-        // "Video Player" label painted over the hero. On its origin URL SG combines the real
-        // file, as it does without this plugin. Kill wpc_sg_combine_origin_wp_includes.
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (strpos($src, '.css') !== false && strpos($src, '/wp-includes/') !== false
             && self::sg_combine_css_on()) {
             return $src;
         }
 
-        /**
-         * TODO:
-         * check if external is enabled
-         */
+        
+
+
+
 
 
         if (!self::image_url_matching_site_url($src)) {
@@ -1862,8 +1878,8 @@ class wps_cdn_rewrite
         }
 
 
-        // ORIGIN FLOOR for same-origin css/js: unproven zone → leave the origin href (proven → the
-        // m:N/a: build below runs and adjust_src_url naturalizes it).
+        
+        
         if ((strpos($src, '.css') !== false || strpos($src, '.js') !== false)
             && class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'natural_assets_on')
             && !wps_rewriteLogic::natural_assets_on()) {
@@ -1890,10 +1906,10 @@ class wps_cdn_rewrite
                     }
                 }
             } elseif (strpos($src, '.js') !== false) {
-                // v7.10.723 - render-lane scripts ride the page origin. FIFTH writer: this
-                // src-level filter (script_loader_src / script_module_loader_src) zones the
-                // handle before any tag filter runs - the standdown belongs here, not in a
-                // downstream belt the encode window hides scripts from.
+                
+                
+                
+                
                 if (apply_filters('wpc_scripts_same_origin', true)) {
                     return $src;
                 }
@@ -1938,10 +1954,10 @@ class wps_cdn_rewrite
                     }
                 }
 
-                // The zone URL carries the origin URL's whole path, not the path from
-                // /wp-content/uploads/ on: cutting there dropped a subdirectory install's prefix
-                // (noktaltema.com/tibet/nakliye, 2026-09-24: `<zone>/wp-content/uploads/…svg`, which a
-                // later pass turned into the origin 404 `https://noktaltema.com/wp-content/uploads/…svg`).
+                
+                
+                
+                
                 $originScheme = strrpos(substr($m[1], 0, $pos), '://');
                 $originPathStart = ($originScheme === false) ? false : strpos($m[1], '/', $originScheme + 3);
                 if ($originPathStart === false || $originPathStart > $pos) {
@@ -1952,19 +1968,19 @@ class wps_cdn_rewrite
             },
             $html
         );
-        // An SVG transform URL (zone/.../u:<origin>) is collapsed to its natural zone URL: the
-        // writers still mint the grammar. Sampled: every render of a CDN page carries them.
+        
+        
         if ($collapsed > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('transform-urls-naturalized', ['svg' => $collapsed], true);
         }
         return $out;
     }
 
-    /**
-     * CSS-background image-set() master gate. Default ON. Piggybacks wpc_svg_zoneify_active() (cdn on
-     * + live-cdn + images tile on + not suppressed + zone != origin) so it can only be active where
-     * the same-ext host-swap already runs. KILL is the absolute off-ramp.
-     */
+    
+
+
+
+
     public static function wpc_css_bg_imageset_active()
     {
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
@@ -1992,8 +2008,8 @@ class wps_cdn_rewrite
 
         $avif = preg_replace('/\.(jpe?g|png)$/i', '.avif', $base);
         $webp = preg_replace('/\.(jpe?g|png)$/i', '.webp', $base);
-        // Whether a sibling is this file's is its owner's question (a same-stem rival source makes it
-        // no one's, ticket 12192).
+        
+        
         if (is_string($avif) && $avif !== $base && wpc_nextgen_variant_exists($base, 'avif')
             && wps_rewriteLogic::picture_variant_dims_ok($avif, 0, 0)) {
             $out['avif'] = true;
@@ -2032,15 +2048,15 @@ class wps_cdn_rewrite
         $css_webp_barred = class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::format_barred('webp', self::$settings);
         $css_avif_barred = class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::format_barred('avif', self::$settings);
 
-        // v7.20.15 — every ext-swapped URL carries its origin-ext hint (?src= / &src=):
-        // the edge skips its probe ladder instead of walking sibling guesses on a MISS.
+        
+        
         $add_src_hint = function ($u) use ($ext, $twins) {
             $h = $twins === null ? wps_rewriteLogic::src_hint_qs($ext) : '';
             if (!is_string($u) || $u === '' || $h === '') { return $u; }
-            // v7.21.260 — an already-hinted URL keeps its hint: the existing src= names the
-            // TRUE original; appending a second forges a distinct URL and the same file
-            // downloads twice (columbuschiropractors: x.avif?src=png&src=webp beside
-            // x.avif?src=png), and the second hint misinforms the edge besides.
+            
+            
+            
+            
             if (preg_match('/[?&]src=/', $u)) { return $u; }
             return $u . (strpos($u, '?') !== false ? '&' . substr($h, 1) : $h);
         };
@@ -2069,7 +2085,8 @@ class wps_cdn_rewrite
             if (!$css_webp_barred && !$nw_rival && ($twins === null || !empty($twins['webp'])) && is_string($webp_zone_nw) && $webp_zone_nw !== '' && $webp_zone_nw !== $sameext_zone) {
                 $nw_entries[] = 'url(' . $q . $add_src_hint($webp_zone_nw) . $q . ') type("image/webp")';
             }
-            $nw_entries[] = 'url(' . $q . $sameext_zone . $q . ') type("' . $base_mime . '")';
+            $nw_entries[] = 'url(' . $q . $sameext_zone . $q . ') type("' . $base_mime
+                . '")';
             if (count($nw_entries) < 2) return '';
             $nw_set = implode(',', $nw_entries);
             if ($values_only) {
@@ -2084,7 +2101,7 @@ class wps_cdn_rewrite
         $sib = $twins !== null ? $twins : self::wpc_css_bg_disk_siblings($origin_url);
         if (empty($sib['avif']) && empty($sib['webp'])) return '';
 
-        // Ext-swap on the ZONE url (host-swap already done by the caller); swap only the extension.
+        
         $avif_zone = preg_replace('/\.(jpe?g|png)(\?.*)?$/i', '.avif$2', $sameext_zone);
         $webp_zone = preg_replace('/\.(jpe?g|png)(\?.*)?$/i', '.webp$2', $sameext_zone);
 
@@ -2095,8 +2112,9 @@ class wps_cdn_rewrite
         if (!$css_webp_barred && !empty($sib['webp']) && is_string($webp_zone) && $webp_zone !== '' && $webp_zone !== $sameext_zone) {
             $entries[] = 'url(' . $q . $add_src_hint($webp_zone) . $q . ') type("image/webp")';
         }
-        // Same-ext floor entry — guarantees a 200 inside image-set even for an exotic UA.
-        $entries[] = 'url(' . $q . $sameext_zone . $q . ') type("' . $base_mime . '")';
+        
+        $entries[] = 'url(' . $q . $sameext_zone . $q . ') type("' . $base_mime
+            . '")';
         if (count($entries) < 2) return '';
 
         $set = implode(',', $entries);
@@ -2109,14 +2127,14 @@ class wps_cdn_rewrite
     }
 
 
-    /**
-     * v7.10.822 — a background-image declaration is a LAYER LIST, and the rebuild replaced the
-     * whole list. fleetup.it: background-image:linear-gradient(overlay),url(x.webp) came out as
-     * bare image-set — the color overlay destroyed (customer-reported, 7.10.09). Splits the matched
-     * prefix: prior layers ending in "," are preserved onto every rebuilt declaration; any other
-     * prefix content (shorthand color/position tokens — which the old rebuild also corrupted into
-     * invalid declarations) skips the conversion entirely. Fail-open both ways.
-     */
+    
+
+
+
+
+
+
+
     public static function wpc_css_bg_prior_layers($prefix)
     {
         $prefix = (string) $prefix;
@@ -2134,7 +2152,7 @@ class wps_cdn_rewrite
     }
 
 
-    /** Whether appended CDN background declarations retain the author's priority. */
+    
     public static function bg_set_important_on()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('bg_set_important') === 1;
@@ -2151,21 +2169,21 @@ class wps_cdn_rewrite
         $zone = preg_quote(self::$zone_name, '#');
         $origin_host = function_exists('wp_parse_url') ? (string) wp_parse_url(home_url(), PHP_URL_HOST) : '';
         $base_alt = self::uploads_path_alternation();
-        // v7.10.785 — the ORIGIN twin was invisible. Anchoring the match to the zone host
-        // meant a background still on the origin (heritage ships the same hexagon twice:
-        // one zone-hosted, one origin-hosted, 200 KiB each) could never be rewritten, so it
-        // shipped as raw JPEG with no next-gen at all. Accept both hosts and zoneify the
-        // origin form here. Only when the zone is a plain host — a /key:-pathed zone needs
-        // the builder's own URL grammar, and guessing it would mint 404s.
+        
+        
+        
+        
+        
+        
         $zone_host = strtok((string) self::$zone_name, '/');
         $zone_is_plain_host = ($zone_host === (string) self::$zone_name);
         $host_pattern = $zone;
         if ($zone_is_plain_host && $origin_host !== '' && strcasecmp($origin_host, $zone_host) !== 0) {
             $host_pattern = '(?:' . $zone . '|' . preg_quote($origin_host, '#') . ')';
         }
-        // .822: trailing lookahead — anything after url() besides end-of-declaration (shorthand
-        // no-repeat/position tokens, extra layers, !important, escaped/encoded quote) skips the
-        // match; the idempotency lookahead tolerates preserved prior layers before image-set.
+        
+        
+        
         $rx = '#(background(?:-image)?\s*:\s*[^;{}]*?url\(\s*)([\'"]?)(https?://' . $host_pattern . '/' . $base_alt . '/[^"\'()\s<>]+?)\.(png|jpe?g|webp)((?:\?[^"\'()\s<>]*)?)\2(\s*\))(?=\s*(?:[;}<&\\\\]|[\'"]|$))(?!\s*;\s*background-image\s*:\s*[^;{}]*?(?:-webkit-)?image-set)#i';
         $carryImportant = self::wpc_cf_bg_named_on() || self::bg_set_important_on();
         if ($carryImportant) {
@@ -2186,7 +2204,7 @@ class wps_cdn_rewrite
             $rel = function_exists('wp_parse_url') ? (string) wp_parse_url($matched_url, PHP_URL_PATH) : '';
             $is_origin_url = ($origin_host !== '' && stripos($m[3], '://' . $origin_host . '/') !== false);
             if ($is_origin_url && (!$zone_is_plain_host || $rel === '')) {
-                return $m[0]; // cannot mint a zone URL safely — leave the original untouched
+                return $m[0]; 
             }
             $sameext_zone = $is_origin_url
                 ? ('https://' . $zone_host . $rel . $m[5])
@@ -2201,11 +2219,11 @@ class wps_cdn_rewrite
             }
             return ($iset !== '') ? $iset : $m[0];
         }, $css);
-        return is_string($out) ? $out : $css; // NULL-safe: a backtrack returns the original, never blanks
+        return is_string($out) ? $out : $css; 
     }
 
 
-    /** The sweep over a document: each <style> element's text as CSS, and each quoted style attribute of a start tag (a style element's own included) as its value, written back for its own quote. Comments and CDATA sections (an unclosed one to the end), script, textarea, title, xmp, iframe, noembed and noframes text are left as they are; a quoted attribute value is read whole, so a < or > inside it is not a tag. A value carrying any character reference other than the quote, amp, lt and gt ones is left as it is. */
+    
     public static function wpc_css_bg_imageset_sweep_markup($html)
     {
         if (!is_string($html) || $html === '' || stripos($html, 'background') === false) {
@@ -2225,7 +2243,7 @@ class wps_cdn_rewrite
         return is_string($out) ? $out : $html;
     }
 
-    /** One start tag's attribute text with each quoted style value swept (wpc_css_bg_imageset_sweep_markup); any other byte is returned as written. */
+    
     public static function wpc_css_bg_imageset_sweep_attrs($text)
     {
         $text = (string) $text;
@@ -2305,25 +2323,25 @@ class wps_cdn_rewrite
     }
 
 
-    /** family|weight|style => remote_range, produced beside the inlined subset. Cached per request. */
-    /**
-     * v7.10.478 — families that actually HAVE an inline subset face on this site.
-     * remote_range is the COMPLEMENT of an inline subset; applying it without that subset
-     * present excludes glyphs nothing else supplies. Live receipt on zinsenvergleich: both
-     * Font Awesome faces range-gated, NO inline subset face, and U+F017 (clock), U+F09D
-     * (credit-card) and U+F3D1 covered by no face at all — blank squares on a customer page.
-     * The gate outlived the subset it was paired with, baked into a CDN-cached stylesheet.
-     * Reads font-subsets.css, which is where the subset canonically lives; static per request.
-     *
-     * Rule: the families come from the page's OWN crit folder or from none, never from the
-     * home page's. The pairing this function guards is with the subset the page inlines, and
-     * the inliners read the page's own folder. It used to follow the page-or-home lcp.json
-     * resolver and then fall back to the home folder by hand, so an interior page with no
-     * observation of its own gated its faces against the home page's subset and hashed the
-     * home page's families into every processed-copy name; the copies were renamed the moment
-     * the page's own observation landed (greenvalleytint /services/ 2026-09-24: copies named
-     * with the home page's {Poppins} before its own land, renamed after).
-     */
+    
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function wpc_font_subset_families()
     {
         static $subsetFamilies = null;
@@ -2340,7 +2358,7 @@ class wps_cdn_rewrite
         return $subsetFamilies;
     }
 
-    /** The page's own crit folder (no trailing slash), or '' when the page has none. */
+    
     private static function wpc_font_subset_dir()
     {
         $subsetDir = '';
@@ -2349,7 +2367,7 @@ class wps_cdn_rewrite
             if ($pageLcpJsonFile !== '') { $subsetDir = dirname($pageLcpJsonFile); }
         }
         if ($subsetDir === '' && defined('WPS_IC_CRITICAL') && class_exists('wps_ic_url_key')) {
-            $pageKey = (string) (new wps_ic_url_key())->setup('');
+            $pageKey = wps_ic_url_key::critRequestKey();
             if ($pageKey !== '') {
                 $subsetDir = rtrim(WPS_IC_CRITICAL, '/') . '/' . $pageKey;
             }
@@ -2357,7 +2375,7 @@ class wps_cdn_rewrite
         return $subsetDir;
     }
 
-    /** lower-cased, unquoted font-family names declared in $css, as a set. */
+    
     private static function wpc_font_css_family_keys($css)
     {
         $familyKeys = [];
@@ -2370,7 +2388,7 @@ class wps_cdn_rewrite
         return $familyKeys;
     }
 
-    /** wpc_font_subset_families() plus the families of every @font-face with a data:font/woff2 src in the page's critical_mobile.css and critical_desktop.css. Display decisions only. */
+    
     public static function wpc_font_subset_display_families()
     {
         static $displayFamilies = null;
@@ -2412,20 +2430,20 @@ class wps_cdn_rewrite
         return $wpc_rr;
     }
 
-    /**
-     * The range gate for one of the theme's own @font-face blocks: the unicode-range that leaves
-     * the inlined subset's glyphs to the subset, and the font-weight the block must declare for
-     * that split to hold. Null when the map has nothing for the face.
-     *
-     * A face that declares a numeric weight is looked up under that weight, any other face under
-     * 400. One exception: a face with no font-weight at all whose family has an `auto=` entry.
-     * The service writes that entry for a variable font declared without a weight (fonts.json
-     * `weight_auto`), and its subset declares the font's own range ("300 700"). The weightless
-     * face must then declare the same range: left without one it is `normal`, Chrome prefers it
-     * over the range face for 400 text, and its unicode-range excludes exactly the glyphs the
-     * subset carries, so that text falls through to the fallback font (bgqld.com.au Teko, measured
-     * 124px correct vs 181px fallback). Both readers apply the gate through this method.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function font_face_range_gate($familyKey, $faceBlock)
     {
         $remoteRanges = self::wpc_font_remote_ranges();
@@ -2465,7 +2483,7 @@ class wps_cdn_rewrite
             return false;
         }
         $origin = wp_parse_url(home_url(), PHP_URL_HOST);
-        if (!$origin || strcasecmp((string) self::$zone_name, $origin) === 0) { // EQUALITY not substring: cdn.{origin} contains origin, so a substring guard false-positives every custom-CNAME zone
+        if (!$origin || strcasecmp((string) self::$zone_name, $origin) === 0) { 
             return false;
         }
         if (!self::wpc_zone_serves_natural_urls()) {
@@ -2474,11 +2492,11 @@ class wps_cdn_rewrite
         return true;
     }
 
-    // The natural URL shape needs a WITNESS from this zone before anything emits it: a legacy pod
-    // 404s every natural path (anthonyveltri live receipt: natural jpg/css/avif?src all 404 JSON,
-    // only m:0/a: serves) while the CSS lane was already proof-gated and stood down correctly.
-    // natural_assets_on IS that proof (Bunny fast-path / CF mime probe); wpc_force_natural is the
-    // operator's override. Presence of a zone is not service from it.
+    
+    
+    
+    
+    
     public static function wpc_zone_serves_natural_urls()
     {
         if (function_exists('wpc_force_natural') && wpc_force_natural()) {
@@ -2488,13 +2506,13 @@ class wps_cdn_rewrite
             && wps_rewriteLogic::natural_assets_on();
     }
 
-    // Next-gen for the EAGER image class: the picture/avif wrap rides the lazy lane, so a
-    // Kadence-style featured hero (fetchpriority=high, never lazy) — the LCP element, where
-    // next-gen matters most — kept its jpg. Swap-in-place instead of picture-wrapping: the img
-    // shape stays stable for LCP handling. Confined to -WxH rungs (the never-404 form: origin
-    // holds a real sibling, so the edge's 302-to-sibling belt always resolves), jpg/png only,
-    // own-host only, and the whole pass rides the same emit gate as the lazy picture lane
-    // (ceiling + zone + kill + the .750 witness).
+    
+    
+    
+    
+    
+    
+    
     public static function nextgen_swap_plan($html, $imagePreloads = null)
     {
         if (!is_string($html) || empty(self::$zone_name)) {
@@ -2503,9 +2521,9 @@ class wps_cdn_rewrite
         if (!apply_filters('wpc_eager_nextgen', true)) {
             return null;
         }
-        // The lazy lane's avif decision is emit_natural OR the lazy_cdn optimistic arm — gating
-        // the eager pass on emit_natural alone left it shut on lazy_cdn sites whose thumbnails
-        // were carrying avif on the same render. Same effective gate, same witness.
+        
+        
+        
         $avifEmitActive = class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'picture_avif_emit_natural')
             && (wps_rewriteLogic::picture_avif_emit_natural()
                 || (function_exists('wpc_v2_get_lazy_enabled') && wpc_v2_get_lazy_enabled()
@@ -2513,23 +2531,23 @@ class wps_cdn_rewrite
         if (!$avifEmitActive || (class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::format_barred('avif', self::$settings))) {
             return null;
         }
-        // Zone-host ONLY (v755): this pass runs AFTER wpc_raster_zoneify in the chain and nothing
-        // downstream zoneifies — a site-host URL reaching here means the zone lane declined it,
-        // and swapping it emits an ORIGIN .avif?src= that origin has no handler for.
+        
+        
+        
         $zoneHostPatterns = [preg_quote((string) self::$zone_name, '#')];
-        // (?<!:) — never inside a transform target (u:https://... / a:https://...): the pod pulls
-        // that inner URL from ORIGIN, and origin has no .avif?src= handler. Bare full-size swaps
-        // too: its 302 sibling is the ORIGINAL file itself, which always exists.
-        // Colon-free path: a natural uploads path never contains ':' after the host, while every
-        // transform chain (q:l/r:0/wp:1/w:1/u:https://...) does — so the outer match can never
-        // traverse INTO a wrapper, and the lookbehind blocks starting AT the inner target.
-        // data-wpc-fb is the onerror ladder's last rung and always names the original file.
+        
+        
+        
+        
+        
+        
+        
         $zoneRasterUrlRegex = '#(?<!:)(?<!data-wpc-fb=["\'])https?://(?:' . implode('|', $zoneHostPatterns)
             . ')/[^\s"\'<>,:]*?(?:-\d+x\d+)?\.(jpe?g|png)(?=[\s"\',])#i';
-        // An image preload for the same stem must keep matching what the img fetches — a
-        // swapped rung beside a jpg preload is a guaranteed double-fetch at LCP decision time.
-        // Ours are candidates in the render's preload set, not yet in the buffer; one the page
-        // itself carries is read from the buffer.
+        
+        
+        
+        
         $preloadedStems = [];
         if (preg_match_all('#<link\b[^>]*rel="preload"[^>]*as="image"[^>]*href="([^"]+)"#i', $html, $preloadMatches)) {
             foreach ($preloadMatches[1] as $preloadHref) {
@@ -2633,8 +2651,8 @@ class wps_cdn_rewrite
         if (!empty($maskedPictures)) {
             $html = strtr($html, $maskedPictures);
         }
-        // An eager image is swapped to next-gen in place because the <picture> wrap rides the
-        // lazy lane only. Sampled: the same eager images are swapped on every render.
+        
+        
         if ($eagerSwapped > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('eager-nextgen-swapped', ['n' => $eagerSwapped], true);
         }
@@ -2644,15 +2662,15 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    /**
-     * Regex fragment for the site's uploads path: a non-capturing alternation of every upload
-     * base path `wpc_v2_upload_base_paths()` names (the `wp_get_upload_dir()` baseurl path,
-     * which carries a subdirectory install's prefix and a multisite `sites/N` suffix, plus
-     * `/wp-content/uploads` and `/storage`), without leading or trailing slash, each segment
-     * preg_quote'd for $delimiter and joined by $slash (pass `\\?/` to also match a
-     * JSON-escaped `\/`). Every pass that asks "is this URL path under the site's uploads"
-     * builds its pattern from here, so the path list is read in one place.
-     */
+    
+
+
+
+
+
+
+
+
     public static function uploads_path_alternation($slash = '/', $delimiter = '#')
     {
         $bases = function_exists('wpc_v2_upload_base_paths') ? wpc_v2_upload_base_paths() : ['/wp-content/uploads'];
@@ -2680,28 +2698,28 @@ class wps_cdn_rewrite
         }
         $origin = wp_parse_url(home_url(), PHP_URL_HOST);
         $o = preg_quote($origin, '#');
-        // The site's own uploads path, not a literal /wp-content/uploads/ (see wpc_raster_zoneify).
+        
         $uploads = self::uploads_path_alternation();
-        // Absolute origin URLs (src/href/srcset/CSS url()). Never data-wpc-fb: that attribute is
-        // the image's way back to the origin when the zone fails, and zoning it leaves the image
-        // with no way back (2026-09-24, once the SVG width ladder was dropped). The fallback is
-        // written after this pass (stage asset_failover); a buffer that already carries one, such
-        // as markup rendered through the pipeline before, keeps it.
+        
+        
+        
+        
+        
         $html = self::wpc_preg_safe(
             '#(?<!data-wpc-fb=["\'])https?://' . $o . '(/' . $uploads . '/[^"\'()\s<>]+?\.svg(?![\w-])(?:\?[^"\'()\s<>]*)?)#i',
             'https://' . self::$zone_name . '$1',
             $html,
             $absZoned
         );
-        // Root-relative references (quoted attributes + CSS url(...)), data-wpc-fb excepted likewise.
+        
         $html = self::wpc_preg_safe(
             '#(?<!data-wpc-fb=)(["\'(])(/' . $uploads . '/[^"\'()\s<>]+?\.svg(?![\w-])(?:\?[^"\'()\s<>]*)?)#i',
             '$1https://' . self::$zone_name . '$2',
             $html,
             $relZoned
         );
-        // Origin SVG URLs the image rewrite left behind are moved onto the zone (the rewrite does
-        // not cover every URL context). Sampled: the same markup reaches here on every render.
+        
+        
         if ((int) $absZoned + (int) $relZoned > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('origin-urls-zoneified', ['svg' => (int) $absZoned + (int) $relZoned], true);
         }
@@ -2724,7 +2742,7 @@ class wps_cdn_rewrite
             return false;
         }
         $origin = wp_parse_url(home_url(), PHP_URL_HOST);
-        if (!$origin || strcasecmp((string) self::$zone_name, $origin) === 0) { // EQUALITY not substring: cdn.{origin} contains origin, so a substring guard false-positives every custom-CNAME zone
+        if (!$origin || strcasecmp((string) self::$zone_name, $origin) === 0) { 
             return false;
         }
         if (!self::wpc_zone_serves_natural_urls()) {
@@ -2800,7 +2818,7 @@ class wps_cdn_rewrite
     }
 
 
-    /** The spellings the page's own URL passes give an origin upload URL: itself, its zone form, its theme-background zone form. */
+    
     public static function wpc_lcp_paint_forms($url)
     {
         $url = trim((string) $url);
@@ -2878,14 +2896,14 @@ class wps_cdn_rewrite
             $out = (is_string($fmt) && $fmt !== '') ? $fmt : $ext;
             return $mm[1] . $out . (isset($mm[3]) ? $mm[3] : '');
         };
-        // The uploads path is the site's own, never a literal /wp-content/uploads/. The crit
-        // service writes every zone URL back onto the page host, and this pass is the one that
-        // moves them back, including the zone-grammar `X.avif?src=webp` image-set candidates,
-        // which exist only on the zone and answer 404 on the origin. With the path hardcoded,
-        // a site whose uploads live elsewhere kept them on the origin: acrystalglass.com
-        // (2026-09-29, uploads at /storage/) shipped its hero image-set with four of five
-        // candidates on the origin, the avif one a 404, so the hero was empty until the parked
-        // sheet applied. A subdirectory install (/sub/wp-content/uploads/) failed the same way.
+        
+        
+        
+        
+        
+        
+        
+        
         $uploads = self::uploads_path_alternation();
         $path = '(/' . $uploads . '/[^"\'()\s<>]+?\.(?:png|jpe?g' . $nat_gif . $nextgen_exts . ')(?![\w-])(?:\?[^"\'()\s<>]*)?)';
         $zoneify = static function ($markup, &$count = null) use ($o, $path, $zn, $z_swap) {
@@ -2905,8 +2923,8 @@ class wps_cdn_rewrite
         if (!empty($wpc_pic_blocks)) {
             $html = strtr($html, $wpc_pic_blocks);
         }
-        // Origin upload rasters the image rewrite left behind are moved onto the zone (the rewrite
-        // does not cover every URL context). Sampled: the same markup reaches here on every render.
+        
+        
         if ($rasterZoned > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('origin-urls-zoneified', ['raster' => $rasterZoned], true);
         }
@@ -2951,10 +2969,12 @@ class wps_cdn_rewrite
         if ($pv === '' && (is_admin() || (defined('DOING_CRON') && DOING_CRON))) {
             $zone = (string) get_option('ic_cdn_zone_name', '');
             if ($zone !== '') {
-                $r  = wp_remote_get('https://' . $zone . '/wp-includes/css/dist/block-library/style.min.css', ['timeout' => 3, 'sslverify' => false, 'redirection' => 2, 'limit_response_size' => 2048]);
+                $r  = wpc_tls_request('wp_remote_get', 'https://' . $zone . '/wp-includes/css/dist/block-library/style.min.css', ['timeout' => 3, 'redirection' => 2, 'limit_response_size' => 2048]);
                 $pv = is_wp_error($r) ? '' : (string) wp_remote_retrieve_header($r, 'x-cdn-version');
 
-                set_transient('wpc_v2_cf_pod_version', $pv !== '' ? $pv : '0', $pv !== '' ? 12 * HOUR_IN_SECONDS : 2 * HOUR_IN_SECONDS);
+                if (!(function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($r))) {
+                    set_transient('wpc_v2_cf_pod_version', $pv !== '' ? $pv : '0', $pv !== '' ? 12 * HOUR_IN_SECONDS : 2 * HOUR_IN_SECONDS);
+                }
             }
         }
 
@@ -2965,12 +2985,12 @@ class wps_cdn_rewrite
         return true;
     }
 
-    /**
-     * NULL-safe preg_replace. A preg_replace that hits the PCRE backtrack/JIT-stack limit returns
-     * NULL; assigning that straight to the output-buffer $html serves a BLANK PAGE. Every buffer-pass
-     * rewrite routes through this: on NULL (or non-string) it returns the original subject unchanged,
-     * so the rewrite is skipped, never the page lost.
-     */
+    
+
+
+
+
+
     private static function wpc_preg_safe($pattern, $replacement, $subject, &$count = null)
     {
         $out = preg_replace($pattern, $replacement, $subject, -1, $count);
@@ -2998,10 +3018,11 @@ class wps_cdn_rewrite
         $zone = preg_quote(self::$zone_name, '#');
         $bs = '\\\\?/';
         $zone_name = self::$zone_name;
-        // $bs-tolerant throughout (not just the a: target) so a FULLY JSON-escaped m:0 transform inside
-        // a JS/loader config (https:\/\/zone\/m:0\/a:...) also collapses; the closure re-escapes on output.
+        
+        
         $asset_exts = 'css|js|mjs|svg|png|jpe?g|gif|webp|avif|ico|bmp|woff2?|ttf|otf|eot|mp4|webm|json';
-        $rx = '#https?:' . $bs . $bs . '(?:' . $zone . '|[a-z0-9-]+\.zapwp\.com)' . $bs . 'm:0' . $bs . 'a:(https?:' . $bs . $bs . '[^"\'()\s<>]+?\.(?:' . $asset_exts . ')(?![\w-])(?:\?[^"\'()\s<>]*)?)#i';
+        $rx = '#https?:' . $bs . $bs . '(?:' . $zone . '|[a-z0-9-]+\.zapwp\.com)' . $bs
+            . 'm:0' . $bs . 'a:(https?:' . $bs . $bs . '[^"\'()\s<>]+?\.(?:' . $asset_exts . ')(?![\w-])(?:\?[^"\'()\s<>]*)?)#i';
         $collapsed = 0;
         $out = preg_replace_callback($rx, static function ($m) use ($zone_name, &$collapsed) {
             $u_esc = (strpos($m[1], '\\/') !== false);
@@ -3033,8 +3054,8 @@ class wps_cdn_rewrite
             $collapsed++;
             return $natural;
         }, $html);
-        // A zone m:0/a: asset URL (nested hops included) that reached the tail is collapsed to its
-        // natural form: writers still mint the grammar. Sampled: every CDN render carries them.
+        
+        
         if ($collapsed > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('transform-urls-naturalized', ['assets_tail' => $collapsed], true);
         }
@@ -3086,9 +3107,9 @@ class wps_cdn_rewrite
         }
         $transformsBefore = substr_count($html, '/u:') + substr_count($html, '/a:');
         $html = self::wpc_raster_naturalize_passes($html);
-        // A raster transform URL (zone/.../u:<origin>) is collapsed to its natural zone URL: the
-        // writers still mint the grammar. Counted as transform segments that left the buffer.
-        // Sampled: every render of a CDN page carries them.
+        
+        
+        
         $rasterCollapsed = $transformsBefore - (substr_count((string) $html, '/u:') + substr_count((string) $html, '/a:'));
         if ($rasterCollapsed > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('transform-urls-naturalized', ['raster' => $rasterCollapsed], true);
@@ -3106,21 +3127,21 @@ class wps_cdn_rewrite
         return $excluded === [] ? $html : strtr($html, $excluded);
     }
 
-    // v7.21.260 — THE SOURCE PARK IS AN INVARIANT, NOT AN EMITTER PATCH. .254 fixed the
-    // helper the known emitters share, and bestexteriorsinc still served a live
-    // <source srcset> beside a parked img (slider badges, type-first attr order = a lane
-    // the .254 sweep never found). Stop chasing emitters: one terminal pass enforces the
-    // rule itself — inside any <picture> whose <img> is truly parked (placeholder src +
-    // data-src), every live http(s) srcset becomes data-srcset. The pixel and the
-    // never-blank belt already flip source[data-srcset] on restore; the onerror fallback
-    // removes sources. Runs after the picture-mask restore so it sees every block.
-    /**
-     * v7.21.300 — CAROUSEL EAGER WINDOW. A declared image-carousel paints its first
-     * slides_to_show slides from the first frame ("3 small then snaps": the parked 9
-     * arrived only at gesture+belt). The widget DECLARES the window; unpark exactly
-     * that many slides in place — src from data-src, source ladders from data-srcset —
-     * http payloads only (a data: payload is the .297 poison, never unparked).
-     */
+    
+    
+    
+    
+    
+    
+    
+    
+    
+
+
+
+
+
+
     public static function wpc_unpark_carousel_eager_window($html)
     {
         try {
@@ -3172,8 +3193,8 @@ class wps_cdn_rewrite
                     });
                 }, $seg);
                 if (!is_string($fix)) { continue; }
-                // sibling sources of the unparked imgs: flip http data-srcset ladders in the
-                // same window, bounded to the number of pictures the img pass touched.
+                
+                
                 $sdone = 0;
                 $flipped = preg_replace_callback(wps_rewriteLogic::tagPattern('/<source\b[^>]*\bdata-srcset="(https?:[^"]+)"[^>]*>/i'), static function ($sq) use (&$sdone, $done) {
                     if ($sdone >= $done) { return $sq[0]; }
@@ -3190,8 +3211,8 @@ class wps_cdn_rewrite
                 $out = substr_replace($out, $fix, $off, $windowLength);
                 $carouselUnparked += $done;
             }
-            // The lazy lanes park carousel slides the widget declares visible; the declared first
-            // slides are un-parked. Sampled: the widget declares the same window on every render.
+            
+            
             if ($carouselUnparked > 0 && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('carousel-window-unparked', ['n' => $carouselUnparked], true);
             }
@@ -3208,17 +3229,17 @@ class wps_cdn_rewrite
                 || !apply_filters('wpc_picture_source_park', true)) {
                 return $html;
             }
-            // .297 — POISONED-SOURCE STRIP (own gate — a fully-poisoned page has NO http
-            // srcset left and must still heal): a <source> whose (data-)srcset payload is
-            // a data: URI carries no image — flipped live it SHADOWS the img's good src
-            // via currentSrc forever (beucomply carousel: double-processed cache wrote the
-            // placeholder over the ladder). No payload = no source; the img wins.
+            
+            
+            
+            
+            
             if (stripos($html, 'srcset="data:image/svg') !== false) {
                 $poisonedSources = 0;
                 $cleaned = preg_replace(wps_rewriteLogic::tagPattern('/<source\b[^>]*\s(?:data-)?srcset="data:image\/svg[^"]*"[^>]*>\s*/i'), '', $html, -1, $poisonedSources);
                 $html = is_string($cleaned) ? $cleaned : $html;
-                // A <source> whose srcset is a data: placeholder shadows the img's real file for
-                // good (a double-processed buffer wrote it); it is removed. Never sampled.
+                
+                
                 if ($poisonedSources > 0 && function_exists('wpc_render_belt_note')) {
                     wpc_render_belt_note('picture-sources-parked', ['poisoned' => (int) $poisonedSources]);
                 }
@@ -3245,8 +3266,8 @@ class wps_cdn_rewrite
                 }
                 return is_string($fix) ? $fix : $blk;
             }, $html);
-            // A <picture> whose <img> is parked still had live sources: the emitter that parked the
-            // img did not park them, so they are parked here. Never sampled: an emitter missed.
+            
+            
             if ($parkedPictures > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('picture-sources-parked', ['parked' => $parkedPictures]);
             }
@@ -3334,14 +3355,14 @@ class wps_cdn_rewrite
         }
     }
 
-    // v7.21.42 — HOST-TWIN HEAL. Clone/migration residue: a site copied to a new domain keeps
-    // static CSS artifacts (localized-gfonts files, builder caches, DB-baked custom CSS) whose
-    // absolute URLs still name the OLD host — every font behind them dies on CORS, and our own
-    // carrier/late-faces/preload lanes faithfully re-harvest the poison (falknerei.hozjan.net:
-    // uploads/gfonts_local/gfonts_local.css carried 66 production-host URLs). The proof a URL is
-    // residue and not an intentional external ref: its path lives under wp-content/wp-includes
-    // AND the same file exists on THIS install's disk. Only then is the host rewritten to the
-    // current origin. Zone/CDN hosts are never touched. Kill filter wpc_host_twin_heal.
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_heal_css_host_twin($css)
     {
         try {
@@ -3392,11 +3413,11 @@ class wps_cdn_rewrite
         }
     }
 
-    // v7.21.42 — the same heal for the site's OWN linked sheets: same-origin .css read from
-    // disk; when the heal changes bytes the tag is repointed to a content-keyed derived copy
-    // under cache/wpc-hostfix/ (mtime:size verdict index, keep-newest-3 per stem, 40-sheet/1MB
-    // caps, fail-open). Fixes the page even where our carrier loses the @font-face cascade to
-    // the poisoned upstream declaration.
+    
+    
+    
+    
+    
     public static function css_host_twin_sweep($html)
     {
         try {
@@ -3481,12 +3502,12 @@ class wps_cdn_rewrite
                         $hostsHealed = $healed !== $css;
                         $relAbsolutized = false;
                         $stacksSpliced = false;
-                        // v7.21.92 — RELATIVE url() MUST NOT MOVE WITH THE COPY. The hostfix
-                        // copy serves from /cache/wpc-hostfix/, so the source's relative font
-                        // urls resolved THERE: falknerei 404-stormed
-                        // cache/wpc-hostfix/core/admin/fonts/fontawesome/fa-solid-900.woff2
-                        // (+ .woff/.ttf) and FA glyphs broke until other paths loaded them.
-                        // Absolutize every relative ref against the SOURCE sheet's directory.
+                        
+                        
+                        
+                        
+                        
+                        
                         if (stripos($healed, 'url(') !== false) {
                             $sheetDir = rtrim(dirname($path), '/');
                             $absolutizedCss = preg_replace_callback('/url\(\s*(["\']?)(?!https?:|\/\/|\/|data:|#)([^"\')\s]+)\1\s*\)/i', function ($um) use ($sheetDir) {
@@ -3517,12 +3538,12 @@ class wps_cdn_rewrite
                                 $healed = $zonedCss;
                             }
                         }
-                        // v7.21.45 — EAGER EXCLUDED SHEETS MUST CARRY THE SPLICED STACKS. An
-                        // origin-served kit sheet (elementor post-90) arrives after crit and its raw
-                        // font-family:"Fredoka",sans-serif OVERRIDES the spliced stack — the metric
-                        // fallback drops out mid-load and the heading re-wraps (borderlessmoves: H1
-                        // 112->168px, the 0.13 shift PSI pinned on the shape divider whose section
-                        // moved). Same splice the used-css store gets, applied to the derived copy.
+                        
+                        
+                        
+                        
+                        
+                        
                         if (function_exists('wpc_css_insert_fallbacks')
                             && stripos($healed, 'font-family') !== false
                             && apply_filters('wpc_sheet_stack_splice', true)) {
@@ -3542,9 +3563,9 @@ class wps_cdn_rewrite
                             if (wpc_fs_put($copyDir . '/' . $name, $healed) !== false) {
                                 self::wpc_prune_sheet_copies($copyDir, $stem, $name, $sheetIndex);
                                 $verdict = $name;
-                                // The copy is written for any of three repairs, not only a
-                                // foreign host: the fields name which one made the bytes differ
-                                // (a copy with hosts:0 exists for its relative urls or its stacks).
+                                
+                                
+                                
                                 if (function_exists('wpc_cache_first_log')) {
                                     wpc_cache_first_log('host-twin-healed', '', basename($path), ['out' => $name,
                                         'hosts' => (int) $hostsHealed, 'rel' => (int) $relAbsolutized, 'spliced' => (int) $stacksSpliced,
@@ -3563,9 +3584,9 @@ class wps_cdn_rewrite
                     return str_replace($lm[1] . $lm[2] . $lm[1],
                         $lm[1] . content_url('cache/wpc-hostfix/' . $verdict) . $lm[1], $lm[0]);
                 }, $html);
-            // A site's own sheet is served from a repaired copy when its bytes need a heal the
-            // original cannot carry (migrated hosts, relative urls, font stacks). Sampled: the
-            // cause is in the site's files, so every render of such a site repoints the same tags.
+            
+            
+            
             if ($repointed > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('host-twin-repointed', ['n' => $repointed], true);
             }
@@ -3590,7 +3611,7 @@ class wps_cdn_rewrite
         return isset(self::$wpcSheetCopySources[$name]) ? (string) self::$wpcSheetCopySources[$name] : '';
     }
 
-    // v7.10.795 — collapse /a/b/../c and /./ segments without touching the filesystem.
+    
     public static function wpc_collapse_css_path($path)
     {
         $seg = explode('/', (string) $path);
@@ -3603,13 +3624,13 @@ class wps_cdn_rewrite
         return implode('/', $out);
     }
 
-    /**
-     * v7.10.795 — rebase every relative url() in a sheet that is being RELOCATED. A derived
-     * copy served from cache/wpc-bgset/ resolves relative refs against ITS OWN directory, so
-     * fonts/images referenced as ../fonts/x.woff2 would 404. Absolute (scheme, //, /, data:,
-     * #) refs pass through byte-identical. Rebasing to absolute also lets the image-set sweep
-     * match uploads refs the sheet wrote relatively.
-     */
+    
+
+
+
+
+
+
     public static function wpc_rebase_css_urls($css, $sheet_url)
     {
         $sheet_path = (string) wp_parse_url((string) $sheet_url, PHP_URL_PATH);
@@ -3629,12 +3650,12 @@ class wps_cdn_rewrite
         return is_string($rebased_css) ? $rebased_css : $css;
     }
 
-    /**
-     * Every reference of a sheet that is being relocated, resolved against the sheet's own path and written absolute at $base ("https://host"): url() quoted, unquoted and escaped,
-     * both @import forms, and the strings of an image-set(). References that resolve the same wherever the sheet is served (a scheme, //host, /root, #fragment, empty) are left as
-     * written. The sheet, or null when a reference cannot be rebased with certainty (an unterminated string, comment or url(), a url( with a quote or a space in the middle,
-     * @import with no string or url(, src(), image(), expression()): the caller keeps the original link.
-     */
+    
+
+
+
+
+
     public static function wpc_rebase_css_refs($css, $sheet_path, $base, $root_relative = false)
     {
         $css = (string) $css;
@@ -3826,23 +3847,23 @@ class wps_cdn_rewrite
         return $out;
     }
 
-    /**
-     * v7.10.795 — BACKGROUND IMAGE-SET FOR UNCOMBINED EXTERNAL SHEETS. The .785 sweep only
-     * sees bytes inside the document; with CSS combining off (heritage), a 200 KiB hero
-     * background living in an external theme sheet never met the sweep and shipped as raw
-     * JPEG. This pass reads each SAME-ORIGIN linked sheet from disk, rebases relative url()s,
-     * runs the exact .785 sweep over it, and — only when the sweep changed bytes — relinks
-     * the tag to a CONTENT-KEYED derived copy under cache/wpc-bgset/. Verdicts are indexed by
-     * mtime:size so an unchanged sheet costs zero IO on later renders.
-     */
-    /**
-     * A stored used-css sheet (cache/critical/used-css) with the background sweep the sheets a page links get
-     * (wpc_css_bg_imageset_sweep), as a content-named copy under cache/wpc-bgset/; '' when the sweep leaves its bytes as
-     * they are, so the sheet itself is linked. Without it the rest sheet named the zone's .jpg while the combined sheet
-     * named .webp?src=jpg for the same background, and both applied, so every background downloaded twice (crit lab,
-     * Spectra copy, 2026-10-15: 13 files, 315 KB). The verdict is indexed by the sheet's mtime and size and the image lane's
-     * state; a copy is never pruned here, because a stored page names it in an attribute no link scan reads.
-     */
+    
+
+
+
+
+
+
+
+
+    
+
+
+
+
+
+
+
     public static function wpc_used_css_bg_copy_url($sheetPath, $sheetUrl = '')
     {
         $deliveryCopy = self::used_css_delivery_copy_url($sheetPath, $sheetUrl);
@@ -3852,7 +3873,7 @@ class wps_cdn_rewrite
         return $copy !== '' ? $copy : $deliveryCopy;
     }
 
-    /** Applies the existing CDN and format-ceiling delivery rules to a shared used-CSS sheet. */
+    
     private static function used_css_delivery_copy_url($sheetPath, $sheetUrl)
     {
         try {
@@ -3915,7 +3936,7 @@ class wps_cdn_rewrite
         }
     }
 
-    /** Writes a content-addressed local copy beside a plugin-owned sheet, preserving relative URLs. */
+    
     public static function local_bg_sheet_copy_url($sheetPath, $sheetUrl)
     {
         if (!self::local_bg_carriers_active() || !self::$rewriteLogic || $sheetUrl === '' || !defined('WP_CONTENT_DIR')) {
@@ -3987,7 +4008,7 @@ class wps_cdn_rewrite
                     if ($sheets_checked >= (int) apply_filters('wpc_css_bg_sweep_external_max', 40)) { return $lm[0]; }
                     $href = (string) $lm[2];
                     $bn = strtolower(basename((string) wp_parse_url($href, PHP_URL_PATH)));
-                    // Our own derived/generated artifacts are swept at build time already.
+                    
                     if (strpos($href, '/cache/wpc-bgset/') !== false
                         || preg_match('/^(?:wps_|critical_|font-subsets|used)/', $bn)) {
                         return $lm[0];
@@ -3995,7 +4016,7 @@ class wps_cdn_rewrite
                     if (wpc_tag_pins_integrity($lm[0])) { return $lm[0]; }
                     $h = (string) wp_parse_url($href, PHP_URL_HOST);
                     $on_zone = $bg_match && $h !== '' && isset($zone_hosts[strtolower($h)]);
-                    if ($h !== '' && strcasecmp($h, $origin_host) !== 0 && !$on_zone) { return $lm[0]; } // same-origin only
+                    if ($h !== '' && strcasecmp($h, $origin_host) !== 0 && !$on_zone) { return $lm[0]; } 
                     $path = (string) wp_parse_url($href, PHP_URL_PATH);
                     if ($path === '' || strpos($path, '/wp-') === false) { return $lm[0]; }
                     if ($bg_match && strpos($path, '/cache/critical/') !== false) { return $lm[0]; }
@@ -4009,7 +4030,7 @@ class wps_cdn_rewrite
                         $link_scheme = preg_match('#^(https?):#i', $href, $scheme) ? strtolower($scheme[1]) : wpc_request_scheme();
                         $link_base = $link_scheme . '://' . ($h !== '' ? $h : $origin_host);
                     }
-                    // site-path prefix -> disk (subdir installs: /vwp/wp-content/... under ABSPATH)
+                    
                     $rel = $path;
                     if ($site_path !== '' && $site_path !== '/' && strpos($rel, rtrim($site_path, '/') . '/') === 0) {
                         $rel = substr($rel, strlen(rtrim($site_path, '/')));
@@ -4100,19 +4121,19 @@ class wps_cdn_rewrite
         return $blocked ? 'csp' : true;
     }
 
-    /**
-     * Cohort hero_lqip, a phone's copy: the box that paints the measured background hero is painted from a small inline placeholder (the
-     * record wps_ic_atf_observation::heroLqip() answers) until the hero's own file has been fetched and decoded by the page's own CSS. Right after the
-     * critical CSS block the document gets `<style id="wpc-hero-lqip" media="not all">`, which only the swap script turns on, so a visitor without scripts gets the page as it was (a rule wrapped in `@media` of the record's media query: the record's selector, its layers with {lqip} replaced by the WebP data: URI, and
-     * a second declaration with an image-set of the AVIF and the WebP when the record carries an AVIF) and the swap script
-     * (wps_ic_js_delay_v3::wpc_hero_lqip_swap_tag) that removes it. The hero's picture is closed to every image preload of this render
-     * (wps_ic_image_preload_set::veto), the page's own preloads of it included (not under cohort hero_lqip_early, read once per render: the hero keeps the preload the set writes for it, the swap script starts at DOMContentLoaded and reads the box once more at the load event when it had no background yet or a used-css rest sheet already had its href, so the swap, and the hero-painted release "swap", can arrive before the load event, and the receipt says early), and $ctx->heroLqip names the placeholder for the hero-gated
-     * starters. A page whose CSP refuses inline scripts or inline styles, one with no critical CSS block, one whose critical CSS block names no url() of the record's hero picture
-     * (wps_ic_atf_observation::heroLqipFile with the picture flag, any size of it; the picture of the file the bg_mobile_src record that the phone background source pass follows replaced counts when that record names the hero file as its smaller size), one where the plugin's own phone pin of the hero's picture
-     * (wps_ic_image_preload_set::phonePin, which a phone paints whatever the critical CSS names) puts a file of another picture on the box (`pin-url`, compared by picture with heroLqipFile's picture flag; when it puts any size of the hero's picture there, or of the picture the bg_mobile_src record replaced, the critical CSS is not asked) and one already carrying the placeholder are left as they are;
-     * `hero-lqip {state, why|bytes, avif}` is the receipt. A page the record does not reach is `{state: skipped, why}` with why `combined-crit`, `no-document`, `held`, `unmeasured`,
-     * `no-record` or `present` (the placeholder already in the page), sampled once per page per hour; the cohort off writes nothing.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     public function stage_hero_lqip($html, $ctx)
     {
         if (!is_string($html) || $html === '' || !class_exists('wps_ic_atf_observation')) {
@@ -4246,14 +4267,14 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    /**
-     * The phone's background source for a page the service sent no record for: the hero the render's preload set or the crit
-     * block names, when it is this site's own upload and every crit rule that paints it scales it (background-size cover,
-     * contain or a percentage), and the upload's registered size 768 wide (else the smallest registered size wider than that;
-     * wps_ic_atf_observation::bgDeriveNeed), checked like the service's record. The ok shape of bgMobileSource plus
-     * 'src' => 'derived', or [] with a `bg-mobile-src {src: derived, why}` receipt for a hero this declines. A page whose crit names
-     * no hero and a hero that is a zone transform address answer [] with no receipt. The html is never changed.
-     */
+    
+
+
+
+
+
+
+
     private static function wpc_phone_bg_derive($html, $set)
     {
         try {
@@ -4336,12 +4357,12 @@ class wps_cdn_rewrite
         }
     }
 
-    /**
-     * '' when the crit block holds a rule that paints the upload whose path without its extension is $stem and every such rule
-     * declares a background-size that scales the picture with its box (cover, contain or a percentage; the `background` shorthand's
-     * `/ <size>` part counts and a later shorthand resets an earlier longhand), 'no_rule' when no rule paints it, 'size_auto'
-     * when one does not scale it.
-     */
+    
+
+
+
+
+
     private static function wpc_phone_bg_derive_size($crit, $stem)
     {
         if (!preg_match_all('/([^{}]*)\{([^{}]*)\}/', $crit, $rules, PREG_SET_ORDER)) {
@@ -4414,10 +4435,10 @@ class wps_cdn_rewrite
         return $out;
     }
 
-    /**
-     * Cohort hero_one_url, after the pass changed a phone's copy: the preload set's written hero and the after-hero starter (built ahead of this
-     * stage from that hero) name the smaller size the pass put in the document, not the original they were registered with.
-     */
+    
+
+
+
     private static function wpc_phone_bg_source_follow($html, $set)
     {
         if (!is_object($set) || !method_exists($set, 'retargetWritten')) {
@@ -4445,22 +4466,22 @@ class wps_cdn_rewrite
         return is_string($out) ? $out : $html;
     }
 
-    /**
-     * The file crit's phone CSS paints a background hero from is named all the way through a phone's copy.
-     * wps_ic_atf_observation::bgMobileSource() answers the record (lcp_element.mobile.bg_mobile_src: the
-     * original upload `was` and the smaller WordPress size `to`); this pass makes every CSS address of the
-     * original in the document the same address of the smaller size, in the form it was written (origin,
-     * zone, `.webp?src=jpg`, an image-set candidate): the url() of an inline style block, a style attribute,
-     * a data-wpc-bg attribute, an image preload, and the sheets the page links (parked ones, the used-CSS
-     * rest sheet) through a copy of the sheet in the content-addressed store under cache/wp-cio/css named `<sheet>.phone-<hash of its bytes>.css`, which the store's collector alone removes.
-     * The sheet itself is never touched, so the desktop copy and every other reader keep it.
-     *
-     * It runs on a phone's copy only, and not on a copy that serves both devices. Nothing is changed unless every
-     * place that names the original can be changed: one that cannot (a sheet whose paths cannot be rebased, one
-     * that pins an integrity hash, a next-gen file the smaller size has no copy of, an address left after the
-     * rewrite) leaves the document as it was. Either way `bg-mobile-src {state, why, ...}` is the receipt, and
-     * the land report carries the last one (wpc_land_report).
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function wpc_phone_bg_source_pass($html, $device, $combined)
     {
         if (!is_string($html) || $html === '' || $device !== 'mobile' || !class_exists('wps_ic_atf_observation')) {
@@ -4547,7 +4568,7 @@ class wps_cdn_rewrite
         }
     }
 
-    /** The hosts this site's images and sheets are served from besides its own: the zone the render writes and the zone and custom host the settings hold, lower case, as the keys of a set. */
+    
     private static function wpc_phone_bg_source_zone_hosts()
     {
         $hosts = [];
@@ -4560,7 +4581,7 @@ class wps_cdn_rewrite
         return $hosts;
     }
 
-    /** The document with the original's name swapped for the smaller size's wherever the document spells it, or the document as it was with $state['fail'] naming the first place that could not. */
+    
     private static function wpc_phone_bg_source_rewrite($html, array $names, array &$state)
     {
         $text = static function ($value) use (&$state, $names) {
@@ -4758,7 +4779,7 @@ class wps_cdn_rewrite
         return $state['fail'] === '' ? $out : $html;
     }
 
-    /** $css with every url() of the original in the form it was written swapped for the smaller size's; $count is how many, $why 'variant_missing' or 'residual' when an address was left or could not be swapped. */
+    
     private static function wpc_phone_bg_source_css($css, array $names, &$count, &$why)
     {
         if (isset($names['stem']) && preg_match('/image-set\(/i', (string) $css)
@@ -4794,7 +4815,7 @@ class wps_cdn_rewrite
         return $out;
     }
 
-    /** True when `$text` still names an address the pass swaps: the original's file, and with a derived record every size of its upload wider than the one it points to. */
+    
     private static function wpc_phone_bg_source_left($text, array $names)
     {
         if (!isset($names['stem'])) {
@@ -4811,12 +4832,12 @@ class wps_cdn_rewrite
         return false;
     }
 
-    /**
-     * $url with the original's file name swapped for the smaller size's, in the form $url was written: '' when it
-     * names no form of the original, null when it names a next-gen file of the original on this site's host that
-     * the smaller size has no copy of. A form is the original's own file on the site's host or its zone's, or its
-     * `.webp` or `.avif` twin (the zone's transform, or a file beside the original).
-     */
+    
+
+
+
+
+
     private static function wpc_phone_bg_source_url($url, array $names)
     {
         $url = trim((string) $url);
@@ -4884,7 +4905,7 @@ class wps_cdn_rewrite
             }
             return true;
         }
-        $tmp = $file . '.tmp.' . getmypid() . '.' . substr(md5(uniqid('', true)), 0, 8);
+        $tmp = $file . '.tmp.' . wpc_host_call('getmypid') . '.' . substr(md5(uniqid('', true)), 0, 8);
         if (wpc_fs_put($tmp, (string) $css) === false || !@rename($tmp, $file)) {
             @unlink($tmp);
             return false;
@@ -4919,27 +4940,28 @@ class wps_cdn_rewrite
             $html
         );
         $origin = wp_parse_url(home_url(), PHP_URL_HOST);
-        if (!$origin || strcasecmp((string) self::$zone_name, $origin) === 0) { // EQUALITY not substring: cdn.{origin} contains origin, so a substring guard false-positives every custom-CNAME zone
+        if (!$origin || strcasecmp((string) self::$zone_name, $origin) === 0) { 
             return $html;
         }
-        // Any width (not just w:1): the srcset ladder owns responsive widths, so uploads rasters go
+        
 
-        // Uploads-scoped (theme/plugin-path transforms keep their working form). The "/" or "\/" lets
-        // JSON-escaped u: targets naturalize too.
+        
+        
         $bs = '\\\\?/';
 
 
         $wpc_bases = function_exists('wpc_v2_upload_base_paths') ? wpc_v2_upload_base_paths() : ['/wp-content/uploads'];
         $base_alt = self::uploads_path_alternation($bs);
-        $rx = '#https?://(?:' . $zone . '|[a-z0-9-]+\.zapwp\.com)/(?:q:[a-z0-9]+/)?r:\d+/wp:(\d)/w:\d+/u:(https?:' . $bs . $bs . '[^"\'()\s<>]+?' . $bs . $base_alt . $bs . '[^"\'()\s<>]+?\.(?:png|jpe?g|webp|gif)(?![\w-])(?:\?[^"\'()\s<>]*)?)#i';
+        $rx = '#https?://(?:' . $zone . '|[a-z0-9-]+\.zapwp\.com)/(?:q:[a-z0-9]+/)?r:\d+/wp:(\d)/w:\d+/u:(https?:' . $bs . $bs . '[^"\'()\s<>]+?' . $bs
+            . $base_alt . $bs . '[^"\'()\s<>]+?\.(?:png|jpe?g|webp|gif)(?![\w-])(?:\?[^"\'()\s<>]*)?)#i';
         $naturalize = static function ($m, $allow_webp) use ($wpc_bases) {
 
 
             if ($m[1] === '2') {
                 return $m[0];
             }
-            // Escape-tolerant: a u: target inside JSON arrives slash-escaped — unescape to find the
-            // path, re-escape on output.
+            
+            
             $u_esc = (strpos($m[2], '\\/') !== false);
             $u_plain = $u_esc ? str_replace('\\/', '/', $m[2]) : $m[2];
             $pos = false;
@@ -4963,8 +4985,8 @@ class wps_cdn_rewrite
             }
 
 
-            // ~3919). Collapse only when w==1 (no resize intent) or the target's own -WxH suffix is
-            // ≤ the transform width (the suffix carries the width; the edge OTF serves those bytes).
+            
+            
             $transform_width = preg_match('#/w:(\d+)/(?:a|u):#i', $m[0], $width_match) ? (int) $width_match[1] : 1;
             if ($transform_width > 1) {
                 $target_path = preg_replace('/\?.*$/', '', $u_plain);
@@ -4980,7 +5002,7 @@ class wps_cdn_rewrite
                     return $m[0];
                 }
                 $rel = preg_replace('/\.(?:png|jpe?g)(\?|$)/i', '.webp$1', $rel);
-                // v7.20.15 — origin-ext hint on the collapsed natural form (edge skips its probe ladder)
+                
                 if ($origin_ext !== '' && class_exists('wps_rewriteLogic')) {
                     $src_hint = wps_rewriteLogic::src_hint_qs($origin_ext);
                     if ($src_hint !== '' && !preg_match('/[?&]src=/', $rel)) {
@@ -4994,8 +5016,8 @@ class wps_cdn_rewrite
             }
             return $natural;
         };
-        // Pass 1 — <link>/<meta> tags: same-ext natural, any mode. These tags are never
-        // JS-width-managed, so the nd/jpeg gate below doesn't apply, and w:1 does no resize work anyway.
+        
+        
         $html = preg_replace_callback('#<(?:link|meta)\b[^>]*>#i', static function ($tag) use ($rx, $naturalize) {
             return preg_replace_callback($rx, static function ($m) use ($naturalize) {
                 return $naturalize($m, false);
@@ -5003,7 +5025,8 @@ class wps_cdn_rewrite
         }, $html);
 
 
-        $rx_w1 = '#https?://(?:' . $zone . '|[a-z0-9-]+\.zapwp\.com)/(?:q:[a-z0-9]+/)?r:\d+/wp:(\d)/w:1/u:(https?:' . $bs . $bs . '[^"\'()\s<>]+?' . $bs . $base_alt . $bs . '[^"\'()\s<>]+?\.(?:png|jpe?g|webp|gif)(?![\w-])(?:\?[^"\'()\s<>]*)?)#i';
+        $rx_w1 = '#https?://(?:' . $zone . '|[a-z0-9-]+\.zapwp\.com)/(?:q:[a-z0-9]+/)?r:\d+/wp:(\d)/w:1/u:(https?:' . $bs . $bs . '[^"\'()\s<>]+?' . $bs
+            . $base_alt . $bs . '[^"\'()\s<>]+?\.(?:png|jpe?g|webp|gif)(?![\w-])(?:\?[^"\'()\s<>]*)?)#i';
 
 
         $html = preg_replace_callback($rx_w1, static function ($m) use ($naturalize) {
@@ -5102,8 +5125,8 @@ class wps_cdn_rewrite
                 if ($pick === '' && $src !== '' && $exists($rel . '.' . $src)) {
                     $pick = $src;
                 }
-                // Unhinted, the source beside the variant is answered by its owner (png before
-                // jpg: a .jpg beside a .png is our twin, ticket 12231).
+                
+                
                 if ($pick === '' && function_exists('wpc_v2_source_beside') && defined('WP_CONTENT_DIR')) {
                     $source = wpc_v2_source_beside(rtrim(WP_CONTENT_DIR, '/') . '/' . ltrim($rel, '/') . '.' . strtolower($m[3]));
                     if ($source !== '') {
@@ -5142,7 +5165,7 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    /** True when some arm of $css is one a browser without AVIF and WebP decoders can use: neither typed avif or webp nor a file with such an extension. */
+    
     public static function imageset_raster_arm($css)
     {
         $segments = preg_split('/(?=url\()/i', (string) $css);
@@ -5158,7 +5181,7 @@ class wps_cdn_rewrite
         return false;
     }
 
-    /** True for an image-set() arm that only a browser decoding AVIF or WebP can use: typed avif or webp, or untyped with such an extension. */
+    
     public static function imageset_arm_modern($arm)
     {
         if (preg_match('/\btype\(\s*["\']?([a-z0-9\/+.-]+)["\']?\s*\)/i', (string) $arm, $typed)) {
@@ -5167,11 +5190,11 @@ class wps_cdn_rewrite
         return preg_match('/\.(?:avif|webp)(?:[?#][^"\')\s]*)?["\']?\s*\)/i', (string) $arm) === 1;
     }
 
-    /**
-     * Every arm of an image-set() whose file extension is not the one its type() names is pointed at the file of that type
-     * on disk (the twin for avif and webp, the original for jpeg, png and gif) or dropped; one arm left collapses the set
-     * to a plain url(). Arms on another host are not touched. $exists answers a path relative to wp-content.
-     */
+    
+
+
+
+
     public static function imageset_arms_honest($css, $exists, $origin = null)
     {
         if (!is_string($css) || $css === '' || stripos($css, 'image-set(') === false) {
@@ -5257,7 +5280,8 @@ class wps_cdn_rewrite
                 $resolved = false;
                 foreach ($mimeExt[$mime] as $ext) {
                     if ($exists($url[2] . '.' . $ext)) {
-                        $kept[] = $parts[1] . 'url(' . $parts[2] . $url[1] . $url[2] . '.' . $ext . $parts[2] . ')' . $parts[4];
+                        $kept[] = $parts[1] . 'url(' . $parts[2] . $url[1] . $url[2] . '.' . $ext
+                            . $parts[2] . ')' . $parts[4];
                         $resolved = true;
                         break;
                     }
@@ -5302,8 +5326,8 @@ class wps_cdn_rewrite
         if (!is_string($html) || $html === '' || !apply_filters('wpc_hint_unify', true)) {
             return $html;
         }
-        // The source beside a bare variant is answered by its owner (png before jpg: a .jpg beside
-        // a .png is our twin, ticket 12231). Without the owner loaded no hint is minted.
+        
+        
         if (!function_exists('wpc_v2_source_beside') || !defined('WP_CONTENT_DIR')) {
             return $html;
         }
@@ -5340,9 +5364,9 @@ class wps_cdn_rewrite
                 return 'url(' . $u[1] . $painted . $u[1] . ')';
             }, $m[0]);
         }, $html);
-        // A crit url() that names the zone's avif/webp is respelled to the ?src= form the page
-        // paints, because two URL owners spell one image two ways. Sampled: every render of a
-        // zoned page with crit background images respells the same urls.
+        
+        
+        
         if ($unified > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('hint-unify', ['n' => $unified], true);
         }
@@ -6160,11 +6184,11 @@ class wps_cdn_rewrite
         return '';
     }
 
-    // v7.10.797 — Elementor's device bands, read from THIS page's own config, mapped the way its
-    // swiper handler actually consumes them: each max-direction breakpoint VALUE is a swiper
-    // min-width key carrying the NEXT-LARGER device's settings (empirically pinned on justmsp:
-    // 1200px renders laptop values, not tablet_extra's). Disabled devices contribute nothing.
-    // Returns [] when the page declares no config — no band is ever guessed.
+    
+    
+    
+    
+    
     public static function wpc_elementor_breakpoint_bands($html)
     {
         if (!is_string($html) || $html === '') {
@@ -6189,7 +6213,7 @@ class wps_cdn_rewrite
             $wide = (int) $wm[1];
         }
         $bands = [];
-        // Below the smallest key = the base swiper params = the mobile leg.
+        
         $bands['mobile'] = [0, $maxes[0]['v'] - 1];
         for ($k = 1; $k < count($maxes); $k++) {
             $bands[$maxes[$k]['dev']] = [$maxes[$k - 1]['v'], $maxes[$k]['v'] - 1];
@@ -6202,25 +6226,25 @@ class wps_cdn_rewrite
         return $bands;
     }
 
-    // v7.10.797 — SLIDER SETTLE: paint the slider's DECLARED settled geometry before its JS runs.
-    // Our delay lane holds Swiper's init until engagement, which stretches the stock pre-init
-    // state (.swiper-slide{width:100%} = one slide across) from milliseconds to as long as the
-    // visitor takes to gesture — the justmsp receipt: 3-across settled, 1-across for anyone who
-    // hadn't moved yet, and a 1216->398px snap booked when init finally ran in view. The widget
-    // DECLARES its settled geometry (slides_per_view/space_between per device in data-settings);
-    // this emits exactly that as scoped CSS: flex on the wrapper, overflow hidden, and the
-    // per-band slide basis. NOTHING here is !important — Swiper writes inline widths at init, so
-    // the whole block self-releases with no guard machinery; a rule inline style outranks cannot
-    // become a stuck box. Devices with no EXPLICIT declaration emit nothing (widget defaults are
-    // invisible to us and stock width:100% is the correct 1-across), and a page with no
-    // breakpoints config emits nothing: declared geometry or silence, never a guess.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_slider_settle_pass($html)
     {
-        // v7.21.183 — Elementor's IMAGE-CAROUSEL declares its geometry as slides_to_show
-        // (beucomply: {"slides_to_show":"8","slides_to_show_tablet":"4"}), not
-        // slides_per_view — the settle pass never emitted for the exact widget class whose
-        // init-snap booked desktop CLS 0.105 (12 slides re-basing at swiper init). Both key
-        // families are declared geometry; both emit.
+        
+        
+        
+        
+        
         if (!is_string($html) || $html === ''
             || (strpos($html, 'slides_per_view') === false && strpos($html, 'slides_to_show') === false)
             || stripos($html, 'swiper') === false
@@ -6293,8 +6317,8 @@ class wps_cdn_rewrite
             }
             $tag = '<style id="wpc-slider-settle">' . $css . '</style>';
             $out = preg_replace('#</head>#i', $tag . '</head>', $html, 1);
-            // The delay holds swiper, so the widgets' declared geometry is written as CSS until it
-            // inits. Sampled: the page's carousels are the same on every render.
+            
+            
             if (is_string($out) && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('slider-settle', ['widgets' => min($n_widgets, 6)], true);
             }
@@ -6304,16 +6328,16 @@ class wps_cdn_rewrite
         }
     }
 
-    // v7.10.796 — stem of an image url: query dropped, proxy wrappers stepped past (the real
-    // target always follows the LAST /wp-content/), rung suffix and extension removed. Same
-    // basis on both sides so a preload and the element it serves compare as one asset.
-    /**
-     * Path of the content directory on the origin: '/wp-content', or '/tibet/nakliye/wp-content'
-     * for a WordPress installed in a subdirectory. The first-party passes match zone URLs and
-     * build origin URLs on it; with a hard-coded '/wp-content' they built
-     * `https://noktaltema.com/wp-content/uploads/…` for a file that lives under /tibet/nakliye/
-     * (404, 2026-09-24).
-     */
+    
+    
+    
+    
+
+
+
+
+
+
     public static function origin_content_path()
     {
         $path = function_exists('content_url') ? (string) parse_url((string) content_url(), PHP_URL_PATH) : '';
@@ -6321,7 +6345,7 @@ class wps_cdn_rewrite
         return $path !== '/' ? $path : '/wp-content';
     }
 
-    /** True when the <img> tag carries both onerror and data-wpc-fb, the pair that lets a failed AVIF fall back to the zone address. */
+    
     private static function img_fails_over($tag)
     {
         return (bool) (preg_match('/\sonerror\s*=/i', $tag) && preg_match('/\sdata-wpc-fb\s*=/i', $tag));
@@ -6406,11 +6430,11 @@ class wps_cdn_rewrite
         return $out;
     }
 
-    /**
-     * The upload path without its extension, lower case, of the original a phone's background record will swap for a smaller size
-     * (bgMobileSource says ok, from the service or derived), or '' when this is not a phone render, the copy is a combined one or
-     * no record is usable.
-     */
+    
+
+
+
+
     private static function eager_phone_bg_stem()
     {
         if (!class_exists('wps_rewriteLogic') || empty(wps_rewriteLogic::$isMobile) || wps_rewriteLogic::wpc_combined_crit_on() || !class_exists('wps_ic_atf_observation')) {
@@ -6424,7 +6448,7 @@ class wps_cdn_rewrite
         return strtolower((string) preg_replace('/\.[a-z0-9]+$/i', '', (string) parse_url((string) $record['was'], PHP_URL_PATH)));
     }
 
-    /** True when `$path` is a file of the upload `$stem` names (a path without extension, lower case): the original itself and, with a derived phone record, every size of it. */
+    
     private static function eager_phone_bg_keeps($path, $stem)
     {
         $name = strtolower((string) preg_replace('/\.[a-z0-9]+$/i', '', $path));
@@ -6467,10 +6491,10 @@ class wps_cdn_rewrite
         $cache = [];
         $keptOnZone = 0;
         $originFallback = 0;
-        // The zone converts by Accept only while it serves. A suppressed zone (Performance mode, a
-        // held zone, the account flag off) serves nothing, so for a zone URL the page itself
-        // authored the original on the origin is the only working URL: there the next-gen rule
-        // below gives way and a raster original is taken as before.
+        
+        
+        
+        
         $zoneSuppressed = function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed();
         $zoneRe = '#^https?://' . preg_quote($zone, '#') . preg_quote($contentPath, '#') . '/([^"\')\s?]+)\.(avif|webp|jpe?g|png|gif|svg)(\?src=([a-z0-9]+))?$#i';
         $map = function ($url, $avif = true, $descriptorW = 0) use ($zone, $origin, $exists, $contentPath, &$cache, &$keptOnZone, &$originFallback, $zoneSuppressed, $zoneRe) {
@@ -6495,8 +6519,8 @@ class wps_cdn_rewrite
                             break;
                         }
                     }
-                    // A next-gen original (?src=webp/avif) may come first-party as it is; a raster
-                    // one only through its twin (below).
+                    
+                    
                     if ($pick === '' && $src !== '' && !in_array($src, ['jpg', 'jpeg', 'png', 'gif'], true) && $exists($rel . '.' . $src)) {
                         $pick = $src;
                     }
@@ -6513,15 +6537,15 @@ class wps_cdn_rewrite
                         $pick = 'svg';
                     }
                 } else {
-                    // A RASTER IMAGE COMES FIRST-PARTY ONLY IN A NEXT-GEN FORM. It moves to the
-                    // origin when its AVIF or WebP twin is on disk, the rule lcp_first_party (7.23.49)
-                    // already follows; with neither, it stays on the zone, which converts by Accept,
-                    // where the origin would serve the original. The handshake this saves (~450 ms on
-                    // slow 4G) does not pay for the bytes: hartwood.biz (ticket 12072, 2026-10-20)
-                    // loaded about-us-img.png eagerly from the origin at 635 KB, where the zone serves
-                    // the same URL as a 118 KB AVIF (517 KB more, ~2.6 s on slow 4G; Lighthouse
-                    // "Improve image delivery" 639 KiB, PSI mobile 72). The same holds for a zone
-                    // .webp/.avif URL whose ?src= original is a raster file, above.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     foreach ($formats as $e) {
                         if ($exists($rel . '.' . $e)) {
                             $pick = $e;
@@ -6695,17 +6719,17 @@ class wps_cdn_rewrite
         return $out;
     }
 
-    // v7.10.923 — THE PIN MUST LOSE TO EVERY AUTHOR DECLARATION. abasingbakes (clipped
-    // review logo) + ladiespadel (short third card): the inline style="aspect-ratio:W/H"
-    // stamp outranks builder stylesheet crops (.breakdance .bde-image2{aspect-ratio:4/3;
-    // object-fit:cover} — devtools shows it struck through), so every pinned image renders
-    // at the FILE's ratio instead of the authored one. .756 fixed one writer's scope; the
-    // quiet-wire and svg lanes still stamped inline. Demotion: the ratio rides an inline
-    // custom property (--wpc-ar, inert on its own) consumed by ONE zero-specificity rule —
-    // :where(img[data-wpc-ar]){aspect-ratio:var(--wpc-ar)} — which beats the UA sheet and
-    // theme img{height:auto} (author origin, and they don't declare aspect-ratio) but loses
-    // to ANY author aspect-ratio rule at any specificity. Filter wpc_ar_var_pin -> false
-    // restores the legacy inline stamp.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_pin_aspect_ratio_var($t, $w, $h, $exact = false)
     {
         $w = (int) $w;
@@ -6735,20 +6759,20 @@ class wps_cdn_rewrite
         });
     }
 
-    /** Cohort ar_pin_exact: the per-site switch of the pin that holds the box at the tag's own ratio whatever file the browser picks. */
+    
     public static function wpc_ar_pin_exact_on()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('ar_pin_exact') === 1 && apply_filters('wpc_ar_pin_exact', true);
     }
 
-    /**
-     * True when the <img> $tag, whose width and height attributes are $w and $h, may be pinned to W/H alone (no `auto`, so the ratio of the
-     * file the browser picks cannot move the box): the attachment's own metadata names the same ratio within 0.5 percent, every file the
-     * tag can load is a size of that one upload (the file stem the metadata names) cut at its ratio to within a pixel (a crop is not),
-     * none of them is an SVG, the dimensions are the page's own (not backfilled or measured), and at least one size is cut at a different
-     * ratio than the upload's (its -WxH rounds, or a -Nw or /w:N/ size whose height is not in its name). Otherwise false, and the pin
-     * stays the one that lets the file's ratio win.
-     */
+    
+
+
+
+
+
+
+
     public static function wpc_ar_exact_ok($tag, $w, $h)
     {
         static $metaMemo = [];
@@ -6839,13 +6863,13 @@ class wps_cdn_rewrite
         return $differs($original);
     }
 
-    /** On when cohort ar_pin_disk is on: the per-site switch of the pin that holds the box at the ratio of the file the site itself serves, whatever size the zone cut. */
+    
     public static function wpc_ar_pin_disk_on()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('ar_pin_disk') === 1 && apply_filters('wpc_ar_pin_disk', true);
     }
 
-    /** On when cohort ar_pin_width_only is on: the per-site switch of the auto pin for an eager tag whose style sets a width and no height. */
+    
     public static function wpc_ar_pin_width_only_on()
     {
         if (defined('WPC_AR_PIN_WIDTH_ONLY_OFF') && WPC_AR_PIN_WIDTH_ONLY_OFF) {
@@ -6855,12 +6879,12 @@ class wps_cdn_rewrite
         return (bool) apply_filters('wpc_ar_pin_width_only', $on);
     }
 
-    /**
-     * [W, H] for the <img> $tag that has no width and no height attribute, whose inline style sets a width and no height, max-height or
-     * aspect-ratio (`height:auto` and `max-height:none` set none), and that is eager (no lazy marker, no loading=lazy): the -WxH
-     * suffix of its src, or the attachment metadata of its wp-image-N class when the src is that upload's own file. Null when a srcset
-     * address carries a -WxH ratio more than one percent from it, when the file is an SVG, or when neither source names a size.
-     */
+    
+
+
+
+
+
     public static function wpc_ar_width_only_ratio($tag)
     {
         static $metaMemo = [];
@@ -6940,13 +6964,13 @@ class wps_cdn_rewrite
         return $pair;
     }
 
-    /**
-     * [W, H] of the one raster file on this site's disk that every address of the <img> $tag is a rendition of, or null. Only for a tag the zone
-     * resizes (an address with /w:N/ or -Nw of a width under the file's own, at which the height rounds), whose addresses all name one path
-     * once the zone prefix, the width and the extension are taken off, that is not a WordPress -WxH size (those are wpc_ar_exact_ok's), and
-     * whose file (.jpg, .jpeg or .png under that path) exists once and can be read. The pin built from it is the box the page has with the
-     * plugin off after its own file loads.
-     */
+    
+
+
+
+
+
+
     public static function wpc_ar_disk_ratio($tag)
     {
         if (!is_string($tag) || !self::wpc_ar_pin_disk_on() || !class_exists('wps_ic_image_sizing') || !function_exists('site_url')
@@ -7013,8 +7037,8 @@ class wps_cdn_rewrite
         return null;
     }
 
-    // One rule per page, only when at least one pin landed; fail-open (no head = no rule,
-    // the box is simply unpinned as pre-.481).
+    
+    
     public static function ar_css_pass($html, $document = null)
     {
         $document = $document ?? $html;
@@ -7028,44 +7052,44 @@ class wps_cdn_rewrite
         if (strpos($document, 'data-wpc-ar="x"') !== false) {
             $css_rules .= ':where(img[data-wpc-ar="x"]){aspect-ratio:var(--wpc-ar)}';
         }
-        // v7.21.125 — dims WE invented must not become a definite height. The backfill stamps
-        // width/height onto author-attribute-less imgs (CLS floor); on themes without
-        // img{height:auto} the height attr is a live presentational height:Hpx, and since
-        // aspect-ratio only governs when a dimension is auto, the pin is powerless: CSS clamps
-        // width, height stays H = distortion (albertadiving SVG logo 200x304 vs plugin-off
-        // 200x111). Zero-specificity height:auto for BACKFILLED imgs only: it outranks the
-        // presentational hint (author-origin, order-first), loses to any real author height
-        // rule, and reproduces the exact plugin-off box. Author-dimensioned imgs untouched.
+        
+        
+        
+        
+        
+        
+        
+        
         if (strpos($document, 'data-wpc-bf') !== false) {
             $css_rules .= ':where(img[data-wpc-bf]){height:auto;object-fit:contain}';
         }
-        // v7.20.20 — Elementor renders eicons as INLINE SVG whose 1em sizing lives in the
-        // widget/frontend sheets: through the crit window an ATF select caret painted at
-        // container width (borderlessmoves: 211px box, 0.077 of the page's 0.078 CLS) and
-        // snapped when the deferred remainder applied. Zero-specificity floor — any author
-        // rule, including Elementor's own identical 1em, outranks it; it only fills the
-        // unstyled window with the value the settled page uses anyway.
+        
+        
+        
+        
+        
+        
         if (strpos($document, 'e-font-icon-svg') !== false && apply_filters('wpc_icon_svg_belt', true)) {
             $css_rules .= ':where(svg.e-font-icon-svg){width:1em;height:1em}';
         }
-        // v7.21.04 — SHAPE DIVIDERS ARE IN-FLOW UNTIL THEIR STYLESHEET LANDS. Elementor's
-        // shape markup ships in the HTML, but the rule that lifts it OUT of the flow lives in
-        // a conditional sheet: until it applies, the divider occupies real height and holds
-        // everything below it down, then vanishes from the flow in one frame. borderlessmoves
-        // mobile: the hero sat 45px low and snapped up at ~7s — a single 0.868 shift, the
-        // whole page CLS. Measured A/B at this exact injection point, three runs: 0.8684 ->
-        // 0.0123. Values are Elementor's own settled computed values (verified live), emitted
-        // at zero specificity, so the real sheet and any theme override both outrank this and
-        // the settled paint is byte-identical either way.
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (strpos($document, 'elementor-shape elementor-shape-') !== false
             && apply_filters('wpc_shape_divider_belt', true)) {
-            // Scoped to dividers Elementor renders as a direct child of a section/container —
-            // the only two emitters that also enqueue the e-shapes sheet. The Link-in-Bio
-            // trait renders the same markup WITHOUT that sheet, so its divider is in-flow by
-            // design and an unscoped rule would change its settled paint. [data-negative] is
-            // present on every frontend divider and absent from the editor template.
-            // Fill is deliberately NOT set here: wpc-shape-fill-guard already owns it at one
-            // class, pinning transparent so the unstyled state is invisible rather than black.
+            
+            
+            
+            
+            
+            
+            
             $divider_parent_selector = ':where(.elementor-section,.e-con,.e-con-inner)>';
             $css_rules .= $divider_parent_selector . ':where(.elementor-shape[data-negative]){direction:ltr;left:0;line-height:0;overflow:hidden;position:absolute;width:100%}'
                 . $divider_parent_selector . ':where(.elementor-shape[data-negative].elementor-shape-top){top:-1px}'
@@ -7073,14 +7097,14 @@ class wps_cdn_rewrite
                 . $divider_parent_selector . ':where(.elementor-shape[data-negative="false"].elementor-shape-bottom,.elementor-shape[data-negative="true"].elementor-shape-top){transform:rotate(180deg)}'
                 . $divider_parent_selector . ':where(.elementor-shape[data-negative])>:where(svg){display:block;left:50%;position:relative;transform:translateX(-50%);width:calc(100% + 1.3px)}';
         }
-        // v7.21.05 — THE SELECT CARET IS IN-FLOW AND MIS-SIZED UNTIL widget-form LANDS. Same
-        // class as the divider above: Elementor sizes the caret at font-size:11px and lifts it
-        // out of the flow from widget-form.min.css, and makes the wrapper a positioned flex box
-        // from frontend.min.css — both deferred. Until they apply the wrapper is in flow at the
-        // inherited 16px, so the .20 icon floor paints a 16px caret that adds 25px of real
-        // height inside a 47px field, then snaps to 11px in one frame. borderlessmoves, live
-        // 7.21.04 bytes: mobile 0.0841 -> 0.0017, desktop 0.0924 -> 0.0024 (two runs each, this
-        // exact injection point). Elementor's own settled values, zero specificity.
+        
+        
+        
+        
+        
+        
+        
+        
         if (strpos($document, 'select-caret-down-wrapper') !== false
             && apply_filters('wpc_select_caret_belt', true)) {
             $caret_selector = ':where(.elementor-select-wrapper)>:where(.select-caret-down-wrapper)';
@@ -7091,9 +7115,9 @@ class wps_cdn_rewrite
         if ($css_rules === '') {
             return $html;
         }
-        // The floors stand in for sheets that are deferred at first paint (crit coverage) and
-        // for the height our own backfill invented; the pin rule is the owner's and not counted.
-        // Sampled: the page's markup decides them, so each render of it gets the same set.
+        
+        
+        
         $floors = [];
         foreach (['bf' => 'img[data-wpc-bf]', 'eicon' => 'svg.e-font-icon-svg', 'shape_divider' => '.elementor-shape[data-negative]',
             'select_caret' => '.select-caret-down-wrapper'] as $floor => $selector) {
@@ -7113,22 +7137,22 @@ class wps_cdn_rewrite
         return is_string($out) ? $out : $html;
     }
 
-    /**
-     * The aspect pin, one pass: `--wpc-ar` on the <img>s whose box would otherwise be lost before
-     * the file decodes, then the one `#wpc-ar-css` rule block that makes the pins (and the
-     * data-wpc-bf height:auto of invented dims) take effect, then the image-sizing receipt.
-     * The pins come only from the width/height on the tag, which the image-sizing owner decided
-     * at image_dims; this pass writes no dimension of its own.
-     *
-     * Which <img> get a pin:
-     *  - an SVG with both dimensions (any carrier: src, data-wpc-qw-src, data-wpc-src, data-src),
-     *    at most five among the first twenty <img>: a theme SVG logo with no pin collapsed to 0
-     *    tall until decode and snapped the header (the harness receipt: header 72 -> 94);
-     *  - an <img> our lazy machinery manages (a placeholder src or the fade markers) on a tag we
-     *    rewrote: the placeholder's own ratio would otherwise win (hawkeye logo receipts). An
-     *    eager real-src <img> keeps its box from its attributes and is not pinned, since the
-     *    inline pin outranks a builder's declared crop (heritagepavingltd Breakdance squares).
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function stage_image_pins_pass($html, $ctx)
     {
         $imageReader = $ctx instanceof wps_ic_render_context && $ctx->excludedImageTags !== [] ? $ctx->lazyVerdict : null;
@@ -7160,8 +7184,8 @@ class wps_cdn_rewrite
                     }
                     $svgPins++;
                     $pin = [$wm[1], $hm[1]];
-                    // Found only through the carrier quiet-wire moved src into: this pass runs
-                    // after quiet_wire, and the receipt counts how often that order matters.
+                    
+                    
                     $pinKind = preg_match('/\ssrc=["\'][^"\']+\.svg(?:\?[^"\']*|#[^"\']+)?["\']/i', $tag) ? 'svg'
                         : (preg_match('/\sdata-wpc-qw-src=["\'][^"\']+\.svg/i', $tag) ? 'svg-qw' : 'svg');
                 } elseif ($pinLazy && preg_match($ours, $tag) && stripos($tag, 'aspect-ratio') === false
@@ -7251,6 +7275,12 @@ class wps_cdn_rewrite
 
     private static function finish_render_response($html)
     {
+        if (class_exists('wps_ic_atf_observation')) {
+            wps_ic_atf_observation::planHeaderSend($html);
+        }
+        if (function_exists('wpc_cache_reason_ensure')) {
+            wpc_cache_reason_ensure($html);
+        }
         if (is_string($html) && stripos($html, 'data-wpc-measured-until') !== false
             && !array_intersect(ob_list_handlers(), [self::class . '::saveCache', 'wps_ic_early_buffer_callback'])) {
             return wpc_finish_dated_render($html);
@@ -7258,28 +7288,29 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    /**
-     * The envelope around the stage table: admission control, pristine stash, never-blank.
-     * Everything that transforms HTML lives in stage_table(); nothing here touches the markup.
-     *
-     * One envelope serves both lanes. The lane decides the profiler label and which entries of
-     * the table run, nothing else; both heals (mixed content and script swallow) are table
-     * entries on both lanes, so the envelope runs none of its own.
-     */
+    
+
+
+
+
+
+
+
     public function render_buffer($html, $lane)
     {
-        // The flag answers "did the stage table run for THIS request", and two consumers act on
-        // it (the outer natural-URL buffer, and saveCache's belt chain). A render that sheds, or
-        // one that throws, must leave it empty — so it is cleared here, above the first shed,
-        // rather than left holding a previous render's answer in a long-lived process.
+        
+        
+        
+        
         $GLOBALS['wpc_pipeline_ran'] = 0;
+        unset($GLOBALS['wpc_rewrite_was_shed']);
         $laneLabel = $lane === wps_ic_render_pipeline::LANE_CDN ? 'cdn' : 'local';
-        // The one seam for tools that need the page as WordPress handed it over (the fixture
-        // exporter, tests/tools/fixture-exporter/, which is not shipped). It fires here, above
-        // the envelope's own admission checks, because a fixture IS the buffer as received and
-        // must not depend on whether this render would have been shed. It is an action, not a
-        // filter: a listener sees the buffer and cannot change what this render returns. With
-        // nobody listening, do_action() is one hook-table lookup.
+        
+        
+        
+        
+        
+        
         do_action('wpc_pristine_buffer', $html, $laneLabel);
         $profilerSpan = class_exists('Wpc_Profiler_Span') ? new Wpc_Profiler_Span('OBCHAIN:render_buffer_' . $laneLabel) : null;
         $head = substr((string) $html, 0, 256);
@@ -7288,17 +7319,17 @@ class wps_cdn_rewrite
             $GLOBALS['wpc_rewrite_was_shed'] = 1;
             return $html;
         }
-        // v7.10.520 BELT 4 — ADMISSION CONTROL. The rewrite chain is the most expensive
-        // thing the plugin does (measured 190MB peak on a 724KB page with a 672KB used-css
-        // blob) and had NO pressure check at all: wpc_memory_pressure() existed and was read
-        // in exactly one place in the codebase. ~19 concurrent renders thrashed the box for
-        // 60s+. Under pressure serve the page UNREWRITTEN — correct, just unoptimised — and
-        // set the flag so saveCache cannot store this copy as if it were optimised.
-        // v7.10.549 — attachment/search/feed pages skip the ENTIRE rewrite, not just crit.
-        // .531 stopped them minting crit dirs and kicks, but each still paid a full ~200MB
-        // rewrite: receipted crawling /case-studies/img_5344/, /partners/icon-quote/ etc.
-        // These pages are noindex by default and carry effectively no human traffic, so the
-        // whole pass is waste. Same fail-open path as the shed below - correct, unoptimised.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (function_exists('wpc_is_low_value_page') && function_exists('did_action')
             && did_action('template_redirect') && wpc_is_low_value_page()) {
             unset($GLOBALS['wpc_armed']);
@@ -7308,50 +7339,49 @@ class wps_cdn_rewrite
             }
             return $html;
         }
-        if ((function_exists('wpc_render_slot_acquire') && !wpc_render_slot_acquire())
-            || (function_exists('wpc_memory_pressure') && wpc_memory_pressure())
+        $terminal = (function_exists('wpc_safe_mode') && wpc_safe_mode()) || self::wpc_render_breaker_tripped();
+        if ($terminal || (function_exists('wpc_memory_pressure') && wpc_memory_pressure())
             || (function_exists('wpc_under_pressure') && wpc_under_pressure())
-            || (function_exists('wpc_safe_mode') && wpc_safe_mode())
-            || self::wpc_render_breaker_tripped()) {
+            || (function_exists('wpc_render_slot_acquire') && !wpc_render_slot_acquire())) {
             unset($GLOBALS['wpc_armed']);
-            $GLOBALS['wpc_rewrite_was_shed'] = 1;
+            $GLOBALS['wpc_rewrite_was_shed'] = $terminal ? 1 : 'pressure';
             if (function_exists('wpc_prof_mark')) { wpc_prof_mark('shed:render_buffer_' . $laneLabel, microtime(true)); }
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('rewrite-shed', '', '', ['fn' => 'render_buffer_' . $laneLabel, 'bytes' => strlen((string) $html)]);
             }
             return $html;
         }
-        // The breakers judge this pipeline's own time (wpc_render_own_ms), counted from here to
-        // the end of the run below.
+        
+        
         $GLOBALS['wpc_render_started_at'] = microtime(true);
         if (empty($GLOBALS['wpc_pristine_buffer_html']) && is_string($html) && stripos($html, '<body') !== false) {
             $GLOBALS['wpc_pristine_buffer_html'] = $html;
         }
-        // v7.24.08 — CORPUS IDENTITY, on the pristine buffer, before any pass mutates it.
-        // A criticalCombine render is the push: it RECORDS what it is about to hand over.
-        // Every other render ASKS whether the landed artifact was built from the CSS it is
-        // looking at. A drift means the crit describes rules this page no longer serves: the
-        // verdict is carried to the park decision, which then refuses to defer any sheet behind
-        // that crit (the page paints from the crit and serves its own CSS live), and a
-        // regeneration is asked for, at most once per 120s per URL.
+        
+        
+        
+        
+        
+        
+        
         if (function_exists('wpc_crit_corpus_id') && class_exists('wps_ic_url_key')) {
             if (self::push_render_requested()) {
-                // v7.24.12 — THE PUSH RENDER RECORDS UNDER THE PAGE'S KEY, NOT THE FETCH'S. This
-                // render is the page fetched at ?criticalCombine=true[&testCompliant=true], and
-                // the url key keeps parameters it does not know, so keying the request as it
-                // arrived named a directory that never existed: the write was a no-op (the record
-                // refuses a missing crit dir) and every land logged crit-land-corpus-unknown
-                // why=absent. wpc_crit_push_url_key() drops the push's own parameters, leaving
-                // the key initCritical stamped uuid.txt and dispatch_ts.txt under.
+                
+                
+                
+                
+                
+                
+                
                 $corpusKey = wpc_crit_push_url_key();
                 if ($corpusKey !== '') {
                     wpc_crit_corpus_record($corpusKey, $html);
                 }
             } else {
-                $corpusKey = ltrim((string) (new wps_ic_url_key())->setup(''), '/');
+                $corpusKey = ltrim(wps_ic_url_key::critRequestKey(), '/');
                 if ($corpusKey !== '') {
-                    // A drifted page asks for a new generation (stale mark and kick) and goes on
-                    // serving the crit it has, parked behind like any stale-marked page.
+                    
+                    
                     if (wpc_crit_corpus_verdict($corpusKey, $html) === 'drift') {
                         wpc_crit_corpus_drift_report($corpusKey);
                     }
@@ -7371,14 +7401,17 @@ class wps_cdn_rewrite
             unset($GLOBALS['wpc_render_started_at']);
         }
         $out = self::wpc_never_blank($pristine, $html);
-        // Only a run whose OWN bytes leave this envelope stands in for the outer natural-URL
-        // buffer and for saveCache's belt chain. A never-blank restore hands back the pristine
-        // buffer instead — nothing ran over those bytes — so the flag stays clear there, exactly
-        // as it does on the sheds above and on a throw. A fired bail is the fourth such path:
-        // the runner answers with the pristine copy, so no pass of ours touched what is served
-        // and the flag stays clear, the same as for a shed.
+        
+        
+        
+        
+        
+        
         if ($out === $html && !$pipeline->returnedPristine()) {
             $GLOBALS['wpc_pipeline_ran'] = 1;
+        }
+        if (!empty($GLOBALS['wpc_pipeline_ran']) && class_exists('wps_cacheHtml') && self::wpc_csp_engine_stands_down($pristine)) {
+            $out = wps_cacheHtml::wpc_make_managed_css_live($out);
         }
         wpc_css_lanes_finish($out, !empty($GLOBALS['wpc_pipeline_ran']));
         if (!empty($GLOBALS['wpc_pipeline_ran']) && class_exists('wps_ic_fonts')) {
@@ -7388,114 +7421,114 @@ class wps_cdn_rewrite
         return $out;
     }
 
-    /**
-     * Checkpoint labels that name no pass of their own, each mapped onto the table entry that
-     * holds its position. `?stop_before=` and `?stop_after=` accept them, so a debugging note
-     * written against one of these names still lands where the name pointed.
-     */
+    
+
+
+
+
     public static function stage_aliases()
     {
         return [
             'wpFontsLocal' => 'replaceImageTags0',
             'Inline' => 'delay_js',
             'combine_js' => 'delay_js',
-            // Both sat inside a delay branch, so neither named a position every render reaches;
-            // 3491 is the first one below the delay block that does.
+            
+            
             '3463' => '3491',
             '3473' => '3491',
             'returnTemplates' => 'cache_mobile',
             'cache_settings' => 'cache_mobile',
             'cache_advanced' => 'cache_mobile',
-            // The image-sizing owner's entries hold the positions of the passes they replaced.
+            
             'set_image_sizes' => 'image_dims',
             'afold_sizes' => 'image_sizes',
             'picture_sizes_parity' => 'picture_fidelity',
             'svg_dims' => 'image_pins',
             'img_aspect' => 'image_pins',
             'ar_css' => 'image_pins',
-            // Two belts the owner made redundant: an unsized <img> is sized at image_dims, and a
-            // same-file srcset ladder is dropped at image_sizes.
+            
+            
             'srcset_honesty' => 'decode_iframe',
             'dims_belt' => 'decode_iframe',
-            // The visitor combine lane is gone; its two entries held the corpus push's position.
+            
             'combine_css_bundles' => 'crit_corpus_push',
             'combine_css_bundles_local' => 'crit_corpus_push',
-            // The embed facade is gone; its entry held the position drop_dashicons now has.
+            
             'embed_facade' => 'drop_dashicons',
         ];
     }
 
-    /**
-     * The ordered stage table for both render lanes: one entry per pass, in execution order.
-     *
-     * An entry is `wps_ic_render_stage::make(name, method, lanes, gate)` — a pass that takes the
-     * buffer and hands one back — or `::bail(...)`, a door whose callable answers true to end the
-     * run, after which the envelope serves the pristine buffer. `$cdn`, `$local` and `$both` are
-     * the lane masks; the runner skips an entry whose mask does not carry this render's lane. A
-     * gate answers true to run the pass, or a short reason string, which is what the
-     * `?wpc_stages=1` trace prints beside the entry's byte delta and milliseconds.
-     *
-     * The names are the debug surface: `?stop_before=NAME` and `?stop_after=NAME` bind to them,
-     * and `stage_aliases()` above maps retired labels onto the entries that hold their positions.
-     * A marker entry ($marker) mutates nothing; it exists so a name still marks a position.
-     *
-     * One callable per pass, no adapter: a pass whose whole job is `pass($html)` is registered
-     * directly (`[self::class, 'pass']`), because the runner calls every entry as
-     * `($html, $ctx)` and PHP drops the extra argument. A `stage_*` method exists only when it
-     * does work of its own: it reads `$ctx`, branches on the lane, passes a constant, or wraps a
-     * pass whose second parameter is something other than `$ctx` (hint_unify, lcp_first_party,
-     * eager_first_party take a zone there, so a direct entry would hand them the context). It
-     * also stays when its target is resolved at call time: an object held in a static property
-     * (self::$rewriteLogic and friends, built by mainInit), or a function or class that may not
-     * be loaded, since the runner's constructor checks `is_callable` on every entry and would
-     * refuse the whole table. A directly registered pass must be public for the same reason: the
-     * check runs from outside the class. On 2026-09-25, 40 of the 126 `stage_*` methods were such
-     * one-line adapters (about 245 lines) that only forwarded `$html`; they were removed.
-     *
-     * What is NOT here: the envelope around the runner (render_buffer() above) owns the doctype
-     * sniff, the shed paths, the pristine stash and the never-blank guard; and the pre-buffer
-     * filters — enqueue-time tag and src rewriting, the picture lane, the wp_head emitters — run
-     * before a buffer exists at all and need context this table does not carry.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public function stage_table($lane)
     {
         $cdn = wps_ic_render_pipeline::LANE_CDN;
         $local = wps_ic_render_pipeline::LANE_LOCAL;
         $both = wps_ic_render_pipeline::LANE_BOTH;
         $marker = [$this, 'stage_marker'];
-        // The local lane's image stretch shares one gate across its entries, one entry per pass,
-        // so a stop can land between any two of them.
+        
+        
         $cdnOff = [$this, 'gate_cdn_disabled'];
         $device = !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop';
         $planPreload = wps_ic_image_preload_set::ownsPreloadLane($device, wps_rewriteLogic::wpc_combined_crit_on());
         $planPriority = wps_ic_atf_observation::planOn()
             || (function_exists('wpc_policy_cohort') && wpc_policy_cohort('preload_lcp_only') === 1);
         return [
-            // Checkpoint zero: the buffer as the envelope handed it over.
+            
             wps_ic_render_stage::make('prelude', [$this, 'stage_prelude'], $both),
             ...(wps_ic_lazy_verdict::sliderImgVerbatimOn()
                 ? [wps_ic_render_stage::make('slider_img_stash', [$this, 'stage_slider_img_stash'], $both)] : []),
-            // First, so every later pass that mints an @font-face has an owner to hand it to.
+            
             wps_ic_render_stage::make('open_font_faces', [$this, 'stage_open_font_faces'], $both),
             wps_ic_render_stage::make('heal_mixed_content', [$this, 'stage_heal_mixed_content'], $both),
-            // The one heal, for both lanes. A shed render is plugin-off bytes, so the heal belongs
-            // with the passes it protects rather than in the envelope: ahead of every regex that
-            // reads a <script>.
+            
+            
+            
             wps_ic_render_stage::make('script_swallow_heal', [self::class, 'script_swallow_heal'], $both),
             wps_ic_render_stage::make('remove_templates', [$this, 'stage_remove_templates'], $cdn),
             wps_ic_render_stage::make('use_tags_stash', [$this, 'stage_use_tags_stash'], $both),
             wps_ic_render_stage::make('negotiated_delivery', [$this, 'stage_negotiated_delivery'], $cdn),
 
-            // The request-shaped bails run BEFORE the AMP checkpoint, which is where wps_ic_amp
-            // and wps_ic_combine_css are constructed — so a feed / AJAX / wp-json / wc-ajax
-            // request never builds either object.
-            //
-            // One bail set, every entry on both lanes: what a render must refuse does not depend
-            // on which lane serves it. dontRunif() covers every builder, editor and preview
-            // parameter, and its own `action == get_wdtable` test covers datatables, so those
-            // need no entries of their own. Recording a criticalCombine request and answering it
-            // with the template-key header is not a refusal, so it is the ordinary stage below,
-            // placed ahead of every bail that could swallow it.
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             wps_ic_render_stage::make('critical_combine_request', [$this, 'stage_critical_combine_request'], $both),
             wps_ic_render_stage::bail('bail_no_rewriter', [$this, 'bail_no_rewriter'], $both),
             wps_ic_render_stage::bail('bail_ignore_ic', [$this, 'bail_ignore_ic'], $both),
@@ -7507,7 +7540,7 @@ class wps_cdn_rewrite
 
             wps_ic_render_stage::make('wps_ic_amp', $marker, $cdn),
             wps_ic_render_stage::make('amp_settings_squash', [$this, 'stage_amp_settings_squash'], $both),
-            // Ahead of prepare_preloads, the only writer of a real <link as=font>: only the page's own tags exist here.
+            
             wps_ic_render_stage::make('font_preload_drop', [$this, 'stage_font_preload_drop'], $both, [$this, 'gate_font_preload_drop']),
 
             wps_ic_render_stage::make('action', $marker, $cdn),
@@ -7522,8 +7555,8 @@ class wps_cdn_rewrite
 
             wps_ic_render_stage::make('replace_iframe_tags', $marker, $both),
             wps_ic_render_stage::make('mask_media_scripts', [$this, 'stage_mask_media_scripts'], $both),
-            // Ahead of every image and background pass on either lane: a Slider Revolution 7
-            // module leaves the buffer here and comes back at slider_module_restore.
+            
+            
             wps_ic_render_stage::make('slider_module_stash', [$this, 'stage_slider_module_stash'], $both),
             wps_ic_render_stage::make('negotiated_delivery_local', [$this, 'stage_negotiated_delivery_local'], $local),
             wps_ic_render_stage::make('iframe_lazy_and_video_facade', [$this, 'stage_iframe_lazy_and_video_facade'], $both),
@@ -7556,9 +7589,9 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('replaceImageTags0', $marker, $cdn),
             wps_ic_render_stage::make('defer_fontawesome', [$this, 'stage_defer_fontawesome'], $cdn),
 
-            // Width and height are decided here, once, before replace_image_tags reads a width as
-            // the page's own. The pass masks script bodies around itself, which inside the CDN
-            // lane's already-open mask finds nothing left to mask.
+            
+            
+            
             wps_ic_render_stage::make('setImageSize', $marker, $both),
             wps_ic_render_stage::make('image_dims', [$this, 'stage_image_dims'], $both),
 
@@ -7571,9 +7604,9 @@ class wps_cdn_rewrite
 
             wps_ic_render_stage::make('replaceImageTags2', $marker, $cdn),
             wps_ic_render_stage::make('rewrite_inline_font_faces', [$this, 'stage_rewrite_inline_font_faces'], $cdn),
-            // One google-fonts display pass for both lanes, kept ahead of fonts_zone_rewrite: the
-            // zone rewrite moves the very font hosts this pass matches, so it has to read the
-            // untouched hrefs.
+            
+            
+            
             wps_ic_render_stage::make('gfonts_display_param', [self::class, 'wpc_gfonts_display_pass'], $both),
             wps_ic_render_stage::make('replace_picture_tags', [$this, 'stage_replace_picture_tags'], $cdn),
             wps_ic_render_stage::make('unmask_media_scripts', [$this, 'stage_unmask_media_scripts'], $cdn),
@@ -7583,9 +7616,9 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('replaceImageTags3', $marker, $cdn),
             wps_ic_render_stage::make('revslider_images', [$this, 'stage_revslider_images'], $cdn),
 
-            // The CSS block, the same passes on both lanes. The setup is pure request and option
-            // reads, so it leaves the buffer alone and gives both lanes the same context from
-            // here on. The corpus push runs only on the crit generator's render.
+            
+            
+            
             wps_ic_render_stage::make('cdn_rewrite_url', $marker, $cdn),
             wps_ic_render_stage::make('critical_setup', [$this, 'stage_critical_setup'], $both),
             wps_ic_render_stage::make('crit_corpus_push', [$this, 'stage_crit_corpus_push'], $both, [$this, 'gate_crit_corpus_push']),
@@ -7595,15 +7628,15 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('critical_kick', [$this, 'stage_critical_kick'], $both, [$this, 'gate_critical_kick']),
             wps_ic_render_stage::make('critical_and_lazy_css', [$this, 'stage_critical_and_lazy_css'], $both),
             wps_ic_render_stage::make('crit_atf_passes', [$this, 'stage_crit_atf_passes'], $both, [$this, 'gate_crit_atf_passes']),
-            // The wire's font-family drop[] sweep had its own entry here so it could run after
-            // lazyCSS, which was the only place the deferred sheets' faces existed as written
-            // bytes. With one face owner per render there are no written bytes to chase: the
-            // demotion is recorded against the family at addCritical time and applied when the
-            // set splits, whatever registers afterwards. The stage and its gate went with the
-            // document sweep they called.
+            
+            
+            
+            
+            
+            
 
-            // The CDN lane's URL stretch. The document-URL and data-code entries share one pattern
-            // by both calling documentUrlPattern(); the background pass keeps its own local.
+            
+            
             wps_ic_render_stage::make('cdn_rewrite_url_2', $marker, $cdn),
             wps_ic_render_stage::make('encode_meta', [$this, 'stage_encode_meta'], $cdn),
             wps_ic_render_stage::make('negotiated_stash', [$this, 'stage_negotiated_stash'], $cdn),
@@ -7629,16 +7662,18 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('noscript_decode', $marker, $cdn),
             wps_ic_render_stage::make('noscript_decode_pass', [$this, 'stage_noscript_decode_pass'], $cdn),
 
-            // The delay-JS block. The CDN body answered to three checkpoint labels in a row here
-            // with nothing between them; only the last one survives as a position, the other two
-            // are aliases onto it. Same for the two branch-local labels inside the delay branches,
-            // which now alias onto 3491.
+            
+            
+            
+            
             wps_ic_render_stage::make('plain_image_urls_early', [$this, 'stage_plain_image_scripts'], $both, [$this, 'gate_plain_image_urls']),
             wps_ic_render_stage::make('delay_js', $marker, $both),
             wps_ic_render_stage::bail('bail_budget_integrations', [$this, 'bail_budget_integrations'], $both),
             wps_ic_render_stage::make('theme_integrations', [$this, 'stage_theme_integrations'], $both),
             wps_ic_render_stage::make('speculation_rules', [$this, 'stage_speculation_rules'], $both, [$this, 'gate_speculation_rules']),
-            wps_ic_render_stage::make('delay_scripts', [$this, 'stage_delay_scripts'], $both, [$this, 'gate_delay_scripts']),
+            ...(wps_ic_atf_observation::planOn()
+                ? [wps_ic_render_stage::make('plan_script_swap', [$this, 'stage_plan_script_swap'], $both, [$this, 'gate_not_amp'])] : []),
+            wps_ic_render_stage::make('delay_scripts', [$this, 'stage_delay_scripts'], $both, [$this, 'gate_delay_stage']),
             wps_ic_render_stage::make('jquery_defer', [self::class, 'jquery_defer_pass'], $both, [$this, 'gate_delay_v3_ran']),
             wps_ic_render_stage::make('inline_core_scripts', [self::class, 'inline_core_scripts_pass'], $both, [$this, 'gate_delay_v3_ran']),
             wps_ic_render_stage::make('elementor_device_mode', [self::class, 'elementor_device_mode_pass'], $both, [$this, 'gate_delay_v3_ran']),
@@ -7651,17 +7686,17 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('scripts_to_footer', [$this, 'stage_scripts_to_footer'], $both, [$this, 'gate_scripts_to_footer']),
             wps_ic_render_stage::make('yield_checkpoints', [$this, 'stage_yield_checkpoints'], $both, [$this, 'gate_yield_checkpoints']),
 
-            // The post-checkpoint stretch. The minify door sits under its own checkpoint;
-            // everything from cache_mobile down runs on both lanes except the negotiated-delivery
-            // restore, which only the local lane stashes.
+            
+            
+            
             wps_ic_render_stage::make('cache_minify', $marker, $cdn),
             wps_ic_render_stage::make('minify_html', [$this, 'stage_minify_html'], $both, [$this, 'gate_minify_html']),
 
             wps_ic_render_stage::make('cache_mobile', $marker, $both),
-            // One shared entry strips <!--WPC…--> here, on both lanes. Nothing ahead of it emits
-            // such a comment: the yield pass injects <script src=…wpc-yield-*.js> tags, the gfonts
-            // pass only edits href query strings, and the face blocks are written later, by the
-            // emit stage below. So the set of comments this strip sees is the same on either lane.
+            
+            
+            
+            
             wps_ic_render_stage::make('strip_wpc_comments', [$this, 'stage_strip_wpc_comments'], $both),
             wps_ic_render_stage::make('fonts_replace_frontend', [$this, 'stage_fonts_replace_frontend'], $both),
             wps_ic_render_stage::make('fonts_bunny_swap', [$this, 'stage_fonts_bunny_swap'], $both, [$this, 'gate_fonts_bunny_swap']),
@@ -7670,48 +7705,48 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('naturalize_asset_urls', [wps_rewriteLogic::class, 'naturalize_asset_urls'], $cdn, [$this, 'gate_natural_assets_on']),
             wps_ic_render_stage::make('logo_rightsize', [wps_rewriteLogic::class, 'logo_rightsize'], $cdn, [$this, 'gate_logo_rightsize']),
             wps_ic_render_stage::make('svg_inline_data', [$this, 'stage_svg_inline_data'], $cdn, [$this, 'gate_svg_inline_data']),
-            // A bail with a gate: the door only existed inside the splicer's function_exists
-            // check, and that check is the gate.
+            
+            
             wps_ic_render_stage::bail('bail_budget_stack', [$this, 'bail_budget_stack'], $both, [$this, 'gate_stack_splice']),
             wps_ic_render_stage::make('stack_splice', [$this, 'stage_stack_splice'], $both, [$this, 'gate_stack_splice']),
-            // The last two html-mutating font steps, in this order and nowhere else: the feeder
-            // is what turns the page's remaining carrier sheets into registered faces, and the
-            // emit stage is the only thing that writes @font-face into the document. They sit
-            // after fonts_replace_frontend for the .680/.72 reason — an absorb that ran before
-            // the gf-local link emitter ran before its own inputs existed.
-            //
-            // The feeder stands down on AMP: taking a font <link> off the page and inlining what
-            // it declared as a <style> block is exactly the shape AMP forbids, and an AMP page
-            // is not one this plugin's parked-sheet machinery ever arms.
-            //
-            // The emit carries NO gate on purpose, and it is the one font entry that must not:
-            // it is the close of the window open_font_faces opened, so a gate that skipped it
-            // would not stop the emit, it would only move it to the runner's finally — the page
-            // would still be written, just later and with no entry in the trace saying so. What
-            // AMP changes is WHAT is written, and that belongs in the writer: emit_font_faces
-            // takes $ctx->isAmp and drops the late block and its flip script. open_font_faces is
-            // likewise ungated, and could not be gated here even if it should be: it runs ahead
-            // of amp_settings_squash, so $ctx->isAmp is still false at its position, and a skip
-            // there would leave the set unpublished and every face of the render lost.
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             wps_ic_render_stage::make('absorb_font_sheets', [$this, 'stage_absorb_font_sheets'], $both, [$this, 'gate_not_amp']),
             wps_ic_render_stage::make('emit_font_faces', [$this, 'stage_emit_font_faces'], $both),
 
-            // The tail, one entry per pass. It is the last group in the table, so a bail that
-            // fires ends the run before any of it and the visitor gets the pristine buffer. The
-            // two wps_cacheHtml passes (bricks_atf_unveil, crit_bg_preload) are registered twice,
-            // at the two positions the lanes need them — local before the image tail, CDN after —
-            // so the runner's lane filter picks one copy per render.
-            //
-            // css_host_twin_sweep is a zero-byte marker: the sweep itself runs inside
-            // heal_mixed_content on both lanes, and this is the position the tail names.
-            //
-            // Eight of the tail passes carry gate_not_amp. Seven inject markup AMP forbids — the LCP
-            // preload and the image-preload writer, the quiet wire and its below-fold companion,
-            // the video poster pass, the RUM beacon and the device check — and the eighth,
-            // lcp_demote_competitors, strips fetchpriority beside the gated preload passes, so it is
-            // skipped with them. amp_settings_squash squashes the
-            // settings the earlier passes read; these eight read none of them, which is why the
-            // gate exists.
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             wps_ic_render_stage::make('css_host_twin_sweep', $marker, $both),
             wps_ic_render_stage::make('svg_naturalize', [self::class, 'wpc_svg_naturalize'], $both),
             wps_ic_render_stage::make('raster_naturalize', [self::class, 'wpc_raster_naturalize'], $both),
@@ -7721,11 +7756,11 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('asset_naturalize', [self::class, 'wpc_asset_naturalize'], $both),
             wps_ic_render_stage::make('collapse_double_ext', [self::class, 'wpc_collapse_double_ext'], $both),
             wps_ic_render_stage::make('crawler_urls_as_printed', [self::class, 'wpc_crawler_urls_as_printed'], $both),
-            // The origin fallback is written once, after every pass that moves an asset URL onto
-            // or off the zone. Written earlier, a later pass rewrote what it had written: the SVG
-            // zoneifier moved an image's fallback onto the zone (2026-09-24), and the delay
-            // loader, moved back to origin after its fallback was stamped, carried two onerror
-            // attributes, so the browser kept the zone fallback and dropped the loader's own.
+            
+            
+            
+            
+            
             wps_ic_render_stage::make('asset_failover', [$this, 'stage_asset_failover'], $both, [$this, 'gate_asset_failover']),
             wps_ic_render_stage::make('hint_unify', [$this, 'stage_hint_unify'], $both),
             wps_ic_render_stage::make('origin_twins', [$this, 'stage_origin_twins'], $both),
@@ -7740,10 +7775,10 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('phone_bg_derive', [$this, 'stage_phone_bg_derive'], $both, [$this, 'gate_phone_bg_derive']),
             wps_ic_render_stage::make('eager_first_party', [$this, 'stage_eager_first_party'], $both),
             wps_ic_render_stage::make('image_sizes', [self::class, 'stage_image_sizes_pass'], $both),
-            // The image preloads: the last two proposers, then the one writer. After delivery and
-            // the naturalize/zoneify/first-party moves, so a preload names the URL its <img>
-            // loads; after image_sizes, whose sizes it mirrors; before quiet_wire, which has to
-            // see the preload hosts to keep their preconnects.
+            
+            
+            
+            
             wps_ic_render_stage::make('lcp_img_preload', [$this, 'stage_lcp_img_preload'], $both, [$this, 'gate_not_amp']),
             wps_ic_render_stage::make('hero_lqip', [$this, 'stage_hero_lqip'], $both, [$this, 'gate_hero_lqip']),
             wps_ic_render_stage::make('img_lqip', [wps_ic_img_lqip::class, 'stage'], $both, [wps_ic_img_lqip::class, 'gate']),
@@ -7768,7 +7803,6 @@ class wps_cdn_rewrite
             wps_ic_render_stage::make('sized_report', [self::class, 'wpc_sized_report_pass'], $both, [$this, 'gate_not_amp']),
             wps_ic_render_stage::make('font_preconnect', [self::class, 'wpc_font_preconnect_pass'], $both),
             wps_ic_render_stage::make('zone_preconnect', [$this, 'stage_zone_preconnect'], $both),
-            wps_ic_render_stage::make('zone_font_preconnect', [self::class, 'wpc_zone_font_preconnect_pass'], $both),
             wps_ic_render_stage::make('image_pins', [self::class, 'stage_image_pins_pass'], $both),
             wps_ic_render_stage::make('si_reserve', [wps_ic_si_reserve::class, 'stage'], $both, [wps_ic_si_reserve::class, 'gate']),
             wps_ic_render_stage::make('hero_decode', [self::class, 'wpc_hero_decode_sync_pass'], $both, [$this, 'gate_hero_decode_sync']),
@@ -7801,6 +7835,7 @@ class wps_cdn_rewrite
             ...($planPriority ? [wps_ic_render_stage::make('lcp_demote_competitors', [$this, 'stage_lcp_demote_competitors'], $both, [$this, 'gate_not_amp'])] : []),
             ...(wps_ic_js_delay_v3::wpc_own_assets_after_hero()
                 ? [wps_ic_render_stage::make('after_hero_assets', [$this, 'stage_after_hero_assets'], $both, [$this, 'gate_after_hero_assets'])] : []),
+            wps_ic_render_stage::make('zone_font_preconnect', [self::class, 'wpc_zone_font_preconnect_pass'], $both),
             wps_ic_render_stage::make('lcp_link_header', [$this, 'stage_lcp_link_header'], $both, [$this, 'gate_lcp_link_header']),
             ...(wps_ic_lazy_verdict::sliderImgVerbatimOn()
                 ? [wps_ic_render_stage::make('slider_img_restore', [$this, 'stage_slider_img_restore'], $both)] : []),
@@ -7810,29 +7845,31 @@ class wps_cdn_rewrite
                 ? [wps_ic_render_stage::make('measured_preload_links', [$this, 'stage_measured_preload_links'], $both, [$this, 'gate_not_amp'])] : []),
             ...(wps_ic_atf_observation::planOn()
                 ? [wps_ic_render_stage::make('page_plan_rules', [$this, 'stage_page_plan_rules'], $both, [$this, 'gate_not_amp'])] : []),
-            wps_ic_render_stage::make('rum_runtime_stamps', [self::class, 'wpc_rum_runtime_stamps_pass'], $both, [$this, 'gate_not_amp']),
+            wps_ic_render_stage::make('rum_runtime_stamps', [$this, 'stage_rum_runtime_stamps'], $both, [$this, 'gate_not_amp']),
             wps_ic_render_stage::make('srcset_clean_final', [$this, 'stage_srcset_clean_final'], $both),
+            wps_ic_render_stage::make('plan_served_images', [$this, 'stage_plan_served_images'], $both, [$this, 'gate_not_amp']),
+            wps_ic_render_stage::make('img_backfill_rule', [self::class, 'stage_img_backfill_rule'], $both, [$this, 'gate_not_amp']),
             wps_ic_render_stage::make('fp_sync', [$this, 'stage_fp_sync'], $both, [$this, 'gate_fp_sync']),
             wps_ic_render_stage::make('helper_layer', [$this, 'stage_helper_layer'], $both, [$this, 'gate_helper_layer']),
         ];
     }
 
-    /* -------------------------------------------------------------------------------------
-     * The tail. Most of its passes are registered in the table directly; the methods below are
-     * the ones that do something beyond forwarding the buffer. The two lanes differ in exactly
-     * three places: the suppressed argument to origin_twins, where the two wps_cacheHtml passes
-     * sit relative to the image tail (the table registers them twice, once per lane), and the
-     * CDN lane's template restore at the end.
-     * ------------------------------------------------------------------------------------- */
+    
 
-    /** Kept as a method: hint_unify's second parameter is a zone, so a direct table entry would
-     *  pass the render context into it. The same holds for the two first-party passes below. */
+
+
+
+
+
+
+    
+
     public function stage_hint_unify($html, $ctx)
     {
         return self::hint_unify($html);
     }
 
-    /** The local lane suppressed the twins; the CDN lane did not. */
+    
     public function stage_origin_twins($html, $ctx)
     {
         return ($ctx->lane === wps_ic_render_pipeline::LANE_LOCAL)
@@ -7915,12 +7952,12 @@ class wps_cdn_rewrite
         return $ctx->imagePreloads->projectMeasured($html, $device, wps_rewriteLogic::wpc_combined_crit_on(), $zone);
     }
 
-    /**
-     * Two passes that are not belts of any cluster: nothing upstream produces the state they
-     * answer. Bricks' above-the-fold unveil undoes the builder's own opacity:0 reveal animation
-     * on first-frame content; the crit background preload is the LCP hint for a background image
-     * the crit paints. Both are idempotent and lane-symmetric, registered once per lane position.
-     */
+    
+
+
+
+
+
     public function stage_bricks_atf_unveil($html, $ctx)
     {
         if (class_exists('wps_cacheHtml')) {
@@ -7939,22 +7976,22 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    /** The LCP image's preload, proposed from the measured / derived / guess chain. */
+    
     public function stage_lcp_img_preload($html, $ctx)
     {
         self::wpc_lcp_img_preload_pass($ctx->imageReadDocument($html), $ctx->imagePreloads);
         return $html;
     }
 
-    /**
-     * Takes fetchpriority="high" off every <img> the priority owner (wps_ic_lazy_verdict::keepsHigh)
-     * refuses, on every page: on an identified one every tag that is not the LCP file loses it; on any
-     * other the one file the owner granted the page's high keeps it and every other high (WordPress
-     * core's, the theme's, ours) goes, whichever lane rendered the page (one fetchpriority=high per page,
-     * 7.26.13). Under policy.fetchpriority_hero a page whose own measured LCP is not an image while the
-     * owner withholds the identity loses every high (wpc_lcp_is_no_image). One `lcp-priority` receipt
-     * per render that carries a high <img>.
-     */
+    
+
+
+
+
+
+
+
+
     public function stage_lcp_demote_competitors($html, $ctx, $publishPlan = true)
     {
         if (!class_exists('wps_ic_lazy_verdict')) {
@@ -8003,7 +8040,7 @@ class wps_cdn_rewrite
         return $publishPlan && wps_ic_atf_observation::planOn() ? $this->finish_page_plan($html, $ctx, $owner) : $html;
     }
 
-    /** Run the existing priority writers at their usual position when the plan cannot scope priority. */
+    
     public function stage_plan_priority_fallback($html, $ctx)
     {
         if (!($ctx->lazyVerdict instanceof wps_ic_lazy_verdict) || $ctx->lazyVerdict->planHighAllowed('') !== null) { return $html; }
@@ -8012,7 +8049,7 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    /** Finish the priority verb and publish the render's single plan receipt. */
+    
     private function finish_page_plan($html, $ctx, $owner)
     {
         $device = !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop';
@@ -8024,26 +8061,101 @@ class wps_cdn_rewrite
         return $html;
     }
 
+    public function stage_plan_script_swap($html, $ctx)
+    {
+        $ctx->planScriptSwap = $ctx->planRules !== null && wps_ic_atf_observation::planV2();
+        return $html;
+    }
+
     public function stage_page_plan_rules($html, $ctx)
     {
         $rules = $ctx->planRules;
         if ($rules === null || ($rules->receipts() === [] && !wps_ic_atf_observation::planRulesSeen())) { return $html; }
+        if (wps_ic_atf_observation::planV2()) {
+            $ctx->imagePreloads->deferTyping();
+            $html = $ctx->closeWindow('image_preload_decision', $html);
+            $run = wps_ic_plan_dispatch::run($html, !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop', [
+                'sizer' => self::plan_swap_sizer($ctx), 'preloads' => $ctx->imagePreloads, 'fontFaces' => $ctx->fontFaces,
+                'lazy' => $ctx->lazyVerdict, 'final' => function ($h) use ($ctx) { return $this->stage_srcset_clean_final($h, $ctx); },
+            ]);
+            return $this->page_plan_receipts($ctx->imagePreloads->typeRestored($run[0]), $ctx, $run[1]);
+        }
         if (!$ctx->delayV3Ran) { $rules->unavailable(wps_ic_js_delay_v3::PLAN_SCRIPT_VERBS, 'no_loader'); }
         foreach (['css_defer', 'css_inline'] as $cssVerb) {
             if (!$rules->reached($cssVerb)) { $rules->unavailable([$cssVerb], 'no_loader'); }
         }
         $rules->pending(['img_after_lcp'], 'owner_off');
         $rules->pending(['video_after_lcp'], $ctx->isAmp ? 'unsupported' : self::wpc_offscreen_video_off_why());
+        $rules->pending(['icon_subset'], $ctx->isAmp ? 'unsupported' : 'owner_off');
         if ($rules->active(['hero_phone'])) { wps_ic_hero_land::planPhoneReport($html, $rules); }
-        if ($rules->active(['img_swap'])) { wps_ic_hero_land::planSwapReport($html, $rules); }
         if ($rules->active(['lazy', 'drop_preload', 'reorder'])) {
             $html = $ctx->closeWindow('image_preload_decision', $html);
             $html = $ctx->lazyVerdict->applyPlanLazy($html, $rules, $ctx->imagePreloads);
             $html = $rules->hints($html, $ctx->imagePreloads);
         }
         $html = $rules->ownHost($html);
+        return $rules->hasServedImages() || $rules->active(['img_swap']) ? $html : $this->page_plan_receipts($html, $ctx);
+    }
+
+    public static function stage_img_backfill_rule($html, $ctx = null)
+    {
+        if (!is_string($html) || strpos($html, 'data-wpc-bf="1"') === false) {
+            return $html;
+        }
+        if (preg_match('~<style\b[^>]*\bid="wpc-ar-css"[^>]*>(.*?)</style>~is', $html, $block, PREG_OFFSET_CAPTURE)) {
+            if (strpos($block[1][0], ':where(img[data-wpc-bf])') !== false) {
+                return $html;
+            }
+            $at = $block[1][1] + strlen($block[1][0]);
+            return substr($html, 0, $at) . ':where(img[data-wpc-bf]){height:auto;object-fit:contain}' . substr($html, $at);
+        }
+        return self::ar_css_pass($html);
+    }
+
+    public function stage_rum_runtime_stamps($html, $ctx)
+    {
+        $rules = $ctx->planRules;
+        if ($rules !== null && !wps_ic_atf_observation::planV2() && !$rules->hasServedImages() && $rules->active(['img_swap'])) { return $html; }
+        return self::wpc_rum_runtime_stamps_pass($html);
+    }
+
+    public function stage_plan_served_images($html, $ctx)
+    {
+        $rules = $ctx->planRules;
+        if ($rules === null || wps_ic_atf_observation::planV2() || (!$rules->hasServedImages() && !$rules->active(['img_swap']))) { return $html; }
+        if ($rules->active(['img_swap'])) { wps_ic_hero_land::planSwapReport($html, $rules); }
+        $html = $rules->servedImages($html, self::plan_swap_sizer($ctx));
+        $rules->finishImageSwaps();
+        $html = $this->page_plan_receipts($html, $ctx);
+        return $rules->hasServedImages() ? $html : self::wpc_rum_runtime_stamps_pass($html);
+    }
+
+    private static function plan_swap_sizer($ctx)
+    {
+        $sizing = $ctx->imageSizing;
+        return wps_ic_image_sizing::off() || !apply_filters('wpc_backfill_img_dimensions', true) ? null : static function ($tag, $candidate) use ($sizing) {
+            return self::size_swapped_tag($tag, $sizing, $candidate);
+        };
+    }
+
+    
+    private static function size_swapped_tag($tag, $sizing, $candidate)
+    {
+        if (preg_match('/\swpc-size=(["\'])preserve\1/i', $tag)) {
+            return null;
+        }
+        return self::image_dims_for_tag($tag, $sizing, $candidate);
+    }
+
+    private function page_plan_receipts($html, $ctx, ?array $rows = null)
+    {
+        $rules = $ctx->planRules;
         $receipt = $this->publish_page_plan($ctx, $ctx->lazyVerdict, $rules->devices(), $rules->receipts());
-        if (wps_ic_atf_observation::planRulesSeen() && (strpos($html, 'id="wpc-rum-beacon"') !== false || strpos($html, 'id="wpc-cfg-rum"') !== false)) {
+        if ($rows !== null) {
+            $payload = wps_ic_plan_envelope::document($rows, $receipt, !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop');
+            return $payload === '' ? $html : wpc_inject_before_body_close($html, '<script type="application/json" id="wpc-plan-receipt">' . $payload . '</script>');
+        }
+        if (wps_ic_atf_observation::planRulesSeen()) {
             $payload = wp_json_encode(wps_ic_atf_observation::planRumReceipt($receipt), JSON_HEX_TAG | JSON_HEX_AMP);
             if (is_string($payload)) {
                 $html = wpc_inject_before_body_close($html, '<script type="application/json" id="wpc-plan-receipt">' . $payload . '</script>');
@@ -8051,7 +8163,8 @@ class wps_cdn_rewrite
         }
         $items = $rules->items();
         if ($items !== []) {
-            $payload = wp_json_encode(['v' => 1, 'gen' => wps_ic_atf_observation::planGen(), 'items' => $items], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES);
+            $killRev = function_exists('wpc_plan_kill_effective') ? (int) wpc_plan_kill_effective()['rev'] : 0;
+            $payload = wp_json_encode(['v' => 1, 'gen' => wps_ic_atf_observation::planGen(), 'pv' => 0, 'kr' => $killRev, 'rt' => wps_ic_atf_observation::planProof() !== null ? wps_ic_atf_observation::planProof()['rt'] : (int) round(microtime(true) * 1000), 'items' => $items], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_SLASHES);
             if (is_string($payload)) {
                 $html = wpc_inject_before_body_close($html, '<script type="application/json" id="wpc-plan-items">' . $payload . '</script>');
             }
@@ -8203,12 +8316,12 @@ class wps_cdn_rewrite
         return is_string($out) ? $out : $html;
     }
 
-    /**
-     * True when every device this render serves has a page-own lcp.json that says its LCP is a
-     * background or text (not held, not unknown), the site is on policy.fetchpriority_hero, and the page
-     * carries no image preload of its own: then no <img> is the LCP, and a fetchpriority="high" on
-     * one competes with whatever the LCP is (pkd: WordPress core's high on the first gallery image).
-     */
+    
+
+
+
+
+
     public static function wpc_lcp_is_no_image($html)
     {
         if (!is_string($html) || stripos($html, 'fetchpriority="high"') === false
@@ -8238,13 +8351,13 @@ class wps_cdn_rewrite
         return true;
     }
 
-    /** Puts the image preloads the set wrote where the final head wants them: wps_ic_image_preload_set::placeFirst. */
+    
     public static function stage_image_preloads_first($html, $ctx)
     {
         return wps_ic_image_preload_set::placeFirst($ctx->closeWindow('image_preloads', $html));
     }
 
-    /** Keep foreign preload bytes in their existing render window while a plan resolves delivery. */
+    
     public function stage_hold_page_preloads($html, $ctx)
     {
         $device = !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop';
@@ -8256,11 +8369,14 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    /** The only pass that writes image preloads into the document: the render's set, resolved
-     *  against the final markup. A combined-crit render serves both devices from one copy, so
-     *  it fills both devices' slots; any other render serves the device it was built for. */
+    
+
+
     public function stage_emit_image_preloads($html, $ctx)
     {
+        if ($ctx->planRules !== null && wps_ic_atf_observation::planV2() && ($ctx->planRules->receipts() !== [] || wps_ic_atf_observation::planRulesSeen())) {
+            $ctx->imagePreloads->deferTyping();
+        }
         $html = $ctx->closeWindow('plan_page_preloads', $html);
         if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_lcp_bg_pin_settle')) {
             $html = wps_rewriteLogic::wpc_lcp_bg_pin_settle($html);
@@ -8311,7 +8427,7 @@ class wps_cdn_rewrite
         return $marked;
     }
 
-    /** Runs while cohort lcp_link_header is on, on an anonymous front-end render that is not AMP. */
+    
     public function gate_lcp_link_header($ctx)
     {
         if ($ctx->isAmp) {
@@ -8323,7 +8439,7 @@ class wps_cdn_rewrite
         return (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_lcp_link_header_on()) ? true : 'cohort-off';
     }
 
-    /** Marks the final document's LCP preload for the Link header the serve doors send: wps_ic_image_preload_set::markLinkHeader. */
+    
     public function stage_lcp_link_header($html, $ctx)
     {
         $renderDevice = (class_exists('wps_rewriteLogic') && !empty(wps_rewriteLogic::$isMobile)) ? 'mobile' : 'desktop';
@@ -8332,7 +8448,7 @@ class wps_cdn_rewrite
         return $ctx->imagePreloads->markLinkHeader($html, $renderDevice, $combined, $zoneHost);
     }
 
-    /** Runs while cohort hero_same_origin is on for the page. */
+    
     public function gate_hero_same_origin($ctx)
     {
         if ($ctx->lane === wps_ic_render_pipeline::LANE_LOCAL
@@ -8345,7 +8461,7 @@ class wps_cdn_rewrite
         return (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_same_origin') === 1) ? true : 'cohort-off';
     }
 
-    /** An AMP render of a page in the hero_same_origin cohort leaves one sampled note, so the page's last note is not an earlier render's applied. */
+    
     private function note_hero_same_origin_skip($why)
     {
         if (class_exists('wps_ic_hero_land') && function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_same_origin') === 1) {
@@ -8356,7 +8472,7 @@ class wps_cdn_rewrite
         return $why;
     }
 
-    /** Rule 8: the landed, proven twin of the hero is named on the site's domain by the preload and by the paint alike. */
+    
     public function stage_hero_same_origin($html, $ctx)
     {
         if (!class_exists('wps_ic_hero_land')) {
@@ -8369,28 +8485,28 @@ class wps_cdn_rewrite
         return is_string($out) ? $out : $html;
     }
 
-    /** Eager next-gen swaps, holding back every image a registered preload names. */
+    
     public function stage_eager_nextgen_sources($html, $ctx)
     {
         return self::eager_nextgen_sources($html, $ctx->imagePreloads);
     }
 
-    /** The CDN lane's last step and the normal close of the 'templates' window: it puts the masked
-     *  template bodies back and clears both copies of the list. It is the only ordinary way that
-     *  closer fires — on a stop, a bail or a throw the runner closes the same window itself, so
-     *  this entry never being reached no longer means the bodies are lost. */
+    
+
+
+
     public function stage_restore_templates_final($html, $ctx)
     {
         return $ctx->closeWindow('templates', $html);
     }
 
-    /** Runs while cohort inline_data_pct is on for the page. */
+    
     public function gate_inline_data_pct($ctx)
     {
         return (function_exists('wpc_policy_cohort') && wpc_policy_cohort('inline_data_pct') === 1) ? true : 'cohort-off';
     }
 
-    /** The script bytes of a data: URL as percent escapes: every byte outside printable ASCII, and % " ' < > & # ? \ . */
+    
     public static function wpc_inline_data_pct_encode($code)
     {
         return (string) preg_replace_callback('/[^\x21-\x7E]|[%"\'<>&#?\\\\]/', function ($m) {
@@ -8398,13 +8514,13 @@ class wps_cdn_rewrite
         }, (string) $code);
     }
 
-    /** Runs while cohort csp_violation_fallback is on for the page. */
+    
     public function gate_csp_violation_fallback($ctx)
     {
         return wpc_csp_violation_fallback_on() ? true : 'cohort-off';
     }
 
-    /** Prints the fallback listener ahead of the first data: script carrier of ours, once. */
+    
     public static function wpc_csp_violation_fallback_pass($html)
     {
         if (!is_string($html) || strpos($html, 'data-wpc-carrier') === false || strpos($html, 'id="wpc-csp-fallback"') !== false || !wpc_csp_violation_fallback_on()) {
@@ -8424,7 +8540,7 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    /** The inline scripts the jquery_defer lane turned into data: URLs, base64 as it wrote them, rewritten as percent-encoded text. */
+    
     public static function wpc_inline_data_pct_pass($html)
     {
         if (!is_string($html) || strpos($html, ' defer src="data:text/javascript;charset=utf-8;base64,') === false) {
@@ -8445,8 +8561,8 @@ class wps_cdn_rewrite
         $inFull = is_string($in) && strlen($in) >= 255 && stripos($in, '</body>') !== false;
         $outThin = !is_string($out) || strlen($out) < 255 || stripos($out, '</body>') === false;
         if ($e !== null) {
-            // Exception path: the pipeline died mid-flight — the pristine input is ALWAYS the
-            // right response, full document or not (a feed/JSON buffer must round-trip too).
+            
+            
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('never-blank-restore', '', isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '', [
                     'in' => is_string($in) ? strlen($in) : -1,
@@ -8470,9 +8586,9 @@ class wps_cdn_rewrite
     }
 
 
-    // A raw space inside a srcset URL reads as a candidate separator — the parser drops
-    // the whole attribute ("unknown descriptor"). Encode URL-internal spaces only;
-    // separators (after a comma / before a NNNw|Nx descriptor) are preserved.
+    
+    
+    
     public static function wpc_srcset_value_spaces($value, $layout = true)
     {
         $plain = preg_replace('/,\s+/', ', ', $value);
@@ -8577,7 +8693,8 @@ class wps_cdn_rewrite
                 }, $v);
             }
             $changed++;
-            return $m[1] . '=' . $m[2] . $m[3] . $v . $m[2] . $m[3];
+            return $m[1] . '=' . $m[2] . $m[3] . $v . $m[2]
+                . $m[3];
         }, $html);
         if ($changed > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('srcset-spaces-encoded', ['n' => $changed], $full);
@@ -8602,7 +8719,7 @@ class wps_cdn_rewrite
         $set = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : array();
         if (!is_array($set) || empty($set['lazy-auto-sizes'])) return $html;
 
-        // (the downstream tail passes pass non-strings through untouched, so NULL survives to output).
+        
         $repaired = 0;
         $out = preg_replace_callback('/' . wps_rewriteLogic::IMG_TAG . '/is', function ($m) use (&$repaired) {
             $t = wps_rewriteLogic::activate_lazy_srcset_auto($m[0]);
@@ -8614,8 +8731,8 @@ class wps_cdn_rewrite
             }
             return $t;
         }, $html);
-        // The lazy lanes apply these two only to the tags they processed; a tag this pass still
-        // changes is one they missed. Not sampled: each such tag is a lane's miss.
+        
+        
         if ($repaired > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('lazy-srcset-repaired', ['n' => $repaired]);
         }
@@ -8628,8 +8745,8 @@ class wps_cdn_rewrite
         if (!is_string($html) || $html === '' || stripos($html, '</body>') === false) return $html;
 
 
-        // The degraded no-store decision lives in saveCache's tail, which judges the FINAL
-        // buffer — this filter can run before crit injection and would veto armed pages.
+        
+        
         if (function_exists('apply_filters') && !apply_filters('wpc_freshness_marker', true)) return $html;
 
 
@@ -8644,9 +8761,9 @@ class wps_cdn_rewrite
 
         $set   = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : array();
         $la    = (is_array($set) && !empty($set['lazy-auto-sizes'])) ? '1' : '0';
-        // v7.21.142 — a tripped kill-switch must be visible in view-source: the crit team
-        // measured 39 blocking sheets for a day because css-passthrough was silently on.
-        // One token in the mint answers "what gates parking?" from any curl.
+        
+        
+        
         $passthrough_token = (function_exists('get_option') && get_option('wpc_css_passthrough') === '1') ? ' pt:1' : '';
         $crit_token = (is_object($ctx) && isset($ctx->critState) && (string) $ctx->critState !== '') ? ' cs:' . $ctx->critState : '';
         $lqip_token = '';
@@ -8661,32 +8778,36 @@ class wps_cdn_rewrite
             $ah = preg_replace('/[^a-z0-9-]/', '', strtolower((string) $ctx->afterHero));
             $ah_token = $ah !== '' ? ' ah:' . $ah : '';
         }
-        $marker = "\n<!-- wpc " . $ver . ' r:' . $now . ' (' . gmdate('Y-m-d H:i:s', $now) . ' UTC) la:' . $la . $passthrough_token . $crit_token . $lqip_token . $ah_token . $fresh . " -->\n";
+        $bucket = function_exists('wpc_cf_fronted_html') && wpc_cf_fronted_html()
+            ? (wpc_ua_is_mobile() ? ' bk:m' : ' bk:d') : '';
+        $fresh = $bucket . $fresh;
+        $marker = "\n<!-- wpc " . $ver . ' r:' . $now . ' (' . gmdate('Y-m-d H:i:s', $now) . ' UTC) la:' . $la . $passthrough_token
+            . $crit_token . $lqip_token . $ah_token . $fresh . " -->\n";
         return wpc_inject_before_body_close($html, $marker);
     }
 
 
-    /** v7.10.384 QUIET-WIRE: pre-LCP bandwidth belongs to crit+hero+logo+fonts. Below-fold
-     *  lazy imgs and defer-scripts are fetched at parse on the SAME h2 origin as the hero and
-     *  split its pipe (busy receipt: hero 48KB took ~3.3s beside ~250KB of lazy/defer bytes).
-     *  fetchpriority="low" reweights the stream — zero execution/semantics change: defer runs
-     *  at DCL regardless; lazy imgs stay lazy. Never touches tags that already carry a
-     *  fetchpriority (the hero/logo keep high). Filter wpc_quiet_wire. */
-    /** True when the tag's src attribute holds a data: URI — a placeholder, not a fetchable file. */
+    
+
+
+
+
+
+    
     public static function img_src_is_data_uri($tag)
     {
         return preg_match('/\ssrc=(["\'])\s*data:[^"\']*\1/i', (string) $tag) === 1;
     }
 
-    /**
-     * The URL quiet-wire should park as the restore target for an <img> whose src is a
-     * placeholder, or '' when it must leave the tag alone. The picture lane keeps the real file
-     * in data-wpc-fb (its own onerror target) when it swaps src for a data: placeholder, so that
-     * carrier is the restore target. An <img> still parked for a lazy lane (data-src and friends)
-     * belongs to that lane's restore, which also un-parks the <picture> sources; taking it over
-     * here would fetch the origin file behind the lane's back, so it is returned untouched.
-     * Values are copied verbatim — they are already attribute-escaped by whoever wrote them.
-     */
+    
+
+
+
+
+
+
+
+
     public static function quiet_wire_restore_url($tag)
     {
         $tag = (string) $tag;
@@ -8710,7 +8831,7 @@ class wps_cdn_rewrite
     private static $qwSkips = [];
     private static $qwWhy = '';
 
-    /** Counts why the lane left one <img> unheld when cohort img_hold_receipt is on; always false, so a decision is never changed by the count. */
+    
     private static function wpc_qw_skip($why)
     {
         if (self::$qwReceipt) {
@@ -8720,7 +8841,7 @@ class wps_cdn_rewrite
         return false;
     }
 
-    /** True when the measurement says the LCP of every device in $devices is not an <img> (cohort img_hold_text_lcp). */
+    
     private static function wpc_img_text_lcp(array $devices)
     {
         if ($devices === [] || !function_exists('wpc_img_hold_text_lcp_on') || !wpc_img_hold_text_lcp_on() || !class_exists('wps_ic_atf_observation')) {
@@ -8735,10 +8856,10 @@ class wps_cdn_rewrite
         return true;
     }
 
-    /**
-     * Cohort img_hold_crit_box: [css_w, css_h] the measurement lists for the file of this <img>'s src or of a srcset candidate on every device in $devices, or null
-     * (nothing listed, a style attribute the lane cannot append to). The caller has seen the tag declares no box of its own.
-     */
+    
+
+
+
     private static function wpc_img_hold_crit_box($tag, array $devices, $sizing)
     {
         if (!($sizing instanceof wps_ic_image_sizing)) {
@@ -8761,14 +8882,14 @@ class wps_cdn_rewrite
         return $sizing->holdBox($named, $devices);
     }
 
-    /** True when the <img> keeps its box on its own: a numeric width and height, or an aspect-ratio in its style. */
+    
     private static function wpc_img_hold_declares_box($tag)
     {
         return (bool) ((preg_match('/\swidth\s*=\s*(["\'])([1-9]\d{0,4})\1/i', $tag) && preg_match('/\sheight\s*=\s*(["\'])([1-9]\d{0,4})\1/i', $tag))
             || preg_match('/\sstyle\s*=\s*(["\'])[^"\']*aspect-ratio\s*:/i', $tag));
     }
 
-    /** The held <img> with aspect-ratio:W/H appended to its own style; data-wpc-qw-ar marks it and data-wpc-qw-st keeps the style it wrote, for the restore script. */
+    
     private static function wpc_img_hold_crit_style($t, $original, array $box)
     {
         $declaration = 'aspect-ratio:' . (int) $box[0] . '/' . (int) $box[1];
@@ -8789,7 +8910,7 @@ class wps_cdn_rewrite
         return is_string($out) ? $out : $t;
     }
 
-    /** Cohort img_hold_receipt: the one comment that says what the lane held and why it left the rest. */
+    
     private static function wpc_qw_receipt($held, $bg, $first, $planned)
     {
         $skips = $planned ? self::$qwSkips : (self::$qwWhy !== '' ? [self::$qwWhy => 1] : []);
@@ -8803,14 +8924,14 @@ class wps_cdn_rewrite
         return '<!--wpc-qw held=' . (int) $held . ' bg=' . (int) $bg . ' first=' . (int) $first . ' skip=' . ($parts === [] ? 'none' : implode(',', $parts)) . '-->';
     }
 
-    /**
-     * Cohort img_after_hero: what the quiet-wire lane needs to hold the images below the page's measured hero until that hero has loaded, or null
-     * when the cohort is off or the page cannot be held (a CSP that blocks inline scripts, no measured hero whose preload is in the document, ours or the
-     * page's, on any device this render serves, a hero the starter cannot encode, no lazy verdict). A device-blind render holds for the devices that have a
-     * hero; a viewport of the others is released at once. The plan carries the starter script, the lazy verdict that answers "below the first screen",
-     * and the <img> tags that sit inside markup the lane must not touch (the only <img> of a <picture> is the lane's).
-     * With cohort img_hold_text_lcp a page the measurement says has no image LCP on every device this render serves (wpc_img_text_lcp) has a plan with no hero; its starter releases at the first LCP entry.
-     */
+    
+
+
+
+
+
+
+
     public static function wpc_img_after_hero_plan($html, $ctx, $named = false)
     {
         self::$qwReceipt = false;
@@ -8925,10 +9046,10 @@ class wps_cdn_rewrite
         return $plan;
     }
 
-    /**
-     * Cohort img_hold_first_screen: the stems (wps_rewriteLogic::wpc_image_stem) of the pictures a first-screen image is never held for: every address of the measured heroes
-     * ($heroes as wpc_measured_heroes() answers) and of every image preload in the document, the page's own included. A stem => true map.
-     */
+    
+
+
+
     private static function wpc_img_hold_never_stems($html, array $heroes)
     {
         $stems = [];
@@ -8967,10 +9088,10 @@ class wps_cdn_rewrite
         return $stems;
     }
 
-    /**
-     * The measured hero of every device this render serves, as the preload in the document names it: the one ours that wpc_after_hero_heroes() reads, else the page author's own
-     * (wpc_img_after_hero_page_heroes), device by device on a render that serves both. [] when a device has none.
-     */
+    
+
+
+
     public static function wpc_measured_heroes($html, array $written, array $heroDevices, $combined, $lqip = null, $matches = null)
     {
         $heroes = self::wpc_picture_heroes($html, $written, $heroDevices, $combined, $lqip, $matches);
@@ -9178,11 +9299,11 @@ class wps_cdn_rewrite
         ] + ($picture ? ['p' => $selector] : []);
     }
 
-    /**
-     * The measured hero of each device this render serves, as the page's own image preload names it, for a page whose hero preload the page's author
-     * wrote (the preload set leaves a picture the page already preloads to the page, so wpc_after_hero_heroes() has no preload of ours to read): the first
-     * preload with the same picture as the measurement, per device. [] unless every device has one. Each entry: u, s, z, m as wpc_after_hero_heroes() gives them.
-     */
+    
+
+
+
+
     public static function wpc_img_after_hero_page_heroes($html, array $devices, $combined, $matches = null)
     {
         if (!is_string($html) || $html === '' || stripos($html, 'preload') === false || $devices === []
@@ -9253,10 +9374,13 @@ class wps_cdn_rewrite
     private static $lcpNamed = [];
     private static $lcpRules = null;
 
-    private static function wpc_img_lcp_settle($tag, $why)
+    private static function wpc_img_lcp_settle($tag, $why, &$held = null)
     {
         if (self::$lcpRules === null || !isset(self::$lcpNamed[$tag]) || self::$lcpNamed[$tag]['done']) {
             return false;
+        }
+        if ($why === '' && is_string($held)) {
+            $held = preg_replace('/^(<[a-z][a-z0-9-]*)\b/i', '$1 data-wpc-plan-hold="img_after_lcp"', $held, 1);
         }
         self::$lcpNamed[$tag]['done'] = true;
         foreach (self::$lcpNamed[$tag]['rows'] as $row) {
@@ -9348,15 +9472,15 @@ class wps_cdn_rewrite
         return true;
     }
 
-    /**
-     * True when the quiet-wire lane may hold this <img> for cohort img_after_hero: it keeps its box (a numeric width and height, or an
-     * aspect-ratio of its own), has a file to fetch, is not inside markup the lane must not touch (the only <img> of a <picture> is the lane's),
-     * and the measurement (the hero's own picture included: the LCP is on its first-screen list) puts it below the first screen of every device
-     * this render serves. A lazy image qualifies whatever fetchpriority it carries. An image that is not lazy (the position rule's first four,
-     * a theme's loading="eager", a high priority) qualifies only where the lazy verdict would have made it lazy: not one the person lists or
-     * marks, not a logo, not an icon (a declared box under 10,000 px2), not one another plugin or a slider library owns, not with lazy
-     * loading off.
-     */
+    
+
+
+
+
+
+
+
+
     public static function wpc_img_after_hero_holdable($tag, array $hold)
     {
         if (isset(self::$lcpNamed[$tag])) {
@@ -9421,11 +9545,11 @@ class wps_cdn_rewrite
         return in_array($verdict['why'], ['past-count', 'theme-eager', 'theme-priority'], true) ?: self::wpc_qw_skip('verdict');
     }
 
-    /**
-     * Cohort img_hold_first_screen: true when an <img> the measurement puts on the first screen may still be held: the measurement lists it on every served device and names it the LCP of none
-     * (wps_ic_lazy_verdict::listedFirstScreen), neither its src nor a candidate of its srcset is a picture of $hold['never'] (the measured heroes and every image preload of the document),
-     * the page does not ask for it at high priority, the site's Exclude from Lazy list does not name it, and no class marks it never lazy or hands it to a lazy library or a slider.
-     */
+    
+
+
+
+
     private static function wpc_img_hold_first_screen_ok($tag, $address, array $hold, $teaser = false)
     {
         if (!$teaser && (empty($hold['first']) || !$hold['verdict']->listedFirstScreen($tag, $address))) {
@@ -9465,7 +9589,7 @@ class wps_cdn_rewrite
         return true;
     }
 
-    /** The tag with the fetchpriority it carried replaced by "low": a held image is below the hero, whatever priority a writer gave it. */
+    
     private static function wpc_img_after_hero_priority_low($tag)
     {
         return wps_rewriteLogic::editMasked($tag, function ($tag) {
@@ -9477,7 +9601,7 @@ class wps_cdn_rewrite
         });
     }
 
-    /** The <source> children of a <picture> with the candidates they offer set aside (data-wpc-qw-srcset, data-wpc-qw-sizes): the lane's restore script gives them back with the held <img>. */
+    
     private static function wpc_img_after_hero_park_sources($picture, $allAttributes = false)
     {
         $parked = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', function ($source) use ($allAttributes) {
@@ -9493,16 +9617,17 @@ class wps_cdn_rewrite
         return is_string($parked) ? $parked : $picture;
     }
 
-    /**
-     * The quiet-wire lane's restore script. With $withRelease (cohort img_after_hero) it also exports window.wpcQwRelease, the lane's own
-     * first-gesture step: the held images near the viewport get their real file now and an observer restores the rest as they near it.
-     * With $withPictureSources (cohort park_lazy_picture) it restores picture sources without exporting the hero release.
-     * With $holdFirst (cohort img_hold_first_screen) the observer leaves the images the lane held for the first screen (data-wpc-qw-hold) alone until that step runs, so they stay held; every other held image is watched from the start.
-     * With $withBoxes (cohort img_hold_crit_box) an image that carries data-wpc-qw-ar has the style it wrote (data-wpc-qw-st, none when it wrote none) back as its file loads or fails, so the box the lane pinned lasts until the file has one.
-     * With $withBackgrounds (cohort bg_after_hero) the elements whose inline background url the lane took out of the style attribute (data-wpc-qw-bg holds the style as the page wrote it) are released and watched like the held images, and get that style back.
-     */
-    public static function wpc_quiet_wire_restore_script($withRelease = false, $holdFirst = false, $withPictureSources = false, $withBackgrounds = false, $withBoxes = false)
+    
+
+
+
+
+
+
+
+    public static function wpc_quiet_wire_restore_script($withRelease = false, $holdFirst = false, $withPictureSources = false, $withBackgrounds = false, $withBoxes = false, $nonce = '')
     {
+        $nonceAttr = (string) $nonce === '' ? '' : ' nonce="' . htmlspecialchars((string) $nonce, ENT_QUOTES, 'UTF-8') . '"';
         $held = $withBackgrounds ? '"img[data-wpc-qw-src],[data-wpc-qw-bg]"' : '"img[data-wpc-qw-src]"';
         $heldWatched = $withBackgrounds
             ? ($holdFirst ? '"img[data-wpc-qw-src]"+(hf?":not([data-wpc-qw-hold])":"")+",[data-wpc-qw-bg]"+(hf?":not([data-wpc-qw-hold])":"")' : $held)
@@ -9523,7 +9648,7 @@ class wps_cdn_rewrite
             ? 'try{var rt=window.__wpcRt||(window.__wpcRt={}),how=window.wpcHeroPaintedHow;'
                 . 'rt.swaps=(rt.swaps||0)+(!e.__wpcRtSwapped&&how!=="entry"&&how!=="swap"?1:0);e.__wpcRtSwapped=1}catch(x){}'
             : '';
-        return '<script id="wpc-qw-restore">(function(){var d=false;' . ($holdFirst ? 'var hf=1;' : '')
+        return '<script id="wpc-qw-restore"' . $nonceAttr . '>(function(){var d=false;' . ($holdFirst ? 'var hf=1;' : '')
             . 'var s15=/Macintosh.*Version\/15\.[0-9.]+ Safari/.test(navigator.userAgent||"");'
             . 'function rp(e){var fin=function(){(window.requestAnimationFrame||setTimeout)(function(){'
             . 'try{var p=e.parentNode;if(p)p.replaceChild(e.cloneNode(false),e);}catch(t){}});};'
@@ -9581,12 +9706,12 @@ class wps_cdn_rewrite
             . '})();</script>';
     }
 
-    /**
-     * Cohort img_hold_first_screen: a visitor whose browser runs no script is shown the <noscript> twin of a held first-screen image and not the blank placeholder that stands before it
-     * (two boxes where the page without the plugin has one). One <noscript><style> at the close of the head hides the placeholders the lane marked (data-wpc-qw-hold) for as long as they still
-     * carry their parked address (data-wpc-qw-src, which the restore removes), printed only when the lane held a first-screen image ($firstHeld).
-     * Cohort bg_after_hero: the same closing <noscript><style> gives a held element its background image back (each rule names the element's data-wpc-qw-bgn and repeats the url as background-image!important over the inline style, so no other background property is reset), so a visitor without script sees the page as the source wrote it.
-     */
+    
+
+
+
+
+
     private static function wpc_img_hold_noscript_rule($html, $firstHeld, $backgroundRules = '')
     {
         if (!is_string($html) || ((int) $firstHeld < 1 && $backgroundRules === '')) {
@@ -9608,13 +9733,13 @@ class wps_cdn_rewrite
         return substr($html, 0, $headAt) . $rule . substr($html, $headAt);
     }
 
-    /**
-     * Cohort bg_after_hero: an element whose inline style paints a background url is held exactly as an <img> at the same place would be: below the first screen of every device the render serves always,
-     * on it only under img_hold_first_screen and when the url is no measured hero or image preload ($hold['never']). The url leaves the style attribute (each background / background-image declaration
-     * reads "none" where it stood, so no layout moves), the style the page wrote is kept in data-wpc-qw-bg, and the restore script's release (window.wpcQwRelease, or the observer as the element nears the viewport) writes it back.
-     * An element is left alone when a url declaration of it is !important or is a background shorthand with more than one layer, when its class marks it never lazy, hands it to a lazy library or a slider, when the exclude list or a logo names it, when any url of it is a data: file, a var() or an image-set(), or when one url may not be held.
-     * Returns [html, held, heldOnFirstScreen, noscript rules]; the rules give a visitor without script the declarations back.
-     */
+    
+
+
+
+
+
+
     private static function wpc_bg_after_hero_hold($html, array $hold)
     {
         $held = 0;
@@ -9720,12 +9845,12 @@ class wps_cdn_rewrite
                 return $b[0] - $a[0];
             });
             $held++;
-            self::wpc_img_lcp_settle($key, '');
             $first += $isFirst ? 1 : 0;
             $rules .= '[data-wpc-qw-bgn="' . $held . '"]{' . implode(';', $kept) . '}';
             foreach ($edits as $edit) {
                 $tag = substr($tag, 0, $edit[0]) . 'none' . substr($tag, $edit[0] + $edit[1]);
             }
+            self::wpc_img_lcp_settle($key, '', $tag);
             $name = preg_match('/^<[a-z][a-z0-9-]*/i', $tag, $nameMatch) ? $nameMatch[0] : '<';
 
             return $name . ' data-wpc-qw-bg="' . ($style['quote'] === '"' ? $raw : str_replace('"', '&quot;', $raw)) . '" data-wpc-qw-bgn="' . $held . '"' . ($isFirst ? ' data-wpc-qw-hold="1"' : '') . substr($tag, strlen($name)) . $rest;
@@ -9739,8 +9864,12 @@ class wps_cdn_rewrite
         if (!is_string($html) || $html === '') return $html;
         if (function_exists('apply_filters') && !apply_filters('wpc_quiet_wire', true)) return $html;
         $deferImages = function_exists('apply_filters') ? (bool) apply_filters('wpc_quiet_wire_defer_imgs', true) : true;
+        $qwStandDown = self::wpc_csp_engine_stands_down($html);
+        $deferImages = $deferImages && !$qwStandDown;
         $parkLazyPicture = $deferImages && function_exists('wpc_policy_cohort') && wpc_policy_cohort('park_lazy_picture') === 1;
         $pictureRestorer = $parkLazyPicture && stripos($html, '</body>') !== false && !self::wpc_csp_blocks_inline_scripts($html);
+        $qwServed = function_exists('wpc_response_header_lines') ? wpc_response_header_lines() : [];
+        $qwNonce = $deferImages ? (string) self::wpc_csp_inline_nonce($html, is_array($qwServed) && $qwServed !== [] ? $qwServed : null) : '';
         self::$lcpNamed = [];
         self::$lcpRules = $ctx instanceof wps_ic_render_context && $ctx->planRules instanceof wps_ic_plan_rules && $ctx->planRules->active(['img_after_lcp']) ? $ctx->planRules : null;
         if (self::$lcpRules !== null) {
@@ -9748,7 +9877,7 @@ class wps_cdn_rewrite
         }
         $hold = $deferImages ? self::wpc_img_after_hero_plan($html, $ctx, self::$lcpNamed !== []) : null;
         if ($hold === null && self::$lcpNamed !== []) {
-            $lcpWhy = !$deferImages ? 'owner_off' : ['csp' => 'no_loader', 'no-hero' => 'no_measure', 'starter' => 'no_loader'][self::$qwWhy] ?? (self::$qwWhy === '' ? 'owner_off' : 'unsupported');
+            $lcpWhy = !$deferImages ? ($qwStandDown ? 'no_loader' : 'owner_off') : ['csp' => 'no_loader', 'no-hero' => 'no_measure', 'starter' => 'no_loader'][self::$qwWhy] ?? (self::$qwWhy === '' ? 'owner_off' : 'unsupported');
             foreach (array_keys(self::$lcpNamed) as $lcpTag) {
                 self::wpc_img_lcp_settle($lcpTag, $lcpWhy);
             }
@@ -9757,23 +9886,23 @@ class wps_cdn_rewrite
         $nextgenPlan = $deferImages ? self::nextgen_swap_plan($html, is_object($ctx) && isset($ctx->imagePreloads) ? $ctx->imagePreloads : null) : null;
         $imagePreloads = is_object($ctx) && isset($ctx->imagePreloads) ? $ctx->imagePreloads : null;
         $deferredCount = 0;
-        $eagerSeen = false; // ATF belt: defer only BELOW the first eager img (hero/logo) —
-                                 // a mis-lazied ATF img restored late would mint its own late
-                                 // LCP candidate.
-        // v7.10.392 device-twin belt: themes duplicate ATF images per breakpoint (one eager,
-        // twins lazy; CSS shows ONE per viewport). A deferred twin that CSS displays is a
-        // blank hero until restore. Same normalized stem as a seen eager img -> untouched.
+        $eagerSeen = false; 
+                                 
+                                 
+        
+        
+        
         $eagerStems = [];
         $stemOf = function ($t) {
             if (!preg_match('/\ssrc=(["\'])(.*?)\1/i', $t, $sm)) return '';
             $u = strtolower((string) strtok($sm[2], '?'));
             return preg_replace('/-\d+x\d+(\.[a-z0-9]{2,5})$/', '$1', $u);
         };
-        // A <noscript> block is matched whole and returned as it is. Its images are the page's own
-        // no-JS fallback: parking one makes it need the script it stands in for, and the twin
-        // appended below nests a <noscript> whose closing tag ends the outer block early, so the
-        // rest of the fallback lands in the live page. Third Wing (ticket 12076): Soliloquy's
-        // eight .soliloquy-no-js-image fallbacks, seven of them stacked under the slider.
+        
+        
+        
+        
+        
         $heroOnlyVerdict = $ctx instanceof wps_ic_render_context && $ctx->lazyVerdict instanceof wps_ic_lazy_verdict && $ctx->lazyVerdict->hasParkedImages()
             ? $ctx->lazyVerdict : (class_exists('wps_ic_lazy_verdict') ? wps_ic_lazy_verdict::forRequest() : null);
         $heroOnlyPriority = $heroOnlyVerdict !== null && $heroOnlyVerdict->heroPriorityOn();
@@ -9815,16 +9944,16 @@ class wps_cdn_rewrite
             if (!$held && stripos($t, 'fetchpriority') !== false) return $t;
             $stem = $stemOf($t);
             if (!$held && $stem !== '' && isset($eagerStems[$stem])) return $t;
-            // The picture lane runs earlier and has already swapped src for a data: placeholder on
-            // its fallback <img>, so reading src here parks a placeholder as the restore target and
-            // the restore script "restores" a blank. Take the real file from the carrier that lane
-            // kept it in; with nothing fetchable on the tag, leave it to whoever parked it.
+            
+            
+            
+            
             $wpc_placeholder_src = self::img_src_is_data_uri($t);
             $wpc_restore_url = $wpc_placeholder_src ? self::quiet_wire_restore_url($t) : '';
             if (!$held && $heroOnlyVerdict !== null && $heroOnlyVerdict->aboveOnServedDevice($t, $wpc_restore_url)) return $t;
-            // Three lazy lanes park the same <img>: a placeholder src is restored from the picture
-            // lane's data-wpc-fb, or left to the lane that parked it. Never sampled: two lanes
-            // reached one tag.
+            
+            
+            
             if ($wpc_placeholder_src && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('quiet-wire-placeholder', $wpc_restore_url === '' ? ['left' => 1] : ['from_fb' => 1]);
             }
@@ -9837,12 +9966,12 @@ class wps_cdn_rewrite
                     $t = preg_replace('/<img\b/i', '<img fetchpriority="low"', $t, 1);
                 }
             }
-            // An <img> carrying the page's own data-src (wps_rewriteLogic::pageDataSrcAttribute) is
-            // never parked: it keeps its real src and its native loading="lazy". Parked, it reads
-            // as a lazy slot (placeholder src + data-src) to the delay loader's never-blank
-            // restore, which on the first gesture loaded the page's data-src, the full-size file,
-            // into src for every parked image still below the fold (rig, ticket 12244: three
-            // ~260 KB originals fetched beside the zone renditions quiet-wire then restored).
+            
+            
+            
+            
+            
+            
             $carriesPageDataSrc = class_exists('wps_rewriteLogic') && wps_rewriteLogic::pageDataSrcAttribute($m[0]) !== '';
             if ($carriesPageDataSrc
                 && preg_match('/\ssrc\s*=\s*(["\'])(.*?)\1/is', $m[0], $ownSrc)
@@ -9853,8 +9982,8 @@ class wps_cdn_rewrite
             if ($deferImages && ($eagerSeen || $held) && !$carriesPageDataSrc && stripos($t, 'data-wpc-qw') === false && preg_match('/\ssrc=/i', $t)) {
                 $originalTag = $m[0];
                 if ($wpc_restore_url !== '') {
-                    // src already holds the placeholder that pins the box — only the restore
-                    // target is missing, so add it instead of renaming the placeholder.
+                    
+                    
                     if ($nextgenPlan !== null && !$pictureChild && self::nextgen_swap_class($originalTag, $nextgenPlan) !== '') {
                         if (!self::nextgen_stem_preloaded($wpc_restore_url, $nextgenPlan)) {
                             $wpc_restore_url = substr(self::nextgen_swap_urls('"' . $wpc_restore_url . '"', $nextgenPlan), 1, -1);
@@ -9869,15 +9998,15 @@ class wps_cdn_rewrite
                 }
                 $t = preg_replace('/\ssrcset=(["\'])/i', ' data-wpc-qw-srcset=$1', $t, 1);
                 $t = preg_replace('/\ssizes=(["\'])/i', ' data-wpc-qw-sizes=$1', $t, 1);
-                // Parking src left the <img> with NO src at all, so the browser painted its
-                // broken-image glyph immediately and kept it until the qw script ran. That makes no
-                // request, so it fires no error event and is invisible to HAR/netlog/curl — it only
-                // showed up in an in-page trace as complete && naturalWidth===0 with src "(none)".
-                // A transparent placeholder keeps the element renderable; the qw script overwrites it.
-                // Match the element's own intrinsic ratio where it declares one: a fixed-ratio
-                // placeholder on an <img> WITHOUT width/height would lay out at the wrong shape and
-                // then shift when the real image swaps in. busy's 20 all declare width+height, but
-                // fleet-wide many do not.
+                
+                
+                
+                
+                
+                
+                
+                
+                
                 $placeholderUri = '';
                 $critBox = null;
                 $ownTag = isset($m['original']) ? $m['original'] : $m[0];
@@ -9905,22 +10034,22 @@ class wps_cdn_rewrite
                 if (!preg_match('/\ssrc=/i', $t)) {
                     $t = preg_replace('/<img\b/i', '<img src="' . $placeholderUri . '"', $t, 1);
                 }
-                // v7.10.481 — PIN THE BOX ON THE LAZY LANE TOO. The eager lane already emits
-                // style="aspect-ratio:W/H" (:2036/:2066/:2111) and the quiet-wire lane did not, so
-                // the pin was applied on one side only. Matching intrinsic dims on the placeholder
-                // (.387) are NOT sufficient: they lose to theme CSS such as img{height:auto}, which
-                // is why Lighthouse still reports "Unsized image element" for every one of these.
-                // MEASURED, not assumed: zinsenvergleich held CLS 0.141 after the font gate was
-                // removed, and all three scoring rows name this img and nothing else.
-                // aspect-ratio in an inline style survives height:auto, so the box holds from parse
-                // through the qw swap. Only ever added when the element declares both dimensions.
+                
+                
+                
+                
+                
+                
+                
+                
+                
                 if (apply_filters('wpc_qw_pin_aspect_ratio', true)
                     && stripos($t, 'aspect-ratio') === false
                     && preg_match('/\swidth=(["\'])(\d{1,5})\1/i', $t, $pinWidthMatch)
                     && preg_match('/\sheight=(["\'])(\d{1,5})\1/i', $t, $pinHeightMatch)
                     && (int) $pinWidthMatch[2] > 0 && (int) $pinHeightMatch[2] > 0) {
-                    // v7.10.923 demoted pin — inline stamps trampled builder stylesheet crops
-                    // (maisonpro receipt: 768/1024 struck .bde-image2's 4/3).
+                    
+                    
                     $pinExactOk = self::wpc_ar_exact_ok($t, $pinWidthMatch[2], $pinHeightMatch[2]);
                     $pinDiskDims = $pinExactOk ? null : self::wpc_ar_disk_ratio($t);
                     $t = self::wpc_pin_aspect_ratio_var($t, $pinDiskDims === null ? $pinWidthMatch[2] : $pinDiskDims[0], $pinDiskDims === null ? $pinHeightMatch[2] : $pinDiskDims[1], $pinExactOk || $pinDiskDims !== null);
@@ -9944,9 +10073,9 @@ class wps_cdn_rewrite
                 $heldCount += $held ? 1 : 0;
                 $firstCount += $firstHeld ? 1 : 0;
                 if ($held) {
-                    self::wpc_img_lcp_settle($ownTag, '');
+                    self::wpc_img_lcp_settle($ownTag, '', $t);
                 }
-                // v7.10.389 noscript twin: JS-off UAs get the original tag (sans handlers).
+                
                 $t .= '<noscript>' . preg_replace('/\sonerror=(["\']).*?\1/i', '', $originalTag) . '</noscript>';
             }
             return $t;
@@ -10020,8 +10149,8 @@ class wps_cdn_rewrite
         foreach (array_keys(self::$lcpNamed) as $lcpTag) {
             self::wpc_img_lcp_settle($lcpTag, 'unsupported');
         }
-        // v7.10.389 preconnect dedupe: repeated identical preconnects waste head bytes and
-        // trip the PSI >4 warning; keep the first of each (href + crossorigin-form) pair.
+        
+        
         $seenPreconnects = [];
         $liveReferences = null;
         $preconnectDupes = 0;
@@ -10036,10 +10165,10 @@ class wps_cdn_rewrite
                 return '';
             }
             $seenPreconnects[$k] = 1;
-            // v7.10.393 unused-preconnect prune: a host with no live src/href/srcset
-            // reference never connects in the pre-interaction window (delayed vendors
-            // boot post-gesture and warm their own connection then). Font CDNs exempt —
-            // their references live inside stylesheets, not markup attributes.
+            
+            
+            
+            
             $preconnectHost = strtolower((string) parse_url($h, PHP_URL_HOST));
             if ($preconnectHost !== ''
                 && (!function_exists('apply_filters') || apply_filters('wpc_preconnect_prune', true))
@@ -10062,105 +10191,105 @@ class wps_cdn_rewrite
         }, $html);
         if (is_string($out)) {
             $html = $out;
-            // Several emitters print preconnects and none owns them: duplicates and hosts nothing
-            // on the page references are dropped. Sampled: the same hints print on every render.
+            
+            
             if ($preconnectDupes + $preconnectPruned > 0 && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('quiet-wire-preconnects', array_filter(['dupes' => $preconnectDupes, 'pruned' => $preconnectPruned]), true);
             }
         }
         if (($deferredCount > 0 || $bgHeld > 0) && stripos($html, '</body>') !== false) {
-            // v7.10.396 interaction-gated restore (was load+150ms — a timer inside the lab's
-            // trace window puts every deferred image back on the report). First gesture
-            // restores; below-fold content is unreachable without one. Belts: already-scrolled
-            // pages restore immediately; an IntersectionObserver catches a mis-classified
-            // near-fold image (visible content must load, lab or not); bfcache restores on
-            // pageshow. onerror fallback chain intact (attributes ride the tag untouched).
-            // v7.10.527 — PSI measured 91 ms of FORCED REFLOW here, the single largest of the
-            // three our scripts contribute. The cause was read/write interleaving during parse:
-            // the scroll probe (pageYOffset/scrollTop) forces layout, the src writes invalidate
-            // it, and a SECOND querySelectorAll + observe() forces it again. Now: one cached
-            // element list instead of two queries, and the probe + observer setup run inside a
-            // single rAF so the read happens after layout has settled rather than mid-parse.
-            // The list is queried FRESH on every run, never cached: the cached NodeList froze at
-            // first-rAF, which on a long or malformed document (an SEO plugin's premature </body>
-            // pushed this script to 68% of the bytes) missed every image parsed after it — three
-            // images stayed placeholders forever because the one-shot r() had already burned.
-            // r() stays cheap to re-run, and a post-run sweep on DOMContentLoaded catches anything
-            // that entered the DOM after the first restore.
-            // v7.21.114 — the restore IS the lazy gate: leaving loading="lazy" on a restored img
-            // is a second deferral nobody undoes. WebKit 15's native lazyload is transform-blind:
-            // slides translated into view by a carousel track never fetch (platformtraining
-            // marquee, 77/90 stuck on Safari 15.6.1; 14.1 ignores the attr, 16.5 re-evaluates).
-            // On the placeholder data: URI the attr is inert, so removal costs nothing before
-            // restore; it precedes the src write so the fetch decision at src-set is already
-            // eager instead of trusting old WebKit's attr-change reclassification.
-            // v7.21.117 — decoding="sync" before the src write. Safari 15's async-decode paint
-            // race: a JS src swap on a decoding="async" img (WP stamps it) decodes off-thread
-            // and, on losing frame timings, the repaint is dropped — image decoded (naturalWidth
-            // set, opacity 1, laid out, right-click menu live) but never painted. Field receipt:
-            // real 15.6.1 ?wpc_qw_debug=1 box showed 75/75 loaded beside visibly blank slots;
-            // intermittent across reloads; container/layer tickles don't recover it. Sync decode
-            // ties decode to paint. Gesture-time restores of small images — milliseconds, and
-            // the LCP img is eager, never qw-gated.
-            // v7.21.115 — three hardenings, same law (no brake survives the open gate):
-            // (1) pointermove/mousemove join the restore's human-signal list — a mouse twitch
-            //     replays the delay lane (marquee mounts, slides) but never opened this gate, so
-            //     a non-scrolling viewer watched a sliding strip of placeholders. Lighthouse
-            //     sends no input events, so the lab trace is untouched.
-            // (2) gesture-path restores (g) also lift fetchpriority="low" — post-gesture the LCP
-            //     window is closed and low-priority queuing of ~50 logos reads as "images never
-            //     came" on slow links. Double-gated: only after the REAL load event
-            //     (performance.timing.loadEventEnd — the readyState shadow lies here), because a
-            //     first mouse twitch can land pre-LCP where the stamp is load-bearing. The
-            //     scrolled-at-boot immediate path keeps low for the same reason.
-            // (3) the IO belt re-arms instead of one-shot disconnect, and the DCL sweep re-boots
-            //     it when no restore ran yet — the boot-time querySelectorAll on a streaming
-            //     document misses everything parsed after first-rAF, and a disconnected observer
-            //     could never pick those up.
-            // v7.21.119 — Safari-15-desktop restores IMMEDIATELY at boot (no gesture gate, no
-            // lazy window). Field receipt on real 15.6.1: .117's sync decode did NOT recover the
-            // dropped paints — the drop is not decode-mode-sensitive. Plugin-off works there
-            // because src is real in the HTML and never JS-swapped after compositing; the
-            // closest runtime equivalent under UA-agnostic cached HTML is swapping before the
-            // img is ever composited: boot-time restore means every below-fold img (all the
-            // blank victims) carries its real src while still unpainted, so there is no stale
-            // layer to inherit. Lab-safe: Lighthouse never presents this UA. The .118 clone
-            // belt stays behind it for anything composited before boot.
-            // v7.21.118 — desktop-Safari-15-only re-rasterize belt behind the sync-decode fix.
-            // The paint race drops the repaint AFTER decode succeeds, so no readable JS state
-            // distinguishes a painted img from a dropped one — the belt must be unconditional
-            // within the affected engine. Once the restored img has real pixels (complete +
-            // naturalWidth), it is re-inserted via cloneNode/replaceChild on the next frame:
-            // a fresh node cannot inherit the stale layer, and decoding="sync" (reflected onto
-            // the attribute, so the clone carries it) ties the re-decode to the paint. Gated to
-            // Macintosh + Version/15.x Safari — the only cohort with the bug; iOS 15 verified
-            // healthy and modern engines never enter. Node identity changes for those imgs on
-            // that one engine; accepted over permanently blank images.
-            // v7.21.197 RE-ARM FOR DOM-INJECTED MARKUP. Every trigger in this rider is
-            // page-load-scoped and one-shot: x removes itself on first fire, ob() re-arms
-            // only from inside its own IO callback over the nodes present at that instant,
-            // and the DCL sweep runs once. Markup injected LATER therefore never restores.
-            // Field receipt (harmonytree.net/our-work): Responsive Lightbox "Load More"
-            // GETs /rl_gallery/gallery-images/?rl_gallery_no=1&rl_page=2 and injects that
-            // rendered page — 15 of its 42 imgs arrive parked on the svg placeholder, and
-            // stayed blank forever. (rewriteLogic's rl_gallery_no guard cannot help: it
-            // only zeroes the CLASSIC lazy/adaptive lanes, and quiet-wire parks the src
-            // afterwards off the tag's own loading="lazy".) Not gallery-specific — the same
-            // hole swallows infinite scroll, AJAX filters, and any SPA-ish partial render.
-            // Policy: once a restore has happened the pre-LCP budget quiet-wire protects is
-            // already spent, so injected imgs restore immediately; before any restore they
-            // go to ob() and keep the lazy window. childList only + the parked-attr test
-            // means r()'s own src writes cannot re-enter the callback.
-            $restoreScript = self::wpc_quiet_wire_restore_script($hold !== null, $hold !== null && (!empty($hold['first']) || $firstCount > 0), $pictureRestorer, $bgHeld > 0, $boxCount > 0);
-            // v7.21.116 — ?wpc_qw_debug=1 on-page receipt. Field diagnosis of legacy engines
-            // (real Safari 15.6) kept dying on console-paste logistics: email clients truncate
-            // the snippet, one-minute BrowserStack windows expire, reporters aren't devs. The
-            // instrument now ships in the plugin: the param renders lazy/restore/marquee state
-            // as a fixed overlay at T7 and T15 — the reporter visits one URL and screenshots
-            // the box. Read-only, page-scoped, no secrets; the junk param itself forces a
-            // fresh urlKey so the receipt never reads from cached HTML.
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            $restoreScript = self::wpc_quiet_wire_restore_script($hold !== null, $hold !== null && (!empty($hold['first']) || $firstCount > 0), $pictureRestorer, $bgHeld > 0, $boxCount > 0, $qwNonce);
+            
+            
+            
+            
+            
+            
+            
             if (isset($_GET['wpc_qw_debug'])) {
-                $restoreScript .= '<script id="wpc-qw-diag">(function(){'
+                $restoreScript .= '<script id="wpc-qw-diag"' . ($qwNonce === '' ? '' : ' nonce="' . htmlspecialchars($qwNonce, ENT_QUOTES, 'UTF-8') . '"') . '>(function(){'
                     . 'function S(){var m=document.querySelector(".kb-blocks-advanced-marquee-init,.splide");var L=m?m.querySelector(".splide__list"):null;'
                     . 'var all=document.images,pl=0,ld=0,uf=0;for(var i=0;i<all.length;i++){var im=all[i];'
                     . 'if((im.src||"").indexOf("data:")===0)pl++;else if(im.naturalWidth>0)ld++;else uf++;}'
@@ -10192,30 +10321,30 @@ class wps_cdn_rewrite
             if ($hold !== null && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('img-after-hero-skip', ['why' => 'none-held'] + (!empty($hold['teasers_off']) ? ['teasers_off' => $hold['teasers_off']] : []) + (!empty($hold['carried']) ? ['carried' => (int) $hold['carried']] : []), true);
             }
-            // The restore script is the one owner that releases parked images, including those
-            // another response parked and a script inserts later (its MutationObserver), so it is
-            // printed even when this page parked none. localtreeman.com/gallery/ (ticket 25277):
-            // the page's own images were on the classic lazy lane, quiet-wire parked nothing, no
-            // script was printed, and the Responsive Lightbox "Load more" items, fetched from the
-            // rl_page=2 render where quiet-wire had parked them, stayed on the placeholder.
+            
+            
+            
+            
+            
+            
             if ($deferImages && stripos($html, '</body>') !== false) {
-                $html = wpc_inject_before_body_close($html, self::wpc_quiet_wire_restore_script(false, false));
+                $html = wpc_inject_before_body_close($html, self::wpc_quiet_wire_restore_script(false, false, false, false, false, $qwNonce));
             }
         }
         if ($deferImages && self::$qwReceipt && stripos($html, '</body>') !== false && ($hold !== null || self::$qwWhy !== '')) {
             $html = wpc_inject_before_body_close($html, self::wpc_qw_receipt($heldCount, $bgHeld, $firstCount, $hold !== null));
         }
-        // v7.10.788 — NEVER DEPRIORITIZE A LIBRARY SOMETHING ELSE WAITS ON. The "zero
-        // semantics change" claim above holds for defer-vs-defer ordering, but the delay
-        // lane injects a script's DEPENDENTS on a gesture — and a gesture can fire before a
-        // fetchpriority="low" library has landed. vincire.nl receipt: jquery-core-js served
-        // as `defer fetchpriority="low"`, then jquery-migrate / front-end-deps / main.js all
-        // threw "jQuery is not defined" (clean console with ?disableWPC=true). Reweighting a
-        // dependency root is a semantics change the moment another lane races it.
+        
+        
+        
+        
+        
+        
+        
         $neverDemote = apply_filters('wpc_quiet_wire_never_demote',
             ['/jquery.min.js', '/jquery.js', 'jquery-migrate', 'jquery-core', 'jquery-ui', 'wpc-jquery-ready-hold']);
-        // v7.21.90 — root-var setters join the never-demote set: the first frame's type
-        // scale waits on them (the .788 law's exact shape — a dependency root of PAINT).
+        
+        
         foreach ((array) get_option('wpc_rootvar_names74', []) as $rootVarName) {
             if (is_string($rootVarName) && strlen($rootVarName) > 4) { $neverDemote[] = $rootVarName; }
         }
@@ -10243,11 +10372,11 @@ class wps_cdn_rewrite
         return is_string($out) ? $out : $html;
     }
 
-    // Device test for the below-fold containment lane. Static so the tagger (a static buffer
-    // pass) can reach it; delegates to the one shared UA test that the crit-choice and
-    // cache-bucket detectors also use, so the keep count is read for the same device the page
-    // is rendered and stored for. The keyword list is the fail-open fallback for a load where
-    // defines.php is absent.
+    
+    
+    
+    
+    
     public static function wpc_below_fold_cv_is_mobile()
     {
         if (function_exists('wpc_ua_is_mobile')) {
@@ -10268,25 +10397,24 @@ class wps_cdn_rewrite
         return false;
     }
 
-    // Where this URL's measured artifacts live. Empty when the key machinery is not loaded,
-    // which the harvest treats as "nothing measured" rather than an error.
+    
+    
     public static function wpc_below_fold_cv_artifact_dir()
     {
         if (!class_exists('wps_ic_url_key') || !defined('WPS_IC_CRITICAL')) { return ''; }
         try {
-            $urlKey = new wps_ic_url_key();
-            $key = $urlKey->setup('');
+            $key = wps_ic_url_key::critRequestKey();
         } catch (\Throwable $e) {
             return '';
         }
         return $key ? rtrim(WPS_IC_CRITICAL, '/') . '/' . $key . '/' : '';
     }
 
-    // Element ids the MEASURED above-the-fold artifacts name: the page's lcp.json, through its
-    // one reader, and the delay.json in the page's crit folder. A section that holds the LCP or
-    // an above-the-fold background must never be contained: containment defers its paint and
-    // the measured LCP lands at reveal instead of at first paint. Capped because the list feeds
-    // one regex pass per id; the cap trades a rare miss for a bounded cost.
+    
+    
+    
+    
+    
     public static function wpc_atf_exempt_section_ids($dir)
     {
         $ids = array();
@@ -10305,7 +10433,7 @@ class wps_cdn_rewrite
                 foreach (array('atf_bg', 'atf_images') as $key) {
                     if (!isset($data[$key]) || !is_array($data[$key])) { continue; }
                     foreach (array('mobile', 'desktop') as $device) {
-                        // Both shapes ship: keyed by device, or a flat list for both.
+                        
                         $list = isset($data[$key][$device]) ? $data[$key][$device] : $data[$key];
                         foreach ((array) $list as $entry) {
                             if (is_array($entry) && !empty($entry['sel'])) { $sels[] = (string) $entry['sel']; }
@@ -10409,15 +10537,15 @@ class wps_cdn_rewrite
         return self::wpc_cv_position_skips($holder, $idx, $plan);
     }
 
-    // The one rule that reads the containment attribute, injected by the lane that writes the
-    // attribute so containment never depends on critical CSS being active. Longhands, not the
-    // `contain-intrinsic-size` shorthand: that shorthand sets BOTH axes, and a reserved WIDTH
-    // is wrong for every builder — a block-level section takes its width from its container,
-    // so the placeholder only ever bites in a shrink-to-fit context (a grid track, a flex
-    // item, a float, a table cell) and there it reports as the section's min-content width,
-    // sizing the whole track to the placeholder. `none` reserves no width; the height keeps a
-    // fallback because nothing here measures real section heights, and `auto` remembers the
-    // true height once the element has rendered one frame.
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_below_fold_cv_guard($html, $document = null)
     {
         if (stripos($document ?? $html, 'wpc-cv-guard') !== false) { return $html; }
@@ -10428,16 +10556,16 @@ class wps_cdn_rewrite
             . substr($html, $at);
     }
 
-    // Below-fold containment by SOURCE ORDER, not sibling index: a sibling-index selector is
-    // blind to pages whose weight sits in an early-index section, and to <footer> top-sections
-    // entirely. Tag data-wpc-cv on every top-section past the keep count AND past the first
-    // eager <img>, minus the sections the measured artifacts put above the fold; then emit the
-    // guard rule. This is the only lane that contains below-fold content — the keep count is
-    // the per-device option the debug tool edits, and the overlay stamp in the Elementor
-    // integration writes the same attribute, which is why the guard is emitted whenever the
-    // buffer carries one at all. Mis-tagged near-viewport sections self-heal:
-    // content-visibility:auto renders anything viewport-proximate natively. Nested template
-    // sections may double-tag — harmless.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_below_fold_cv_tag($html, $ctx = null)
     {
         if (!is_string($html) || $html === '') return $html;
@@ -10482,7 +10610,7 @@ class wps_cdn_rewrite
         return self::wpc_below_fold_cv_guard($html, $document);
     }
 
-    /** Runs for the sites whose policy turns lever cv_below_fold on, and never on an AMP render. */
+    
     public function gate_cv_containers($ctx)
     {
         if ($ctx->isAmp) {
@@ -10491,14 +10619,14 @@ class wps_cdn_rewrite
         return (function_exists('wpc_lever') && in_array(wpc_lever('cv_below_fold'), [1, '1', 'on', true], true)) ? true : 'lever-off';
     }
 
-    /**
-     * content-visibility:auto and the measured placeholder height on the containers the page's own lcp.json
-     * lists as `cv_containers` (wps_ic_atf_observation::cvContainers; a leg that is not measured, or whose list
-     * is not readable, writes nothing). A device-split render writes its own device's list; a combined-crit
-     * render writes both, each inside its device's media query. A container that an in-page link points at by
-     * id is left out: content-visibility changes where a jump to it lands. One style block before </head>;
-     * a second pass over its output changes nothing.
-     */
+    
+
+
+
+
+
+
+
     public static function wpc_cv_containers_pass($html)
     {
         if (!is_string($html) || $html === '' || stripos($html, 'id="wpc-cv-containers"') !== false) {
@@ -10545,7 +10673,7 @@ class wps_cdn_rewrite
         return substr($html, 0, $at) . '<style id="wpc-cv-containers">' . $css . '</style>' . substr($html, $at);
     }
 
-    /** The ids the page's own `href="#id"` links point at, as id => true; false when the page cannot be read. */
+    
     private static function wpc_cv_inpage_link_targets($html)
     {
         if (preg_match_all('/\bhref\s*=\s*(?:(["\'])#([^"\']*)\1|#([^\s"\'>]+))/i', $html, $found, PREG_SET_ORDER) === false) {
@@ -10561,19 +10689,19 @@ class wps_cdn_rewrite
         return $ids;
     }
 
-    // v7.21.50 — AN UNCLOSED SCRIPT SWALLOWS THE HEAD/BODY BOUNDARY; RE-CLOSE IT AT THE
-    // HARVEST SEAM. einfachmarketing.at: a customer-pasted Kissmetrics embed has no
-    // </script>, so per the HTML script-data rule everything to the NEXT closer — their own
-    // custom <style>, our injected styles, </head> and <body class="... elementor-kit-7"> —
-    // is script text. Browsers suffer the same swallow, but our delay pass then base64s the
-    // whole range into an inert registry entry, so the body classes never reach the parser
-    // and every kit-scoped stylesheet dies (the multi-second unstyled window; exclusions
-    // can't touch it). Heal: an inline script whose data carries a real </head>-then-<body>
-    // pair gets its missing </script> inserted at the earliest head-boundary tag inside the
-    // data — the embed keeps its JS, the swallowed markup returns to the parser, and the
-    // page comes out BETTER than plugin-off (the customer's own dead styles revive).
-    // document.write scripts are exempt (they may legitimately print boundary tags).
-    // Kill: filter wpc_swallow_heal.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function script_swallow_heal($html)
     {
         if (!is_string($html) || $html === '' || stripos($html, '<script') === false) return $html;
@@ -10589,7 +10717,7 @@ class wps_cdn_rewrite
             $body_open_pos = stripos($body, '<body');
             if ($body_open_pos === false || $body_open_pos < $head_close_pos) continue;
             if (stripos($body, 'document.write') !== false) continue;
-            // insertion point: the earliest head-boundary tag inside the swallowed data
+            
             $insert_at = $head_close_pos;
             if (preg_match('/<(?:style|link|meta|title)\b/i', substr($body, 0, $head_close_pos), $head_tag_match, PREG_OFFSET_CAPTURE)) {
                 $insert_at = $head_tag_match[0][1];
@@ -10607,115 +10735,19 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    // v7.21.47 — RENDER-BLOCKING JQUERY GOES defer, AND EVERY EAGER CLASSIC SCRIPT AFTER IT
-    // RIDES THE SAME QUEUE. jquery.min.js + jquery-migrate stay parser-blocking on every page
-    // (the delay lane keeps them eager by design) and PSI books them as the top render-blocking
-    // cost. Native defer preserves execution order for external scripts and runs the whole set
-    // before DOMContentLoaded, so jQuery.ready / DCL listeners keep their semantics with zero
-    // replay machinery. Inline scripts cannot carry defer, so eager inlines after jQuery are
-    // converted to data: URI externals — same defer queue, same document order. The delayed-JS
-    // replay is gated behind window.wpcJqueryDeferMarker (armed by an eager head-top marker, released on
-    // native DOMContentLoaded) so a gesture or scrolled-reload during parse can never start
-    // jQuery-dependent delayed scripts before deferred jQuery has executed. Stand-downs: CSP
-    // header/meta or nonce attributes (data: URIs would be blocked), document.write in any
-    // affected inline (ignored from defer scripts), inline volume over the cap, plugin infra
-    // inlines (traps/collectors must install at parse). Kill: filter wpc_jq_defer or ?jqdefer=0.
-    private static function wpc_csp_enforced_policies($html, $headers = null)
-    {
-        $policies = [];
-        if (is_string($html) && $html !== '' && preg_match_all('/<meta\b[^>]*>/i', $html, $metaTags)) {
-            foreach ($metaTags[0] as $metaTag) {
-                if (!preg_match('/\bhttp-equiv\s*=\s*(?:"\s*Content-Security-Policy\s*"|\'\s*Content-Security-Policy\s*\')/i', $metaTag)
-                    || !preg_match('/\bcontent\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $metaTag, $metaCsp)) {
-                    continue;
-                }
-                $policies[] = (string) (isset($metaCsp[2]) && $metaCsp[2] !== '' ? $metaCsp[2] : $metaCsp[1]);
-            }
-        }
-        if ($headers === null && function_exists('headers_list')) {
-            $headers = headers_list();
-        }
-        foreach ((array) $headers as $headerLine) {
-            // Report-Only never blocks; only the enforcing header counts.
-            if (!preg_match('/^content-security-policy\s*:\s*(.*)$/is', (string) $headerLine, $cspHeaderMatch)) continue;
-            foreach (explode(',', (string) $cspHeaderMatch[1]) as $headerPolicy) {
-                if (trim($headerPolicy) !== '') { $policies[] = $headerPolicy; }
-            }
-        }
-        return $policies;
-    }
-
-    /**
-     * The source list of the directive that governs one kind of element in one policy: the first of $chain that the policy names (the first occurrence when a name repeats), as a lower-cased token list without the directive name.
-     * Null when the policy names none of them, so the policy does not govern the element.
-     */
-    private static function wpc_csp_effective_sources($policy, array $chain)
-    {
-        $named = [];
-        foreach (explode(';', (string) $policy) as $directive) {
-            $directive = trim($directive);
-            $name = strtolower((string) strtok($directive, " \t\r\n"));
-            if (in_array($name, $chain, true) && !isset($named[$name])) { $named[$name] = $directive; }
-        }
-        foreach ($chain as $name) {
-            if (isset($named[$name])) {
-                $sources = preg_split('/\s+/', strtolower($named[$name]), -1, PREG_SPLIT_NO_EMPTY);
-                array_shift($sources);
-                return $sources;
-            }
-        }
-        return null;
-    }
-
-    private static function wpc_csp_refuses_inline($sources, $strictDynamicRefuses)
-    {
-        foreach ($sources as $source) {
-            if (strpos($source, "'nonce-") === 0 || preg_match("/^'sha(?:256|384|512)-/", $source)) return true;
-            if ($strictDynamicRefuses && $source === "'strict-dynamic'") return true;
-        }
-        return !in_array("'unsafe-inline'", $sources, true);
-    }
-
-    public static function wpc_csp_blocks_inline_scripts($html, $headers = null)
-    {
-        foreach (self::wpc_csp_enforced_policies($html, $headers) as $policy) {
-            $sources = self::wpc_csp_effective_sources($policy, ['script-src-elem', 'script-src', 'default-src']);
-            if ($sources !== null && self::wpc_csp_refuses_inline($sources, true)) return true;
-        }
-        return false;
-    }
-
-    public static function wpc_csp_refuses_data_scripts($html, $headers = null)
-    {
-        foreach (self::wpc_csp_enforced_policies($html, $headers) as $policy) {
-            $sources = self::wpc_csp_effective_sources($policy, ['script-src-elem', 'script-src', 'default-src']);
-            if ($sources !== null && (!in_array('data:', $sources, true) || in_array("'strict-dynamic'", $sources, true))) return true;
-        }
-        return false;
-    }
-
-    /**
-     * True when a Content-Security-Policy that is enforced on this document (the page's meta tags, then $headers, the response headers when null)
-     * refuses an inline `<style>` of ours: the directive that governs it is style-src-elem, else style-src, else default-src; one with no 'unsafe-inline',
-     * or one carrying a nonce or a hash source (browsers then ignore 'unsafe-inline'), refuses it. Report-Only policies never count.
-     */
-    public static function wpc_csp_blocks_inline_styles($html, $headers = null)
-    {
-        foreach (self::wpc_csp_enforced_policies($html, $headers) as $policy) {
-            $sources = self::wpc_csp_effective_sources($policy, ['style-src-elem', 'style-src', 'default-src']);
-            if ($sources !== null && self::wpc_csp_refuses_inline($sources, false)) return true;
-        }
-        return false;
-    }
-
-    public static function wpc_csp_refuses_data_images($html, $headers = null)
-    {
-        foreach (self::wpc_csp_enforced_policies($html, $headers) as $policy) {
-            $sources = self::wpc_csp_effective_sources($policy, ['img-src', 'default-src']);
-            if ($sources !== null && !in_array('data:', $sources, true)) return true;
-        }
-        return false;
-    }
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     public static function jquery_defer_pass($html, $ctx = null)
     {
@@ -10738,32 +10770,34 @@ class wps_cdn_rewrite
         if (function_exists('apply_filters') && !apply_filters('wpc_jq_defer', true)) return self::jquery_defer_skip($html, 'filter-off');
         if (isset($_GET['jqdefer']) && $_GET['jqdefer'] === '0') return self::jquery_defer_skip($html, 'query-off');
         if (stripos($html, 'wpcJqueryDeferMarker') !== false) return $html;
-        // v7.22.58 — a CSP only matters here if it can refuse OUR inline gate script. The blanket
-        // "any CSP header → stand down" left jQuery render-blocking (plus every sync dependant)
-        // on hosts that send nothing but `upgrade-insecure-requests` (welliathome: openresty).
+        
+        
+        
         if (self::wpc_csp_blocks_inline_scripts($html)) return self::jquery_defer_skip($html, 'csp');
         if (self::wpc_csp_refuses_data_scripts($html)) return self::jquery_defer_skip($html, 'csp-data');
-        // v7.21.136 — the .134 exclude stand-down is REVERTED: an excluded script stays
-        // eager AND IN ORDER under this lane (everything after jquery defers in document
-        // order), so excludes lose nothing — while standing down left the naive defer-list
-        // path as the only jquery deferrer, with no dependent conversion and no gate
-        // (optica-suiza console: eager wp-util + inline callers vs bare-deferred jquery).
-        // This lane is the protection; it must never yield to a weaker deferrer.
-        // One exception, below: jQuery ITSELF on the Delay JS exclusions (not any exclude that
-        // matches the page, which is what .134 did).
-        if (!preg_match_all('/<script\b([^>]*)>(.*?)<\/script>/si', $html, $scripts, PREG_OFFSET_CAPTURE)) {
+        
+        
+        
+        
+        
+        
+        
+        
+        $scripts = wps_ic_script_graph::scripts($html);
+        $scripts = [array_column($scripts, 0), array_column($scripts, 1), array_column($scripts, 2)];
+        if ($scripts[0] === []) {
             self::jquery_defer_copy_state('none:no-jquery');
             return $html;
         }
         $scriptCount = count($scripts[0]);
-        // classic-JS type test: absent type, or any of the executable-classic MIME spellings
-        // (text/javascript, application/javascript, application/x-javascript, */ecmascript)
+        
+        
         $isClassicScript = function ($attrs) {
             if (!preg_match('/\btype\s*=\s*["\']?([^"\'\s>]+)/i', $attrs, $typeMatch)) return true;
             return (bool) preg_match('#^(?:text|application)/(?:x-)?(?:java|ecma)script$#i', $typeMatch[1]);
         };
-        // attribute-word test on quote-stripped attrs — class="defer" / src=".../async.js"
-        // must never read as the boolean attribute
+        
+        
         $hasAttributeWord = function ($attrs, $words) {
             $bare = preg_replace('/(["\'])(?:(?!\1).)*\1/s', ' ', $attrs);
             return (bool) preg_match('/(?<![-\w=])(?:' . $words . ')(?![-\w])/i', (string) $bare);
@@ -10780,12 +10814,12 @@ class wps_cdn_rewrite
             if (!$isClassicScript($attrs)) continue;
             if ($hasAttributeWord($attrs, 'async')) return self::jquery_defer_skip($html, 'jquery-async');
             if ($hasAttributeWord($attrs, 'defer')) {
-                // v7.21.52 — FOREIGN-DEFERRED JQUERY STILL NEEDS THE GATE. platformtraining dev:
-                // WP core script strategies (data-wp-strategy="defer") deferred jquery before we
-                // ever saw the page; the .48 bail returned unchanged, no marker was injected,
-                // and a gesture during parse started the delayed replay against undefined jQuery
-                // ("jQuery is not defined" from delayed dependents — the customer's exact report).
-                // Whoever defers jQuery, the delay registry must wait for it: marker-only mode.
+                
+                
+                
+                
+                
+                
                 $jqueryDeferredByOthers = true;
                 $jqueryIndex = $i;
                 break;
@@ -10806,7 +10840,11 @@ class wps_cdn_rewrite
         if ($jqueryDeferredByOthers) {
             $jqueryHoldAt = $scripts[0][$jqueryIndex][1] + strlen($scripts[0][$jqueryIndex][0]);
             $withReadyHold = substr($html, 0, $jqueryHoldAt) . self::jquery_ready_hold_tag() . substr($html, $jqueryHoldAt);
-            $withForeignMarker = preg_replace('/<head\b[^>]*>/i', '$0' . self::jquery_defer_gate_marker(), $withReadyHold, 1);
+            $withForeignMarker = class_exists('wps_ic_js_delay_v3') && method_exists('wps_ic_js_delay_v3', 'wpc_plan_oneshot_insert')
+                ? wps_ic_js_delay_v3::wpc_plan_oneshot_insert($withReadyHold, self::jquery_defer_gate_marker()) : false;
+            if ($withForeignMarker === false) {
+                $withForeignMarker = preg_replace('/<head\b[^>]*>/i', '$0' . self::jquery_defer_gate_marker(), $withReadyHold, 1);
+            }
             if (!is_string($withForeignMarker) || $withForeignMarker === '' || stripos($withForeignMarker, 'wpcJqueryDeferMarker') === false) return self::jquery_defer_skip($html, 'marker-foreign-deferred');
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('jq-defer', '', '', array('foreign' => 1));
@@ -10814,13 +10852,13 @@ class wps_cdn_rewrite
             self::jquery_defer_copy_state('foreign');
             return $withForeignMarker;
         }
-        // A jQuery the site put on the Delay JS exclusions is left exactly as the theme printed
-        // it: the exclude means "leave it alone", and a deferred jQuery is not the same script.
-        // It runs with readyState "interactive", so jQuery.ready fires on the next task, before
-        // the later deferred files it waits for have arrived. Observed failure: webdesign4u
-        // 2026-09-24, Divi 4 with jQuery, migrate, mediaelement and Divi excluded: jQuery got
-        // defer, ready fired before mediaelement landed, Divi's video section init threw
-        // "mediaelementplayer is not a function" and the desktop hero stayed a grey box for good.
+        
+        
+        
+        
+        
+        
+        
         $jquerySrc = (string) $srcOf($scripts[1][$jqueryIndex][0]);
         if ($jquerySrc !== ''
             && is_object(self::$excludes_class) && method_exists(self::$excludes_class, 'excludedFromDelayV3')
@@ -10833,13 +10871,13 @@ class wps_cdn_rewrite
         }
         $inlineCap = function_exists('apply_filters') ? (int) apply_filters('wpc_jq_defer_inline_cap', 196608) : 196608;
         $inlineBytes = 0;
-        // v7.21.106 — AUTHOR-ASYNC IS A RACE, NOT AN ORDER. A natively-async script that
-        // references jQuery only worked plugin-off because parser-blocking jQuery always
-        // won the race; once this lane defers jQuery the async tag can execute first
-        // (platformtraining: kadence-pro pro-woocommerce.min.js async -> "jQuery is not
-        // defined" at init). An async script after jQuery that references it, or whose answer
-        // is not known yet, converts to defer — document order puts it after jQuery, and defer
-        // preserves it. The answer comes from wps_ic_jquery_dependency, once per resolved src.
+        
+        
+        
+        
+        
+        
+        
         $jqdepOn = wps_ic_jquery_dependency::enabled();
         $page = wps_ic_jquery_dependency::page_context($html);
         $jqueryMarked = wpc_script_opted_out($scripts[1][$jqueryIndex][0]);
@@ -10850,11 +10888,11 @@ class wps_cdn_rewrite
         };
         $externalDeferred = 0;
         $inlineConverted = 0;
-        // The lane starts at the first script it can defer, not at jQuery. A consent manager or a
-        // tag loader the theme prints before jQuery is the same parser-blocking fetch as any other;
-        // defer keeps document order, so it still runs before jQuery and before everything after it.
-        // Inline scripts printed before that first external stay as they are (they are its config);
-        // an inline script between it and jQuery that this lane could not convert keeps the old start.
+        
+        
+        
+        
+        
         $wpc_start = $jqueryIndex;
         for ($i = 0; $i < $jqueryIndex; $i++) {
             $attrs = $scripts[1][$i][0];
@@ -10877,10 +10915,10 @@ class wps_cdn_rewrite
         }
         $convertInline = function ($i) use ($scripts, &$inlineBytes, $inlineCap, &$inlineConverted, $addEdit) {
             $inlineCode = trim($scripts[2][$i][0]);
-            // v7.21.53 — scan a block-comment-stripped copy: GTranslate's localizer carries the
-            // literal "/* document.write */" INSIDE a comment and stood the whole lane down on
-            // every site running it (ganoderma: no defer, no marker, the page's biggest lever
-            // dead). Only a real, executable document.write is a stand-down.
+            
+            
+            
+            
             $commentFreeBody = preg_replace('#/\*.*?\*/#s', '', $inlineCode);
             if (stripos(is_string($commentFreeBody) ? $commentFreeBody : $inlineCode, 'document.write') !== false) return 'document-write';
             $inlineBytes += strlen($inlineCode);
@@ -11024,7 +11062,11 @@ class wps_cdn_rewrite
         for ($i = count($edits) - 1; $i >= 0; $i--) {
             $html = substr($html, 0, $edits[$i][0]) . $edits[$i][2] . substr($html, $edits[$i][0] + $edits[$i][1]);
         }
-        $withMarker = preg_replace('/<head\b[^>]*>/i', '$0' . self::jquery_defer_gate_marker(), $html, 1);
+        $withMarker = class_exists('wps_ic_js_delay_v3') && method_exists('wps_ic_js_delay_v3', 'wpc_plan_oneshot_insert')
+            ? wps_ic_js_delay_v3::wpc_plan_oneshot_insert($html, self::jquery_defer_gate_marker()) : false;
+        if ($withMarker === false) {
+            $withMarker = preg_replace('/<head\b[^>]*>/i', '$0' . self::jquery_defer_gate_marker(), $html, 1);
+        }
         if (!is_string($withMarker) || $withMarker === '' || stripos($withMarker, 'wpcJqueryDeferMarker') === false) return self::jquery_defer_skip($html, 'marker-missing-deferred');
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('jq-defer', '', '', array('ext' => $externalDeferred, 'inl' => $inlineConverted, 'async_defer' => $asyncDeferred, 'async_unknown' => $asyncUnknown));
@@ -11033,7 +11075,7 @@ class wps_cdn_rewrite
         return $withMarker;
     }
 
-    /** Records why jQuery stayed as it was, or that it was deferred, for the page-copy comment. */
+    
     private static function jquery_defer_copy_state($state)
     {
         $GLOBALS['wpc_copy_jq'] = (string) $state;
@@ -11076,36 +11118,36 @@ class wps_cdn_rewrite
             . '"></script>';
     }
 
-    /** The observed above-the-fold slots (multi-use stems withheld): which lazy placeholders the
-     *  unlazy pass may promote. */
+    
+
     private static function wpc_afold_sizes_map()
     {
         return wps_ic_atf_observation::widths(wps_ic_atf_observation::SCOPE_ATF);
     }
 
-    /**
-     * Every <img>'s `sizes`, written once, from the image-sizing owner (wps_ic_image_sizing::sizesFor).
-     * Here, after delivery and every URL move, and before quiet_wire parks the attribute and the
-     * image preloads mirror it.
-     *
-     * Rules, per <img>:
-     *  - a srcset whose candidates are all one file offers no choice: srcset and sizes go
-     *    (receipt srcset-same-url-dropped; WordPress prints one SVG URL under 150w…2048w);
-     *  - no srcset, no sizes: `sizes` describes a ladder, and one left on a tag without one is
-     *    either dead weight or a sign the ladder was dropped under it (greenvalleytint's 155 px
-     *    logo served the 985 px file with `sizes="(max-width: 985px) 100vw, 985px"`);
-     *  - otherwise the owner's measured value, or, when it withholds, the page's own value with the
-     *    capped ladder this plugin used to print replaced by the own-width ladder.
-     * In a <picture>, every <source> with a srcset carries the <img>'s value, except a source
-     * scoped by `media` that carries its own `sizes` (the picture lane's precise mobile arms,
-     * whose `Mpx` the parity pass used to overwrite with the desktop value).
-     *
-     * One value per image replaces the writers that disagreed: the combined-crit sizes lane (the
-     * desktop measurement in the mobile leg and the file's width in the desktop leg: gvt-home's
-     * logo `155px, 985px`), the LCP hint (one width on every copy of a stem, multi-use or not:
-     * glass-inspirations.co.uk's 626 px hero served the 149w rung), the above-the-fold sizes pass
-     * (a `768px` breakpoint where everything else says 767.98px) and the picture parity pass.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function stage_image_sizes_pass($html, $ctx)
     {
         $imageReader = $ctx->excludedImageTags === [] ? null : $ctx->lazyVerdict;
@@ -11131,7 +11173,7 @@ class wps_cdn_rewrite
         return is_string($out) ? $out : $html;
     }
 
-    /** One <picture>: its <img> first, then the sources that follow the <img>'s value. */
+    
     private static function image_sizes_picture($picture, $sizing, $imageReader = null)
     {
         $sourcesOfferRungs = false;
@@ -11177,7 +11219,7 @@ class wps_cdn_rewrite
                 }
                 $hasOwn = preg_match('/\ssizes\s*=\s*(["\'])(.*?)\1/is', $source, $cur);
                 if ($hasOwn && preg_match('/\smedia\s*=/i', $source)) {
-                    return $source; // a media-scoped arm keeps its own slot width
+                    return $source; 
                 }
                 if ($hasOwn) {
                     return trim($cur[2]) === $imgSizes ? $source
@@ -11189,7 +11231,7 @@ class wps_cdn_rewrite
         return is_string($sized) ? $sized : $picture;
     }
 
-    /** One <img> through stage_image_sizes_pass's rules. */
+    
     private static function image_sizes_img($tag, $sizing, $pictureOffersRungs, $sourceSrcsets)
     {
         return wps_rewriteLogic::editMasked($tag, function ($tag) use ($sizing, $pictureOffersRungs, $sourceSrcsets) {
@@ -11216,9 +11258,9 @@ class wps_cdn_rewrite
         $tagWidth = preg_match('/\swidth\s*=\s*["\']?(\d+)/i', $tag, $wm) ? (int) $wm[1] : 0;
         $tagHeight = wps_ic_image_sizing::tagPixels($tag, 'height');
         $current = preg_match($sizesPattern, $tag, $cm) ? $cm[2] : null;
-        // The page's own value, with the capped ladder this plugin used to print replaced: what
-        // the tag keeps when the owner withholds, and the other device's leg when the owner has
-        // one measured leg of a combined render (wps_ic_image_sizing::mergeOneLeg()).
+        
+        
+        
         $pageValue = '';
         if ($current !== null) {
             $srcset = preg_match('/\s(?:data-)?srcset\s*=\s*(["\'])(.*?)\1/is', $tag, $ss) ? $ss[2] : '';
@@ -11248,7 +11290,7 @@ class wps_cdn_rewrite
         return is_string($out) ? $out : $tag;
     }
 
-    /** True when the <img> states no width or height of its own: its srcset and sizes still decide how wide it lays out. */
+    
     private static function ladder_sets_layout($boxTag)
     {
         if (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_imgnote_fixes') === 1) {
@@ -11257,7 +11299,7 @@ class wps_cdn_rewrite
         return wps_ic_image_sizing::tagPixels($boxTag, 'width') === 0 && wps_ic_image_sizing::tagPixels($boxTag, 'height') === 0;
     }
 
-    /** A srcset whose candidates all name one file: drop it and its sizes (the same-URL rule). */
+    
     private static function drop_same_url_ladder($tag, $sizing, $boxTag = null)
     {
         if (self::ladder_sets_layout($boxTag === null ? $tag : $boxTag)) {
@@ -11273,7 +11315,7 @@ class wps_cdn_rewrite
         $files = [];
         foreach ($candidates as $candidate) {
             if (!preg_match('/\s\d+w$/', $candidate)) {
-                return $tag; // density or bare candidates are not a width ladder
+                return $tag; 
             }
             $url = (string) preg_replace('/[?#].*$/', '', html_entity_decode((string) strtok($candidate, ' '), ENT_QUOTES));
             $files[(string) preg_replace('#(?<!:)/{2,}#', '/', $url)] = true;
@@ -11347,17 +11389,17 @@ class wps_cdn_rewrite
         return $heroes;
     }
 
-    // v7.22.37 — AN ABOVE-THE-FOLD IMAGE BEHIND A JS PLACEHOLDER IS UN-LAZIED AT RENDER. Bricks
-    // (and Frames/ACSS sites on it) ship every image as src=data:svg + data-src + .bricks-lazy-hidden
-    // and only bricks.min.js swaps the real file in — the LCP hero starts loading when the theme
-    // script has executed (aliiadventureshack: 2.3s load delay of a 3.6s LCP, "initiator: script").
-    // The measured ATF list knows the element is above the fold but recorded the PLACEHOLDER's
-    // stem (svg%3e, css_w 1350) because the service saw the data: src. That entry is the gate:
-    // for every placeholder entry the service measured, the next JS-placeholder <img> in document
-    // order with an intrinsic width >= 400 becomes a real image — src/srcset from data-*, the
-    // measured sizes when the data-src stem is known, eager, the largest with fetchpriority=high
-    // and a preload. The lazy class goes so the theme's swapper skips it (Bricks selects
-    // .bricks-lazy-hidden). Filter wpc_atf_unlazy.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_unlazy_above_fold_images($html, $imagePreloads = null, $imageSizing = null, $imageReader = null)
     {
         try {
@@ -11462,8 +11504,8 @@ class wps_cdn_rewrite
                         $new = preg_replace('/<img\b/i', '<img srcset="' . $srcset . '"', $new, 1);
                     }
                 }
-                // The measured slot is the image-sizing owner's answer (the render device's leg, one
-                // breakpoint grammar); this pass used to write both legs under `(max-width: 768px)`.
+                
+                
                 $sizes = '';
                 $answer = null;
                 if ($known && $imageSizing instanceof wps_ic_image_sizing) {
@@ -11482,10 +11524,10 @@ class wps_cdn_rewrite
                     $new = preg_replace('/<img\b/i', '<img sizes="' . esc_attr($sizes) . '"', $new, 1);
                 }
                 $new = preg_replace('/\sdata-src=(["\'])[^"\']*\1/i', '', $new, 1);
-                // This pass decides the image is eager, so it takes off what the lazy build put on
-                // it: the parked class (wps-ic-lazy-image) and the `auto` sizes keyword, which the
-                // spec defines only for a lazy image. Left on, staging-home's un-parked 4th image
-                // went out as loading="eager" sizes="auto, …" class="… wps-ic-lazy-image".
+                
+                
+                
+                
                 $new = preg_replace_callback('/\sclass=(["\'])([^"\']*)\1/i', function ($c) use ($isHero) {
                     $cls = trim(preg_replace('/\s+/', ' ', preg_replace('/(?:^|\s)(?:bricks-lazy-hidden|lazyload|lazy|b-lazy|wps-ic-lazy-image' . ($isHero ? '|lozad|lazy-hidden|jetpack-lazy-image' : '') . ')(?=\s|$)/i', ' ', ' ' . $c[2] . ' ')));
                     return $cls === '' ? '' : ' class=' . $c[1] . $cls . $c[1];
@@ -11522,9 +11564,9 @@ class wps_cdn_rewrite
             if (!$done && !$heroDone) {
                 return $html;
             }
-            // A late pass that overrides the lazy verdict for an image the builders parked: it
-            // should find nothing once the verdict reads the measured first screen, and this
-            // receipt is the proof it can go.
+            
+            
+            
             if ($loadingFlipped > 0 && function_exists('wpc_belt_receipt')) {
                 wpc_belt_receipt('unlazy-above-fold', ['n' => $loadingFlipped]);
             }
@@ -11562,14 +11604,14 @@ class wps_cdn_rewrite
         }
     }
 
-    /**
-     * The <source> children of the <picture> around an <img> this pass just made eager get
-     * srcset in place of data-srcset. Rule: an eager image's picture must be eager as a whole.
-     * Observed failure: the lazy loader promotes <source data-srcset> only when it loads the
-     * <img>, and an un-lazied <img> is never handed to it, so the source kept data-srcset, the
-     * browser ignored it and loaded the jpg fallback; the avif/webp was never requested
-     * (staging-home local golden, ruben-mavarez, once the CDN-off lane built <picture>).
-     */
+    
+
+
+
+
+
+
+
     private static function wpc_delazy_data_srcset_on()
     {
         return !(function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_delazy_data_srcset') === 1)
@@ -11665,7 +11707,7 @@ class wps_cdn_rewrite
             if (!$seenKey) {
                 return $html;
             }
-            // The page's own measured LCP element stays painted too, whatever its type.
+            
             foreach (array('mobile', 'desktop') as $dev) {
                 $lcpElement = wps_ic_atf_observation::lcpElement($dev, true);
                 if (!empty($lcpElement['url'])) {
@@ -11690,7 +11732,8 @@ class wps_cdn_rewrite
                     $n++;
                     $value = stripos($parked['value'], 'image-set(') === false ? $u : $parked['value'];
                     return '<' . $t[1] . $t[2] . ' data-wpc-bg=' . $t[3] . esc_attr($value) . $t[3]
-                        . ($parked['style'] !== '' ? ' style=' . $t[3] . $parked['style'] . $t[3] : '') . $t[5] . '>';
+                        . ($parked['style'] !== '' ? ' style=' . $t[3] . $parked['style'] . $t[3] : '') . $t[5]
+                            . '>';
                 }
                 if (!preg_match('/(^|;)\s*background-image\s*:\s*url\(\s*(["\']?)([^"\')]+)\2\s*\)\s*(?=;|$)/i', $t[4], $bm)) {
                     return $t[0];
@@ -11704,7 +11747,8 @@ class wps_cdn_rewrite
                 }
                 $style = trim((string) preg_replace('/(^|;)\s*background-image\s*:\s*url\(\s*(["\']?)[^"\')]+\2\s*\)\s*(?=;|$)/i', '$1', $t[4]), "; \t");
                 $n++;
-                return '<' . $t[1] . $t[2] . ' data-wpc-bg=' . $t[3] . esc_attr($u) . $t[3] . ($style !== '' ? ' style=' . $t[3] . $style . $t[3] : '') . $t[5] . '>';
+                return '<' . $t[1] . $t[2] . ' data-wpc-bg=' . $t[3] . esc_attr($u) . $t[3] . ($style !== '' ? ' style=' . $t[3]
+                    . $style . $t[3] : '') . $t[5] . '>';
             }, $html);
             if (!is_string($out)) {
                 return $html;
@@ -11719,7 +11763,7 @@ class wps_cdn_rewrite
         }
     }
 
-    /** The delay observation only while this render's devices have far-background entries and the cohort is on. */
+    
     private static function rule_bg_manifest()
     {
         if (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('lazy_rule_backgrounds') !== 1
@@ -11733,14 +11777,14 @@ class wps_cdn_rewrite
         return is_array($manifest) ? $manifest : [];
     }
 
-    /** A single compound selector: an optional tag followed by IDs/classes, with no CSS escapes or operators. */
+    
     private static function rule_bg_selector($selector)
     {
         return is_string($selector) && $selector !== '' && strlen($selector) <= 120
             && preg_match('/^(?:[A-Za-z][A-Za-z0-9-]*)?(?:[#.]-?[A-Za-z_][A-Za-z0-9_-]*)*$/D', $selector) === 1;
     }
 
-    /** Whether a validated compound selector names this start tag. */
+    
     private static function rule_bg_matches($selector, array $node)
     {
         if (!self::rule_bg_selector($selector)) { return false; }
@@ -11753,7 +11797,7 @@ class wps_cdn_rewrite
         return true;
     }
 
-    /** Background image declarations from a rule body, preserving layers, fallbacks and priority. */
+    
     private static function rule_bg_declarations($body)
     {
         $out = [];
@@ -11780,7 +11824,7 @@ class wps_cdn_rewrite
         return $quote === '' && $depth === 0 ? implode(';', $out) : '';
     }
 
-    /** Arms inert rule carriers and inline guards together, holds none through the legacy restore write, and removes the override at restoration or eight seconds. */
+    
     private static function rule_bg_boot()
     {
         return '<script id="wpc-rule-bg-boot" data-nodefer="1">(function(w,d){var ended=false,armed=false;'
@@ -11798,7 +11842,7 @@ class wps_cdn_rewrite
             . '<noscript><style>:where([data-wpc-bg-rule]){background-image:revert-layer}</style></noscript>';
     }
 
-    /** Holds uniquely measured far rule backgrounds using the shared background observer; source rules and sheets stay intact. */
+    
     public function stage_lazy_rule_backgrounds($html, $ctx)
     {
         if (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('lazy_rule_backgrounds') !== 1
@@ -11919,16 +11963,16 @@ class wps_cdn_rewrite
         return $html;
     }
 
-    /**
-     * The measured LCP image, dressed eager: fetchpriority="high" and loading="eager" on up to four
-     * <img> that carry its stem (themes print a device-duplicate hero, and the painted copy may be
-     * any of them). Its `sizes` is not this pass's: it wrote one width into every copy it matched,
-     * a substring match that ignored how many images use the file, and the image-sizing owner
-     * now answers `sizes` per tag at image_sizes. It is also the one pass that resolves a
-     * fetchpriority="high" + loading="lazy" contradiction, and only for the measured image: the
-     * page-wide lcp_eager_invariant pass that promoted every such <img> put the logo on the wire
-     * beside the hero and was off by default from v7.10.439 until its deletion.
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function wpc_lcp_hint_pass($html, $ctx = null)
     {
         if (!is_string($html) || $html === '' || (stripos($html, '<img') === false
@@ -12004,8 +12048,8 @@ class wps_cdn_rewrite
             }
             return $tag;
         }, $html);
-        // The measured LCP <img> is eager by the lazy verdict's rule 6 on both lanes; a lazy one
-        // here is a builder the verdict did not reach. The receipt proves this flip idle.
+        
+        
         if ($loadingFlipped > 0 && function_exists('wpc_belt_receipt')) {
             wpc_belt_receipt('lcp-hint-loading', ['n' => $loadingFlipped]);
         }
@@ -12013,13 +12057,13 @@ class wps_cdn_rewrite
     }
 
 
-    /**
-     * The LCP <img> of a phone with its srcset cut to the one candidate the service's width asks for:
-     * the narrowest that is at least $phone['w'] wide, also named in src. Every candidate must carry a
-     * width and be a rendition of the picture $phone['src'] names, the tag must have a real src and
-     * more than one candidate, and one candidate must reach the width; otherwise the tag is left as it
-     * was. $phone is wps_ic_atf_observation::phoneHero().
-     */
+    
+
+
+
+
+
+
     private static function wpc_phone_hero_srcset($tag, array $phone)
     {
         $key = wps_ic_image_preload_set::imageKey($phone['src']);
@@ -12053,12 +12097,12 @@ class wps_cdn_rewrite
         return $out;
     }
 
-    /**
-     * The LCP <img>'s srcset with no candidate wider than the density cap allows: the box's CSS
-     * width times the cap, rounded up. The smallest candidate at or above that width stays (a
-     * phone at the cap's density takes it), everything wider goes, and a srcset with no such
-     * candidate or fewer than two entries is left as it was.
-     */
+    
+
+
+
+
+
     private static function wpc_lcp_cap_srcset($tag, $cssWidth, $cap)
     {
         if (!preg_match('/\ssrcset=(["\'])([^"\']*)\1/i', $tag, $srcsetMatch)) {
@@ -12101,26 +12145,26 @@ class wps_cdn_rewrite
         return $out;
     }
 
-    // v7.10.631 — PICTURE FIDELITY. Wrapping an <img> in <picture> re-parents it, which
-    // silently unmatches every selector that addressed the img by POSITION (`+`/`~`/`>`
-    // bound to the final compound). Receipt: thepttv.net Repeat toggle — `.active-item +
-    // .img-repeat{opacity:1}` dead the moment next-gen wrapped the icon (head-tree proof:
-    // rule matched nothing; control matched). Three repairs, all evidence-gated on the
-    // page's OWN stylesheets (wpc_picture_scan_page, content-hash cached):
-    //  1. mirror positional CLASSES onto the wrapper — those rules match again at first
-    //     paint, no JS. Only classes the CSS proves positional: blanket mirroring would
-    //     double-match site JS (querySelectorAll('.gallery-img') → wrapper + img).
-    //  2. a wrapper contract: wrapper never paints (border/padding/background/shadow),
-    //     img never composites (opacity/transform/filter at (0,1,1) — weak on purpose,
-    //     so type-targeted rules like `.card:hover img`, which correctly address the
-    //     img, still win).
-    //  3. TYPE-img positional selectors (`.single-content p>img`) can never be satisfied
-    //     by a wrapper attribute — the pic-guard inline tests the substituted form
-    //     (img → picture.wpc-picture, sound because the wrapper occupies the img's old
-    //     tree position) per-<picture> AS IT PARSES and unwraps proven matches pre-paint:
-    //     the author gets their exact DOM back where their CSS depends on it. Cost per
-    //     unwrapped img: <source> alternatives stand down (legacy src remains).
-    /** widgets class m6: the pic-guard for structural pseudos (assets/js/pic-guard-st.js, a function of the `st` list). Cohort pic_guard_struct. */
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_pic_guard_st_js()
     {
         return '(function (L) {
@@ -12190,8 +12234,8 @@ class wps_cdn_rewrite
                 return $html;
             }
             $pictureScan = wpc_picture_scan_page($html);
-            // v7.10.633 field probe — the scan verdict, so a server-side miss names itself
-            // instead of needing a remote bisect (two theories already disproven remotely).
+            
+            
             if (function_exists('wpc_cache_first_log') && function_exists('get_transient')
                 && !get_transient('wpc_picfid_log633')) {
                 if (function_exists('set_transient')) {
@@ -12211,9 +12255,9 @@ class wps_cdn_rewrite
             $guardedSelectors = 0;
             $guardedStruct = 0;
             if (!empty($pictureScan['cls'])) {
-                // manual surgery, not one big regex: a tempered-dot with picture-sized
-                // bounds exceeds PCRE's compiled-pattern limit (caught in the lab —
-                // "regular expression is too large", mirror silently never ran)
+                
+                
+                
                 $scannedClassSet = array_flip($pictureScan['cls']);
                 $searchOffset = 0;
                 $pictureIterations = 0;
@@ -12244,9 +12288,9 @@ class wps_cdn_rewrite
                     if (!$add) {
                         continue;
                     }
-                    // data-wpc-mir marks the wrapper as MIRRORED — the contract style is
-                    // scoped to it, so a scan miss degrades to the old broken-toggle state,
-                    // never to the strictly-worse always-active one (live receipt .631)
+                    
+                    
+                    
                     $mirroredOpenTag = '<picture class="' . $wm[1] . ' ' . implode(' ', $add) . '" data-wpc-mir="1">';
                     $html = substr_replace($html, $mirroredOpenTag, $pictureStart, strlen($wm[0]));
                     $searchOffset = $pictureStart + strlen($mirroredOpenTag);
@@ -12341,11 +12385,11 @@ class wps_cdn_rewrite
                 $headInjection .= '<style id="wpc-picture-inherit">' . $inheritCss . '</style>';
             }
             if (strpos($html, 'wpc-picture-contract') === false && strpos($html, 'data-wpc-mir') !== false) {
-                // v7.10.640 — :where gives the mirrored wrapper a PAINT BOX at zero
-                // specificity: display:contents (now :not-scoped away) painted nothing,
-                // so mirrored opacity/filter state computed but never rendered. Any
-                // site rule on the mirrored classes still outranks :where and may
-                // restyle display freely — every display except contents/none paints.
+                
+                
+                
+                
+                
                 $headInjection .= '<style id="wpc-picture-contract">:where(picture.wpc-picture[data-wpc-mir]){display:inline-block}picture.wpc-picture[data-wpc-mir]{border:0;padding:0;background:none;box-shadow:none}picture.wpc-picture[data-wpc-mir]>img{opacity:1;transform:none;filter:none}</style>';
             }
             if ($percentageRules && strpos($html, 'data-wpc-mir=') !== false && strpos($html, 'id="wpc-picture-pct"') === false) {
@@ -12367,7 +12411,7 @@ class wps_cdn_rewrite
                 $guardSelectorJson = json_encode($guardSelectorList, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP);
                 if (is_string($guardSelectorJson) && strlen($guardSelectorJson) <= 6144) {
                     $guardedSelectors = count($guardSelectorList);
-                    $headInjection .= '<script id="wpc-pic-guard">/*wpc-arm-sentinel*/(function(){var L=' . $guardSelectorJson . ';'
+                    $headInjection .= '<script id="wpc-pic-guard">/*wpc-arm-sentinel*/' . '(function(){var L=' . $guardSelectorJson . ';'
                         . 'function T(p){try{if(p.__wpcPG)return;for(var i=0;i<L.length;i++){var m=L[i][1];'
                         . 'if(m){try{if(window.matchMedia&&!matchMedia(m).matches)continue}catch(e){}}'
                         . 'var h=false;try{h=p.matches(L[i][0])}catch(e){}'
@@ -12385,8 +12429,8 @@ class wps_cdn_rewrite
                         . 'try{mo.disconnect()}catch(e){}},2500)})}catch(e){}})();</script>';
                 }
             }
-            // widgets class m6 — a type-img rule with a structural pseudo (`.logo-img img:last-child{display:none}`):
-            // the wrap flips its match, both ways. Unwrapped in the browser only where the two positions disagree.
+            
+            
             if (!empty($pictureScan['st']) && function_exists('wpc_pic_guard_struct_on') && wpc_pic_guard_struct_on()
                 && strpos($html, 'wpc-pic-guard-st') === false && preg_match('/<picture\b[^>]*\bclass=["\'][^"\']*\bwpc-picture\b/i', $html)) {
                 $structList = [];
@@ -12402,9 +12446,9 @@ class wps_cdn_rewrite
             if ($headInjection !== '' && ($headClosePos = stripos($html, '</head>')) !== false) {
                 $html = substr_replace($html, $headInjection, $headClosePos, 0);
             }
-            // The picture tier re-parents an <img> into <picture>, which breaks author CSS that
-            // targets the img's classes or its parent; the classes are mirrored and a guard unwraps
-            // the tags that still break. Sampled: the site's CSS is the same on every render.
+            
+            
+            
             if (($mirroredPictures > 0 || $guardedSelectors > 0 || $inheritPictures > 0 || $guardedStruct > 0) && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('picture-fidelity', array_filter(['mirrored' => $mirroredPictures, 'guard_tags' => $guardedSelectors, 'inherit' => $inheritPictures, 'guard_struct' => $guardedStruct]), true);
             }
@@ -12414,28 +12458,28 @@ class wps_cdn_rewrite
         }
     }
 
-    // fetchpriority="high" + loading="lazy" on one <img> are contradictory — the lazy defers
-    // the fetch the priority just requested, and Lighthouse fails "LCP resources should not
-    // use loading=lazy" on it. Divi ships loading="lazy" on the hero and our LCP dressing adds
-    // fetchpriority without clearing it (receipted on busy in local delivery). Runs after every
-    // image pass so nothing can reintroduce it. sizes="auto" is EXEMPT: per spec sizes=auto is
-    // only defined for a lazy image, so clearing lazy there would break the sizes contract.
-    // The preload scanner evaluates a hint's media WHEN IT REACHES THE HINT. Divi + The Events
-    // Calendar emit the viewport meta ~90KB into <head>, while our media-scoped hero preloads sit
-    // at byte ~218 — so media is tested against the browser's DEFAULT ~980px viewport, not the
-    // real one. On a phone that inverts both hints: (max-width:767.98px) is FALSE so the mobile
-    // preload never fires, and (min-width:768px) is TRUE so the DESKTOP preload does — receipted
-    // on busyprosai as 893w/67KiB fetched and never displayed, alongside the 576w/40KiB the <img>
-    // actually uses. Hoisting the viewport meta ahead of the hints fixes both halves at once.
-    // This is also the true cause of the .436 regression: that build moved the preload from AFTER
-    // the viewport meta to before it, which is why LCP got worse rather than better.
-    // v7.10.698 — a rel=preconnect warms a connection; the delay engine guarantees a
-    // delayed-only host sees NO request until interaction, so the warmed socket idles past
-    // its ~10s timeout and PSI charges the hint as unused (receipted: googletagmanager on
-    // the flagship — script delayed, preconnect still fired). Prune hints whose host
-    // survives ONLY inside delayed scripts (masked or placeholdered) or <noscript> blocks
-    // (inert while JS runs). Anything visible in the remaining document — live scripts,
-    // styles, images, iframes — keeps its hint. Never prunes on a failed probe.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_prune_idle_preconnects_pass($html, $ctx = null)
     {
         if (!is_string($html) || $html === '' || stripos($html, 'preconnect') === false
@@ -12445,15 +12489,15 @@ class wps_cdn_rewrite
         if (function_exists('apply_filters') && !apply_filters('wpc_prune_idle_preconnects', true)) {
             return $html;
         }
-        // Only meaningful when a delay executor actually holds scripts on this page.
+        
         if (stripos($html, 'text/placeholder') === false && stripos($html, 'wpc-delay-script') === false) {
             return $html;
         }
         if (!preg_match_all('/<link\b[^>]*\brel\s*=\s*["\'](?:preconnect|dns-prefetch)["\'][^>]*>/i', $html, $hintTagMatches)) {
             return $html;
         }
-        // Probe copy: delayed scripts, noscript blocks and the hint tags themselves removed.
-        // A host still visible in the probe is used before interaction — its hint stays.
+        
+        
         $probeHtml = preg_replace([
             '/<script\b[^>]*(?:text\/placeholder|wpc-delay-script)[^>]*>.*?<\/script>/is',
             '/<noscript\b[^>]*>.*?<\/noscript>/is',
@@ -12479,9 +12523,9 @@ class wps_cdn_rewrite
             $out = str_replace($hintTag, '', $out, $removed);
             $pruned += (int) $removed;
         }
-        // A hint for a host only delayed scripts use idles out before interaction; the delay
-        // engine tells no hint emitter what it holds, so the hint is pruned here. Sampled: the
-        // same theme and plugin hints meet the same delay on every render.
+        
+        
+        
         if ($pruned > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('idle-preconnects-pruned', ['n' => $pruned], true);
         }
@@ -12501,30 +12545,30 @@ class wps_cdn_rewrite
         }
         $viewportTag = (string) $viewportMatch[0][0];
         $viewportOffset = (int) $viewportMatch[0][1];
-        // Anchor after the charset meta so charset stays inside the 1024-byte sniffing window.
+        
         if (!preg_match('/<meta\b[^>]*\bcharset\b[^>]*>/i', $html, $anchorMatch, PREG_OFFSET_CAPTURE)
             && !preg_match('/<head\b[^>]*>/i', $html, $anchorMatch, PREG_OFFSET_CAPTURE)) {
             return $html;
         }
         $insertOffset = (int) $anchorMatch[0][1] + strlen((string) $anchorMatch[0][0]);
-        // Already ahead of the hints (or is the anchor itself) — nothing to do.
+        
         if ($viewportOffset <= $insertOffset + 200) {
             return $html;
         }
         $htmlWithoutViewport = substr($html, 0, $viewportOffset) . substr($html, $viewportOffset + strlen($viewportTag));
-        // The theme wrote its viewport meta after the media-scoped preloads, which a phone then
-        // evaluates at the default desktop width. Sampled: the theme's head is the same each render.
+        
+        
         if (function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('viewport-hoisted', ['from' => $viewportOffset], true);
         }
         return substr($htmlWithoutViewport, 0, $insertOffset) . "\n" . $viewportTag . substr($htmlWithoutViewport, $insertOffset);
     }
 
-    /**
-     * True when a device this render serves has a measured background LCP whose rendition the
-     * document names (an <img> is not needed to preload it), unless policy.off_bg_preload_scan
-     * puts the earlier rule back.
-     */
+    
+
+
+
+
     private static function wpc_lcp_bg_measured_in_doc($html)
     {
         if (!class_exists('wps_ic_atf_observation') || !class_exists('wps_rewriteLogic') || wps_rewriteLogic::bg_preload_scan_off()) {
@@ -12544,14 +12588,14 @@ class wps_cdn_rewrite
         return false;
     }
 
-    /**
-     * The first <img> of $html whose src or srcset names the file $stem stands for, into $found
-     * as preg_match would give it ([0] the tag, or [0] => [tag, offset] with $withOffset).
-     * With stem_strip_rung off that is the tag naming `<stem>[-scaled][-WxH].<image ext>`. With it
-     * on the page's files are reduced by the same joinStem() as the service's stem; when the
-     * matching tags name different files (a genuine `logo-160w` beside `logo`) the tag naming the
-     * measured file wins, and when none does nothing is matched and $ambiguous is set.
-     */
+    
+
+
+
+
+
+
+
     private static function wpc_lcp_stem_img_match($html, $stem, $ownName, &$found, $withOffset = false, &$ambiguous = false)
     {
         $found = [];
@@ -12605,21 +12649,21 @@ class wps_cdn_rewrite
         return true;
     }
 
-    /**
-     * Proposes the LCP image's preload (wpc-lcp-img-preload) from lcp.json's measured identity
-     * (origin lcp-measured, ranked right below the measured background, per device on a
-     * combined crit), else the element the service derived for a leg it measured no LCP on
-     * (lcp-derived, `lcp_confidence: 'derived'`), else the one fetchpriority="high" <img>
-     * (lcp-guess), last in the set. Who keeps fetchpriority="high" is not this pass's question:
-     * wps_ic_lazy_verdict::keepsHigh() answers it for every writer and for lcp_demote_competitors.
-     *
-     * It proposes nothing when a better-ranked candidate already holds its slot (the derived
-     * element and the guess also stand down for the site's preload list), or the page carries an
-     * image preload of its own.
-     * A document with no fetchpriority attribute is passed over unless a device it serves has a
-     * measured background LCP the document names: that preload needs no <img>, and the set writes
-     * it only when its href is a URL the document carries.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function wpc_lcp_img_preload_pass($html, $imagePreloads = null)
     {
         if (!is_string($html) || $html === '') return $html;
@@ -12628,7 +12672,9 @@ class wps_cdn_rewrite
                 $imagePreloads->proposeLcpHint($html, !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop', wps_rewriteLogic::wpc_combined_crit_on());
             }
         }
-        $carriesPriority = stripos(class_exists('wps_ic_js_delay_v3') ? wps_ic_js_delay_v3::wpc_without_menu_live_priority($html) : $html, 'fetchpriority') !== false;
+        $priorityHtml = class_exists('wps_ic_js_delay_v3')
+            ? wps_ic_js_delay_v3::wpc_without_loader_priority(wps_ic_js_delay_v3::wpc_without_menu_live_priority($html)) : $html;
+        $carriesPriority = stripos($priorityHtml, 'fetchpriority') !== false;
         if (!$carriesPriority && !self::wpc_lcp_bg_measured_in_doc($html)) return $html;
         if (function_exists('apply_filters') && !apply_filters('wpc_lcp_img_preload', true)) return $html;
         if (!$imagePreloads instanceof wps_ic_image_preload_set) return $html;
@@ -12669,8 +12715,8 @@ class wps_cdn_rewrite
 
                 {
                     {
-                        // The measured LCP element per device, lcp[dev] and lcp_element[dev]
-                        // merged field by field by the observation (one container, or none).
+                        
+                        
                         $lcpElementOf = function ($d) {
                             $element = wps_ic_atf_observation::lcpElement($d);
                             return empty($element) ? [] : [$element];
@@ -12751,13 +12797,13 @@ class wps_cdn_rewrite
             $lcpStem = '';
         }
 
-        // An image preload the page itself carries is the page's answer: a second one at
-        // fetchpriority=high splits the LCP's bandwidth.
+        
+        
         if (preg_match('/<link\b[^>]*\brel\s*=\s*["\']?preload["\']?[^>]*\bas\s*=\s*["\']?image\b/i', $html)
             || preg_match('/<link\b[^>]*\bas\s*=\s*["\']?image["\']?[^>]*\brel\s*=\s*["\']?preload\b/i', $html)) {
-            // Stands down on ANY image preload the page carries, wider than the preload set's
-            // own page-authored rule (same picture only): no LCP proposal. The demotion asks the
-            // priority owner either way. Sampled: the theme writes that preload on every render.
+            
+            
+            
             if (function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('lcp-preload-standdown', ['why' => 'page-preload'], true);
             }
@@ -12765,18 +12811,18 @@ class wps_cdn_rewrite
         }
 
 
-        // A leg the service measured no LCP on is filled by the service itself since crit-push
-        // 3.198.293 (lcp-derive.js: the largest above-the-fold image when it is at least 1.5 times
-        // the runner-up, `lcp_confidence: 'derived'`), and left empty on a challenged or
-        // layout-broken leg, whose geometry is not this page's. The plugin's own census keeper
-        // (v7.10.783, the largest box of the same census, heritage's seven fetchpriority=high
-        // competitors) is deleted: a derived element ranks where it ranked, and an empty leg stays
-        // empty rather than being guessed from geometry the service refused to trust.
+        
+        
+        
+        
+        
+        
+        
         $lcpIdentitySource = ($lcpStem !== '') ? ($lcpDerived ? 'derived' : 'json') : '';
-        // Rank and device of this proposal. The measured identity and the derived one are both
-        // the service's answer for one device: on a combined crit the preload is that device's
-        // (the other device's slot goes to whatever ranks best there); on a single-device crit it
-        // is this render's, like the background lane's. Only the guess is not the service's.
+        
+        
+        
+        
         $combinedCrit = class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_combined_crit_on();
         $measured = ($lcpIdentitySource === 'json');
         $derived = ($lcpIdentitySource === 'derived');
@@ -12791,8 +12837,8 @@ class wps_cdn_rewrite
             || (!$measured && !$derived && $imagePreloads->hasSlot([wps_ic_image_preload_set::SLOT_CUSTOM]))) {
             return $html;
         }
-        // A combined crit whose two devices measured two different images: the other device's
-        // image gets its own preload, carrying that device's media.
+        
+        
         $otherDevice = ($proposalDevice === 'mobile') ? 'desktop' : 'mobile';
         $otherStem = ($measured && $combinedCrit && $mobileLcpStem !== '' && $desktopLcpStem !== '' && $mobileLcpStem !== $desktopLcpStem)
             ? (($otherDevice === 'desktop') ? $desktopLcpStem : $mobileLcpStem) : '';
@@ -12820,7 +12866,7 @@ class wps_cdn_rewrite
             && stripos($lcpUrl, 'data:') !== 0
             && (!class_exists('wps_rewriteLogic') || !method_exists('wps_rewriteLogic', 'wpc_lcp_bg_url_allowed')
                 || wps_rewriteLogic::wpc_lcp_bg_url_allowed($lcpUrl))) {
-            // The other leg of a combined measured crit, when it measured a background of its own.
+            
             $otherBackgroundUrl = '';
             if ($combinedCrit && $measured && is_callable($lcpTypeAndUrlOf)
                 && ($otherDevice === 'desktop' ? $desktopLcpStem : $mobileLcpStem) !== ''
@@ -12835,11 +12881,11 @@ class wps_cdn_rewrite
                     $otherBackgroundUrl = $otherElement['u'];
                 }
             }
-            // One file, one preload: when both legs measured the same file, this proposal serves
-            // both devices and the other leg writes nothing. seelennacht.de, 2026-10-28 (7.26.29):
-            // both legs of lcp.json named leidensweg-bg.webp, and the page carried two
-            // id="wpc-lcp-img-preload" tags for that one file, each with fetchpriority=high, one per
-            // media query. A leg that measured another file keeps its own preload and media.
+            
+            
+            
+            
+            
             $paintExact = class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_lcp_paint_exact_on();
             $paintExactOf = static function ($url, $device) use ($paintExact) {
                 if (!$paintExact) {
@@ -12865,25 +12911,25 @@ class wps_cdn_rewrite
             }
             return $html;
         }
-        // NEVER-GUESS CONTRACT. A preload is a promise about which element is the LCP; a WRONG
-        // preload is strictly worse than none, because it spends the LCP's bandwidth at
-        // fetchpriority="high" on something else. The old fallback took the FIRST
-        // fetchpriority="high" <img>, and themes emit the header logo before the hero — so
-        // whenever the hero preload was (correctly) skipped as non-authoritative, this preloaded
-        // the LOGO. Service-confirmed on busyprosai: lcp.json named the hero, the page preloaded
-        // 2025/09/BusyPros-AI-Horizontal-...-210x70.webp.
-        // Rules: authoritative identity (stem) present -> stem match ONLY, never a guess.
-        // No identity at all -> guess ONLY when exactly one candidate exists (unambiguous).
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if ($tag === '') {
-            // v7.10.477 — the artifact can tell us the LCP is NOT AN IMAGE. lcp_element.type
-            // 'text' means there is no hero to preload, so hunting for one is wrong by
-            // construction. At best it burns a candidate scan and logs lcp-preload-ambiguous on
-            // EVERY render (zinsenvergleich: candidates:4, every single render, for a page whose
-            // LCP is text on both devices). At worst the guess resolves to exactly ONE candidate
-            // and we preload an image at fetchpriority="high" on a page whose LCP is text —
-            // spending the LCP's bandwidth on an element that cannot be the LCP.
-            // This is the same never-guess contract as the stem branch below: authoritative
-            // identity present -> obey it. A text LCP is an identity, not an absence.
+            
+            
+            
+            
+            
+            
+            
+            
+            
             if ($lcpType === 'text' && apply_filters('wpc_lcp_preload_honour_text', true)) {
                 $imagePreloads->declined('text-lcp');
                 if (function_exists('wpc_cache_first_log')) {
@@ -12894,22 +12940,22 @@ class wps_cdn_rewrite
                 return $html;
             }
             if ($lcpStem !== '') {
-                // We know which element is the LCP and could not find it in this document.
-                // Emitting nothing lets the <img>'s own srcset load it — never a wrong promise.
-                // Enough context to self-diagnose WHY the known hero was not findable: whether the
-                // stem is absent from the document entirely (wrong page / device twin) vs present
-                // but parked on a quiet-wire data- attribute, which the src|srcset probe cannot see.
+                
+                
+                
+                
+                
                 if (function_exists('wpc_cache_first_log')) {
                     $quotedStem = preg_quote($lcpStem, '#');
-                    // Discriminating flags FIRST and the long stem LAST + truncated: the cflog
-                    // printer caps the payload, and a 60-char stem in front hid every field that
-                    // actually answers the question.
-                    // A bg-typed LCP reaches this branch ONLY when the bg lane above refused, and
-                    // its three inputs are invisible from here: which artifact supplied the
-                    // identity, what type it declared, whether a url came with it, and whether the
-                    // host allowlist admitted that url. Without them "inhtml:0" is unfalsifiable —
-                    // it is equally consistent with a wrong page, a quiet-wire park, and a
-                    // background image that no <img> scan can ever find.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     wpc_cache_first_log('lcp-preload-no-stem-match', '', '', [
                         'inhtml' => (stripos($html, $lcpStem) !== false) ? 1 : 0,
                         'qw'     => preg_match('#data-wpc-qw-(?:src|srcset)="[^"]*' . $quotedStem . '#i', $html) ? 1 : 0,
@@ -12932,10 +12978,10 @@ class wps_cdn_rewrite
             }
             $highPriorityImgs = [];
             if (preg_match_all(wps_rewriteLogic::tagPattern('/<img\b[^>]*\bfetchpriority\s*=\s*["\']?high["\']?[^>]*>/i'), $html, $highPriorityImgMatches, PREG_OFFSET_CAPTURE)) {
-                // Only a high the priority owner keeps is a guess: a high it refuses is stripped later
-                // (lcp_demote_competitors). On greenvalleytint.com (2026-10-28) the CDN-off lane
-                // preloaded the logo at high from WordPress core's attribute, which the CDN lane's
-                // builder had dropped, so the two lanes preloaded different pictures.
+                
+                
+                
+                
                 $priorityOwner = class_exists('wps_ic_lazy_verdict') ? wps_ic_lazy_verdict::forRequest() : null;
                 foreach ($highPriorityImgMatches[0] as $highPriorityImg) {
                     if ($priorityOwner === null || $priorityOwner->keepsHigh($highPriorityImg[0])) {
@@ -12957,17 +13003,17 @@ class wps_cdn_rewrite
                 return $html;
             }
         }
-        // A lazy img isn't a meaningful preload target (the hint pass forces eager, but guard anyway).
+        
         if (preg_match('/\bloading\s*=\s*["\']?lazy["\']?/i', $tag)) return $html;
 
 
         $before = substr($html, 0, $imgPos);
-        $pOpen  = strripos($before, '<picture');
+        $pictureOpen  = strripos($before, '<picture');
         $pClose = strripos($before, '</picture');
-        if ($pOpen !== false && ($pClose === false || $pOpen > $pClose)) {
+        if ($pictureOpen !== false && ($pClose === false || $pictureOpen > $pClose)) {
             if ($lcpStem === '') return $html;
-            $pictureHead = substr($html, $pOpen, $imgPos - $pOpen);
-            // image_sizes already gave every <source> its final `sizes`; each arm is read as written.
+            $pictureHead = substr($html, $pictureOpen, $imgPos - $pictureOpen);
+            
 
 
             if (preg_match_all(wps_rewriteLogic::tagPattern('/<source\b[^>]*\btype=["\']image\/(avif|webp)["\'][^>]*>/i'), $pictureHead, $nextgenSources, PREG_SET_ORDER)) {
@@ -12996,8 +13042,8 @@ class wps_cdn_rewrite
                     ];
                 }
                 if (!empty($sourceArms)) {
-                    // A media-less arm must be scoped to desktop whenever any media'd arm exists,
-                    // or its preload fetches on every device (double-load with the matched arm).
+                    
+                    
                     if (isset($sourceArms['d']) && $sourceArms['d']['media'] === '' && count($sourceArms) > 1) {
                         $sourceArms['d']['media'] = '(min-width: 768px)';
                     }
@@ -13019,14 +13065,14 @@ class wps_cdn_rewrite
             }
             return $html;
         }
-        // Pull the FINAL responsive attributes (post naturalize/zoneify → the preload byte-matches).
+        
         $srcset = (preg_match('/\ssrcset\s*=\s*(["\'])(.*?)\1/is', $tag, $sm)) ? trim($sm[2]) : '';
         $sizes  = (preg_match('/\ssizes\s*=\s*(["\'])(.*?)\1/is',  $tag, $zm)) ? trim($zm[2]) : '';
         $src    = (preg_match('/\ssrc\s*=\s*(["\'])(.*?)\1/is',    $tag, $cm)) ? trim($cm[2]) : '';
-        // First candidate URL — for the host gate + the no-srcset href.
+        
         $probe  = ($srcset !== '') ? (string) (wpc_srcset_urls($srcset)[0] ?? '') : $src;
         if ($probe === '' || stripos($probe, 'data:') === 0) return $html;
-        // Same host discipline as the css-bg responder (same-origin or an allowed CDN host).
+        
         if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_lcp_bg_url_allowed')
             && !wps_rewriteLogic::wpc_lcp_bg_url_allowed($probe)) {
             return $html;
@@ -13041,7 +13087,7 @@ class wps_cdn_rewrite
     }
 
 
-    /** An image in a Smart Slider 3 slide background the slider marks aria-hidden="true" gets fetchpriority="low"; an image that already names a fetchpriority or carries the LCP identity is left alone. */
+    
     public static function wpc_hidden_slide_imgs_low($html, array $keepPriorityStems, $imageReader = null)
     {
         if (!is_string($html) || stripos($html, 'n2-ss-slide-background') === false || stripos($html, 'aria-hidden="true"') === false) {
@@ -13095,26 +13141,26 @@ class wps_cdn_rewrite
         return $out . substr($html, $pos);
     }
 
-    /**
-     * Strips fetchpriority="high" from every <img> that $keeps (tag => bool) refuses, and counts in
-     * $counts the high tags it kept and the ones it stripped. The one pass that takes a high off: our own
-     * writers ask the same owner (wps_ic_lazy_verdict::keepsHigh) before they write one, so what it
-     * removes is markup WordPress core, a theme or a builder wrote, which no earlier pass of ours produced.
-     * That is why it is not a belt (DEVELOPING §2.1): there is no pass of ours upstream to fix.
-     */
+    
+
+
+
+
+
+
     public static function wpc_lcp_demote_competitors($html, $keeps, &$counts = null, $imageReader = null)
     {
         $counts = ['kept' => 0, 'stripped' => 0];
-        // v7.10.474 — DEMOTE THE COMPETITION. WordPress core stamps fetchpriority="high" on the
-        // first "large" image it finds (wp_get_loading_optimization_attributes), and themes emit
-        // the header logo before the hero — so the logo lands at the SAME priority as the measured
-        // LCP and fights it for the same connection. Receipt on busyprosai: THREE
-        // fetchpriority="high" images (logo + both hero twins) and an LCP resource load duration
-        // of 570ms for 40KiB. On a background or text LCP every high <img> but the LCP file's
-        // competes with it (mvcustom.be, 2026-10-23: a measured background hero, and the logo,
-        // twice, and two cards at high, two of them also loading="lazy"). `loading` is never
-        // changed — an above-the-fold logo still needs to load eagerly, it just must not do so at
-        // the LCP's priority.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (!is_string($html) || !is_callable($keeps) || ($imageReader === null && stripos($html, 'fetchpriority="high"') === false)
             || !apply_filters('wpc_lcp_demote_competitors', true)) {
             return $html;
@@ -13143,7 +13189,7 @@ class wps_cdn_rewrite
         return (is_string($demotedHtml) && $demotedHtml !== '') ? $demotedHtml : $html;
     }
 
-    /** Runs on cohort hero_decode_sync, on any render but an AMP one. */
+    
     public function gate_hero_decode_sync($ctx)
     {
         if ($ctx->isAmp) {
@@ -13153,12 +13199,12 @@ class wps_cdn_rewrite
         return (function_exists('wpc_policy_cohort') && wpc_policy_cohort('hero_decode_sync') === 1) ? true : 'cohort-off';
     }
 
-    /**
-     * The one <img> of the document that carries fetchpriority="high" and is not lazy is decoded with its paint
-     * (decoding="sync"). Runs after every pass that writes a priority or a decoding, so it reads the final tags;
-     * a page with none or with several such images, and every <img> inside a comment, <script>, <style>,
-     * <template> or <noscript>, is left as it is.
-     */
+    
+
+
+
+
+
     public static function wpc_hero_decode_sync_pass($html, $ctx = null)
     {
         if (!is_string($html) || stripos($html, 'fetchpriority') === false || stripos($html, '<img') === false) {
@@ -13224,20 +13270,24 @@ class wps_cdn_rewrite
             || preg_match('/<meta\b[^>]*\bcharset\b[^>]*>/i', $html, $hm, PREG_OFFSET_CAPTURE)
             || preg_match('/<head\b[^>]*>/i', $html, $hm, PREG_OFFSET_CAPTURE)) {
             $pos = (int) $hm[0][1] + strlen($hm[0][0]);
+            $doctypeFound = preg_match('/\A(?:[ \t\n\f\r]++|\xEF\xBB\xBF|<!--.*?-->)*+<!doctype[ \t\n\f\r]+[^>]*>/is', $html, $doctype);
+            if ($doctypeFound === false || ($doctypeFound === 1 && $pos < strlen($doctype[0]))) {
+                return $html;
+            }
             return substr($html, 0, $pos) . "\n" . $link . substr($html, $pos);
         }
-        return $link . "\n" . $html;
+        return $html;
     }
 
 
-    /**
-     * The zone's dns-prefetch + preconnect pair, written once from the final bytes. A hint for a
-     * zone the page never fetches from opens a TCP+TLS connection nothing uses, which Lighthouse
-     * flags and a throttled run pays for (anthonyveltri, v7.10.782: origin-served pages carried
-     * the hint because wp_head wrote it before the rewrite knew whether any zone URL would
-     * exist). The lanes that used to get it are unchanged: the CDN lane, and the local lane when
-     * JS or CSS optimisation is on.
-     */
+    
+
+
+
+
+
+
+
     public static function wpc_zone_preconnect_pass($html, $lane)
     {
         if (wps_ic_js_delay_v3::wpc_own_assets_after_hero()) {
@@ -13258,8 +13308,15 @@ class wps_cdn_rewrite
             if (!is_string($withoutHints) || stripos($withoutHints, $zoneHost) === false) {
                 return $html;
             }
-            if (preg_match('/<link\b[^>]*rel=["\']preconnect["\'][^>]*href=["\']https:\/\/' . preg_quote((string) self::$zone_name, '/') . '["\'][^>]*>/i', $html)) {
-                return $html;
+            $zone = 'https://' . self::$zone_name;
+            if (preg_match_all('~<link\b' . WPC_CSS_TAG_ATTRIBUTES . '>~i', $html, $links)) {
+                foreach ($links[0] as $link) {
+                    $attrs = wpc_css_tag_attributes($link);
+                    if (!isset($attrs['crossorigin']) && strcasecmp(trim($attrs['rel'] ?? ''), 'preconnect') === 0
+                        && strcasecmp($attrs['href'] ?? '', $zone) === 0) {
+                        return $html;
+                    }
+                }
             }
 
             return self::wpc_inject_after_viewport($html,
@@ -13270,48 +13327,194 @@ class wps_cdn_rewrite
         }
     }
 
-    public static function wpc_zone_font_preconnect_pass($html)
+    public static function wpc_zone_font_preconnect_pass($html, $ctx = null)
     {
-        if (wps_ic_js_delay_v3::wpc_own_assets_after_hero()) {
+        if (!is_string($html) || stripos($html, '<head') === false
+            || wps_ic_js_delay_v3::wpc_own_assets_after_hero() || !apply_filters('wpc_zone_font_preconnect', true)) {
             return $html;
         }
-        try {
-            if (!is_string($html) || $html === '' || empty(self::$zone_name)) {
-                return $html;
-            }
-            if (!apply_filters('wpc_zone_font_preconnect', true)) {
-                return $html;
-            }
-            $zoneHostPattern = preg_quote((string) self::$zone_name, '/');
-            if (preg_match('/<link\b[^>]*rel=["\']preconnect["\'][^>]*' . $zoneHostPattern . '[^>]*\bcrossorigin\b/i', $html)) {
-                return $html;
-            }
-            // Early CORS fetch to the zone? (a) font preload with zone href, (b) zone woff2 in inline css.
-            $zoneFontFetchedEarly =
-                preg_match('/<link\b[^>]*as=["\']font["\'][^>]*href=["\']https:\/\/' . $zoneHostPattern . '\//i', $html)
-                || preg_match('/<link\b[^>]*href=["\']https:\/\/' . $zoneHostPattern . '\/[^"\']*\.woff2?[^"\']*["\'][^>]*as=["\']font["\']/i', $html)
-                || preg_match('/@font-face[^}]{0,600}?url\(\s*["\']?https:\/\/' . $zoneHostPattern . '\/[^"\')]*\.woff2?/i', $html);
-            if (!$zoneFontFetchedEarly) {
-                return $html;
-            }
-            $crossoriginPreconnect = '<link rel="preconnect" href="https://' . self::$zone_name . '" crossorigin>';
-            $plainPreconnect = '<link rel="preconnect" href="https://' . self::$zone_name . '">';
-            // The zone serves fonts before first paint and the zone preconnect writer does not
-            // write the crossorigin twin a font fetch needs; it is added here. Sampled: the same
-            // fonts ride the zone on every render.
-            if (function_exists('wpc_render_belt_note')) {
-                wpc_render_belt_note('zone-font-preconnect-twin', ['n' => 1], true);
-            }
-            if (strpos($html, $plainPreconnect) !== false) {
-                return str_replace($plainPreconnect, $plainPreconnect . $crossoriginPreconnect, $html);
-            }
-            return self::wpc_inject_after_viewport($html, $crossoriginPreconnect);
-        } catch (\Throwable $e) {
+        $fonts = self::font_preconnect_origins($html, '', !empty($ctx->isAmp));
+        if ($fonts === []) {
             return $html;
         }
+        $base = self::font_document_base($html);
+        $plain = [];
+        $seen = [];
+        $plainTags = [];
+        $tags = '~<!--.*?-->(*SKIP)(*F)|<(script|style|noscript|template|textarea|title)\b' . WPC_CSS_TAG_ATTRIBUTES
+            . '>.*?</\1\s*>(*SKIP)(*F)|<(?:link|img)\b' . WPC_CSS_TAG_ATTRIBUTES . '>~is';
+        if (preg_match_all('~<!--.*?-->(*SKIP)(*F)|<(noscript|template|textarea|title)\b' . WPC_CSS_TAG_ATTRIBUTES
+            . '>.*?</\1\s*>(*SKIP)(*F)|<(picture|script|style)\b(' . WPC_CSS_TAG_ATTRIBUTES . ')>(.*?)</\2\s*>'
+            . '|<(link|img)\b(' . WPC_CSS_TAG_ATTRIBUTES . ')>~is', $html, $resources, PREG_SET_ORDER) === false) {
+            return $html;
+        }
+        foreach ($resources as $resource) {
+            $kind = strtolower($resource[2] ?: $resource[5]);
+            $attrs = wpc_css_tag_attributes('<link' . ($resource[3] ?: ($resource[6] ?? '')) . '>');
+            $srcsets = [];
+            if ($kind === 'picture') {
+                if (!preg_match('~<img\b(' . WPC_CSS_TAG_ATTRIBUTES . ')>~i', $resource[4], $img)) continue;
+                $attrs = wpc_css_tag_attributes('<link' . $img[1] . '>');
+                preg_match_all('~<source\b(' . WPC_CSS_TAG_ATTRIBUTES . ')>~i', $resource[4], $sources);
+                foreach ($sources[1] as $source) {
+                    $srcsets[] = wpc_css_tag_attributes('<link' . $source . '>')['srcset'] ?? '';
+                }
+                $kind = 'img';
+            }
+            if (isset($attrs['crossorigin'])) {
+                continue;
+            }
+            $urls = [];
+            if ($kind === 'img') {
+                if (strtolower($attrs['loading'] ?? '') === 'lazy' || strtolower($attrs['fetchpriority'] ?? '') === 'low') continue;
+                $urls[] = $attrs['src'] ?? '';
+                $srcsets[] = $attrs['srcset'] ?? '';
+            } elseif ($kind === 'link') {
+                $rel = strtolower(trim($attrs['rel'] ?? ''));
+                $as = strtolower(trim($attrs['as'] ?? ''));
+                if ($rel !== 'stylesheet' && !($rel === 'preload' && in_array($as, ['image', 'style', 'script'], true))) continue;
+                $urls[] = $attrs['href'] ?? '';
+                $srcsets[] = $attrs['imagesrcset'] ?? '';
+            } elseif ($kind === 'script') {
+                $type = strtolower(trim($attrs['type'] ?? ''));
+                if ($type !== '' && !preg_match('~^(?:text|application)/(?:x-)?(?:java|ecma)script$~', $type)) continue;
+                $urls[] = $attrs['src'] ?? '';
+            } elseif (!preg_match('~^(?:not\s+all|print)\b~i', trim($attrs['media'] ?? ''))
+                && in_array(strtolower(trim($attrs['type'] ?? '')), ['', 'text/css'], true)) {
+                $css = preg_replace('~/\*.*?\*/|@font-face\s*\{[^{}]*\}~is', '', $resource[4]);
+                preg_match_all('~\burl\(\s*(?:"([^"]+)"|\'([^\']+)\'|([^\s)]+))\s*\)~i', (string) $css, $cssUrls, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+                foreach ($cssUrls as $url) { $urls[] = $url[1] ?? $url[2] ?? $url[3]; }
+            }
+            if (function_exists('wpc_srcset_urls')) {
+                foreach ($srcsets as $srcset) { $urls = array_merge($urls, wpc_srcset_urls($srcset)); }
+            }
+            foreach ($urls as $url) {
+                $plain[self::font_resource_origin($url, $base)] = true;
+            }
+        }
+        $out = preg_replace_callback($tags, function ($match) use ($fonts, $plain, $base, &$seen, &$plainTags) {
+            $tag = $match[0];
+            if (stripos($tag, '<link') !== 0) {
+                return $tag;
+            }
+            $attrs = wpc_css_tag_attributes($tag);
+            if (strcasecmp(trim($attrs['rel'] ?? ''), 'preconnect') !== 0 || empty($attrs['href'])) {
+                return $tag;
+            }
+            $origin = self::font_resource_origin($attrs['href'], $base);
+            $cors = isset($attrs['crossorigin']) ? strtolower(trim($attrs['crossorigin'])) : null;
+            if ($origin === '') {
+                return $tag;
+            }
+            if (isset($fonts[$origin])) {
+                if ($cors === 'use-credentials' || ($cors === null && !isset($plain[$origin]))) {
+                    return '';
+                }
+                if ($attrs['href'] !== $origin) {
+                    $tag = self::font_link_attribute($tag, 'href', $origin);
+                }
+                $cors = $cors === null ? null : '';
+            }
+            $key = $origin . '|' . ($cors === null ? 'plain' : ($cors === 'use-credentials' ? $cors : 'anonymous'));
+            if (isset($seen[$key])) {
+                return '';
+            }
+            $seen[$key] = true;
+            if ($cors === null && isset($fonts[$origin])) {
+                $plainTags[$origin] = $tag;
+            }
+            return $tag;
+        }, $html);
+        if (!is_string($out)) {
+            return $html;
+        }
+        $hints = '';
+        $adjacent = [];
+        $zone = 'https://' . strtolower((string) strtok((string) self::$zone_name, '/'));
+        foreach ($fonts as $origin => $_) {
+            if ($origin === $zone && isset($plain[$origin]) && !isset($seen[$origin . '|plain'])) {
+                $hints .= '<link rel="preconnect" href="' . htmlspecialchars($origin, ENT_QUOTES) . '">';
+            }
+            if (!isset($seen[$origin . '|anonymous'])) {
+                $hint = '<link rel="preconnect" href="' . htmlspecialchars($origin, ENT_QUOTES) . '" crossorigin>';
+                if (isset($plainTags[$origin])) {
+                    $adjacent[$plainTags[$origin]] = $hint;
+                } else {
+                    $hints .= $hint;
+                }
+            }
+        }
+        if ($adjacent) {
+            $out = preg_replace_callback($tags, static function ($match) use ($adjacent) {
+                return $match[0] . ($adjacent[$match[0]] ?? '');
+            }, $out) ?? $out;
+        }
+        return $hints === '' ? $out : self::wpc_inject_after_viewport($out, $hints);
     }
 
+    public static function font_resource_origin($url, $base)
+    {
+        $parts = wp_parse_url(self::font_absolute_url(trim($url), $base));
+        $scheme = strtolower($parts['scheme'] ?? '');
+        $host = strtolower($parts['host'] ?? '');
+        if (($scheme !== 'https' && $scheme !== 'http') || $host === '' || isset($parts['user'])) {
+            return '';
+        }
+        $port = (int) ($parts['port'] ?? 0);
+        return $scheme . '://' . $host . ($port === 0 || ($scheme === 'https' ? $port === 443 : $port === 80) ? '' : ':' . $port);
+    }
 
+    public static function font_preconnect_origins($html, $base = '', $isAmp = false)
+    {
+        if (stripos($html, '@font-face') === false && stripos($html, 'data-wpc-fpb') === false
+            && stripos($html, 'wpc-below-faces') === false && stripos($html, 'wpc-atf-handover-data') === false
+            && !preg_match('/<link\b[^>]*\s+as\s*=\s*["\']?font(?=[\s"\'\/>])/i', $html)) {
+            return [];
+        }
+        $base = $base === '' ? self::font_document_base($html) : $base;
+        $pageOrigin = self::font_resource_origin(self::font_document_base(''), '');
+        $origins = [];
+        $add = static function ($url) use (&$origins, $base, $pageOrigin) {
+            if (self::is_font_file_url($url)) {
+                $origin = self::font_resource_origin($url, $base);
+                if ($origin !== '' && $origin !== $pageOrigin) {
+                    $origins[$origin] = true;
+                }
+            }
+            return null;
+        };
+        $tags = '~<!--.*?-->(*SKIP)(*F)|(<script\b(?=[^>]*\bdata-wpc-fpb\b)' . WPC_CSS_TAG_ATTRIBUTES . '>.*?</script\s*>)'
+            . '|<script\b(?=[^>]*\bid=["\']wpc-(?:below-faces|atf-handover-data)["\'])' . WPC_CSS_TAG_ATTRIBUTES . '>(.*?)</script\s*>'
+            . '|<(script|noscript|template|textarea|title)\b' . WPC_CSS_TAG_ATTRIBUTES . '>.*?</\3\s*>(*SKIP)(*F)'
+            . '|(<style\b' . WPC_CSS_TAG_ATTRIBUTES . '>)(.*?)</style\s*>|<link\b' . WPC_CSS_TAG_ATTRIBUTES . '>~is';
+        if (!preg_match_all($tags, $html, $matches, PREG_SET_ORDER)) {
+            return [];
+        }
+        foreach ($matches as $tag) {
+            if ($isAmp && (!empty($tag[1]) || !empty($tag[2]))) continue;
+            if (!empty($tag[1])) {
+                self::font_preload_script_map($tag[0], $add);
+            } elseif (!empty($tag[2])) {
+                $data = json_decode($tag[2], true);
+                if (is_array($data)) {
+                    $entries = isset($data['full']) ? array_merge((array) $data['full'], (array) ($data['late'] ?? [])) : $data;
+                    foreach ($entries as $entry) {
+                        if (is_string($entry['src'] ?? null)) {
+                            self::font_css_sources('@font-face{src:' . $entry['src'] . '}', $add);
+                        }
+                    }
+                }
+            } elseif (!empty($tag[5])) {
+                self::font_css_sources($tag[5], $add);
+            } elseif (stripos($tag[0], '<link') === 0) {
+                $attrs = wpc_css_tag_attributes($tag[0]);
+                if (strcasecmp($attrs['rel'] ?? '', 'preload') === 0 && strcasecmp($attrs['as'] ?? '', 'font') === 0) {
+                    $add($attrs['href'] ?? '');
+                }
+            }
+        }
+        return $origins;
+    }
 
     public static function wpc_font_preconnect_pass($html)
     {
@@ -13336,9 +13539,9 @@ class wps_cdn_rewrite
             );
             if (is_string($strippedHtml) && $strippedHtml !== '') {
                 $html = $strippedHtml;
-                // With fonts served locally the theme's preconnect/dns-prefetch to Google/Bunny
-                // opens a connection nothing uses; it is removed. Sampled: the theme prints the
-                // same hints on every render.
+                
+                
+                
                 if ($providerHints > 0 && function_exists('wpc_render_belt_note')) {
                     wpc_render_belt_note('font-provider-hints-stripped', ['n' => (int) $providerHints], true);
                 }
@@ -13374,7 +13577,7 @@ class wps_cdn_rewrite
     }
 
 
-    /** The census beacon's code, with the page's values as tokens (__RATE__, __AX__, __DU__, __GU__, __PV__, __ZH__, __CA__). */
+    
     public static function wpc_rum_beacon_code($withPlan = false)
     {
         $runtime = function_exists('wpc_rum_runtime_on') && wpc_rum_runtime_on();
@@ -13446,9 +13649,24 @@ else gestures.forEach(function(ev){
     (window.wpcNativeAddEventListener||addEventListener).call(window,ev,noteGesture,{passive:true,capture:true});
 });
 WPCRUMHUMAN;
+        $humanV3 = <<<'WPCRUMHUMAN3'
+var gestures=['pointerdown','keydown','touchstart','wheel','scroll','mousemove'];
+function noteGesture(e){
+    if(!e||e.isTrusted!==true)return;
+    if(e.type==='scroll'&&!(navigator.userActivation&&navigator.userActivation.hasBeenActive))return;
+    hu=1;
+    if(v3Gesture(e))return;
+    gestures.forEach(function(ev){window.removeEventListener(ev,noteGesture,true)});
+}
+if(navigator.userActivation&&navigator.userActivation.hasBeenActive)hu=1;
+else gestures.forEach(function(ev){
+    (window.wpcNativeAddEventListener||addEventListener).call(window,ev,noteGesture,{passive:true,capture:true});
+});
+WPCRUMHUMAN3;
+        $v3 = $runtime && self::wpc_rum_v3_on();
         return strtr($code, [
             '__RUM_READY__' => $runtime ? '' : ',ready=null,pq=0',
-            '__RUM_HUMAN__' => $runtime ? $human : "['pointerdown','keydown','touchstart','wheel','scroll','mousemove'].forEach(function(ev){addEventListener(ev,function(){hu=1},{once:true,passive:true,capture:true})});",
+            '__RUM_HUMAN__' => $runtime ? ($v3 ? $humanV3 : $human) : "['pointerdown','keydown','touchstart','wheel','scroll','mousemove'].forEach(function(ev){addEventListener(ev,function(){hu=1},{once:true,passive:true,capture:true})});",
             '__RUM_PREPARE__' => $runtime ? '' : 'if(cen&&!sent)prepare()',
             '__RUM_IMAGE_URL__' => $runtime ? 'rumUrl(im.currentSrc||im.src,300)' : "String(im.currentSrc||im.src||'').slice(0,300)",
             '__RUM_LCP_CAP__' => $runtime ? '' : '.slice(0,300)',
@@ -13459,13 +13677,13 @@ WPCRUMHUMAN;
             '__RUM_CDN_PATH__' => $runtime ? 'rumPath(u.pathname,200)' : 'u.pathname.slice(0,200)',
             '__RUM_BODY_CDN__' => $runtime ? '' : ',c=cdnB();if(c)o.cdn=c',
             '__RUM_BODY_PLAN__' => $withPlan ? 'try{var p=document.getElementById("wpc-plan-receipt");if(p)o.plan=JSON.parse(p.textContent)}catch(e){}' : '',
-            '__RUM_SENDER__' => $runtime ? self::wpc_rum_runtime_send_code() : $legacy,
+            '__RUM_SENDER__' => $runtime ? self::wpc_rum_runtime_send_code($v3) : $legacy,
         ]);
     }
 
-    private static function wpc_rum_runtime_send_code()
+    private static function wpc_rum_runtime_send_code($v3 = false)
     {
-        return <<<'WPCRUNTIME'
+        $code = <<<'WPCRUNTIME'
 var facts=null,pendingCensus=null,cdnSent=false,endpoint=new URL(__RUM_AJAX__);
 if(!/^https?:$/.test(endpoint.protocol)||endpoint.username||endpoint.password||!/^https?:\/\//.test(location.origin))return;
 if(endpoint.origin!==location.origin&&!/\/wp-admin\/admin-ajax\.php$/.test(endpoint.pathname))return;
@@ -13551,7 +13769,7 @@ function withRuntime(o){
         }};
     }
     o.pv=facts.pv;
-    o.runtime=facts.runtime;
+    o.runtime=facts.runtime;__RUM_V3_WITH__
     if(facts.cdn)o.cdn=facts.cdn;
     return o;
 }
@@ -13595,7 +13813,7 @@ function plainCensus(o){
     var blob=fitCensus(o,false);
     if(blob)postCensus(blob,false);
 }
-function send(closing){try{
+function send(closing){try{__RUM_V3_GATE__
     if(!hu||sent||(!atf.length&&!lcp&&!cen)||!cok()||!navigator.sendBeacon)return;
     if(pendingCensus){if(closing)plainCensus(pendingCensus);return}
     var o=pendingCensus=withRuntime(body());
@@ -13620,14 +13838,149 @@ function close(){
         if(blob.size<51200)cdnSent=postBeacon(blob,'cdn');
     }catch(e){}
 }
-function afterLoad(){
+function afterLoad(){__RUM_V3_LOAD__
     ('requestIdleCallback'in window?requestIdleCallback:function(f){setTimeout(f,2e3)})(function(){census(function(c){cen=c;setTimeout(send,1200)})});
 }
 var listen=window.wpcNativeAddEventListener||addEventListener;
 if(document.readyState==='complete')setTimeout(afterLoad,0);
 else listen.call(window,'load',afterLoad,{once:true});
-listen.call(window,'pagehide',close);
+listen.call(window,'pagehide',close);__RUM_V3_INIT__
 WPCRUNTIME;
+        return strtr($code, $v3 ? [
+            '__RUM_V3_WITH__' => 'v3Attach(o);',
+            '__RUM_V3_GATE__' => 'if(v3pend>0&&!closing)return;',
+            '__RUM_V3_LOAD__' => 'setTimeout(v3Lazy,3000);',
+            '__RUM_V3_INIT__' => "\n" . self::wpc_rum_v3_code(),
+        ] : ['__RUM_V3_WITH__' => '', '__RUM_V3_GATE__' => '', '__RUM_V3_LOAD__' => '', '__RUM_V3_INIT__' => '']);
+    }
+
+    public static function wpc_rum_v3_on()
+    {
+        return function_exists('wpc_rum_runtime_on') && wpc_rum_runtime_on()
+            && function_exists('wpc_policy_cohort') && wpc_policy_cohort('rum_v3') === 1;
+    }
+
+    private static function wpc_rum_v3_code()
+    {
+        return <<<'WPCRUMV3'
+var v3t=[],v3n=0,v3g='',v3u=null,v3b=null,v3l=null,v3e=0,v3pend=2,v3polls=0;
+var v3q='.swiper,.swiper-container,.splide,.slick-slider,.owl-carousel,.flickity-enabled,.glide,.flexslider,.rev_slider,.keen-slider,.embla,rs-module,sr7-module,[class*="elementor-widget-image-carousel"],[class*="e-n-carousel"]';
+function v3Fin(){if(--v3pend===0)setTimeout(send,0)}
+function v3Sel(el){
+    try{
+        var p=[],n=0,c,t,k,cl,i;
+        while(el&&el.nodeType===1&&n<4){
+            t=String(el.tagName||'').toLowerCase().replace(/[^a-z0-9-]/g,'');
+            if(!/^[a-z]/.test(t))break;
+            c=t;
+            cl=String(el.getAttribute('class')||'').split(/\s+/).filter(Boolean).slice(0,2);
+            for(i=0;i<cl.length;i++){k=cl[i].replace(/[^A-Za-z0-9_-]/g,'');if(k)c+='.'+k}
+            k=typeof el.id==='string'?el.id.replace(/[^A-Za-z0-9_-]/g,''):'';
+            if(k){p.unshift(c+'#'+k);break}
+            p.unshift(c);
+            el=el.parentElement;n++;
+        }
+        var s=p.join(' > ');
+        while(s.length>120&&p.length>1){p.shift();s=p.join(' > ')}
+        return s.slice(0,120).replace(/[.#> ]+$/,'');
+    }catch(x){return ''}
+}
+function v3Read(c){return String(c.tagName==='DETAILS'?!!c.open:c.getAttribute('aria-expanded'))}
+function v3Gesture(e){
+    if(!v3g)v3g=e.type;
+    if(window.wpcScriptsLoadedAt)return false;
+    if(e.type==='pointerdown')v3Tap(e);
+    ['keydown','touchstart','wheel','scroll','mousemove'].forEach(function(ev){window.removeEventListener(ev,noteGesture,true)});
+    return true;
+}
+function v3Tap(e){
+    v3n++;
+    if(v3t.length>=5||!e.target)return;
+    var c=null,s=null;
+    try{c=e.target.closest?e.target.closest('details,[aria-expanded]'):null;if(c)s=v3Read(c)}catch(x){}
+    v3t.push({sel:v3Sel(e.target),t_ms:rtInt(e.timeStamp)||0,replayed:false,opened:null,c:c,s:s});
+}
+function v3Poll(){
+    var r=window.wpcScriptsLoadedAt;
+    if(r>0){setTimeout(v3Opened,600);setTimeout(v3Unbuilt,3000);setTimeout(v3Fin,5000);return}
+    if(++v3polls<96)setTimeout(v3Poll,250);else v3Fin();
+}
+function v3Opened(){
+    v3t.forEach(function(t){try{if(t.c)t.opened=v3Read(t.c)!==t.s}catch(x){}});
+}
+function v3Kind(e){
+    var c=String(e.getAttribute('class')||'')+' '+String(e.tagName||'').toLowerCase();
+    return /carousel|owl|flickity|slick/.test(c)?'carousel':/swiper|splide|glide|flexslider|rev_slider|keen|embla|slider/.test(c)?'slider':/rs-module|sr7-module|elementor-widget/.test(c)?'widget':'other';
+}
+function v3Unbuilt(){
+    try{
+        var vh=innerHeight,ls=document.querySelectorAll(v3q),n=0,items=[],i,j,e,r,b,ch;
+        for(i=0;i<ls.length&&i<200&&n<20;i++){
+            e=ls[i];
+            if(e.parentElement&&e.parentElement.closest&&e.parentElement.closest(v3q))continue;
+            r=e.getBoundingClientRect();
+            if(r.top+(window.pageYOffset||0)>=vh)continue;
+            ch=0;
+            for(j=0;j<e.children.length;j++){b=e.children[j].getBoundingClientRect();if(b.width>0&&b.height>0)ch++}
+            if(ch>0&&r.height>=8)continue;
+            n++;
+            if(items.length<5)items.push({sel:v3Sel(e),kind:v3Kind(e),h:rtInt(r.height)||0,children:ch,t_ms:rtInt(performance.now())||0});
+        }
+        if(n)v3b={n:n,items:items};
+    }catch(x){}
+}
+function v3Lazy(){
+    try{
+        var vh=innerHeight,vw=innerWidth,xs=document.images,n=0,items=[],i,im,r,s,k;
+        for(i=0;i<xs.length&&i<400;i++){
+            im=xs[i];r=im.getBoundingClientRect();
+            if(r.width<24||r.height<24||r.bottom<=0||r.top>=vh||r.right<=0||r.left>=vw)continue;
+            s=String(im.currentSrc||'');
+            k=!s?'empty':/^data:/i.test(s)?'data':/(?:^|[-_.])(?:placeholder|blank|spacer|lazy|loading|transparent)(?:[-_.]|$)|1x1/i.test(s.split(/[?#]/)[0].split('/').pop())?'placeholder':'';
+            if(!k)continue;
+            n++;
+            if(items.length<5)items.push({sel:v3Sel(im),src_kind:k});
+        }
+        if(n)v3l={n:Math.min(50,n),items:items};
+    }catch(x){}
+    v3Fin();
+}
+function v3Err(e){
+    try{
+        var r=window.wpcScriptsLoadedAt,d=performance.now()-r;
+        if(!(r>0)||!e||v3e>=50||d<0||d>5000)return;
+        v3e++;
+        if(v3u)return;
+        var f=String(e.filename||'').split(/[?#]/)[0],m=String(e.message||'')+'|'+f,h=2166136261,i,ho='';
+        for(i=0;i<m.length;i++){h^=m.charCodeAt(i);h=Math.imul(h,16777619)>>>0}
+        try{ho=new URL(f,location.href).host}catch(x){}
+        v3u={h:('00000000'+h.toString(16)).slice(-8),src_host_own:!!f&&ho===location.host};
+    }catch(x){}
+}
+function v3Attach(o){
+    try{
+        var b={},k,l,i,rt=o.runtime||{},cause=rt.release_cause,trig=cause==='timeout'?'timeout':cause==='gesture'?(v3g==='scroll'||v3g==='wheel'?'scroll':'input'):cause==='queue'||cause==='load'?'lcp':null;
+        var taps=v3t.filter(function(x){return x.sel}).map(function(x){return {sel:x.sel,t_ms:x.t_ms,replayed:x.replayed,opened:x.opened}});
+        if(v3n)b.taps_before_ready={n:Math.min(50,v3n),items:taps};
+        if(v3b)b.unbuilt_atf=v3b;
+        if(v3l)b.lazy_stuck=v3l;
+        if(v3e)b.js_err=v3u?{n:v3e,first:v3u}:{n:v3e};
+        if(trig&&rt.delay_release_ms!==null&&rt.delay_release_ms!==undefined)b.ready={release_ms:rt.delay_release_ms,trigger:trig};
+        k=['taps_before_ready','unbuilt_atf','lazy_stuck'];
+        while(JSON.stringify(b).length>2000){
+            l=null;
+            for(i=0;i<k.length;i++){if(b[k[i]]&&b[k[i]].items.length&&(!l||b[k[i]].items.length>=b[l].items.length))l=k[i]}
+            if(!l)return;
+            b[l].items.pop();
+        }
+        if(!Object.keys(b).length)return;
+        o.v=3;
+        for(i in b)o[i]=b[i];
+    }catch(x){}
+}
+listen.call(window,'error',v3Err);
+setTimeout(v3Poll,250);
+WPCRUMV3;
     }
 
     public static function wpc_rum_beacon_pass($html)
@@ -13642,17 +13995,17 @@ WPCRUNTIME;
         if ($sampleRate < 1) { return $html; }
         $ajaxUrl = function_exists('admin_url') ? (string) admin_url('admin-ajax.php') : '';
         if ($ajaxUrl === '' || strpos($ajaxUrl, 'http') !== 0) { return $html; }
-        // Sampling is CLIENT-side: this snippet lives in cached HTML copies, so a
-        // server-side coin flip would freeze one visit's choice for the cache TTL.
-        // The census goes as a form (application/x-www-form-urlencoded) whose one field `d` is the
-        // payload base64-encoded: the gzip bytes, or the JSON's UTF-8 bytes where the browser has no
-        // CompressionStream. OWASP CRS rule 920420 refuses application/octet-stream and text/plain,
-        // and a Plesk host (ticket 12055: nginx + ModSecurity 3 + CRS 4 + fail2ban) banned visitors
-        // after a few refused beacons. Base64 rather than the JSON text in the field: CRS inspects
-        // every form argument, and CSS selectors are the kind of text its XSS/SQLi rules score.
-        // The payload caps (gzip 32768 bytes, JSON 30000) are unchanged, so the receiver records
-        // what it did; the wire body grows by base64 (4/3) plus %2B/%2F/%3D, to about 46.5 KB for a
-        // full 32 KB gzip, under sendBeacon's 64 KiB in-flight quota and ModSecurity's 128 KiB body limit.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         $wpc_stamp = self::wpc_rum_server_stamps();
         $beaconJs = self::wpc_rum_beacon_code(class_exists('wps_ic_atf_observation') && wps_ic_atf_observation::planRulesSeen());
         $rumRuntime = function_exists('wpc_rum_runtime_on') && wpc_rum_runtime_on();
@@ -13679,15 +14032,15 @@ WPCRUNTIME;
         return wpc_inject_before_body_close($html, $inline);
     }
 
-    /**
-     * The device check, on every view of a page that carries one device's critical CSS: the
-     * browser tests its own agent with the rule the page was rendered by (wpc_ua_mobile_patterns)
-     * and, when a cache in front of the origin handed it the other device's page, reports it once
-     * a day to wpc_device_mix_receiver as a form post (host, path, page, and the page's stamp). A
-     * document the browser's own cache replayed, and an automated browser, report nothing. A
-     * combined page, or one with no critical CSS, carries no check: handed to the other device, it
-     * differs at most in an image hint.
-     */
+    
+
+
+
+
+
+
+
+
     public static function wpc_device_check_pass($html)
     {
         if (!is_string($html) || $html === '' || stripos($html, '</body>') === false) { return $html; }
@@ -13724,7 +14077,7 @@ WPCRUNTIME;
         return wpc_inject_before_body_close($html, '<script id="wpc-dev-check">' . $js . '</script>');
     }
 
-    /** The device check's script with its page values left as placeholders. */
+    
     public static function wpc_device_check_code()
     {
         return <<<'WPCDEVJS'
@@ -13741,7 +14094,7 @@ navigator.sendBeacon(__AX__,new URLSearchParams({host:location.hostname,path:loc
 WPCDEVJS;
     }
 
-    /** The same script for the plugin's shared body file: the page values come from the page's wpc-cfg-dev block (cd), the agent rule is the site's own. '' when the rule is not available. */
+    
     public static function wpc_device_check_file_code()
     {
         if (!function_exists('wpc_ua_mobile_patterns')) { return ''; }
@@ -13764,8 +14117,7 @@ WPCDEVJS;
         }
         $own = function_exists('wpc_policy_cohort') && wpc_policy_cohort('own_scripts_after_load') === 1;
         $bodyCohort = !$own && function_exists('wpc_policy_cohort') && wpc_policy_cohort('body_js_after_hero') === 1;
-        $bodyHero = $bodyCohort && ((function_exists('wpc_after_hero_on') && wpc_after_hero_on())
-            || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on()));
+        $bodyHero = class_exists('wps_ic_js_delay_v3') && wps_ic_js_delay_v3::wpc_body_chain_owns_loader();
         $starterHero = function_exists('wpc_policy_cohort') && wpc_policy_cohort('starter_hero_painted') === 1;
         if (($bodyHero || $starterHero) && $ctx instanceof wps_ic_render_context && !$ctx->isAmp && $ctx->delayV3Ran) {
             if (strpos($html, 'id="wpc-body-instruments"') !== false) {
@@ -13798,21 +14150,22 @@ WPCDEVJS;
         return $html;
     }
 
-    /** Keep native body instruments and give the late-face file to its hero or owned-load starter. */
+    
     private static function wpc_body_js_hero_split($html, array $heroes, $starterId, $own = false)
     {
         if (strpos($html, 'id="wpc-body-instruments"') !== false
             || !preg_match('#<script\b([^>]*\bid="wpc-body-js"[^>]*)>\s*</script>#i', $html, $body)
-            || !preg_match('/\s(?:src|data-wpc-late-src)="[^"]+"/', $body[1])
+            || !preg_match('/\s(?:' . wps_ic_js_delay_v3::LATE_ADDRESS_ATTRS . ')="[^"]+"/', $body[1])
             || ($starterId === null && strpos($body[1], ' data-wpc-late-src=') !== false)) {
             return $html;
         }
-        $early = wpc_body_js_file('early');
-        $late = wpc_body_js_file('late');
+        $shareFontLoads = preg_match('~id="wpc-cfg-lf">[^<]*"fl":1[},]~', $html) === 1;
+        $early = wpc_body_js_file('early', null, $shareFontLoads);
+        $late = wpc_body_js_file('late', null, $shareFontLoads);
         if ($early === null || $late === null) {
             return $html;
         }
-        $attrs = preg_replace('/\s(?:src|data-wpc-late-src|data-wpc-late-first|type)="[^"]*"/i', '', $body[1]);
+        $attrs = preg_replace('/\s(?:' . wps_ic_js_delay_v3::LATE_ADDRESS_ATTRS . '|data-wpc-late-first|type)="[^"]*"/i', '', $body[1]);
         $lateTag = '<script' . $attrs . ' src="' . esc_url($late['url']) . '"></script>';
         $replacement = '<script id="wpc-body-instruments" defer data-nodefer="1" src="' . esc_url($early['url']) . '"></script>';
         if ($starterId === null) {
@@ -13843,7 +14196,7 @@ WPCDEVJS;
         return wpc_inject_before_body_close($html, '<script id="' . $starterId . '" defer data-nodefer="1" src="' . esc_url($file['url']) . '"></script>');
     }
 
-    /** The external optimizer and registry files eligible for the owned load chain. */
+    
     private static function wpc_own_script_kind($src)
     {
         $path = (string) parse_url(html_entity_decode((string) $src, ENT_QUOTES), PHP_URL_PATH);
@@ -13855,7 +14208,46 @@ WPCDEVJS;
         return preg_match('#/wpc-assets/delay/r-[0-9a-f]{32}\.js$#', $path) ? 'registry' : '';
     }
 
-    /** The owned files share the late-chain writer and load starter; instruments and the loader retain their existing timing. */
+    
+    private static function wpc_own_loader_on()
+    {
+        return function_exists('wpc_policy_cohort') && wpc_policy_cohort('own_scripts_after_load') === 1 && wpc_policy_cohort('own_scripts_with_loader') === 1;
+    }
+
+    
+    private static function wpc_own_loader_claims($html)
+    {
+        return self::wpc_own_loader_on() && strpos($html, 'id="wpc-loader-after-lcp"') !== false && preg_match(self::OWN_LOADER_LANE_TAG, $html) === 1;
+    }
+
+    
+    private static function wpc_own_loader_inert($html)
+    {
+        if (!self::wpc_own_loader_claims($html)) {
+            return $html;
+        }
+        $out = preg_replace(self::OWN_LOADER_LANE_TAG, '<script type="wpc-late-script" data-wpc-own="1" data-wpc-own-first="1"$1', $html, 1, $moved);
+        if (!is_string($out) || !$moved) {
+            return $html;
+        }
+        if (function_exists('wpc_armed_note')) {
+            wpc_armed_note('own_scripts_with_loader');
+        }
+        return $out;
+    }
+
+    
+    private static function wpc_own_loader_swap_js()
+    {
+        if (!self::wpc_own_loader_on()) {
+            return '';
+        }
+        return '[].slice.call(d.querySelectorAll(\'script[type="wpc-late-script"][data-wpc-own-first]\')).forEach(function(o){if(!o.parentNode)return;var s=d.createElement("script");'
+            . 'for(var i=0;i<o.attributes.length;i++){var a=o.attributes[i];if(a.name!=="type"&&a.name!=="data-wpc-late-src"&&a.name!=="data-wpc-own"&&a.name!=="data-wpc-own-first")s.setAttribute(a.name,a.value)}'
+            . 's.src=o.getAttribute("data-wpc-late-src");o.parentNode.replaceChild(s,o)});';
+    }
+
+    
     private static function wpc_own_scripts_after_load_pass($html)
     {
         if (!is_string($html) || stripos($html, '</body>') === false || !class_exists('wps_ic_js_delay_v3')) {
@@ -13897,11 +14289,18 @@ WPCDEVJS;
         if (($splitBody || $chain !== []) && function_exists('wpc_armed_note')) {
             wpc_armed_note('own_scripts_after_load');
         }
+        if (!$csp) {
+            $html = self::wpc_own_loader_inert($html);
+        }
         if (strpos($html, 'id="wpc-own-scripts"') !== false) {
             return $html;
         }
         if (!$csp && strpos($html, 'id="wpc-bgl255-arm"') === false && class_exists('wps_rewriteLogic')) {
             $starter .= wps_rewriteLogic::wpc_early_gesture_arm_tag($queue);
+        }
+        $out = method_exists('wps_ic_js_delay_v3', 'wpc_plan_oneshot_insert') ? wps_ic_js_delay_v3::wpc_plan_oneshot_insert($html, $starter) : false;
+        if ($out !== false) {
+            return $out;
         }
         $out = preg_replace_callback('#<head\b[^>]*>#i', function ($m) use ($starter) { return $m[0] . $starter; }, $html, 1, $inserted);
         return $inserted ? $out : preg_replace_callback('#<script\b|</body>#i', function ($m) use ($starter) { return $starter . $m[0]; }, $html, 1);
@@ -13961,11 +14360,11 @@ WPCSZRJS;
         return wpc_inject_before_body_close($html, '<script id="wpc-sized-report">' . $js . '</script>');
     }
 
-    /**
-     * The uploads images (jpg, png) a page shows, as [path => stamp]: every src and srcset of its
-     * img and source tags that names a file of this site, at most 32, each stamped for this page
-     * (wpc_sized_report_stamp). The report script sends only files that have one.
-     */
+    
+
+
+
+
     public static function wpc_sized_report_marks($html, $page)
     {
         if (!function_exists('wpc_sized_report_stamp') || !function_exists('wpc_report_stamp_door_key') || wpc_report_stamp_door_key(true) === '' || !preg_match_all('~' . wps_rewriteLogic::openTag('img|source') . '~i', (string) $html, $tags)) { return []; }
@@ -13993,12 +14392,12 @@ WPCSZRJS;
         return $marks;
     }
 
-    /**
-     * Server-side stamps for the RUM beacon: device_ua (m|d, the UA bucket that also picks the
-     * crit), gen_uuid (land_uuid.txt of this page's crit dir, verbatim) and plugin_version, so
-     * the service can attribute a beacon to the artifact that produced the page.
-     */
-    /** @return array{tier:string, live-cdn:int} the image delivery tier this render was decided at and the site's CDN switch */
+    
+
+
+
+
+    
     public static function wpc_rum_delivery_stamps()
     {
         $out = ['tier' => '', 'live-cdn' => 0];
@@ -14025,7 +14424,7 @@ WPCSZRJS;
             if (function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile()) { $out['device_ua'] = 'm'; }
             if (defined('WPC_PLUGIN_VERSION')) { $out['plugin_version'] = preg_replace('/[^0-9.]/', '', (string) WPC_PLUGIN_VERSION); }
             if (class_exists('wps_ic_url_key') && defined('WPS_IC_CRITICAL')) {
-                $k = (string) (new wps_ic_url_key())->setup('');
+                $k = wps_ic_url_key::critRequestKey();
                 if ($k !== '') {
                     $u = trim((string) @file_get_contents(rtrim(WPS_IC_CRITICAL, '/') . '/' . $k . '/land_uuid.txt'));
                     if (preg_match('/^[a-f0-9-]{8,64}$/i', $u)) { $out['gen_uuid'] = function_exists('wpc_rum_gen_alias') ? wpc_rum_gen_alias($u) : $u; }
@@ -14049,14 +14448,14 @@ WPCSZRJS;
     }
 
 
-    // v7.21.83 — A FACE WITHOUT A METRIC FALLBACK MUST NOT RACE THE NETWORK. The sweep
-    // upgraded DM Serif Display to optional while its family had NO metric fallback
-    // (service metrics gap): a cold view painted bare Times the WHOLE view, the next view
-    // painted the real face — falknerei's "starts like this then swaps". For families the
-    // document declares but gives no "<fam> Fallback" face, inline the woff2 AS data: —
-    // the face exists at parse, every view paints the real font, no race. Same-host
-    // locally-mapped files only, ≤48KB/file, 3 faces / 128KB total, normal style first,
-    // per-file+mtime transient cache, fail-open. Kill wpc_faces_inline_data.
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_inline_font_faces_as_data($css, $html)
     {
       try {
@@ -14070,11 +14469,11 @@ WPCSZRJS;
         $homeHost = function_exists('home_url') ? strtolower((string) parse_url(home_url(), PHP_URL_HOST)) : '';
         $inlinedCount = 0;
         $inlinedBytes = 0;
-        // v7.21.95 — INLINE ONLY WHAT THE PAGE CONSUMES. The .93 inline-all shipped
-        // falknerei 120.9KB of data faces per document: an italic face for a page with
-        // one <em>, weights 200/300 nothing references, the same tuple twice from two
-        // sources, a family no rule outside its own declaration names (PSI: 82.7KB
-        // unattributable unused CSS). Evidence text = document minus face declarations.
+        
+        
+        
+        
+        
         $inlinedTuples = [];
         $evidenceHtml = preg_replace('/@font-face\s*\{[^{}]*\}/is', '', $html);
         $evidenceHtml = is_string($evidenceHtml) ? $evidenceHtml : $html;
@@ -14101,8 +14500,8 @@ WPCSZRJS;
             $faceWeight = preg_match('/font-weight\s*:\s*([0-9]{2,4})\b/i', $blk, $weightMatch) ? $weightMatch[1] : '400';
             $rangeHash = preg_match('/unicode-range\s*:\s*([^;}]+)/i', $blk, $rangeMatch) ? md5(strtolower(preg_replace('/\s+/', '', $rangeMatch[1]))) : '-';
             $faceTuple = strtolower($fam) . '|' . $faceStyle . '|' . $faceWeight . '|' . $rangeHash;
-            // an identical-tuple duplicate AFTER an inlined face would override it in the
-            // cascade (last declaration wins) — the duplicate is dropped, not kept.
+            
+            
             if (isset($inlinedTuples[$faceTuple])) { return ''; }
             if (stripos($evidenceHtml, $fam) === false) { return $blk; }
             $familyRows = $rangeOn && isset($censusByFamily[strtolower($fam)]) ? $censusByFamily[strtolower($fam)] : [];
@@ -14110,14 +14509,14 @@ WPCSZRJS;
             if ($rangeOn && !wps_rewriteLogic::wpc_face_first_screen_wanted($blk, $familyRows)) { return $blk; }
             if ($faceStyle === 'i' && !$pageUsesItalic) { return $blk; }
             if ((int) $faceWeight < 400 && !$pageUsesLightWeights && !$familyRows) { return $blk; }
-            // A family WITH a metric fallback anywhere in the document keeps its network
-            // src — geometry is already stable there; inlining is for the uncovered.
-            // v7.21.93 — under CSS passthrough the goal is STILLNESS: every first-frame
-            // family inlines (falknerei stabilized mode still FOUTed Manrope serif->sans,
-            // its own native swap; fonts-at-parse beats plugin-off outright).
+            
+            
+            
+            
+            
             $cssPassthrough = function_exists('get_option') && get_option('wpc_css_passthrough') === '1';
             if (!$cssPassthrough && stripos($html, $fam . ' Fallback') !== false) { return $blk; }
-            // normal style first: italic only rides if the budget survives the normals
+            
             if (preg_match('/font-style\s*:\s*italic/i', $blk) && $inlinedCount < 1) { return $blk; }
             if (!preg_match('/url\(["\']?([^"\')]+\.woff2[^"\')]*)["\']?\)/i', $blk, $um)) { return $blk; }
             $fontUrl = html_entity_decode($um[1]);
@@ -14162,36 +14561,36 @@ WPCSZRJS;
       } catch (\Throwable $e) { return $css; }
     }
 
-    /**
-     * The one feeder: every sheet on the page that is really a font-face carrier hands its
-     * faces to the render's face owner, and its <link> goes.
-     *
-     * The three kinds of carrier it has to recognise, and the reason each one matters:
-     *
-     *  - v7.21.71, parked carriers. Elementor localizes Google Fonts as css files containing
-     *    nothing but @font-face declarations. Parked, they re-declare every family WITH swap at
-     *    activation and break the one-display-policy law from a lane we did not own (justmsp:
-     *    the page painted optional, then the parked originals landed post-gesture and re-swapped
-     *    weights mid-view).
-     *  - v7.21.76, live carriers. falknerei's DSGVO localizer serves gfonts_local.css live for
-     *    declaration parity, and its faces all declare swap — so the page keeps the site's own
-     *    mid-view weight swap AND a render-blocking request, for a repaint that happens
-     *    plugin-off anyway.
-     *  - v7.21.75, families used with nothing declared. The hero family's only @font-face lives
-     *    in a parked theme sheet, so the served document declares NOTHING for it: first paint
-     *    falls to bare serif with no metric fallback and the real face hard-swaps whenever that
-     *    sheet activates. Plugin-off declares the face in blocking CSS; parity requires the
-     *    declaration live at parse.
-     *
-     * Plus the two provider-link prunes (.184 / .129-.132): once the inline copy serves, a
-     * Google or Bunny link whose every family the set already carries is a second download of
-     * the same fonts, and the link goes — but only when the coverage is provable in the set,
-     * never on a claim.
-     *
-     * Same-host locally-mapped files only, faces-only proof before a carrier is absorbed,
-     * byte-capped, extraction cached per file+mtime, fail-open at every edge. Idempotent: a
-     * second run finds no carrier links left. Kill wpc_absorb_font_sheets.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function absorb_font_sheets($html, $set, $imageReader = null)
     {
         try {
@@ -14208,7 +14607,7 @@ WPCSZRJS;
         }
     }
 
-    /** The local file a same-site stylesheet href resolves to, or '' when it maps nowhere. */
+    
     public static function localSheetPath($href)
     {
         $path = (string) parse_url(html_entity_decode((string) $href), PHP_URL_PATH);
@@ -14228,8 +14627,8 @@ WPCSZRJS;
         return $file;
     }
 
-    /** The faces of a stylesheet that declares nothing else, cached per file+mtime. '' when the
-     *  file carries any rule of its own — a sheet with layout in it is not ours to absorb. */
+    
+
     private static function faceCarrierCss($file, $maxBytes)
     {
         if ((int) @filesize($file) > $maxBytes) {
@@ -14242,10 +14641,10 @@ WPCSZRJS;
         }
         $css = (string) @file_get_contents($file);
         if ($css === '') {
-            // v7.21.82 — A FAILED READ IS NOT A VERDICT. An open_basedir hiccup, a sheet being
-            // rewritten under us or a full disk all hand back an empty string, and caching that
-            // as "this sheet carries no faces" pins the answer for an hour: the carrier is never
-            // absorbed and every family it declares is missing from the page for that hour.
+            
+            
+            
+            
             return '';
         }
         $carrier = '!';
@@ -14263,17 +14662,17 @@ WPCSZRJS;
         return $carrier === '!' ? '' : $carrier;
     }
 
-    /**
-     * True when a link carries its own re-arm: an onload handler that sets the tag's rel back to
-     * stylesheet. Such a link is loaded by the browser as soon as it is parsed and applies the
-     * moment it arrives, so it is live delivery wearing a parked rel, not a deferral.
-     *
-     * The handler's body has to be read out of the attribute before the assignment is looked for.
-     * A quote character ends the attribute, so whichever quote opens onload is the one that
-     * closes it and the other one is free to appear inside — both
-     * onload="this.rel='stylesheet'" and onload='this.rel="stylesheet"' occur — and a pattern
-     * that walks the raw tag cannot tell the inner quote from the outer one.
-     */
+    
+
+
+
+
+
+
+
+
+
+
     private static function linkReArmsItself($tag)
     {
         if (!preg_match('/\bonload\s*=\s*(["\'])(.*?)\1/is', (string) $tag, $handler)) {
@@ -14283,23 +14682,23 @@ WPCSZRJS;
         return preg_match('/\brel\s*=\s*["\']?\s*stylesheet/i', $handler[2]) === 1;
     }
 
-    /** One walk over the document's stylesheet links: every faces-only carrier is absorbed.
-     *  A parked carrier's faces were never going to paint before the loader flipped it, so they
-     *  register late; a live one was painting at parse and keeps doing so.
-     *
-     *  One parked shape counts as live: the CSS park hands a Google Fonts sheet (the site's own
-     *  localized copy included) to the loader as an async link that re-arms itself as a
-     *  stylesheet in its onload. Its faces have always been declared at first paint, with the
-     *  site's display policy resolving swap to optional, so a visitor with the font cached
-     *  paints it first and one without never gets a mid-page swap. Registering them late would
-     *  turn every load into fallback text that reflows on the first gesture.
-     *
-     *  A carrier scoped to a media query other than all/screen is left where it is: its faces
-     *  applied under that query and nowhere else, and the owner's two blocks are all-media.
-     *
-     *  With the lane of cohort late_faces_below_fold on, a carrier that declares a family of a
-     *  below-fold tuple is absorbed past the carrier and byte budget: a face can leave the page
-     *  only from the set. */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     private static function absorbFaceCarrierSheets($html, $set, $imageReader = null)
     {
         if (stripos($html, '<link') === false) {
@@ -14317,8 +14716,8 @@ WPCSZRJS;
                 if (wpc_css_opt_out($tag)) {
                     return $tag;
                 }
-                // Four carriers, 96 KB of face bytes: the budget both old absorbs walked
-                // with. The per-file ceiling below is separate and unchanged at 128 KB.
+                
+                
                 $over = $absorbed >= 4 || $bytes >= 98304;
                 if (($over && !$below)
                     || !preg_match('/href=["\']([^"\']+\.css[^"\']*)["\']/i', $tag, $href)) {
@@ -14326,8 +14725,8 @@ WPCSZRJS;
                 }
                 $ours = preg_match('/(?:rel|type)=["\']wpc-[a-z-]*stylesheet["\']/i', $tag) === 1;
                 $parked = $ours && !self::linkReArmsItself($tag);
-                // A live sheet one of our own lanes stamped is that lane's to manage, not ours.
-                // A sheet wearing a wpc rel is the park's, and the park is what hands it here.
+                
+                
                 if (!$ours && stripos($tag, 'data-wpc') !== false) {
                     return $tag;
                 }
@@ -14353,8 +14752,9 @@ WPCSZRJS;
                 $bytes += strlen($css);
                 $rescanSheet = stripos(html_entity_decode($href[1]), '/cache/wp-cio-fonts/') !== false
                     && defined('wps_ic_font_face_set::TAG_RESCAN_SHEET');
+                $sourceSheet = self::font_source_sheet(html_entity_decode($href[1], ENT_QUOTES), $file);
                 $set->add($css, $parked ? 'parked-carrier' : wps_ic_font_face_set::ORIGIN_LIVE_CARRIER, !$parked, false,
-                    $rescanSheet ? wps_ic_font_face_set::TAG_RESCAN_SHEET : '', html_entity_decode($href[1], ENT_QUOTES));
+                    $rescanSheet ? wps_ic_font_face_set::TAG_RESCAN_SHEET : '', $sourceSheet);
 
                 return '';
             },
@@ -14369,120 +14769,27 @@ WPCSZRJS;
         return $out;
     }
 
-    /** A family the page uses that nothing declares paints as an unstyled system font until some
-     *  parked sheet activates. Lift just that family's faces out of the parked sheets.
-     *
-     *  "Nothing declares it" means neither the set nor the served bytes: a third-party live
-     *  stylesheet's @font-face is a declaration this render did not make and does not own, and
-     *  reading only the set turns it into a missing family whose faces get lifted a second time.
-     *  A "<Family> Fallback" stand-in counts for the family it stands in for. */
-    private static function absorbMissingFamilyFaces($html, $set, $imageReader = null)
-    {
-        if (stripos($html, '</head>') === false) {
-            return $html;
-        }
-        $document = $imageReader === null ? $html : $imageReader->imageReadDocument($html, false);
-        $declared = [];
-        if (preg_match_all('/@font-face\s*\{[^{}]*?font-family\s*:\s*["\']?([^;"\'}]+)/is', $document, $faceNames)) {
-            foreach ((array) $faceNames[1] as $name) {
-                $name = strtolower(trim((string) preg_replace('/\s+fallback(?:\s+\S+)?$/i', '', trim($name))));
-                if ($name !== '') { $declared[$name] = 1; }
-            }
-        }
-        $generic =['serif' => 1, 'sans-serif' => 1, 'monospace' => 1, 'cursive' => 1, 'fantasy' => 1,
-            'system-ui' => 1, 'inherit' => 1, 'initial' => 1, 'unset' => 1, 'arial' => 1, 'helvetica' => 1,
-            'helvetica neue' => 1, 'georgia' => 1, 'times' => 1, 'times new roman' => 1, 'courier' => 1,
-            'courier new' => 1, 'verdana' => 1, 'tahoma' => 1, 'trebuchet ms' => 1, 'roboto' => 1,
-            '-apple-system' => 1, 'blinkmacsystemfont' => 1, 'segoe ui' => 1, 'etmodules' => 1];
-        // Families ride two vehicles: direct font-family declarations AND font-carrying custom
-        // properties (Divi: --et_global_heading_font:'DM Serif Display') — the variable is the
-        // modern usage form, and missing it blinds the census.
-        $raw = [];
-        if (preg_match_all('/font-family\s*:\s*(?:var\([^)]*\)\s*,\s*)?["\']?([^;,"\'}<]+)/i', $document, $used)) {
-            $raw = (array) $used[1];
-        }
-        if (preg_match_all('/--[a-z0-9_-]*font[a-z0-9_-]*\s*:\s*["\']([^;"\'}]{3,40})["\']/i', $document, $vars)) {
-            $raw = array_merge($raw, (array) $vars[1]);
-        }
-        $missing = [];
-        foreach ($raw as $family) {
-            $family = strtolower(trim((string) $family, " \t\"'"));
-            if ($family === '' || strlen($family) > 64 || isset($generic[$family])
-                || strpos($family, 'var(') !== false || strpos($family, '@') !== false
-                || substr($family, -9) === ' fallback'
-                || $set->has($family) || isset($declared[$family])) {
-                continue;
-            }
-            $missing[$family] = 1;
-            if (count($missing) >= 4) { break; }
-        }
-        if (!$missing) {
-            return $html;
-        }
-        $found = [];
-        $added = '';
-        if (preg_match_all('/<link\b[^>]*rel=["\']wpc-[a-z-]*stylesheet["\'][^>]*>/i', $html, $links)) {
-            foreach (array_slice((array) $links[0], 0, 24) as $tag) {
-                if (count($found) >= count($missing)) { break; }
-                if (!preg_match('/href=["\']([^"\']+)["\']/i', $tag, $href)) { continue; }
-                $file = self::localSheetPath($href[1]);
-                if ($file === '' || (int) @filesize($file) > 262144) { continue; }
-                $key = 'wpc_sheet_faces_' . md5($file . '|' . (int) @filemtime($file));
-                $faces = function_exists('get_transient') ? get_transient($key) : false;
-                if (!is_string($faces)) {
-                    $css = (string) @file_get_contents($file);
-                    $faces = '';
-                    if ($css !== '' && stripos($css, '@font-face') !== false
-                        && preg_match_all('/@font-face\s*\{[^{}]*\}/is', $css, $blocks)) {
-                        $faces = implode('', (array) $blocks[0]);
-                    }
-                    if (function_exists('set_transient')) { set_transient($key, $faces, 3600); }
-                }
-                if ($faces === '') { continue; }
-                foreach (array_keys($missing) as $family) {
-                    if (isset($found[$family])) { continue; }
-                    if (!preg_match_all('/@font-face\s*\{[^{}]*?font-family\s*:\s*["\']?' . preg_quote($family, '/') . '["\'\s;][^{}]*\}/is', $faces, $hit)) {
-                        continue;
-                    }
-                    $block = implode('', array_slice((array) $hit[0], 0, 8));
-                    if (strlen($added) + strlen($block) <= 20480) {
-                        $added .= self::wpc_rebase_css_urls($block, html_entity_decode($href[1], ENT_QUOTES));
-                        $found[$family] = 1;
-                    }
-                }
-            }
-        }
-        if ($added === '') {
-            return $html;
-        }
-        $set->add(self::wpc_inline_font_faces_as_data($added, $added . $document), 'missing-family');
-        if (function_exists('wpc_cache_first_log')) {
-            wpc_cache_first_log('missing-family-faces', implode(',', array_keys($found)), '', ['n' => count($found)]);
-        }
 
-        return $html;
-    }
+    
 
-    /**
-     * A provider link whose every requested face the set already carries is a second download of
-     * fonts the page is about to declare inline. Dropping one rests on three separate proofs, and
-     * every one of them is a customer receipt:
-     *
-     *  - the service named the link. wps_ic_fonts_remote_dup carries @href:/@host: tokens for the
-     *    links it localized and a fam: token per family it claims to cover; no option, no drop.
-     *    Being hosted at fonts.googleapis.com or fonts.bunny.net is not by itself a reason to
-     *    delete a stylesheet the site asked for;
-     *  - every family the link requests holds a fam: token (.129: a v1 css_link is ONE URL
-     *    carrying many families, and dropping it on Mukta's authority deleted Noto Sans' only
-     *    face source);
-     *  - and the document backs the claim (.132: the fam: token existed for a family the artifact
-     *    delivered only as a metric stand-in). Here the render's declarations live in the set, so
-     *    the set is what is asked — and per WEIGHT, because family=Inter:wght@400;700 is two
-     *    requests and holding Inter 400 proves nothing about 700.
-     *
-     * A weight list that is not a fixed set (a variable range, or a syntax this cannot read) is
-     * not a proof, so the link stays.
-     */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     private static function dropCoveredProviderLinks($html, $set)
     {
         if (stripos($html, '<link') === false) {
@@ -14516,10 +14823,10 @@ WPCSZRJS;
                 foreach ($hosts as $needle) { if (strpos($href, $needle) !== false) { $named = true; break; } }
             }
             if (!$named) { return $tag; }
-            // css2 packs families as repeated params, v1 packs them piped inside one: parse both.
+            
             if (!preg_match_all('/[?&]family=([^&"\']*)/i', $href, $all) || empty($all[1])) {
-                // No parseable family set: an exact link the service named keeps its authority,
-                // a bare host match cannot prove coverage, so it stays.
+                
+                
                 return $namedExactly ? '' : $tag;
             }
             foreach ($all[1] as $segment) {
@@ -14528,7 +14835,7 @@ WPCSZRJS;
                     if ($family === '') { continue; }
                     if (!in_array($family, $covered, true)) { return $tag; }
                     $requested = self::requestedFontFaces($familySegment);
-                    // A request this cannot read is not a proof, so the link stays.
+                    
                     if ($requested === false) { return $tag; }
                     foreach ($requested as $face) {
                         if (!$set->hasFace($family, $face[0], $face[1])) { return $tag; }
@@ -14549,24 +14856,24 @@ WPCSZRJS;
         return $out;
     }
 
-    /**
-     * The faces one family segment of a provider URL asks for, as [weight, style] pairs, or
-     * false when the request is not a fixed list of faces and therefore not something a
-     * deletion can be proven against.
-     *
-     * A link is a request for FACES, not for a family and not for a list of weights: the
-     * provider answers family=Inter with Inter regular 400 and family=Inter:ital,wght@1,400
-     * with Inter italic 400, and those are different files. So a segment that names no weight
-     * asks for 400 and a segment that names no style asks for normal — the provider's own
-     * defaults, stated here rather than left implicit: "names nothing" must not become "prove
-     * nothing" and let a link go against a set holding some other face of the family.
-     *
-     * css2 writes the axes before the @ and one tuple per face after it —
-     * Inter:ital,wght@0,400;1,700 — so each axis's position in the tuple is that axis's value,
-     * ital 1 is italic, and a range (wght@100..900) is a variable font, not a list. v1 writes
-     * them straight: Roboto:400,700italic. An axis this does not model (opsz, slnt, a named
-     * weight like `regular`) makes the whole request unreadable rather than partly guessed.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     private static function requestedFontFaces($familySegment)
     {
         $default = [[400, 'normal']];
@@ -14608,7 +14915,7 @@ WPCSZRJS;
             $style = 'normal';
             $stripped = preg_replace('/(?:italic|i)$/', '', $value);
             if ($stripped !== $value) { $style = 'italic'; }
-            // v1's bare `italic` is weight 400 italic; anything else has to be a number.
+            
             if ($stripped === '') { $faces[] = [400, $style]; continue; }
             if (!ctype_digit($stripped)) { return false; }
             $faces[] = [(int) $stripped, $style];
@@ -14617,16 +14924,16 @@ WPCSZRJS;
         return $faces ? $faces : $default;
     }
 
-    /**
-     * The wp_head carrier, taken into the set at the front of the font lane.
-     *
-     * <style id="wpc-font-carrier"> is a pre-buffer echo: it is already in the pristine bytes
-     * when the first stage runs, so it is evidence the rest of the lane can use rather than
-     * something to clear up at the end. Absorbing it here is what lets the feeder's missing-family
-     * census and its provider-link coverage test see the families the carrier declares — both ask
-     * the set, and until this has run the set has never heard of them. Nothing is lost if the run
-     * ends early: a bail answers with the pristine buffer, carrier and all.
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function absorb_font_carrier($html, $set)
     {
         try {
@@ -14648,36 +14955,36 @@ WPCSZRJS;
         }
     }
 
-    /**
-     * The one place a render's @font-face rules reach the document: the eager block before
-     * </head> and the late block before </body>.
-     *
-     * The late block's opening tag, its type and its media attribute are this lane's contract
-     * with assets/js/delay-v3-loader.js, which flips media to all once the page has loaded, and
-     * with the inline flip script that ships beside it for pages the loader never reaches
-     * (v7.10.924, dalton: no delay loader on the page meant no flip, ever, and 53 Poppins faces
-     * parked forever). They stay byte-identical.
-     *
-     * $isAmp is the render's AMP verdict, and it stops the late lane dead. An AMP document may
-     * not carry an author <script>, so the flip script cannot ship; and the loader that would
-     * otherwise flip the block is off on AMP anyway (amp_settings_squash clears delay-js), so a
-     * late block would be a media="not all" <style> nothing on the page can ever arm — dead
-     * bytes that also declare fonts the browser is told not to use. The first-paint block still
-     * goes in: AMP is the one lane where it is the ONLY declaration the page gets, and inline
-     * <style> in the head is exactly what the squash leaves the rest of the CSS lane doing.
-     */
-    public static function emit_font_faces($html, $set, $isAmp = false, $imageReader = null)
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    public static function emit_font_faces($html, $set, $isAmp = false, $imageReader = null, $planRules = null, $critDir = '', $critOn = false)
     {
         try {
             if (!is_string($html) || $html === '' || !($set instanceof wps_ic_font_face_set)) {
                 return $html;
             }
-            // This render's own two blocks can already be in the buffer, when the bytes reaching
-            // this stage have been through the pipeline before (the natural-URL outer buffer, a
-            // shed-then-render sequence, a cached page re-processed). Taking them back into the
-            // set is what makes the emit idempotent: without it a re-entry ships a second late
-            // lane, which is the merge the .46 dedupe existed to stop. The wp_head carrier is
-            // absorbed far earlier, at open_font_faces, where the feeder can still read it.
+            
+            
+            
+            
+            
+            
             $reentered = 0;
             $absorbed = preg_replace_callback(
                 '/<style\b[^>]*\bid=(["\'])(wpc-font-faces|wpc-late-faces)\1[^>]*>(.*?)<\/style>/is',
@@ -14688,15 +14995,20 @@ WPCSZRJS;
                 }, $html);
             if (is_string($absorbed)) {
                 $html = $absorbed;
-                // Bytes this pipeline already processed came through it again (the outer buffer,
-                // a shed-then-render, a re-processed cached page); its own face blocks are taken
-                // back into the set. Never sampled: a re-entry is the event.
+                
+                
+                
                 if ($reentered > 0 && function_exists('wpc_render_belt_note')) {
                     wpc_render_belt_note('font-faces-reentry', ['blocks' => $reentered]);
                 }
             }
             $html = self::absorb_below_faces_block($html, $set);
             $html = self::absorb_pinned_page_faces($html, $set);
+            if ($planRules instanceof wps_ic_plan_rules && $planRules->active(['icon_subset'])
+                && class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_plan_icon_subset')) {
+                wps_rewriteLogic::wpc_plan_icon_subset($html, $set, $planRules, $isAmp, $critDir, $critOn);
+            }
+            $html = self::resolve_font_document($html, $set);
             if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('doc_trim') === 1) {
                 $held = self::wpc_document_codepoints($imageReader === null ? $html : $imageReader->imageReadDocument($html, false));
                 if ($held !== null) {
@@ -14727,13 +15039,13 @@ WPCSZRJS;
                 $set->holdIconFaces(self::wpc_icon_hold_census($imageReader === null ? $html : $imageReader->imageReadDocument($html, false)));
             }
 
-            // A family the page declares and never uses is bytes for a file nothing fetches.
-            //
-            // The census reads the render's declarations to decide both halves of its question:
-            // which families have a synthetic face at all, and which of those this render backs
-            // with a real source. By this stage those declarations are in the set and no longer
-            // in the document, so the set's own CSS is the second half of its haystack. Without
-            // it the census sees no candidates and no backing, and drops families on no evidence.
+            
+            
+            
+            
+            
+            
+            
             if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_unbacked_font_families')) {
                 $set->dropFamilies(wps_rewriteLogic::wpc_unbacked_font_families($imageReader === null ? $html : $imageReader->imageReadDocument($html, false), $set->css()));
             }
@@ -14768,9 +15080,9 @@ WPCSZRJS;
             }
             if ($late !== '') {
                 $block = '<style id="wpc-late-faces" type="wpc/late-faces" media="not all">' . $late . '</style>' . $belowTag;
-                // The flip script is the lane's own remover and belongs after the lane it flips.
-                // On a re-entry it is already in the buffer, so the block goes back in front of
-                // it rather than behind it — which is what makes a second pass byte-identical.
+                
+                
+                
                 $flipAt = strpos($html, '<script data-nodefer="1" id="wpc-late-faces-flip">');
                 if ($flipAt === false) {
                     $flipAt = strpos($html, '<script type="application/json" id="wpc-cfg-lf">');
@@ -14781,12 +15093,18 @@ WPCSZRJS;
                     $afterHero = function_exists('wpc_faces_after_lcp_on') && wpc_faces_after_lcp_on();
                     $heroMatch = (!$afterHero && function_exists('wpc_lcp_entry_match')) ? wpc_lcp_entry_match() : null;
                     $icons = self::wpc_flip_icons($set);
-                    if (function_exists('wpc_late_faces_flip_js') && function_exists('wpc_body_js_on') && wpc_body_js_on() && apply_filters('wpc_late_faces_flip', true)) {
+                    $subsetCss = $eager . ($atf === null ? '' : $claim['css']);
+                    $shareFontLoads = self::has_shared_font_sources($late, self::font_document_base($html), $subsetCss);
+                    if (function_exists('wpc_late_faces_flip_js') && function_exists('wpc_body_js_on') && wpc_body_js_on($shareFontLoads) && apply_filters('wpc_late_faces_flip', true)) {
                         $firstScreen = self::wpc_first_screen_outside($atf);
-                        $block .= wpc_body_js_cfg('lf', ['ag' => is_array($firstScreen) ? array_values($firstScreen) : null] + (is_array($heroMatch) ? ['h' => $heroMatch] : []) + ($icons === false ? ['ic' => 0] : []))
-                            . (strpos($html, 'id="wpc-body-js"') === false ? wpc_body_js_tag() : '');
+                        $block .= wpc_body_js_cfg('lf', ['ag' => is_array($firstScreen) ? array_values($firstScreen) : null] + (is_array($heroMatch) ? ['h' => $heroMatch] : []) + ($icons === false ? ['ic' => 0] : []) + ($shareFontLoads ? ['fl' => 1] : []));
+                        if (strpos($html, 'id="wpc-body-js"') === false) {
+                            $block .= wpc_body_js_tag($shareFontLoads);
+                        } elseif ($shareFontLoads) {
+                            $html = wpc_body_js_font_tag($html);
+                        }
                     } elseif (function_exists('wpc_late_faces_flip_js')) {
-                        $block .= wpc_late_faces_flip_js(self::wpc_first_screen_outside($atf), false, $atf !== null, $afterHero, $heroMatch, '', $icons);
+                        $block .= wpc_late_faces_flip_js(self::wpc_first_screen_outside($atf), false, $atf !== null, $afterHero, $heroMatch, '', $icons, $shareFontLoads);
                     }
                     $at = strripos($html, '</body>');
                     $html = ($at !== false) ? substr_replace($html, $block, $at, 0) : $html . $block;
@@ -14797,6 +15115,9 @@ WPCSZRJS;
                     . '<script id="wpc-atf-handover" data-nodefer="1">' . $atf['js'] . '</script>';
                 $at = strripos($html, '</body>');
                 $html = $at !== false ? substr_replace($html, $handover, $at, 0) : $html . $handover;
+            }
+            if ($late !== '' || $belowTag !== '') {
+                $html = wps_ic_js_delay_v3::wpc_font_loader_tag($html);
             }
             $counts = $set->counts();
             if (function_exists('wpc_cache_first_log') && ($eager !== '' || $late !== '')) {
@@ -14828,11 +15149,11 @@ WPCSZRJS;
         }
     }
 
-    /**
-     * The code points U+0080 and up a document can show, sorted: the characters it holds, the ones its character references, \\uXXXX and \\XXXXXX escapes name, the
-     * text of every base64 payload that decodes to UTF-8 (the delay registry's script bodies, a converted inline script), and each one's upper- and lower-case form
-     * (text-transform). null when the document is not UTF-8.
-     */
+    
+
+
+
+
     public static function wpc_document_codepoints($html)
     {
         $html = (string) $html;
@@ -14894,7 +15215,7 @@ WPCSZRJS;
         return $held;
     }
 
-    /** The render's own #wpc-below-faces data, when the bytes have been through the pipeline before, taken back into the set as faces that were never first paint. */
+    
     private static function absorb_below_faces_block($html, $set)
     {
         if (stripos($html, 'id="wpc-below-faces"') === false) {
@@ -14917,16 +15238,16 @@ WPCSZRJS;
         return is_string($out) ? $out : $html;
     }
 
-    /**
-     * The faces the service measured painting this page's first screen on the device this render
-     * is for (wpc_ua_is_mobile, the device the copy is stored for), from the atf_glyphs map of
-     * that device in the page's delay.json (or lcp.json), or the map the file keeps for every
-     * device (wpc_atf_glyphs_read): one entry per "Family|weight|style" key, family lower-cased
-     * without quotes (at most 64 characters), weight a number (bold 700, anything else not a
-     * number 400), style normal or italic, chars the glyphs painted ('' when the file lists keys
-     * only). At most 256 entries; [] when the page carries no map for this device. $critDir and $device
-     * name another artifact directory and device than the request's.
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function wpc_first_screen_census($critDir = null, $device = null)
     {
         if (!function_exists('wpc_atf_glyphs_read')) {
@@ -14937,7 +15258,7 @@ WPCSZRJS;
                 return [];
             }
             try {
-                $urlKey = (string) (new wps_ic_url_key())->setup('');
+                $urlKey = wps_ic_url_key::critRequestKey();
             } catch (\Throwable $e) {
                 return [];
             }
@@ -14952,7 +15273,7 @@ WPCSZRJS;
         return self::wpc_census_rows((array) wpc_atf_glyphs_read($critDir, $device));
     }
 
-    /** The rows of one glyph map: "Family|weight|style" keys (or a list of such keys) as the entries wpc_first_screen_census() describes. */
+    
     private static function wpc_census_rows(array $glyphs)
     {
         $rows = [];
@@ -15101,12 +15422,12 @@ WPCSZRJS;
         return ['known' => true, 'families' => $families, 'points' => array_keys($points), 'unknown' => $unknown || $unread, 'rules' => strtolower((string) $rules)];
     }
 
-    /**
-     * The [family, weight, style] tuples the first screen paints with an icon face on every device in play: the icon pool and the
-     * pseudo-element strings the service measured (delay.json atf_icon_glyphs, atf_pseudo_glyphs) and the painted text glyphs
-     * (atf_glyphs). null, the page-wide rule, when the kill is on, a device has no atf_glyphs census, no icon map or no pseudo map,
-     * or the three maps name no icon at all.
-     */
+    
+
+
+
+
+
     private static function wpc_icon_scope(array $devices)
     {
         if (!function_exists('wpc_icon_scoped_hold_on') || !wpc_icon_scoped_hold_on() || !class_exists('wps_ic_js_delay_v3')) {
@@ -15157,19 +15478,19 @@ WPCSZRJS;
         return 0;
     }
 
-    /** Whether first-screen faces keep their declared font-display: the service put them back (policy.off_first_screen_swap) or the person set font-display to off. The one reader. */
+    
     public static function first_screen_swap_off()
     {
         return (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_first_screen_swap') === 1)
             || !wps_ic_font_face_set::siteFontDisplayOn();
     }
 
-    /**
-     * The first-screen census the faces of a rescan-localized Google Fonts sheet are held to: the
-     * [family, weight, style] tuples of wpc_first_screen_census(), read as the loader's Google Fonts
-     * hold reads it (wpc_gf_hold_first): split crit = the requesting device's, combined crit = both
-     * devices'. [] when a device in play has no census, so no face moves.
-     */
+    
+
+
+
+
+
     public static function wpc_rescan_first_tuples()
     {
         $devices = (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_combined_crit_on()) ? ['mobile', 'desktop']
@@ -15188,10 +15509,10 @@ WPCSZRJS;
         return array_values($tuples);
     }
 
-    /**
-     * The [family, weight, style] tuples the service's census (atf_glyphs) says the first screen of
-     * this device paints. [] when the page carries no census: nothing else decides.
-     */
+    
+
+
+
     public static function wpc_first_screen_tuples()
     {
         $tuples = [];
@@ -15202,14 +15523,14 @@ WPCSZRJS;
         return $tuples;
     }
 
-    /** Kill: policy cohort off_flip_icon_trim emits the full icon scan in the inline late-faces flip script on every page, as the 7.30.96 call did. */
+    
     public static function wpc_flip_icon_trim_on()
     {
         return (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_flip_icon_trim') !== 1)
             && apply_filters('wpc_flip_icon_trim', true) !== false;
     }
 
-    /** The one decision whether the late-faces flip carries the icon scan: true on the kill, the late set's answer when a set is given, null for the shared body file (it carries the scan and the page's wpc-cfg-lf key ic gates it). */
+    
     public static function wpc_flip_icons($set = null)
     {
         if (!self::wpc_flip_icon_trim_on()) {
@@ -15218,14 +15539,14 @@ WPCSZRJS;
         return $set === null ? null : (bool) $set->lateHasPrivateUse();
     }
 
-    /** Kill: policy cohort off_face_census_rule serves the 7.30.96 first-screen face rule (every family of a crit stack, family alone decides). */
+    
     public static function wpc_face_census_rule_on()
     {
         return (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_face_census_rule') !== 1)
             && apply_filters('wpc_face_census_rule', true) !== false;
     }
 
-    /** The lower-case families the first screen of this render paints with: those of the service's census and the first family of each font-family stack of the served crit (#wpc-critical-css). [] when the page carries neither. */
+    
     public static function wpc_first_screen_families($html)
     {
         $families = [];
@@ -15251,10 +15572,10 @@ WPCSZRJS;
         return array_keys($families);
     }
 
-    /**
-     * The [family, weight] pairs of wpc_first_screen_census(), once each, at most 64; null when
-     * the page carries no map for this device.
-     */
+    
+
+
+
     public static function wpc_first_screen_faces()
     {
         $faces = [];
@@ -15267,13 +15588,13 @@ WPCSZRJS;
         return $faces === [] ? null : array_values($faces);
     }
 
-    /**
-     * The [family, weight] pairs of the service's census the late lane's script may bring in before
-     * the hand-over: with $atf (the plan wpc_atf_faces_apply() answered) a painted weight and style
-     * an inline face covers is left out, because its full face comes with the hand-over, and []
-     * says the first screen paints nothing outside them; without $atf, or without a census for
-     * the device, it is wpc_first_screen_faces() itself (null when the page carries no map).
-     */
+    
+
+
+
+
+
+
     public static function wpc_first_screen_outside($atf)
     {
         $rows = self::wpc_first_screen_census();
@@ -15297,11 +15618,11 @@ WPCSZRJS;
         return array_values($outside);
     }
 
-    /**
-     * The tuples ([family, low weight, high weight, style], family lower case) the service's fonts.json
-     * says no first screen paints, as wpc_consume_fonts_artifact kept them for this page in
-     * font-below-fold.json. [] while cohort late_faces_below_fold is off and when the page has no such file.
-     */
+    
+
+
+
+
     public static function wpc_below_fold_tuples()
     {
         if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('late_faces_below_fold') !== 1
@@ -15309,7 +15630,7 @@ WPCSZRJS;
             return [];
         }
         try {
-            $urlKey = (string) (new wps_ic_url_key())->setup('');
+            $urlKey = wps_ic_url_key::critRequestKey();
         } catch (\Throwable $e) {
             return [];
         }
@@ -15329,7 +15650,7 @@ WPCSZRJS;
         return $tuples;
     }
 
-    /** True when faces may leave the page's CSS for the loader: the cohort is on, the document carries the loader config key that brings them back, and the page is not total-live. */
+    
     private static function below_fold_lane_on($html)
     {
         return is_string($html) && strpos($html, '"lateFacesBelowFold":1') !== false
@@ -15337,7 +15658,7 @@ WPCSZRJS;
             && !(class_exists('wps_cacheHtml') && method_exists('wps_cacheHtml', 'wpc_css_total_live') && wps_cacheHtml::wpc_css_total_live());
     }
 
-    /** The families of wpc_below_fold_tuples() as a lower-case map while the lane is on, else []. */
+    
     private static function below_fold_families($html)
     {
         $families = [];
@@ -15350,7 +15671,7 @@ WPCSZRJS;
         return $families;
     }
 
-    /** True when some face of $css is of a family in the $families map. */
+    
     private static function carrier_declares_family($css, array $families)
     {
         if (!$families || !preg_match_all('/@font-face\s*\{[^{}]*\}/is', (string) $css, $faces)) {
@@ -15366,17 +15687,17 @@ WPCSZRJS;
         return false;
     }
 
-    /**
-     * The first-screen faces contract (hub ask 067, page contract atf_faces) for this render.
-     * $claim is what the critical css carried (wps_rewriteLogic::wpc_atf_faces_cut); the face set
-     * holds it. When the finished document can carry every MUST the block goes in as the first
-     * css of the head, every font preload leaves the page and the response (the site owner's list
-     * included), a face that fetches a file and declares no font-display is written swap, and the
-     * plan for the hand-over's data and script is answered. Otherwise the claim is given up: the block's faces
-     * go to the set as the crit's own faces and the document is as it is without a contract
-     * ('present' leaves them alone: the document already carries a block). The reason of a
-     * refusal is a receipt, `atf-faces-refused`.
-     */
+    
+
+
+
+
+
+
+
+
+
+
     public static function wpc_atf_faces_apply(&$html, wps_ic_font_face_set $set, array $claim, $isAmp)
     {
         try {
@@ -15412,17 +15733,17 @@ WPCSZRJS;
         return null;
     }
 
-    /**
-     * Whether the finished document can carry the contract's MUSTs, and the hand-over's data and
-     * script when it can: ['data' => the JSON text with every < written <, 'js' => the
-     * pinned script, 'tuples' => the held keys]; else the reason (a string).
-     *
-     * It holds the claim's keys in the set, asks the set for the full and the later faces of
-     * them, and refuses when an inline face has no full face, when a face's file is not the
-     * site's own or its zone's, when a stylesheet, style block or font-provider link the document
-     * keeps declares a face of a key (they apply before the hand-over), when a policy blocks
-     * inline scripts, or when the head has no place for the block.
-     */
+    
+
+
+
+
+
+
+
+
+
+
     public static function wpc_atf_faces_plan($html, wps_ic_font_face_set $set, array $claim)
     {
         if (strpos($html, 'id="wpc-atf-faces"') !== false || strpos($html, 'id="wpc-atf-handover') !== false) {
@@ -15466,7 +15787,7 @@ WPCSZRJS;
         return ['data' => str_replace('<', '\\u003c', $data), 'js' => $claim['js'], 'tuples' => $claim['tuples']];
     }
 
-    /** True when a font file URL is on the site's own host or its CDN zone (or has no host), and not on a font provider. */
+    
     public static function wpc_atf_font_host_ok($url)
     {
         $url = (string) $url;
@@ -15499,12 +15820,12 @@ WPCSZRJS;
         return in_array($host, array_filter($own), true);
     }
 
-    /**
-     * Where the block goes: the offset of the first css-bearing element of the head (a <style>, a
-     * stylesheet link or a style preload; comments, scripts, noscript, templates and titles are
-     * skipped), else the offset of </head>. -1 when the document has no head, or a charset
-     * declaration sits after that offset (it would be pushed out of the first 1024 bytes).
-     */
+    
+
+
+
+
+
     public static function wpc_atf_head_css_offset($html)
     {
         if (!is_string($html) || !preg_match('/<head\b[^>]*>/i', $html, $open, PREG_OFFSET_CAPTURE)) {
@@ -15546,14 +15867,14 @@ WPCSZRJS;
         return $at;
     }
 
-    /**
-     * '' when nothing the document keeps declares a url() @font-face of a held key before the
-     * hand-over, else the reason: 'style-declares' (a style block, the crit tag among them),
-     * 'sheet-declares' (a local stylesheet file, parked or not), 'provider-link' (a font-provider
-     * stylesheet or @import that names a family of a key, or whose families cannot be read) or
-     * 'sheet-budget' (more local stylesheets than are read per render). $tuples are the held
-     * [family, low, high, style] keys.
-     */
+    
+
+
+
+
+
+
+
     private static function wpc_atf_document_declares($html, array $tuples)
     {
         $want = [];
@@ -15624,7 +15945,7 @@ WPCSZRJS;
         return '';
     }
 
-    /** '' for a URL that is no font provider or names no family of a key; 'provider-link' otherwise (a provider stylesheet whose families cannot be read counts). */
+    
     private static function wpc_atf_provider_refusal($url, array $families)
     {
         $url = (string) $url;
@@ -15662,7 +15983,7 @@ WPCSZRJS;
         return '';
     }
 
-    /** True when a CSS text declares a face of a wanted key with a url() that is not a data URI. */
+    
     private static function wpc_atf_css_declares($css, array $want)
     {
         if (stripos($css, '@font-face') === false || !preg_match_all('/@font-face\s*\{[^{}]*\}/is', $css, $rules)) {
@@ -15681,7 +16002,7 @@ WPCSZRJS;
         return false;
     }
 
-    /** The "family|low|high|style" keys of the url() faces a stylesheet file declares, cached per file and mtime. */
+    
     private static function wpc_atf_sheet_keys($file)
     {
         if ((int) @filesize($file) > 262144) {
@@ -15716,17 +16037,17 @@ WPCSZRJS;
         return $keys;
     }
 
-    /**
-     * The document without a font preload: every <link rel=preload as=font> (noscript included),
-     * whoever wrote it, and the script that makes one after paint (wpc_font_preload_postpaint_tag,
-     * the plugin's own). Comments, other scripts, styles, templates, textareas and titles are left
-     * as they are. null when the scan fails (a pattern error), never a document that may still
-     * carry one.
-     *
-     * With $drop, a callable asked for the address of each preload, only the preloads it answers
-     * true for go: a tag is removed, and the post-paint script loses those addresses from its list
-     * and goes when none is left.
-     */
+    
+
+
+
+
+
+
+
+
+
+
     public static function wpc_atf_scrub_font_preloads($html, $drop = null)
     {
         if (!is_string($html)) {
@@ -15747,7 +16068,7 @@ WPCSZRJS;
                 $attrs = self::font_preload_attrs($match[4]);
                 $rel = isset($attrs['rel']) ? preg_split('/\s+/', strtolower(trim($attrs['rel']))) : [];
                 if (in_array('preload', $rel, true) && isset($attrs['as']) && strtolower(trim($attrs['as'])) === 'font'
-                    && ($drop === null || (isset($attrs['href']) && $attrs['href'] !== '' && call_user_func($drop, $attrs['href'])))) {
+                    && ($drop === null || (isset($attrs['href']) && $attrs['href'] !== '' && WPC_Callbacks::callWithValue($drop, $attrs['href'])))) {
                     return '';
                 }
 
@@ -15759,15 +16080,15 @@ WPCSZRJS;
         return is_string($out) ? $out : null;
     }
 
-    /** The post-paint preload script $script without the addresses $drop answers true for; '' when none is left, the script as it was when its list cannot be read. */
+    
     private static function font_preload_script_without($script, $drop)
     {
         return self::font_preload_script_map($script, function ($url) use ($drop) {
-            return call_user_func($drop, $url) ? false : null;
+            return WPC_Callbacks::callWithValue($drop, $url) ? false : null;
         });
     }
 
-    /** The post-paint preload script $script with each address $map answers for: false drops it, a string replaces it, null keeps it; '' when none is left, the script as it was when its list cannot be read. */
+    
     public static function font_preload_script_map($script, $map)
     {
         if (!preg_match('/\(function\(\)\{var u=(\[.*?\]);var g=function\(\)\{/s', $script, $found, PREG_OFFSET_CAPTURE)) {
@@ -15781,7 +16102,7 @@ WPCSZRJS;
         $changed = false;
         foreach ($list as $entry) {
             $url = is_array($entry) ? (isset($entry[0]) ? (string) $entry[0] : '') : (string) $entry;
-            $to = $url === '' ? null : call_user_func($map, $url);
+            $to = $url === '' ? null : WPC_Callbacks::callWithValue($map, $url);
             if ($to === false) {
                 $changed = true;
                 continue;
@@ -15806,11 +16127,11 @@ WPCSZRJS;
         return substr_replace($script, str_replace('</', '<\\/', $json), $found[1][1], strlen($found[1][0]));
     }
 
-    /**
-     * The document, and the response's Link headers, without the font preloads of the files $urls name
-     * (matched by path, as font_preload_key answers it), the person's own preload list left as it is.
-     * Answers the document, and the number of preloads that went through $removed.
-     */
+    
+
+
+
+
     private static function wpc_scrub_moved_face_preloads($html, array $urls, &$removed = 0)
     {
         $keys = [];
@@ -15842,19 +16163,19 @@ WPCSZRJS;
         return $scrubbed === null ? $html : $scrubbed;
     }
 
-    /**
-     * The page's own <style> blocks are a source of @font-face rules too, and the gate's law
-     * ("a network-url face whose family the document pins is served late") covers them: the
-     * 7.24.04 gate (wpc_face_gate710) scanned every <style> block for exactly this. The set only
-     * saw the carriers, the crit and its own blocks, so a theme block kept live whole — Divi's
-     * divi-dynamic-critical-inline-css, which declares ETmodules on the zone woff — left a
-     * network face on the first-paint path beside the embedded ETmodules subset: an extra 92 KB
-     * font fetch before first paint on webdesign4u.com.au (local Lighthouse mobile 59 against 61
-     * with the face served late, 7.24.04: 60).
-     * Only a face whose family the set already pins moves, and only out of a block the browser
-     * applies (no media restriction, a CSS type, not one of ours); everything else stays exactly
-     * where its author put it.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     private static function absorb_pinned_page_faces($html, $set)
     {
         if (stripos($html, '@font-face') === false || !apply_filters('wpc_page_faces_gate', true)) {
@@ -15885,19 +16206,19 @@ WPCSZRJS;
         return is_string($out) ? $out : $html;
     }
 
-    /**
-     * Put the first-paint face block as late in the head as the buffer allows, and never ahead
-     * of the document.
-     *
-     * A <style> before <!doctype html> is quirks mode for the whole page, so "no </head>, put it
-     * at the front" is not a fallback, it is a way to break a document this stage was only meant
-     * to add faces to — and the stage runs on fragments, on partial buffers and on anything that
-     * reached the table without bailing. Every landing spot below is inside the document: the
-     * head's close, the head's open, the first sheet or style block the head already carries,
-     * and failing all of those the end of the body. A buffer with none of them is left alone.
-     * With $beforeParked (cohort refused_face_first, a block that holds a data face) it goes ahead of the parked stylesheets that end the head
-     * (wpc_parked_sheets_at), so a face one of them declares for the same family comes after it once the sheet is released.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     private static function injectEagerFaceBlock($html, $block, $beforeParked = false)
     {
         $at = stripos($html, '</head>');
@@ -15921,11 +16242,11 @@ WPCSZRJS;
         return $at !== false ? substr_replace($html, $block, $at, 0) : $html;
     }
 
-    /**
-     * Where the run of parked stylesheets that ends the head begins: the offset of the first parked sheet (a <style type="wpc-stylesheet">
-     * or a <link rel="wpc-...stylesheet">) after the last live one (a <link rel="stylesheet"> or a <style> that is not one of the plugin's own),
-     * before the head's end $headEnd. Null when no parked sheet follows the last live one.
-     */
+    
+
+
+
+
     private static function wpc_parked_sheets_at($html, $headEnd)
     {
         $head = substr($html, 0, (int) $headEnd);
@@ -15982,20 +16303,20 @@ WPCSZRJS;
 
     const LATE_CHAIN_STANDDOWN_CALLBACK = '/\b(?:setTimeout|setInterval|requestIdleCallback|requestAnimationFrame|addEventListener|attachEvent|MutationObserver|IntersectionObserver)\b|\.\s*(?:on|bind|ready|load)\s*\(/i';
 
-    /**
-     * The chain lever scripts_late and cohort after_hero move: every deferred external classic script (defer, no async, nomodule
-     * or data-nodefer; not the plugin's own tags), in document order, as [offset, length, attrs, address]. 'why' is '' when the
-     * page can be moved as it is and names the reason when it must not be: an inline script that waits for a load event, or a
-     * replay gate this plugin did not print. $event names the receipt. With $keeps, a callable asked for each external address
-     * (a data: address is never asked), a yes stands the whole chain down, because a script after a kept one may need it. With
-     * $strict, an external script that holds data-nodefer and is not the plugin's own does the same. A data: carrier whose code is
-     * the plugin's own (the speed report's config, which the body file reads when it runs) is never moved, for either caller.
-     * With $lcp (cohort deferred_after_lcp) the body file (id wpc-body-js) is part of the chain unless a new body timing cohort owns its
-     * instrument split or lever scripts_late printed a chain of its own. A deferred jQuery core the manifest keeps does not stand the chain down (every script
-     * after it in the chain stays behind it, in document order), an inline load-event listener that only sets its own flags
-     * (wpc_late_chain_listener_safe) is not one that waits for the chain, and a script named as a first-screen binder in lcp.json
-     * or a consent manager stands it down (wpc_late_chain_guards).
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
     private static function wpc_late_chain_plan($html, $event, $keeps = null, $strict = false, $lcp = false, $protect = false, $standdown = false)
     {
         $degraded = '';
@@ -16005,7 +16326,8 @@ WPCSZRJS;
             }
             return ['chain' => [], 'why' => $why, 'degraded' => $degraded !== ''];
         };
-        if (!preg_match_all('/<script\b([^>]*)>(.*?)<\/script>/is', $html, $scripts, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
+        $scripts = wps_ic_script_graph::scripts($html);
+        if ($scripts === []) {
             return ['chain' => [], 'why' => ''];
         }
         $word = function ($attrs, $words) {
@@ -16100,7 +16422,7 @@ WPCSZRJS;
                 continue;
             }
             if ($keeps !== null && stripos($src[2], 'data:') !== 0 && !(($lcp || $standdown) && self::wpc_late_chain_jquery_core($attrs, $src[2]))
-                && call_user_func($keeps, html_entity_decode($src[2], ENT_QUOTES))) {
+                && WPC_Callbacks::callWithValue($keeps, html_entity_decode($src[2], ENT_QUOTES))) {
                 if ($degradeManifest) {
                     $chain = [];
                     $degraded = $degraded !== '' ? $degraded : 'kept-by-manifest';
@@ -16148,8 +16470,10 @@ WPCSZRJS;
         if (stripos($html, 'wpcJqueryDeferMarker') !== false) {
             return strpos($html, self::JQ_DEFER_GATE_OPEN) !== false && strpos($html, 'id="wpc-jquery-ready-hold"') !== false ? 'gate' : '';
         }
-        if (preg_match('~<script\b[^>]*\bsrc\s*=\s*["\'][^"\']*jquery[^"\']*?(?:[-/]|ver=)4\.\d~i', $html)) {
-            return '';
+        foreach (wps_ic_script_graph::opening_tags($html) as $tag) {
+            if (preg_match('~^<script\b[^>]*\bsrc\s*=\s*["\'][^"\']*jquery[^"\']*?(?:[-/]|ver=)4\.\d~i', $tag[0][0])) {
+                return '';
+            }
         }
 
         return 'tag';
@@ -16184,10 +16508,10 @@ WPCSZRJS;
         return false;
     }
 
-    /**
-     * What the LCP mode never moves: the scripts the service's lcp.json lists as the binders of a first-screen control (atf_interactive, either device: their url paths and ids)
-     * and the consent managers (wps_ic_js_delay_v3::wpc_consent_tokens()). ['paths' => [...], 'ids' => [...], 'tokens' => [...]].
-     */
+    
+
+
+
     private static function wpc_late_chain_guards($family = false, $html = '')
     {
         $guards = ['paths' => [], 'ids' => [], 'tokens' => ($family && function_exists('wpc_consent_family_tokens')) ? array_map('strtolower', wpc_consent_family_tokens()) : wpc_consent_tokens(true)];
@@ -16221,7 +16545,7 @@ WPCSZRJS;
         return $guards;
     }
 
-    /** 'interactive-binder' or 'consent' when the script (its tag's attributes and address) is one the LCP mode never moves, else ''. */
+    
     private static function wpc_late_chain_guard(array $guards, $attrs, $address)
     {
         $path = strtolower((string) parse_url(html_entity_decode((string) $address, ENT_QUOTES), PHP_URL_PATH));
@@ -16239,7 +16563,7 @@ WPCSZRJS;
         return '';
     }
 
-    /** True for the deferred jQuery core tag (id jquery-core-js or jquery-js, address jquery.js or jquery.min.js). */
+    
     private static function wpc_late_chain_jquery_core($attrs, $address)
     {
         return preg_match('/\bid\s*=\s*["\']?(?:jquery-core-js|jquery-js)(?![-\w])/i', (string) $attrs) === 1
@@ -16262,13 +16586,13 @@ WPCSZRJS;
         return self::jquery_order_on() ? wps_ic_jquery_dependency::parse_time_use($code) !== false : wps_ic_jquery_dependency::code_uses_jquery($code);
     }
 
-    /**
-     * True for an inline script whose load-event listeners only set flags of its own and never call into a script of the chain:
-     * Gravity Forms' bootstrap, the whole text of it (var gform;gform||(...);). Every addEventListener it holds is one of its three
-     * flags (gform_main_scripts_loaded sets scriptsLoaded, gform/theme/scripts_loaded sets themeScriptsLoaded, DOMContentLoaded sets
-     * domLoaded, the last two flags' setters also calling gform.callIfLoaded(o)), and it names no other load, readystatechange or
-     * onload hook. A text that starts as it does and holds any other listener is not it.
-     */
+    
+
+
+
+
+
+
     private static function wpc_late_chain_listener_safe($body)
     {
         $body = trim((string) $body);
@@ -16291,7 +16615,7 @@ WPCSZRJS;
         return true;
     }
 
-    /** $html with each chain script replaced by its inert tag: the same attributes, no defer, no src, the address in data-wpc-late-src. */
+    
     private static function wpc_late_chain_inert($html, array $chain, $type = 'wpc-late-script', $own = false, &$changed = null)
     {
         $changed = 0;
@@ -16316,14 +16640,14 @@ WPCSZRJS;
         return $html;
     }
 
-    /**
-     * Lever scripts_late: every deferred external classic script (defer, no async, nomodule or data-nodefer;
-     * not the plugin's own tags) becomes an inert tag (type wpc-late-script, address in data-wpc-late-src), and
-     * one starter swaps them for real tags in document order once the page has loaded. Until the last has loaded,
-     * a DOMContentLoaded, readystatechange or load listener is called at once. A deferred jQuery's replay gate
-     * (wpcJqueryDeferMarker) opens on the event wpc-late-chain when the chain is done. Stands down when an
-     * inline script waits for one of those events.
-     */
+    
+
+
+
+
+
+
+
     public static function wpc_scripts_late_pass($html)
     {
         if (class_exists('wps_ic_js_delay_v3') && wps_ic_js_delay_v3::wpc_script_queue_in_html($html)) {
@@ -16357,7 +16681,7 @@ WPCSZRJS;
         return wpc_inject_before_body_close($html, $starter);
     }
 
-    /** The load-chain starter, with an owned lane bounded by the after-hero cap and the existing engagement signal. */
+    
     private static function wpc_scripts_late_starter($standdown = false, $own = false)
     {
         if (!$own) {
@@ -16370,7 +16694,7 @@ WPCSZRJS;
                 . 'var wait=function(){if(loaded()){setTimeout(go,0)}else{setTimeout(wait,50)}};wait()})();</script>';
         }
         return '<script id="wpc-own-scripts" data-nodefer="1">(function(){var w=window,d=document,h=d.documentElement,f=0,tm=0,ce=d.createElement;'
-            . 'var run=function(){var T=[].slice.call(d.querySelectorAll(\'script[type="wpc-late-script"][data-wpc-own]\'));if(!T.length)return;'
+            . 'var run=function(){' . self::wpc_own_loader_swap_js() . 'var T=[].slice.call(d.querySelectorAll(\'script[type="wpc-late-script"][data-wpc-own]' . (self::wpc_own_loader_on() ? ':not([data-wpc-own-first])' : '') . '\'));if(!T.length)return;'
             . wps_ic_js_delay_v3::wpc_late_chain_js(true, true, true) . 'go()};'
             . 'var open=function(g){if(g===1)w.wpcAfterHeroGesture=1;if(f)return;f=1;clearTimeout(tm);try{Object.defineProperty(d,"createElement",{value:ce,writable:true,configurable:true})}catch(x){}run()};w.wpcOwnScriptsStart=open;'
             . 'var make=function(base){return function(n){var s=base.apply(this,arguments);if(f||String(n).toLowerCase()!=="script")return s;'
@@ -16384,7 +16708,7 @@ WPCSZRJS;
             . 'EventTarget.prototype.addEventListener.call(d,"DOMContentLoaded",function(){if(f)run()},{once:true})})();</script>';
     }
 
-    /** Runs after the v3 pass and the image preloads, while cohort after_hero or cohort deferred_after_lcp is on for the page. */
+    
     public function gate_after_hero($ctx)
     {
         $armed = (function_exists('wpc_after_hero_on') && wpc_after_hero_on()) || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on());
@@ -16418,7 +16742,7 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Runs after the image preloads and the phone background pass, while cohort release_on_lcp_entry, img_hold_first_screen or faces_after_lcp is on for the page. */
+    
     public function gate_hero_painted($ctx)
     {
         if ($ctx->isAmp) {
@@ -16759,7 +17083,7 @@ WPCSZRJS;
         };
     }
 
-    /** Runs after the hero-painted owner, while cohort faces_after_lcp is on for the page. */
+    
     public function gate_faces_after_lcp($ctx)
     {
         if ($ctx->isAmp) {
@@ -16787,14 +17111,14 @@ WPCSZRJS;
         return $html;
     }
 
-    /**
-     * Cohort faces_after_lcp: the network faces of the first-paint block (#wpc-font-faces) are declared when the hero has painted, not before it. A face moves when it fetches a file
-     * (no data: or local() source), declares font-display swap or fallback, is not an icon family and its family is pinned by an embedded subset of the block, which keeps
-     * painting the text in the meantime (a metric stand-in alone is not a pin); every other face, the stand-ins and the subsets included, stays where it was. The moved faces go into #wpc-hero-faces (type wpc/hero-faces,
-     * media not all), which the script beside it arms through window.wpcHeroPainted, at the window load event without the owner and at the latest 5 s after it ran. The preloads of their
-     * files go, the person's own list apart. Nothing moves for a page without the owner's script, or whose measured LCP, on a device this render serves, is not an image or a background:
-     * text paints in the faces the block declares.
-     */
+    
+
+
+
+
+
+
+
     public static function wpc_faces_after_lcp_pass($html, $set, $renderDevice, $combined, $plan = null)
     {
         if (!is_string($html) || $html === '' || !($set instanceof wps_ic_font_face_set) || strpos($html, 'id="wpc-hero-faces"') !== false) {
@@ -16910,7 +17234,7 @@ WPCSZRJS;
         return self::wpc_fp_sync_pass($html, $renderDevice, $combined);
     }
 
-    /** The LCP − first-candidate gap in ms the observation records for one element, or null when it records no pair. */
+    
     public static function wpc_fp_sync_gap_ms(array $element)
     {
         if (!isset($element['t']) || !is_numeric($element['t']) || empty($element['candidates']) || !is_array($element['candidates'])) {
@@ -16931,7 +17255,7 @@ WPCSZRJS;
         return (string) preg_replace('/\.(?:jpe?g|png|gif|webp|avif|svg)$/i', '', $stem);
     }
 
-    /** [start, end) offsets of every consent-manager container in the page. */
+    
     public static function wpc_fp_sync_consent_spans($html)
     {
         $spans = [];
@@ -16961,7 +17285,7 @@ WPCSZRJS;
         return $spans;
     }
 
-    /** Text-LCP pages only: each first-screen <img> that is not the LCP and paints nothing of its own (no inline background, no LQIP) carries class wpc-fps, which one inline rule holds at opacity 0 for at most 1 s; the loader releases it at the LCP entry (wpcFpRelease). */
+    
     public static function wpc_fp_sync_pass($html, $renderDevice, $combined)
     {
         if (!is_string($html) || $html === '' || stripos($html, '<img') === false || strpos($html, 'id="wpc-fps"') !== false
@@ -17048,7 +17372,7 @@ WPCSZRJS;
         return substr($html, 0, $at) . '<style id="wpc-fps">html:not(.wpc-fps-go) img.wpc-fps{animation:wpcfps 1s 1}@keyframes wpcfps{0%,99.9%{opacity:0}}</style>' . substr($html, $at);
     }
 
-    /** The first-paint faces, by position in $faces, that plan verb font_after_lcp holds until the hero has painted, each rewritten with font-display swap; every entry and face it binds is recorded on $plan. */
+    
     private static function wpc_plan_font_hold($html, $set, $plan, $faces, array $devices)
     {
         $rules = [];
@@ -17116,14 +17440,14 @@ WPCSZRJS;
         return $held;
     }
 
-    /** The script that arms #wpc-hero-faces: type text/css and media all, once window.wpcHeroPainted answers, at the window load event without the owner, and at the latest 5 s after it ran. */
+    
     public static function wpc_faces_after_lcp_go_tag()
     {
         return '<script id="wpc-hero-faces-go" data-nodefer="1">(function(){var d=document,w=window,n=0,go=function(){if(n)return;n=1;var s=d.getElementById("wpc-hero-faces");if(s){s.setAttribute("type","text/css");s.media="all"}};'
             . 'if(w.wpcHeroPainted){w.wpcHeroPainted(go)}else if(d.readyState==="complete"){go()}else{w.addEventListener("load",go,{once:!0})}setTimeout(go,5000)})();</script>';
     }
 
-    /** True when one @font-face rule of the first-paint block may be declared after the hero has painted (see wpc_faces_after_lcp_pass). */
+    
     private static function wpc_face_moves_after_lcp($rule, $set)
     {
         if (!preg_match('/src\s*:[^;}]*url\(' . wpc_data_url_skip('\s*(?!["\']?data:)') . '/i', $rule) || preg_match('/url\(' . (wpc_data_url_legacy() ? '\s*["\']?data:' : '\s*+["\']?+\s*+data:') . '/i', $rule)
@@ -17139,13 +17463,13 @@ WPCSZRJS;
         return $set->pinsFamily($name, true);
     }
 
-    /**
-     * The measured hero of each device this render serves, as the preload that is in the document for it: [] unless every
-     * device has one. $written is wps_ic_image_preload_set::writtenLcp(). The measurement is the page's own lcp.json through
-     * wps_ic_atf_observation (a background's file, or an <img>'s stem); it counts only when the preload written for the device
-     * names the same picture, because that preload is the file the browser fetches and the one the wait must share.
-     * Each entry: u (href), s (imagesrcset), z (imagesizes), m (media, '' for a render that serves one device).
-     */
+    
+
+
+
+
+
+
     public static function wpc_after_hero_heroes(array $written, array $devices, $combined, $lqip = null)
     {
         if (!class_exists('wps_ic_atf_observation') || !class_exists('wps_ic_image_preload_set') || !class_exists('wps_rewriteLogic') || $devices === []) {
@@ -17178,7 +17502,7 @@ WPCSZRJS;
         return $heroes;
     }
 
-    /** The chain starter's hero identities from the preload set and the document. */
+    
     private static function wpc_chain_heroes($html, array $written, array $devices, $combined, $lqip = null, $readWritten = null, $readHtml = null)
     {
         $readWritten = is_array($readWritten) ? $readWritten : $written;
@@ -17192,17 +17516,17 @@ WPCSZRJS;
         return $heroes;
     }
 
-    /**
-     * Cohort after_hero: the delay loader and the deferred chain behind it are asked for after the page's measured hero has
-     * loaded, not before it, so their bytes are not in flight while the hero is. The loader's tag and the chain become inert tags
-     * (type wpc-late-script) and one starter swaps them for real ones, at the hero's load and one frame after it, at a visitor's
-     * first gesture, or AFTER_HERO_CAP_MS after DOMContentLoaded, whichever comes first. Stands down for a page with no measured hero
-     * (every device it serves), a CSP, a page whose first screen carries a class the loader's own sweep reveals, no loader tag with
-     * an address, a hero address the starter cannot encode, and for the chain alone when a measured keep, an eager keep or an inline load listener is on the page.
-     * With $lcp (cohort deferred_after_lcp) a page with no measured hero is moved too and its starter opens at the first large image the
-     * browser reports as the LCP, at the window load event, at a gesture or at the cap; body_js_ext keeps instruments native and gives its late-face work to the hero starter, and the deferred
-     * jQuery core and an inline listener that only sets its own flags no longer stand it down (wpc_late_chain_plan).
-     */
+    
+
+
+
+
+
+
+
+
+
+
     public static function wpc_after_hero_pass($html, $set, $renderDevice, $combined, $lcp = false, $lqip = null, $keepLoader = false, &$verdict = null)
     {
         $verdict = '';
@@ -17230,8 +17554,8 @@ WPCSZRJS;
             $note('no-hero');
             return $html;
         }
-        $loaderTag = '#<script\b(?=[^>]*\bid="wpc-delay-v3-loader")(?=[^>]*\bsrc="[^"]+")([^>]*)>\s*</script>#i';
-        if (!preg_match($loaderTag, $html, $loader, PREG_OFFSET_CAPTURE)) {
+        $loaderTag = '#<script\b(?=[^>]*\bid="wpc-delay-v3-loader")(?=[^>]*\s(?:' . wps_ic_js_delay_v3::LATE_ADDRESS_ATTRS . ')="[^"]+")(?![^>]*\sdata-wpc-own-first=)([^>]*)>\s*</script>#i';
+        if (self::wpc_own_loader_claims($html) || !preg_match($loaderTag, $html, $loader, PREG_OFFSET_CAPTURE)) {
             $note('no-loader-tag');
             return $html;
         }
@@ -17267,7 +17591,7 @@ WPCSZRJS;
             $html = str_replace(self::JQ_DEFER_GATE_OPEN, self::JQ_DEFER_GATE_OPEN_LATE, $html, $gateMoved);
         }
         if (!$keepLoader) {
-            $html = (string) preg_replace_callback($loaderTag, function ($m) {
+            $html = (string) preg_replace_callback('#<script\b(?=[^>]*\bid="wpc-delay-v3-loader")(?=[^>]*\ssrc="[^"]+")([^>]*)>\s*</script>#i', function ($m) {
                 $rest = (string) preg_replace('/\ssrc="[^"]+"/', '', $m[1], 1);
                 preg_match('/\ssrc="([^"]+)"/', $m[1], $address);
                 return '<script type="wpc-late-script" data-wpc-late-first="1" data-wpc-late-src="' . $address[1] . '"' . $rest . '></script>';
@@ -17301,19 +17625,19 @@ WPCSZRJS;
         return $coreScriptBody;
     }
 
-    /**
-     * Elementor's device rules for a page whose Elementor frontend runs at load.
-     *
-     * Elementor reads the device (desktop, tablet, mobile…) from the `content` of
-     * `#elementor-device-mode:after`, a rule in its frontend stylesheet. The critical CSS never
-     * carries it (the element is created by script) and the stylesheet is parked, so an
-     * Elementor frontend that is not delayed (excluded from Delay JS, as on noktal.com.tr,
-     * ticket 12295) initialises reading "none": Pro's sticky header switches itself off on
-     * phones and responsive handlers take the desktop path. The rules are built from this
-     * page's own breakpoint config, in the order Elementor's stylesheet prints them; a page
-     * without that config, without a live frontend script or already carrying the rule is
-     * left as it is.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     public static function elementor_device_mode_pass($html)
     {
         if (!is_string($html) || stripos($html, '/elementor/assets/js/frontend') === false
@@ -17364,10 +17688,8 @@ WPCSZRJS;
             || !defined('ABSPATH') || !apply_filters('wpc_inline_core_ns', true)) {
             return $html;
         }
-        $active = array_fill_keys(array_column(array_column(wps_ic_script_graph::scripts($html), 0), 1), true);
-        preg_match_all('~' . wps_ic_script_graph::SCRIPT_TAG . '~is', $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $tags = wps_ic_script_graph::scripts($html);
         $pair = [];
-        $inert = [];
         $complete = true;
         $releasePattern = '/^<script\b(?![^>]*\b(?:defer|async)\b)(?![^>]*\b(?:type|nonce|integrity|crossorigin)\s*=)[^>]*\bsrc=["\'][^"\']*\/wp-includes\/js\/dist\/(hooks|i18n)\.min\.js[^"\']*["\'][^>]*>\s*<\/script>$/iD';
         foreach ($tags as $tag) {
@@ -17375,30 +17697,17 @@ WPCSZRJS;
             if (strpos($original, ' data-wpc-plan-keep="1"') !== false) {
                 continue;
             }
-            $eligible = preg_match($releasePattern, $original, $release);
-            if (!isset($active[$offset])) {
-                if ($eligible) {
-                    $inert[$offset] = strtolower($release[1]);
-                }
-                continue;
-            }
             $attrs = wps_ic_jquery_dependency::attributes($tag[1][0]);
             if (!preg_match('~/wp-includes/js/dist/(hooks|i18n)\.min\.js(?:[?#]|$)~i', $attrs['src'] ?? '', $match)) {
                 continue;
             }
             $name = strtolower($match[1]);
-            if (isset($pair[$name]) || !$eligible || array_intersect_key($attrs, array_flip(['defer', 'async', 'type', 'nonce', 'integrity', 'crossorigin', 'nomodule']))) {
+            if (isset($pair[$name]) || !preg_match($releasePattern, $original) || array_intersect_key($attrs, array_flip(['defer', 'async', 'type', 'nonce', 'integrity', 'crossorigin', 'nomodule']))) {
                 $complete = false;
             }
             $pair[$name] = $offset;
         }
         $edits = [];
-        foreach ($inert as $offset => $name) {
-            $body = self::wpc_core_inline_body($name);
-            if ($body !== '') {
-                $edits[$offset] = '<script id="wp-' . $name . '-js" data-wpc-inlined="1">' . $body . '</script>';
-            }
-        }
         if ($complete && array_keys($pair) === ['hooks', 'i18n'] && !self::wpc_csp_blocks_inline_scripts($html)) {
             $hooks = self::wpc_core_inline_body('hooks');
             $i18n = self::wpc_core_inline_body('i18n');
@@ -17410,12 +17719,12 @@ WPCSZRJS;
         return wps_ic_script_graph::replace_tags($html, $tags, $edits);
     }
 
-    // v7.21.65 — DASHICONS FOR NOBODY. WP core's dashicons.css rides countless guest pages
-    // at 34.3KB / 100% unused (ctfx PSI row) because some plugin enqueues it frontend.
-    // Evidence-gated removal: logged-out render, a dashicons stylesheet link present, and
-    // ZERO dashicons class usage anywhere else in the document (any `dashicons` token
-    // outside the link tags keeps it — glyph classes, -before markers, JS selectors alike).
-    // Kill wpc_drop_unused_dashicons.
+    
+    
+    
+    
+    
+    
     public static function drop_dashicons($html)
     {
         if (!is_string($html) || stripos($html, 'dashicons') === false
@@ -17437,8 +17746,8 @@ WPCSZRJS;
             return $html;
         }
         $dashiconsUsed = stripos($out, 'dashicons') !== false;
-        // The front end enqueued dashicons and no markup on the page uses them. Sampled: the
-        // theme or plugin enqueues the sheet on every render.
+        
+        
         $dropped = count($dashiconsLinks) - count($keptDashicons);
         if (!$dashiconsUsed && $dropped > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('dashicons-dropped', ['n' => $dropped], true);
@@ -17460,8 +17769,8 @@ WPCSZRJS;
             return $html;
         }
         $out = preg_replace('/(\.(?:webp|avif|jpe?g|png|gif))\1/i', '$1', $html, -1, $doubled);
-        // A URL carrying its extension twice (.webp.webp) is repaired; the writer that appends
-        // the second one is not known. Never sampled: each is that writer's defect.
+        
+        
         if ($out !== null && $doubled > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('double-ext-collapsed', ['n' => (int) $doubled]);
         }
@@ -17523,10 +17832,10 @@ WPCSZRJS;
         return true;
     }
 
-    /**
-     * FrontEnd Editors Detection for various page builders
-     * @return bool
-     */
+    
+
+
+
     public static function isPageBuilder()
     {
         $page_builders = ['run_compress',
@@ -17534,7 +17843,7 @@ WPCSZRJS;
             'elementor-preview',
             'fl_builder',
             'et_fb',
-            'preview', //WP Preview
+            'preview', 
             'builder',
             'brizy',
             'fb-edit',
@@ -17585,10 +17894,10 @@ WPCSZRJS;
         return false;
     }
 
-    /**
-     * FrontEnd Editors Detection for various page builders
-     * @return bool
-     */
+    
+
+
+
     public static function isPageBuilderFE()
     {
         if (class_exists('BT_BB_Root')) {
@@ -17665,9 +17974,9 @@ WPCSZRJS;
         }
 
         if (self::dontRunif()) {
-            /**
-             * Check for cache first
-             */
+            
+
+
 
             if (!empty($_GET['dontRunCache'])) {
                 die('Check cache 23');
@@ -17693,7 +18002,7 @@ WPCSZRJS;
                 if (self::storedCopyServable() && $cache->cacheExists($prefix)) {
                     $isCacheExpired = false;
 
-                    // Not required as get cache sorts this
+                    
                     $isCacheValid = true;
 
                     if (!$isCacheExpired && $isCacheValid) {
@@ -17708,8 +18017,8 @@ WPCSZRJS;
 
     public function is_mobile()
     {
-        // v7.10.671 — single shared detector so cdn device treatment can never disagree with the
-        // crit device (wps_rewriteLogic::isMobile). Existing broad set kept as fail-open fallback.
+        
+        
         if (function_exists('wpc_ua_is_mobile')) {
             return wpc_ua_is_mobile();
         }
@@ -17741,9 +18050,9 @@ WPCSZRJS;
         }
 
         if (self::dontRunif()) {
-            /**
-             * Check for cache first
-             */
+            
+
+
 
             if (!empty($_GET['dontRunCache'])) {
                 die('Check cache 23');
@@ -17761,9 +18070,9 @@ WPCSZRJS;
                 }
             }
 
-            $wpc_cache_enabled = $cache->cacheEnabled();
+            $wpc_cache_enabled = $cache->cacheEnabled(true);
             if (!$wpc_cache_enabled && function_exists('wpc_store_refusal_name')) {
-                wpc_store_refusal_name(defined('DONOTCACHEPAGE') && DONOTCACHEPAGE ? 'nostore-donotcachepage' : 'nostore-cache-off');
+                wpc_store_refusal_name(wpc_render_store_refused() ? 'nostore-donotcachepage' : 'nostore-cache-off');
             }
             if ($wpc_cache_enabled) {
 
@@ -17784,7 +18093,7 @@ WPCSZRJS;
                     if (function_exists('wpc_response_cache_guard')) {
                         wpc_response_cache_guard();
                     }
-                    ob_start([$this, 'saveCache']);
+                    WPC_Callbacks::startOutput($this, 'saveCache');
                 }
             }
 
@@ -17813,24 +18122,24 @@ WPCSZRJS;
             die();
         }
 
-        // v7.10.928 — OUT OF THE BOX: a logged-in render is the site owner, not a visitor. The
-        // CSS artifacts (crit/used-css/combine/parked late sheets) are minted from logged-out
-        // captures and can never cover a logged-in DOM (ridgeway receipt: fully unstyled page,
-        // zero console errors — absent stylesheet links are silence). This gate precedes the
-        // mainInit() call at the bottom, so it stands down the WHOLE pipeline for logged-in:
-        // the buffer rewriters AND the enqueued-asset CDN/inline filters mainInit registers.
-        // Was opt-in via disable-logged-in-opt (default 0); now the default. Filter
-        // wpc_logged_in_bypass -> false restores logged-in optimization for a site that wants it.
+        
+        
+        
+        
+        
+        
+        
+        
         if (function_exists('is_user_logged_in') && is_user_logged_in()
             && (bool) apply_filters('wpc_logged_in_bypass', true)) {
             $GLOBALS['wpc_logged_in_gate_state'] = 'bypass';
             return true;
         }
 
-        // Is an ajax request?
+        
         self::$isAjax = (function_exists("wp_doing_ajax") && wp_doing_ajax()) || (defined('DOING_AJAX') && DOING_AJAX);
 
-        // TODO: Check this for wpadmin and frontend ajax
+        
         if (!self::$isAjax) {
             if (is_admin() || !empty($_GET['trp-edit-translation']) || (!empty($_GET['action']) && $_GET['action'] == 'in-front-editor') || (!empty($_GET['fl_builder']) || isset($_GET['fl_builder'])) || !empty($_GET['elementor-preview']) || !empty($_GET['preview']) || !empty($_GET['PageSpeed']) || !empty($_GET['et_fb']) || !empty($_GET['is-editor-iframe']) || !empty($_GET['tve']) || !empty($_GET['tatsu']) || !empty($_GET['ct_builder']) || !empty($_GET['fb-edit']) || (!empty($_GET['builder']) && !empty($_GET['builder_id'])) || !empty($_GET['bricks']) || (!empty($_SERVER['SCRIPT_URL']) && $_SERVER['SCRIPT_URL'] == "/wp-admin/customize.php") || (!empty($_GET['page']) && $_GET['page'] == 'livecomposer_editor') || !empty($_GET['pagelayer-live'])) {
                 return true;
@@ -17841,22 +18150,27 @@ WPCSZRJS;
             }
         }
 
-        // Speculation Rules (service-team handoff, WIRING.md): suppress WP >= 6.8 core's
-        // prefetch-only speculationrules tag BEFORE the template renders — core prints at
-        // wp_footer, so by buffer-callback time its tag would already be in the HTML and the
-        // injector's dedupe would make the feature a permanent no-op on modern WP. This spot
-        // ('wp' hook, past the admin/builder/logged-in gates) runs for BOTH render lanes, which
-        // are exactly the two injection sites.
-        // register_hooks() adds the filter ONLY when the toggle is on; off leaves core untouched.
+        
+        
+        
+        
+        
+        
+        
         if (class_exists('wps_ic_speculation_rules')) {
             wps_ic_speculation_rules::register_hooks(self::$settings);
         }
 
         $init = $this->mainInit();
 
+        if (!wpc_crit_mode_observe()) {
+            wpc_page_copy_no_store();
+            $GLOBALS['wpc_crit_mode_store_refused'] = true;
+        }
 
-        // The diagnostic set: plain | ?disable_cache=1 (fresh+crit) | ?crit=0 (crit-less)
-        // | ?cdn=0 (local delivery) | ?disableWPC=true (no WPC).
+
+        
+        
         if (isset($_GET['cdn']) && (string) $_GET['cdn'] === '0') {
             self::$cdnEnabled = false;
         }
@@ -17864,14 +18178,14 @@ WPCSZRJS;
         if (!self::$cdnEnabled && !in_array($_SERVER['PHP_SELF'], ['/wp-login.php', '/wp-register.php'])) {
 
 
-            // A render that fell to the origin path only for the moment (the crit corpus
-            // extraction pass, or a zone suppressed while it is provisioned or held) carries
-            // full-size origin images; a host or third-party page cache that stores it would
-            // serve that markup until the next purge. Tell them early not to store this one.
-            // Whether the CDN-off state is passing or the site's normal state is the store
-            // verdict's owner's call (wpc_cdn_off_is_transient): a Performance-mode account has
-            // the CDN off for good, and its zoneless pages are stored and cached as any CDN-off
-            // site's (academy.legiostyle.com, ticket 12240).
+            
+            
+            
+            
+            
+            
+            
+            
             if (!empty(self::$settings['live-cdn']) && self::$settings['live-cdn'] == 1
                 && apply_filters('wpc_nocache_degraded_cdn_render', true)
                 && (
@@ -17882,6 +18196,7 @@ WPCSZRJS;
                     if (function_exists('nocache_headers')) { nocache_headers(); }
                     header('X-LiteSpeed-Cache-Control: no-cache', true);
                 }
+                $GLOBALS['wpc_render_unshared'] = $GLOBALS['wpc_render_unshared'] ?? 'degraded-cdn';
                 if (!defined('DONOTCACHEPAGE')) { define('DONOTCACHEPAGE', true); }
                 if (function_exists('do_action')) { do_action('litespeed_control_set_nocache', 'wpc: transient CDN-off render'); }
             }
@@ -17892,20 +18207,20 @@ WPCSZRJS;
         }
 
         if (isset($post->post_type) && strpos($post->post_type, 'wfocu') !== false) {
-            // Ignore Post Types
+            
         } else {
 
 
-            // Generate Critical CSS if not exists
+            
             if (!empty(self::$settings['critical']['css']) && self::$settings['critical']['css'] == '1') {
-                #self::$criticalCss->generateCriticalCSS();
-                //$html = self::$rewriteLogic->runCriticalAjax($html);
+                
+                
             }
 
 
             if (empty($_GET['wpc_no_buffer'])) {
                 $GLOBALS['wpc_logged_in_gate_state'] = 'buffer';
-                ob_start([$this, 'render_buffer_cdn']);
+                WPC_Callbacks::startOutput($this, 'render_buffer_cdn');
             }
         }
     }
@@ -17931,11 +18246,11 @@ WPCSZRJS;
         }
     }
 
-    /**
-     * Writes what wpc_cdn_active() answered for this render: self::$cdnEnabled, and the lane values
-     * the answer sets (the page's CDN exclude, the account flag, a Cloudflare-live zone, the crit
-     * corpus request) into self::$settings, which the render reads. Decides nothing itself.
-     */
+    
+
+
+
+
     private static function apply_cdn_verdict(array $verdict)
     {
         self::$cdnEnabled = $verdict['on'] ? 1 : 0;
@@ -17955,7 +18270,7 @@ WPCSZRJS;
             return true;
         }
 
-        // Integrations
+        
         include_once WPS_IC_DIR . 'integrations/addon/integrations.php';
 
         $wpcAddonIntegrations = new wpc_addon_integrations();
@@ -17963,24 +18278,24 @@ WPCSZRJS;
             return true;
         }
 
-        // Check if WP_CLI is being used
+        
         if (defined('WP_CLI') && WP_CLI) {
-            // WP_CLI detected, don't run the block
+            
             return true;
         }
 
-        // Check if WP REST API is being accessed
+        
         if (defined('REST_REQUEST') && REST_REQUEST) {
-            // WP REST API detected, don't run the block
+            
             return true;
         }
 
-        // Raise memory limit
+        
         if (function_exists('wpc_raise_memory_limit')) {
             wpc_raise_memory_limit('1024M');
         }
 
-        // Raise backtrack limit for regex
+        
         ini_set('pcre.backtrack_limit', '10000000');
 
         global $post;
@@ -17990,12 +18305,12 @@ WPCSZRJS;
             return true;
         }
 
-        // Was only adding to home page
+        
         if ($this->is_home_url()) {
             if (!self::is_mobile()) {
-                #add_action('wp_head', [$this, 'preload_custom_assets'], 1);
+                
             } else {
-                #add_action('wp_head', [$this, 'preload_custom_assetsMobile'], 1);
+                
             }
         }
 
@@ -18071,9 +18386,9 @@ WPCSZRJS;
         self::$randomHash = 0;
 
         self::$rewriteLogic = new wps_rewriteLogic();
-        // One leading count for both lanes and every writer: resolved again here because the
-        // instance built at plugin load ran before `wp`, when no post was known; the CDN <img>
-        // rewrite reads its copy.
+        
+        
+        
         self::$lazyLoadSkipFirstImages = self::lazy_leading_count();
         wps_rewriteLogic::$lazyLoadSkipFirstImages = self::$lazyLoadSkipFirstImages;
         self::$minifyHtml = new wps_minifyHtml();
@@ -18081,7 +18396,7 @@ WPCSZRJS;
         self::$criticalCss = new wps_criticalCss();
         self::$combineCss = new wps_ic_combine_css();
 
-        //Add files inline
+        
         if (self::dontRunif()) {
             $inline_scripts = get_option('wpc-inline');
             if (!empty($inline_scripts['inline_js'])) {
@@ -18100,15 +18415,15 @@ WPCSZRJS;
             }
         }
 
-        //Perfmatters settings check
-        //$this->perfMattersOverride();
+        
+        
 
-        //Rocket settings check
-        //$this->rocketOverride();
+        
+        
 
 
-        // v7.22.72 — ONE list, shared with wps_rewriteLogic (defines.php). The elementor append
-        // below stays per-class: it is this class's addition, not a shared default.
+        
+        
         self::$default_excluded_list = wpc_default_cdn_excludes();
 
 
@@ -18155,10 +18470,10 @@ WPCSZRJS;
         $cdnVerdict = wpc_cdn_active(self::$page_excludes);
         self::apply_cdn_verdict($cdnVerdict);
 
-        // Is an ajax request?
+        
         self::$isAjax = (function_exists("wp_doing_ajax") && wp_doing_ajax()) || (defined('DOING_AJAX') && DOING_AJAX);
 
-        // Don't run in admin side!
+        
         if (!empty($_SERVER['SCRIPT_URL']) && $_SERVER['SCRIPT_URL'] == "/wp-admin/customize.php") {
             return;
         }
@@ -18254,7 +18569,7 @@ WPCSZRJS;
             && $wpc_cdn_images_on;
         self::$rewriteLogic::$pictureAvifEnabled = $wpc_nextgen_ceiling === 'avif' && $wpc_cdn_images_on;
 
-        // Skip picture wrapping for JSON responses
+        
         if (function_exists('wp_is_json_request') && wp_is_json_request()) {
             self::$rewriteLogic::$pictureWebpEnabled = false;
         }
@@ -18368,7 +18683,7 @@ WPCSZRJS;
 
         if (!empty($_GET['test_zone'])
             && function_exists('wpc_cdn_debug_is_allowed') && wpc_cdn_debug_is_allowed()
-            && preg_match('/^[a-z0-9\-]+$/iD', (string) $_GET['test_zone'])) { // D: $ = absolute end (no trailing-newline bypass)
+            && preg_match('/^[a-z0-9\-]+$/iD', (string) $_GET['test_zone'])) { 
             if ($_GET['test_zone'] === 'cdn-rage4') {
                 $wpc_test_server = isset($_GET['server']) ? (string) $_GET['server'] : '';
                 if (preg_match('/^[a-z0-9\-]+$/iD', $wpc_test_server)) {
@@ -18418,18 +18733,18 @@ WPCSZRJS;
         }
 
 
-        // The query overrides above (ic_lazy, css, js) write lanes after the owner answered; the
-        // lanes the answer set stand over them.
+        
+        
         self::apply_cdn_verdict($cdnVerdict);
 
 
-        // Default to swap if not explicitly set — fixes PageSpeed font-display warning
+        
         if (empty(self::$settings['font-display'])) {
             self::$settings['font-display'] = 'smart';
         }
-        // v7.10.484 — keep the RAW setting; 'optional' is per-FAMILY (.483) and resolving it
-        // site-wide here re-created the exact bug .483 fixed, one writer along. The per-face
-        // emitter below resolves with the family in hand.
+        
+        
+        
         self::$fontDisplayRaw = (string) self::$settings['font-display'];
         if (function_exists('wpc_font_display_effective')) {
             self::$settings['font-display'] = wpc_font_display_effective(self::$settings['font-display']);
@@ -18449,22 +18764,22 @@ WPCSZRJS;
                     add_filter('style_loader_tag', [$this, 'restore_pinned_origin'], PHP_INT_MAX, 4);
                     add_action('wp_head', [$this, 'cssOriginFallbackScript'], 0);
                 }
-                #}
+                
 
                 if (self::$js == "1") {
                     add_filter('script_loader_tag', [$this, 'rewrite_script_tag'], 10, 3);
                 }
 
-                #add_filter('script_loader_tag', [$this, 'deferJSAssets'], 10, 3);
+                
             }
 
             add_action("wp_head", [$this, 'dnsPrefetch'], 0);
 
-            // Rewrite WooCommerce variation image URLs so they match CDN-rewritten DOM URLs
+            
             add_filter('woocommerce_available_variation', [$this, 'rewrite_woo_variation_image_urls'], 10, 3);
         } else {
 
-            // Local Mode
+            
             if (self::dontRunif()) {
 
 
@@ -18496,8 +18811,8 @@ WPCSZRJS;
         if (!apply_filters('wpc_css_origin_fallback', true)) {
             return;
         }
-        $zone = self::$zone_name;
-        if (empty($zone)) {
+        $zone = (string) self::$zone_name;
+        if ($zone === '' || !preg_match('#^[A-Za-z0-9.-]+(?::[0-9]+)?(?:/[A-Za-z0-9._~:@%+=-]*)*$#', $zone)) {
             return;
         }
 
@@ -18505,8 +18820,8 @@ WPCSZRJS;
         if (empty($siteOrigin) || strpos($siteOrigin, 'http') !== 0) {
             return;
         }
-        $Z = json_encode((string) $zone, JSON_UNESCAPED_SLASHES);
-        $O = json_encode($siteOrigin, JSON_UNESCAPED_SLASHES);
+        $Z = json_encode($zone, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
+        $O = json_encode($siteOrigin, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG);
         echo '<script id="wpc-css-orb-fallback">(function(){var Z=' . $Z . ',O=' . $O . ';'
             . 'function toOrigin(h){var i=h.indexOf("/a:");if(i!==-1){var r=h.slice(i+3);if(!r)return null;return /^https?:\/\//i.test(r)?r:O+(r.charAt(0)==="/"?"":"/")+r;}try{var u=new URL(h);if(!u.pathname||u.pathname==="/")return null;return O+u.pathname+u.search;}catch(e){return null;}}'
             . 'window.addEventListener("error",function(e){var el=e.target;if(!el||el.tagName!=="LINK"||el.rel!=="stylesheet")return;var h=el.href||"";if(h.indexOf(Z)===-1||el.getAttribute("data-wpco"))return;var o=toOrigin(h);if(!o||o===h)return;el.setAttribute("data-wpco","1");var l=document.createElement("link");l.rel="stylesheet";if(el.media)l.media=el.media;l.href=o;el.parentNode.insertBefore(l,el.nextSibling);},true);})();</script>' . "\n";
@@ -18566,20 +18881,20 @@ WPCSZRJS;
             },
             $html
         );
-        // A provider link the theme hard-codes never meets the enqueue filter, so its display=
-        // is added here. Sampled: the theme prints the same links on every render.
+        
+        
         if ($displayAdded > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('gfonts-display-added', ['n' => $displayAdded, 'display' => $wpc_fd], true);
         }
         return $out;
     }
 
-    /**
-     * Font Display exclude list (gear popup on the Text Font Display dropdown, stored as
-     * wpc-excludes[font_display]). Case-insensitive substring match — same semantics as
-     * wps_ic_excludes::strInArray — against the stylesheet URL plus the id WordPress renders
-     * on the tag ({handle}-css), so URL fragments, filenames and tag ids all match.
-     */
+    
+
+
+
+
+
     private static function wpc_font_display_excluded($src, $handle)
     {
         static $excludes = null;
@@ -18600,7 +18915,7 @@ WPCSZRJS;
         return false;
     }
 
-    /** Whether WordPress is resolving an unregistered RTL companion handle. */
+    
     protected static function wpc_rtl_sheet_pending($handle)
     {
         if ((function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_rtl_sheet_src') === 1)
@@ -18623,12 +18938,12 @@ WPCSZRJS;
         if (self::wpc_rtl_sheet_pending($handle)) {
             return $src;
         }
-        // Skip if not a CSS file
+        
         if (strpos($src, '.css') === false) {
             return $src;
         }
 
-        // Skip if not local
+        
         $clean_src = strtok($src, '?');
         if (strpos($clean_src, home_url()) === false) {
             return $src;
@@ -18652,8 +18967,8 @@ WPCSZRJS;
 
         $wpc_svg_cdn = self::wpc_svg_zoneify_active();
         if ($wpc_svg_cdn) {
-            // Marker folded into the key; bumping it forces every already-written cio file to
-            // rebuild under a new name on the next render.
+            
+            
             $wpc_cache_basis .= '|wpccss3|' . self::$zone_name;
 
 
@@ -18665,21 +18980,21 @@ WPCSZRJS;
         if ($wpc_theme_bg_key !== '') {
             $wpc_cache_basis .= '|' . $wpc_theme_bg_key . '|' . self::$zone_name;
         }
-        // remote_range is injected into @font-face at CSS-BUILD time (below), so it is baked into
-        // this cached file. Without the map in the key, a landed range change never rebuilt the file
-        // and the stale range served forever — busy kept 8de0d6bf's U+0-34 (covering U+33) after
-        // 688aae3b landed the correct U+0-32,U+34,… so the 91 KiB icon font stayed on the pipe.
-        // Same mechanism as the |wpccss3| / |wpcbgis1| markers above: fold it in, get a new name.
+        
+        
+        
+        
+        
         $remoteRanges = self::wpc_font_remote_ranges();
         if (!empty($remoteRanges)) {
             ksort($remoteRanges);
             $wpc_cache_basis .= '|wpcrr2|' . md5(serialize($remoteRanges));
-            // v7.10.479 — .387 folded the MAP, but .478 made the gate conditional on the inline
-            // subset being present, and that condition is NOT in the map. Same map + subset gained
-            // or lost = same hash = same filename = the already-baked file keeps serving, so .478
-            // would silently never take effect until someone purged by hand. Fold the subset
-            // family set in too, so gaining OR losing a subset self-invalidates the built CSS.
-            // Exactly the .429/.464 lesson: the basis must carry every input that changes output.
+            
+            
+            
+            
+            
+            
             $subsetFamilies = self::wpc_font_subset_families();
             ksort($subsetFamilies);
             $wpc_cache_basis .= '|wpcsf1|' . md5(implode(',', array_keys($subsetFamilies)));
@@ -18689,40 +19004,40 @@ WPCSZRJS;
             ksort($displaySubsetFamilies);
             $wpc_cache_basis .= '|wpcsfd1|' . md5(implode(',', array_keys($displaySubsetFamilies)));
         }
-        // CSS reference finding 30: the key hashed the source URL with ?ver stripped and nothing about the
-        // bytes, so a sheet rewritten in place kept serving its old processed copy until cache/wp-cio/css
-        // was deleted by hand. Fold the resolved local file's mtime and size in, so a rewrite in place
-        // self-invalidates under a new name. An unresolvable path leaves the key exactly as it was.
+        
+        
+        
+        
         $sourcePath = str_replace('/', DIRECTORY_SEPARATOR, str_replace(home_url(), ABSPATH, $clean_src));
         $sourceMtime = @filemtime($sourcePath);
         $sourceSize = @filesize($sourcePath);
         if ($sourceMtime > 0 && $sourceSize > 0) {
             $wpc_cache_basis .= '|wpcsrc|' . (int) $sourceMtime . '-' . (int) $sourceSize;
         }
-        // Every copy ends with a trailer naming its source sheet (below), which is what the crit
-        // corpus identity counts instead of the copy. Copies written before the trailer existed
-        // have none, and a copy under an unchanged name is never rewritten, so without a new
-        // name they would keep being counted as themselves and keep reading as drift after a
-        // land. The marker gives every copy a new name once, written with its trailer.
+        
+        
+        
+        
+        
         $wpc_cache_basis .= '|wpcsourcetrailer1';
         $wpc_cio_rebase_fix = self::cio_rebase_fix_on();
         if ($wpc_cio_rebase_fix) {
             $wpc_cache_basis .= '|wpccior1';
         }
-        // The key names every input the copy's bytes depend on, and nothing else: the source
-        // (URL, mtime and size, above), the font and SVG lane markers above, and
-        // processed_copy_config_digest(), which covers the settings and pipeline decisions the
-        // writer and its passes read. Failure it prevents (2026-09-24, bd1): the copies baked in
-        // font-display and the delivery settings but their key carried none of them, so a
-        // settings change kept serving stale copies until a settings save deleted cache/wp-cio
-        // wholesale. Keying on the whole settings row instead renamed every copy on any save
-        // and left one orphan set per save; a save that changes none of these inputs now keeps
-        // the names, and the orphans of one that does are collected by wpc_processed_copy_gc().
+        
+        
+        
+        
+        
+        
+        
+        
+        
         $configDigest = self::processed_copy_config_digest();
         $wpc_cache_basis .= '|wpccfg1|' . $configDigest;
-        // The name's last four hex are the config tag, so the collector tells a copy built
-        // under a configuration still in use from an orphan without reading the file; the
-        // first six still hash the whole basis, the digest included.
+        
+        
+        
         $configTag = substr($configDigest, 0, 4);
         $hash = substr(md5($wpc_cache_basis), 0, 6) . $configTag;
         if (function_exists('wpc_processed_copy_tag_seen')) {
@@ -18739,12 +19054,12 @@ WPCSZRJS;
             return $localCopy !== '' ? $localCopy : $new_url;
         }
         if (file_exists($new_filepath)) {
-            // 0-byte residue (pre-fix incident file or foreign stub) — drop it so the
-            // atomic re-write below replaces it under the same name this render.
+            
+            
             @unlink($new_filepath);
         }
 
-        // Create optimized file
+        
         $css_path = $sourcePath;
 
         if (!file_exists($css_path) || !is_readable($css_path)) {
@@ -18777,41 +19092,41 @@ WPCSZRJS;
             $css_content = preg_replace('#/\*.*?\*/#s', '', $css_content);
         }
 
-        // Get the base URL for the original CSS file (directory containing the CSS)
+        
         $css_base_url = dirname($clean_src);
 
-        // Convert relative URLs to absolute URLs
+        
         $fontFaceSkipPattern = $wpc_cio_rebase_fix && $wpc_has_fontface ? '@font-face\s*\{[^{}]*\}(*SKIP)(*F)|' : '';
         $css_content = preg_replace_callback('/' . $fontFaceSkipPattern . 'url\s*\(\s*(["\']?)([^"\')]+)\1\s*\)/i', function ($matches) use ($css_base_url, $wpc_cio_rebase_fix) {
             $quote = $matches[1];
             $url = $matches[2];
 
-            // Skip if already absolute URL or data URI
+            
             if (preg_match('/^(https?:|data:|#)/i', $url)) {
                 return $matches[0];
             }
 
-            // Handle protocol-relative URLs
+            
             if (strpos($url, '//') === 0) {
                 $protocol = wpc_request_is_https() ? 'https:' : 'http:';
                 return 'url(' . $quote . $protocol . $url . $quote . ')';
             }
 
-            // Handle root-relative URLs
+            
             if (strpos($url, '/') === 0) {
                 return 'url(' . $quote . home_url($url) . $quote . ')';
             }
 
-            // Handle relative URLs (including ./ and ../)
-            // Remove ./ prefix if present
+            
+            
             if (strpos($url, './') === 0) {
                 $url = substr($url, 2);
             }
 
-            // Build absolute URL from base
+            
             $absolute_url = $css_base_url . '/' . $url;
 
-            // Resolve ../ in the path
+            
             if ($wpc_cio_rebase_fix && preg_match('#/(?:\.|%2e){2}/#i', $absolute_url)) {
                 $absolute_url = self::wpc_cio_rebase_resolve($absolute_url);
             }
@@ -18826,7 +19141,7 @@ WPCSZRJS;
             $css_content = self::rewrite_fontface_css($css_content, $clean_src, $fontDelivery);
         }
 
-        // Add or replace font-display (icon fonts get separate setting)
+        
         $iconFontDisplay = function_exists('wpc_icon_font_display_effective') ? wpc_icon_font_display_effective(self::$settings['icon-font-display'] ?? '') : 'block';
         $keepDisplayDeclared = function_exists('wpc_font_display_site_kept') && wpc_font_display_site_kept(self::$fontDisplayRaw !== '' ? self::$fontDisplayRaw : null);
         $css_content = preg_replace_callback('/(@font-face\s*\{)([^}]*)(})/is', function ($matches) use ($iconFontDisplay, $keepDisplayDeclared) {
@@ -18835,25 +19150,25 @@ WPCSZRJS;
             $textFace = true;
 
             $declaredDisplay = preg_match('/font-display\s*:\s*([a-z-]+)/i', $content, $declaredMatch) ? strtolower($declaredMatch[1]) : '';
-            // Remove existing font-display if present
+            
             $content = preg_replace('/font-display\s*:\s*[^;]+;?/i', '', $content);
 
-            // Detect icon fonts by font-family name — use block to prevent garbled characters
+            
             $fontDisplayValue = function_exists('wpc_font_display_effective') ? wpc_font_display_effective(self::$settings['font-display'] ?? 'smart') : 'swap';
             if (preg_match('/font-family\s*:\s*["\']?([^"\';}]+)/i', $content, $familyMatch)) {
                 $family = strtolower(trim($familyMatch[1]));
-                // Shared detector — this list and combine_css's had to agree, and didn't:
-                // neither matched 'ETmodules', so Divi's icon font was treated as text.
+                
+                
                 if (function_exists('wpc_css_is_icon_font')
                     ? wpc_css_is_icon_font($family)
                     : preg_match('/icon|awesome|fa[- 0-9]|material|dashicon|glyphicon|icomoon|ionicon|line.?awesome|themify|elegant|feather|simple.?line/i', $family)) {
                     $fontDisplayValue = $iconFontDisplay;
                     $textFace = false;
                 } elseif (self::$fontDisplayRaw !== '' && function_exists('wpc_font_display_effective')) {
-                    // .484: THIS family decides. A face with no metric-matched fallback must not
-                    // inherit 'optional' from a family that has one — on zinsenvergleich that put
-                    // Astra (size-adjust: none, live network fetch) on optional, where the glyph
-                    // may never paint.
+                    
+                    
+                    
+                    
                     $familyFontDisplay = function_exists('wpc_font_display_on_page') ? wpc_font_display_on_page(self::$fontDisplayRaw, $family, $declaredDisplay) : wpc_font_display_effective(self::$fontDisplayRaw, $family);
                     if (in_array($familyFontDisplay, ['swap', 'block', 'auto', 'optional', 'fallback'], true)) {
                         $fontDisplayValue = $familyFontDisplay;
@@ -18867,29 +19182,29 @@ WPCSZRJS;
                 $fontDisplayValue = '';
             }
 
-            // Range-gate the kept original against the inlined subset: the subset declares the
-            // glyphs it carries, this face declares the complement, so the browser fetches the
-            // full file ONLY when a glyph outside the subset paints — off the critical path with
-            // no census and no completeness requirement. Applied verbatim from the service field;
-            // skipped whenever the face already declares a range (never widen or narrow one).
+            
+            
+            
+            
+            
             if (!preg_match('/unicode-range\s*:/i', $content)) {
                 if (!empty($familyMatch[1])) {
                     $familyKey = strtolower(trim($familyMatch[1], " \t\"'"));
                     $rangeGate = self::font_face_range_gate($familyKey, $content);
                     if ($rangeGate !== null) {
-                        // .478 PAIRING INVARIANT, ENFORCED WHERE IT CAN BE CHECKED. The map may
-                        // outlive the subset it is the complement of (baked into a versioned CSS
-                        // file by .429, or carried across a gen that dropped font-subsets.css).
-                        // Gating without the subset present leaves glyphs supplied by NOTHING —
-                        // tofu on a live page, which is strictly worse than fetching the font.
-                        // Bias: NOT gating is the safe failure. A false negative costs a font
-                        // fetch; a false positive costs blank squares.
-                        // v7.10.759 — ICON FONTS ARE NEVER RANGE-GATED. Their glyphs are consumed
-                        // by CSS content:"" rules, which no text census sees, so the paired subset
-                        // cannot be trusted to supply them; the complement then FORBIDS the loaded
-                        // font for exactly the icon codepoints (Divi ETmodules menu arrow is
-                        // content:"3", range U+0-32,U+34,… excludes U+33 → literal digit renders).
-                        // Live receipts: heritage-adjacent Divi site + searchcommander blurbs.
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
                         if (function_exists('wpc_css_is_icon_font') && wpc_css_is_icon_font($familyKey)) {
                             if (function_exists('wpc_cache_first_log')) {
                                 wpc_cache_first_log('font-gate-iconfont', '', '', [
@@ -18914,12 +19229,12 @@ WPCSZRJS;
             return $matches[1] . $content . ($fontDisplayValue === '' ? '' : ';font-display:' . $fontDisplayValue) . ';' . $matches[3];
         }, $css_content);
 
-        // Save optimized file
+        
         if (!file_exists(WPS_IC_CSS)) {
             wp_mkdir_p(WPS_IC_CSS);
         }
 
-        // Host-swap origin uploads-SVG url() to the natural zone URL (gates re-checked inside).
+        
         if ($wpc_svg_cdn) {
             $css_content = self::wpc_svg_zoneify($css_content);
 
@@ -18935,11 +19250,11 @@ WPCSZRJS;
                 $css_content = preg_replace_callback(
                     '#(background(?:-image)?\s*:\s*[^;{}]*?url\(\s*)([\'"]?)https?://' . $o . '(/wp-content/uploads/[^"\'()\s<>]+?)\.(png|jpe?g)((?:\?[^"\'()\s<>]*)?)\2(\s*\))(?=\s*(?:[;}\\\\]|[\'"]|$))(?!\s*;\s*background-image\s*:\s*[^;{}]*?(?:-webkit-)?image-set)#i',
                     function ($m) use ($wpc_css_origin) {
-                        // IDEMPOTENCY (layer 1): never re-wrap a declaration we already image-set'd.
+                        
                         if (stripos($m[0], 'image-set(') !== false) return $m[0];
                         $sameext_zone = 'https://' . self::$zone_name . $m[3] . '.' . $m[4] . $m[5];
-                        // .822: multi-layer/shorthand prefixes — skip here; the generic origin-URL
-                        // pass below still host-swaps the raw URL inside the untouched declaration.
+                        
+                        
                         $prior_layers = self::wpc_css_bg_prior_layers($m[1]);
                         if (!empty($prior_layers['skip'])) return $m[0];
                         $origin_url   = 'https://' . $wpc_css_origin . $m[3] . '.' . $m[4] . $m[5];
@@ -18950,7 +19265,7 @@ WPCSZRJS;
                             }
                             return $iset;
                         }
-                        // Fall through: same-ext host-swap, preserving the matched prefix/quote/suffix.
+                        
                         return $m[1] . $m[2] . $sameext_zone . $m[2] . $m[6];
                     },
                     $css_content
@@ -18965,8 +19280,8 @@ WPCSZRJS;
 
 
                         $ext = strtolower($m[2]);
-                        // GIF to the zone ONLY on a CF-direct zone (no Bunny egress for an
-                        // un-optimizable CSS-background GIF); on a Bunny zone leave it on origin.
+                        
+                        
                         if ($ext === 'gif' && !(class_exists('wps_rewriteLogic') && wps_rewriteLogic::cf_is_delivery())) {
                             return $m[0];
                         }
@@ -18978,7 +19293,7 @@ WPCSZRJS;
                     },
                     $css_content
                 );
-                // Already-next-gen (webp/avif) uploads refs → same-ext natural (optimal).
+                
                 $css_content = preg_replace(
                     '#https?://' . $o . '(/wp-content/uploads/[^"\'()\s<>]+?\.(?:webp|avif)(?![\w-])(?:\?[^"\'()\s<>]*)?)#i',
                     'https://' . self::$zone_name . '$1',
@@ -19011,22 +19326,22 @@ WPCSZRJS;
         }
 
 
-        // Name the source in the copy: the crit corpus identity counts a copy as the sheet it was
-        // built from. The copy's name moves with pipeline state that a crit land changes, so
-        // counted as itself it drifted on the first render after every land and stale-marked
-        // the crit that had just arrived (greenvalleytint /services/, 2026-09-24).
+        
+        
+        
+        
         if (function_exists('wpc_processed_copy_source_trailer') && strpos($clean_src, home_url()) === 0) {
             $css_content .= wpc_processed_copy_source_trailer(substr($clean_src, strlen(home_url())));
         }
 
-        $wpc_pid = function_exists('getmypid') ? getmypid() : 0;
+        $wpc_pid = function_exists('getmypid') ? wpc_host_call('getmypid') : 0;
         $wpc_tmp_path = $new_filepath . '.' . $wpc_pid . '.' . substr(md5(uniqid('', true)), 0, 8) . '.tmp';
         $wpc_bytes = wpc_fs_put($wpc_tmp_path, $css_content);
         if ($wpc_bytes === false || $wpc_bytes <= 0) {
             if (file_exists($wpc_tmp_path)) {
                 @unlink($wpc_tmp_path);
             }
-            // A racing writer may have already landed the real file — honor it.
+            
             if (file_exists($new_filepath) && @filesize($new_filepath) > 0) {
                 $new_url = WPS_IC_CSS_URL . '/' . $new_filename;
                 $localCopy = self::local_bg_sheet_copy_url($new_filepath, $new_url);
@@ -19044,8 +19359,8 @@ WPCSZRJS;
             return $src;
         }
 
-        // Final emit-time guard: the backing file MUST be present & non-empty right now
-        // or we refuse to bake its hash into the (about-to-be-cached) HTML.
+        
+        
         clearstatcache(true, $new_filepath);
         if (!file_exists($new_filepath) || @filesize($new_filepath) <= 0) {
             return $src;
@@ -19057,33 +19372,33 @@ WPCSZRJS;
     }
 
 
-    /**
-     * Digest of every setting and pipeline decision a processed copy (cache/wp-cio/css) is built
-     * from, read the way process_css_for_fonts() and the passes it calls read them. The rule: the
-     * copy key names every input the copy's bytes depend on and nothing else. Failure it
-     * prevents (2026-09-24, bd1): the copies baked in font-display and the delivery settings
-     * but their key carried none of them, so a settings change kept serving stale copies until a
-     * settings save deleted cache/wp-cio wholesale; keying on the whole settings row instead
-     * renamed every copy on any save and left one orphan set per save.
-     *
-     * Inputs, by what they decide in the copy:
-     * - @font-face font-display: `font-display` (raw, resolved per family), `icon-font-display`,
-     *   and the metric state that resolves smart/optional (`wpc_font_metrics_validated` as the
-     *   per-family list plus whether a verdict exists, never its timestamp; `wpc_font_metrics_present`).
-     * - font url() onto the zone: `live-cdn`, `fonts`, `font-subsetting`, option
-     *   `wpc_fonts_cdn_serve`, the zone host, and the natural-URL proof (natural_assets_on()).
-     *   `css_combine` no longer decides anything. It stays in the key only because taking it out
-     *   would rename every processed copy on the fleet once, for no change in bytes.
-     * - uploads url() onto the zone (the SVG/raster lane): whether that lane runs
-     *   (wpc_svg_zoneify_active(): `live-cdn`, `serve`, zone suppression, zone != origin, natural
-     *   URL witness), option `wpc_css_bg_imageset`, `wpc_natural_nw`, Negotiated Delivery on,
-     *   Cloudflare delivery (gif), the src-hint mode (`emit-src-hints`, `emit-src-hints-until`),
-     *   and the next-gen ceiling keys the raster passes read (`generate_webp`, `picture_avif`,
-     *   `single-url-image-format`, `force-natural`, `avif-natural-source`, `wpc_nextgen`).
-     * Not inputs: the excludes and the CSS passthrough decide whether a copy is used at all,
-     * not its bytes. The per-page font maps (remote ranges, subset families) and the source
-     * file are folded into the key by the caller.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function processed_copy_config_digest()
     {
         static $digest = null;
@@ -19100,7 +19415,7 @@ WPCSZRJS;
         foreach ($settingKeys as $settingKey) {
             $inputs[$settingKey] = $settings[$settingKey] ?? null;
         }
-        // mainInit() resolves font-display in place before any render; the raw value is the input.
+        
         if (self::$fontDisplayRaw !== '') {
             $inputs['font-display'] = function_exists('wpc_font_display_setting') ? wpc_font_display_setting(self::$fontDisplayRaw) : self::$fontDisplayRaw;
         }
@@ -19113,12 +19428,12 @@ WPCSZRJS;
         foreach (['wpc_fonts_cdn_serve', 'wpc_css_bg_imageset', 'wpc_font_metrics_present'] as $optionName) {
             $inputs['option:' . $optionName] = function_exists('get_option') ? get_option($optionName, null) : null;
         }
-        // The metric verdict is rewritten with a fresh 't' => time() on every fonts land
-        // (warm.php, the deterministic-verdict consume), and the display resolver reads only two
-        // things from it: whether 't' is set at all and the per-family list. Hashing the raw option
-        // renamed every processed copy on every land and left an orphan set each time (staging,
-        // 2026-09-25: four renames in one hour with identical bytes). Only what the bytes depend on
-        // goes into the key.
+        
+        
+        
+        
+        
+        
         $validated = function_exists('get_option') ? get_option('wpc_font_metrics_validated', null) : null;
         $validatedFamilies = is_array($validated) && !empty($validated['fams']) && is_array($validated['fams'])
             ? array_map(function ($family) { return strtolower(trim((string) $family, " 	\"'")); }, $validated['fams'])
@@ -19227,6 +19542,9 @@ WPCSZRJS;
         }
 
         $delivery = $delivery ?? self::font_delivery_policy();
+        if (isset($delivery['canonicalSources'])) {
+            return self::font_source_address($url, $delivery, !empty($delivery['fontPreload'])) ?? $url;
+        }
         $documentBase = $sheetUrl === '' ? ($delivery['documentBase'] ?? '') : '';
         if ($sheetUrl === '' && $url[0] !== '/' && !preg_match('~^https?://~i', $url)) {
             return $documentBase === '' ? $url : self::font_absolute_url($url, $documentBase);
@@ -19342,9 +19660,233 @@ WPCSZRJS;
         return self::wpc_cio_rebase_resolve($authority . ($url[0] === '/' ? $url : $directory . $url));
     }
 
+    public static function font_source_sheet($href, $file)
+    {
+        if (strpos($href, '/cache/wpc-hostfix/') !== false) {
+            $path = self::wpc_sheet_copy_source(basename((string) wp_parse_url($href, PHP_URL_PATH)));
+            if ($path !== '' && $path[0] === '/') {
+                return self::font_absolute_url($path, home_url('/'));
+            }
+        }
+        if (strpos($href, '/wp-cio/css/') === false || !function_exists('wpc_processed_copy_source_name')) {
+            return $href;
+        }
+        $source = wpc_processed_copy_source_name($file);
+        return $source === '' ? $href : home_url('/' . $source);
+    }
+
+    private static function font_source_key($url, array $delivery)
+    {
+        $host = strtolower((string) wp_parse_url($url, PHP_URL_HOST));
+        if ($host === '' || !self::is_font_file_url($url)) {
+            return '';
+        }
+        $path = self::font_preload_key($url);
+        $port = (int) wp_parse_url($url, PHP_URL_PORT);
+        if ($port === 0 && in_array($host, $delivery['zoneHosts'], true)) {
+            $host = $delivery['originHost'];
+        }
+        return $host . ':' . $port . $path;
+    }
+
+    private static function font_source_address($url, array $delivery, $preload = false)
+    {
+        $absolute = self::font_absolute_url($url, $delivery['documentBase']);
+        $aliases = $delivery['canonicalAliases'][$absolute] ?? [];
+        if (count($aliases) === 1 && !isset($aliases[$absolute])) {
+            return key($aliases);
+        }
+        $key = self::font_source_key($absolute, $delivery);
+        $sources = $delivery['canonicalSources'][$key] ?? [];
+        if (isset($sources[$absolute])) {
+            return $url;
+        }
+        if (count($sources) !== 1) {
+            return null;
+        }
+        $canonical = key($sources);
+        $query = wp_parse_url($absolute, PHP_URL_QUERY);
+        if (!isset($delivery['stylesheetSources'][$key]) && self::font_source_key($canonical, $delivery) === $key
+            && (!$preload || $query !== null) && $query !== wp_parse_url($canonical, PHP_URL_QUERY)) {
+            return null;
+        }
+        return $absolute === $canonical ? $url : $canonical;
+    }
+
+    private static function font_css_sources($css, callable $accept)
+    {
+        if (stripos($css, '@font-face') === false
+            || !preg_match_all('/@font-face\s*\{[^{}]*\}/is', preg_replace('~/\*.*?\*/~s', '', $css), $faces)) {
+            return;
+        }
+        foreach ($faces[0] as $face) {
+            preg_match_all('~\burl\s*\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s)]+))\s*\)~i', $face, $urls, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+            foreach ($urls as $match) {
+                $accept($match[1] ?? $match[2] ?? $match[3], $face);
+            }
+        }
+    }
+
+    public static function has_shared_font_sources($css, $base, $subsetCss = null)
+    {
+        $families = null;
+        if ($subsetCss !== null) {
+            $families = [];
+            self::font_css_sources($subsetCss, static function ($src, $face) use (&$families) {
+                if (strpos($src, 'data:font') === 0) $families[wps_ic_font_face_set::familyOf($face)] = true;
+            });
+            if ($families === []) return false;
+        }
+        $seen = [];
+        $shared = false;
+        self::font_css_sources($css, static function ($src, $face) use ($base, $families, &$seen, &$shared) {
+            if (self::is_font_file_url($src) && ($families === null || isset($families[wps_ic_font_face_set::familyOf($face)]))) {
+                $url = self::font_absolute_url($src, $base);
+                $shared = $shared || (isset($seen[$url]) && $seen[$url] !== $face);
+                $seen[$url] = $face;
+            }
+        });
+        return $shared;
+    }
+
+    private static function font_source_index($css, $base, array $delivery, array &$sources, array &$minAliases, array &$tuples)
+    {
+        self::font_css_sources($css, function ($src, $face) use ($base, $delivery, &$sources, &$minAliases, &$tuples) {
+            $url = self::font_absolute_url($src, $base);
+            $key = self::font_source_key($url, $delivery);
+            if ($key === '' || strpbrk($url, "<>\r\n") !== false) {
+                return;
+            }
+            $sources[$key][$url] = true;
+            $alias = preg_replace('~/fonts/([^/]+)$~', '/css/min/$1', $key);
+            if ($alias !== $key) {
+                $minAliases[$alias][$url] = true;
+            }
+            $tuple = wps_ic_font_face_set::tupleOf($face);
+            if ($tuple !== '') {
+                $ext = strtolower(pathinfo($key, PATHINFO_EXTENSION));
+                $tuples[$tuple][$ext][$url] = true;
+            }
+        });
+    }
+
+    private static function resolve_font_document($html, wps_ic_font_face_set $set)
+    {
+        $css = $set->css();
+        if (stripos($css, 'url(') === false && stripos($html, '@font-face') === false) {
+            return $html;
+        }
+        $delivery = self::font_delivery_policy();
+        $base = self::font_document_base($html);
+        $delivery['documentBase'] = $base;
+        $sources = $minAliases = $tuples = $declared = $declaredAliases = $declaredTuples = $owned = [];
+        self::font_source_index($css, $base, $delivery, $sources, $minAliases, $tuples);
+        $tags = '~<!--.*?-->(*SKIP)(*F)|<(script|template|textarea|title|noscript)\b' . WPC_CSS_TAG_ATTRIBUTES
+            . '>.*?</\1\s*>(*SKIP)(*F)|(<style\b' . WPC_CSS_TAG_ATTRIBUTES . '>)(.*?)</style\s*>|<link\b' . WPC_CSS_TAG_ATTRIBUTES . '>~is';
+        if (!preg_match_all($tags, $html, $matches, PREG_SET_ORDER)) {
+            return $html;
+        }
+        $seen = [];
+        $bytes = 0;
+        foreach ($matches as $tag) {
+            if (isset($tag[3])) {
+                if (preg_match('~^wpc-(?:crit|used-css|atf-faces|header-css-slice|live-faces)~', wpc_css_tag_attributes($tag[2])['id'] ?? '')) {
+                    $owned[$tag[0]] = $tag[2];
+                    self::font_source_index($tag[3], $base, $delivery, $sources, $minAliases, $tuples);
+                } else {
+                    self::font_source_index($tag[3], $base, $delivery, $declared, $declaredAliases, $declaredTuples);
+                }
+                continue;
+            }
+            $attrs = wpc_css_tag_attributes($tag[0]);
+            $href = self::font_absolute_url($attrs['data-wpc-lf-href'] ?? $attrs['href'] ?? $attrs['data-wpc-rest'] ?? '', $base);
+            $host = strtolower((string) wp_parse_url($href, PHP_URL_HOST));
+            if ($href === '' || !wpc_css_link_is_stylesheet($attrs) || isset($seen[$href]) || count($seen) >= 64
+                || ($host !== $delivery['originHost'] && !in_array($host, $delivery['zoneHosts'], true))) {
+                continue;
+            }
+            $seen[$href] = true;
+            $file = self::localSheetPath($href);
+            $size = $file === '' ? 0 : (int) @filesize($file);
+            if ($size <= 0 || $size > 524288 || ($bytes += $size) > 4194304) {
+                continue;
+            }
+            self::font_source_index((string) @file_get_contents($file), $href, $delivery, $declared, $declaredAliases, $declaredTuples);
+        }
+        $delivery['stylesheetSources'] = $declared + $declaredAliases;
+        $delivery['canonicalSources'] = $delivery['stylesheetSources'] + $minAliases + $sources;
+        if ($delivery['canonicalSources'] === []) {
+            return $html;
+        }
+        $delivery['canonicalAliases'] = [];
+        foreach ($tuples as $tuple => $formats) {
+            foreach ($formats as $ext => $urls) {
+                $candidates = $declaredTuples[$tuple][$ext] ?? [];
+                foreach ($urls as $url => $_) {
+                    $delivery['canonicalAliases'][$url] = ($delivery['canonicalAliases'][$url] ?? [])
+                        + (count($candidates) === 1 ? $candidates : [$url => true]);
+                }
+            }
+        }
+
+        $set->resolveSources($delivery);
+        if ($owned) {
+            $replacements = [];
+            foreach ($owned as $tag => $open) {
+                $replacements[$tag] = $open . self::rewrite_fontface_css(substr($tag, strlen($open)), '', $delivery);
+            }
+            $html = strtr($html, $replacements);
+        }
+        return preg_replace_callback(
+            '~(<script\b(?=[^>]*\bdata-wpc-fpb\b)' . WPC_CSS_TAG_ATTRIBUTES . '>.*?</script\s*>)'
+            . '|<!--.*?-->(*SKIP)(*F)|<(script|style|template|textarea|title)\b' . WPC_CSS_TAG_ATTRIBUTES . '>.*?</\2\s*>(*SKIP)(*F)'
+            . '|<link\b' . WPC_CSS_TAG_ATTRIBUTES . '>~is',
+            function ($tag) use ($delivery) {
+                if (!empty($tag[1])) {
+                    return self::font_preload_script_map($tag[0], function ($url) use ($delivery) {
+                          return self::font_source_address($url, $delivery, true);
+                    });
+                }
+                $attrs = wpc_css_tag_attributes($tag[0]);
+                if (!in_array('preload', preg_split('/\s+/', strtolower(trim($attrs['rel'] ?? ''))), true)
+                    || strcasecmp($attrs['as'] ?? '', 'font') !== 0
+                    || !isset($attrs['href'])) {
+                    return $tag[0];
+                }
+                $url = self::font_source_address($attrs['href'], $delivery, true);
+                if ($url === null) {
+                    return $tag[0];
+                }
+                if ($url === $attrs['href'] && self::font_resource_origin($url, $delivery['documentBase']) === self::font_resource_origin($delivery['origin'], '')) {
+                    $sourceKey = self::font_source_key(self::font_absolute_url($url, $delivery['documentBase']), $delivery);
+                    if (!isset($delivery['stylesheetSources'][$sourceKey])) return $tag[0];
+                }
+                $out = $url === $attrs['href'] ? $tag[0] : self::font_link_attribute($tag[0], 'href', $url);
+                $cors = strtolower($attrs['crossorigin'] ?? 'use-credentials');
+                return $cors === '' || $cors === 'anonymous' ? $out : self::font_link_attribute($out, 'crossorigin', 'anonymous');
+            },
+            $html
+        ) ?? $html;
+    }
+
+    private static function font_link_attribute($tag, $name, $value)
+    {
+        $attr = ' ' . $name . '="' . htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . '"';
+        $pattern = '~(?:"[^"]*"|\'[^\']*\')(*SKIP)(*F)|\s+' . $name
+            . '(?:\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>"\']+))?(?=[\s/>])~i';
+        if (isset(wpc_css_tag_attributes($tag)[$name])) {
+            return preg_replace_callback($pattern, function () use ($attr) { return $attr; }, $tag) ?? $tag;
+        }
+        $end = substr($tag, -2) === '/>' ? -2 : -1;
+        return substr_replace($tag, $attr, $end, 0);
+    }
+
     public static function font_document_base($html, $pageUrl = '')
     {
-        $base = $pageUrl !== '' ? $pageUrl : wps_ic_url_key::requestUrl();
+        $base = $pageUrl;
+        if ($base === '' && is_callable([wps_ic_url_key::class, 'requestUrl'])) {
+            $base = wps_ic_url_key::requestUrl();
+        }
         if ($base === '' || $base[0] === '/') {
             $base = home_url('/');
         } elseif (!preg_match('~^https?://~i', $base)) {
@@ -19393,6 +19935,9 @@ WPCSZRJS;
             if ($isIcon && $iconFontPaths !== null && self::is_font_file_url($url)) {
                 $iconFontPaths[self::font_preload_key($url)] = true;
             }
+            if ($url !== $source && isset($delivery['canonicalSources']) && preg_match('~[\s"\'()\\\\]~', $url)) {
+                return $match[1] . '"' . addcslashes($url, "\\\"") . '"' . $match[5];
+            }
             return $match[1] . $quote . $url . $quote . $match[5];
         }, $block) ?? $block;
     }
@@ -19408,8 +19953,8 @@ WPCSZRJS;
         }, $css) ?? $css;
     }
 
-    /** The mobile preload list (wps_ic_preloadsMobile) for the home page. Image entries go to
-     *  $imagePreloads' custom slot when one is given; css, js and font entries come back as tags. */
+    
+
     public function preload_custom_assetsMobile($output = 'array', $html = '', $imagePreloads = null)
     {
         $alreadyPreloaded = [];
@@ -19421,7 +19966,7 @@ WPCSZRJS;
             $allPreloadUrls = [];
             $protect = wps_ic_image_preload_set::protectCustomPreloads();
 
-            // Collect all URLs from both lcp and custom arrays
+            
             if (!empty($preloads['lcp']) && is_array($preloads['lcp'])) {
                 $allPreloadUrls = array_merge($allPreloadUrls, $preloads['lcp']);
             }
@@ -19430,11 +19975,11 @@ WPCSZRJS;
                 $allPreloadUrls = array_merge($allPreloadUrls, $preloads['custom']);
             }
 
-            // Process each URL
+            
             foreach ($allPreloadUrls as $preloadItem) {
-                if (empty($preloadItem)) continue; // Skip empty URLs
+                if (empty($preloadItem)) continue; 
 
-                // Extract full URL from HTML if possible
+                
                 $fullUrl = $this->extractUrlFromHtml($preloadItem, $html);
                 if ($protect && !$fullUrl && preg_match('~^(?:https?://|/)~i', $preloadItem)) {
                     $fullUrl = $preloadItem;
@@ -19446,7 +19991,7 @@ WPCSZRJS;
                 $extra = '';
                 $type = '';
 
-                // Parse URL to get extension without query parameters
+                
                 $parsedUrl = parse_url($fullUrl);
                 $path = isset($parsedUrl['path']) ? $parsedUrl['path'] : $fullUrl;
                 $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
@@ -19544,20 +20089,20 @@ WPCSZRJS;
         }
     }
 
-    /**
-     * Helper function to extract full URL from HTML for a given resource
-     */
+    
+
+
     private function extractUrlFromHtml($resource, $html)
     {
         if (empty($resource) || empty($html)) {
             return $resource;
         }
 
-        // Escape special regex characters in the resource name
+        
         $escapedResource = preg_quote($resource, '/');
 
-        // Pattern to match URLs containing the resource between quotes
-        // Matches: href="...resource..." or src="...resource..." or content="...resource..."
+        
+        
         $patterns = ['/(?:href|src|content)=["\']([^"\']*' . $escapedResource . '[^"\']*)["\']/i', '/url\(["\']?([^"\')]*' . $escapedResource . '[^"\')]*)["\']?\)/i'];
 
         foreach ($patterns as $pattern) {
@@ -19569,8 +20114,8 @@ WPCSZRJS;
         return false;
     }
 
-    /** The desktop preload list (wps_ic_preloads) for the home page. Image entries go to
-     *  $imagePreloads' custom slot when one is given; css, js and font entries come back as tags. */
+    
+
     public function preload_custom_assets($output = 'array', $html = '', $imagePreloads = null)
     {
         $alreadyPreloaded = [];
@@ -19582,7 +20127,7 @@ WPCSZRJS;
             $allPreloadUrls = [];
             $protect = wps_ic_image_preload_set::protectCustomPreloads();
 
-            // Collect all URLs from both lcp and custom arrays
+            
             if (!empty($preloads['lcp']) && is_array($preloads['lcp'])) {
                 $allPreloadUrls = array_merge($allPreloadUrls, $preloads['lcp']);
             }
@@ -19591,11 +20136,11 @@ WPCSZRJS;
                 $allPreloadUrls = array_merge($allPreloadUrls, $preloads['custom']);
             }
 
-            // Process each URL
+            
             foreach ($allPreloadUrls as $preloadItem) {
-                if (empty($preloadItem)) continue; // Skip empty URLs
+                if (empty($preloadItem)) continue; 
 
-                // Extract full URL from HTML if possible
+                
                 $fullUrl = $this->extractUrlFromHtml($preloadItem, $html);
                 if ($protect && !$fullUrl && preg_match('~^(?:https?://|/)~i', $preloadItem)) {
                     $fullUrl = $preloadItem;
@@ -19607,7 +20152,7 @@ WPCSZRJS;
                 $extra = '';
                 $type = '';
 
-                // Parse URL to get extension without query parameters
+                
                 $parsedUrl = parse_url($fullUrl);
                 $path = isset($parsedUrl['path']) ? $parsedUrl['path'] : $fullUrl;
                 $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
@@ -19767,15 +20312,27 @@ WPCSZRJS;
     {
         $html = base64_decode($html[1]);
 
-        // Optional: Safety check for valid decoded HTML
+        
         if ($html === false) {
-            return ''; // Or return $matches[0] to leave it unchanged
+            return ''; 
         }
 
-        return $html; // Return decoded HTML, without the tags
+        return $html; 
     }
 
     public function saveCache($html)
+    {
+        if (class_exists('wps_ic_atf_observation')) {
+            wps_ic_atf_observation::planHeaderSend($html);
+        }
+        $out = $this->saveCacheRender($html);
+        if (function_exists('wpc_cache_reason_ensure')) {
+            wpc_cache_reason_ensure($out);
+        }
+        return $out;
+    }
+
+    private function saveCacheRender($html)
     {
 
         if (empty(self::$cacheHtml)) {
@@ -19842,7 +20399,7 @@ WPCSZRJS;
             }
         }
 
-        // Is Woo commerce Cart
+        
         if (class_exists('WooCommerce')) {
             if (is_cart() || is_checkout()) {
                 return true;
@@ -19867,29 +20424,29 @@ WPCSZRJS;
         return $on = (bool) apply_filters('wpc_universal_picture', ($opt === '1' || $opt === 1 || $opt === true));
     }
 
-    /* ------------------------------------------------------------------------------------- *
-     * CDN lane stages, in table order: one method per pass. Any value a pass hands to a later
-     * pass rides wps_ic_render_context, never $this. The runner emits the per-stage profiler
-     * checkpoints, so no stage makes a wpc_prof_cp() call of its own.
-     * ------------------------------------------------------------------------------------- */
+    
 
-    /** A zero-byte stage. It exists so ?stop_before= / ?stop_after= can name this position. */
+
+
+
+
+    
     public function stage_marker($html, $ctx)
     {
         return $html;
     }
 
-    /**
-     * The disk path of a same-site image URL, '' when the URL is not under the site's own URL.
-     * The site's URL is compared without its scheme: https://, http:// and protocol-relative
-     * URLs of the same host and path are the same file, and a root-relative URL is matched
-     * against the site's path. The query is dropped. Both next-gen branches of local_image_tags
-     * ask here. Observed failure: the webp branch stripped site_url() . '/' as a string, and on a
-     * plain-http request (a proxy that does not forward https: site_url() answers http://) no
-     * https srcset URL matched, every rung check failed and the webp <source> shipped one
-     * width-less URL instead of the five sizes on disk (rig proof, 2026-09-25); the avif branch
-     * stripped any host, which on a subdirectory install looked for the file one folder too deep.
-     */
+    
+
+
+
+
+
+
+
+
+
+
     public static function local_file_path($url)
     {
         $url = (string) preg_replace('/[?#].*$/', '', (string) $url);
@@ -19912,31 +20469,31 @@ WPCSZRJS;
         return ABSPATH . substr($rest, strlen($prefix));
     }
 
-    /** A next-gen variant URL with its own ?v= token (wps_ic_asset_version: the file's mtime+size). */
+    
     private static function nextgen_versioned_url($url)
     {
         $url = (string) $url;
         return $url . (strpos($url, '?') === false ? '?' : '&amp;') . 'v=' . rawurlencode((string) self::asset_version($url));
     }
 
-    /**
-     * Which next-gen <picture> sources the CDN-off lane may write for this request. The site
-     * serves its own images there, so the gate is the next-gen ceiling and Generate WebP, not the
-     * CDN serve keys; whether a given file has a variant is asked per file in local_image_tags.
-     * Rule: the page names the .webp/.avif file explicitly, so a shared cache keys it by URL.
-     * Observed failure (ticket 12001): this gate read the CDN serve keys, so on a CDN-off site no
-     * <picture> was built, every image stayed x.jpg, the Apache block answered it by Accept with a
-     * private body, and Cloudflare bypassed every next-gen image. WPC_LOCAL_PICTURE_OFF restores
-     * the request's CDN-keyed flags.
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function local_picture_formats()
     {
         if (defined('WPC_LOCAL_PICTURE_OFF') && WPC_LOCAL_PICTURE_OFF) {
             return ['webp' => (bool) self::$rewriteLogic::$pictureWebpEnabled, 'avif' => (bool) self::$rewriteLogic::$pictureAvifEnabled];
         }
         $ceiling = class_exists('WPC_Delivery_Resolver') ? WPC_Delivery_Resolver::effective_ceiling(self::$settings) : 'avif';
-        // The setting, not self::$webp_enabled: that one is cleared later for Safari when the universal
-        // picture is off, and the request's own flag (mainInit) was taken before that too.
+        
+        
         $webp = (class_exists('WPC_Delivery_Resolver')
                 ? WPC_Delivery_Resolver::emits_nextgen(self::$settings)
                 : (!empty(self::$settings['generate_webp']) && self::$settings['generate_webp'] == '1'))
@@ -19958,14 +20515,14 @@ WPCSZRJS;
         return WPC_Delivery_Resolver::ceiling_widens_nextgen(self::$settings);
     }
 
-    /**
-     * Checkpoint zero, and where the request's image flags enter the render. mainInit() works out
-     * lazy loading, adaptive sizing and the <picture> webp wrap for the request before any buffer
-     * exists (the wrap on rewriteLogic, whose pre-buffer callers read it there); the stages read
-     * and squash this render's copy on $ctx, so a render never rewrites the request's settings
-     * and a pass that reads a flag gets the value the squash left, not whatever the last render
-     * in the process wrote. Changes no bytes.
-     */
+    
+
+
+
+
+
+
+
     public function stage_prelude($html, $ctx)
     {
         if (class_exists('wps_ic_atf_observation')) {
@@ -19983,10 +20540,10 @@ WPCSZRJS;
         }
         $ctx->pushRender = self::push_render_requested();
         $ctx->pushRenderLoose = !empty($_GET['criticalCombine']) || !empty(wpcGetHeader('criticalCombine'));
-        // The settings decide whether lazy loading is on (rule 1). Whether this lane can park is
-        // a separate fact: Negotiated Delivery stands the CDN <img> rewrite's viewport parking
-        // down (wps_rewriteLogic::$lazyEnabled '0'), and only rule 3's generic-slider test reads
-        // it. Seeding rule 1 from the stood-down flag answered "off" on a viewport-only ND site.
+        
+        
+        
+        
         $viewportLazy = !empty($ctx->lazyEnabled) && $ctx->lazyEnabled == '1';
         $ctx->lazyVerdict = new wps_ic_lazy_verdict([
             'lane' => $ctx->lane === wps_ic_render_pipeline::LANE_LOCAL ? 'local' : 'cdn',
@@ -20034,50 +20591,56 @@ WPCSZRJS;
         return $html;
     }
 
-    /**
-     * Is this request the crit service's push render, the page fetched to build critical CSS
-     * from: the criticalCombine header, or ?criticalCombine=true. mainInit() turns critical CSS
-     * off for it, the envelope records the corpus it hands over, and stage_prelude seeds
-     * $ctx->pushRender from it. The looser test some readers use is $ctx->pushRenderLoose.
-     */
+    
+
+
+
+
+
     private static function push_render_requested()
     {
         return !empty(wpcGetHeader('criticalCombine'))
             || (!empty($_GET['criticalCombine']) && $_GET['criticalCombine'] == 'true');
     }
 
-    /**
-     * Open this render's @font-face owner ($ctx->fontFaces). The passes that mint faces
-     * (addCritical, lazyCSS, the font localizer) are handed the set as an argument by their
-     * stages. The only bytes this stage moves are the wp_head carrier's, which it takes into the
-     * set while the rest of the lane can still use what the carrier declares.
-     *
-     * Registering the set is a park like any other: from here to stage_emit_font_faces the
-     * page's faces are in the set and not in the document, so the emit is this window's closer.
-     * A ?stop_before= anywhere in between, a throw, or a stage that ends the run therefore gets
-     * a document with its faces in it — without the window every checkpoint in the table would
-     * dump a page that declares no font at all.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     public function stage_open_font_faces($html, $ctx)
     {
-        // The closer reads $ctx->isAmp when it FIRES, not when it is registered: this stage runs
-        // ahead of amp_settings_squash, so the verdict does not exist yet here, and a stop that
-        // lands after the squash has to get the AMP answer rather than the default one.
+        
+        
+        
         $ctx->openWindow('font_faces', function ($html) use ($ctx) {
-            return self::emit_font_faces($html, $ctx->fontFaces, $ctx->isAmp, $ctx->excludedImageTags === [] ? null : $ctx->lazyVerdict);
+            $critDir = '';
+            if (is_array($ctx->criticalExists)) {
+                if (!empty($ctx->criticalExists['dir'])) { $critDir = (string) $ctx->criticalExists['dir']; }
+                elseif (!empty($ctx->criticalExists['desktop_path'])) { $critDir = dirname((string) $ctx->criticalExists['desktop_path']); }
+            }
+            $critOn = $this->wpc_css_crit_open($ctx) && !empty($ctx->criticalExists) && empty($_GET['removeCritical']);
+            return self::emit_font_faces($html, $ctx->fontFaces, $ctx->isAmp, $ctx->excludedImageTags === [] ? null : $ctx->lazyVerdict, $ctx->planRules, $critDir, $critOn);
         });
 
         return self::absorb_font_carrier($html, $ctx->fontFaces);
     }
 
-    /** Every carrier sheet left on the page becomes registered faces, and its link goes. */
+    
     public function stage_absorb_font_sheets($html, $ctx)
     {
         return self::absorb_font_sheets($html, $ctx->fontFaces, $ctx->excludedImageTags === [] ? null : $ctx->lazyVerdict);
     }
 
-    /** The only pass that writes @font-face into the document: the close of the font-faces
-     *  window, so a completed run emits here and a stopped one emits from the runner's finally. */
+    
+
     public function stage_emit_font_faces($html, $ctx)
     {
         $html = $ctx->closeWindow('font_faces', $html);
@@ -20088,7 +20651,7 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Preserve slider-owned img bytes through every image, URL and hint stage on either lane. */
+    
     public function stage_slider_img_stash($html, $ctx)
     {
         $html = wps_ic_lazy_verdict::parkSliderImages($html, $ctx->sliderImgStash, $scanError);
@@ -20122,7 +20685,7 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Close the slider image window after every markup and Link-header marker writer. */
+    
     public function stage_slider_img_restore($html, $ctx)
     {
         if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('lcp_demote_all') === 1) {
@@ -20138,12 +20701,12 @@ WPCSZRJS;
         return $ctx->closeWindow('slider_imgs', $html);
     }
 
-    /**
-     * The first stage that runs, and it carries two things: the CSS host twin sweep, which
-     * has to stay ahead of the font-awesome and google-fonts passes that rewrite the same
-     * <link> tags, and the request-shaped values every later stage reads. A render never
-     * dispatches /generate itself: every dispatch goes through wpc_gen_dispatch().
-     */
+    
+
+
+
+
+
     public function stage_heal_mixed_content($html, $ctx)
     {
         $html = self::css_host_twin_sweep($html);
@@ -20157,11 +20720,11 @@ WPCSZRJS;
         return wpc_heal_mixed_content($html);
     }
 
-    /** Template bodies leave the buffer here and come back through the 'templates' window, so no
-     *  pass in between ever sees them and no stop can serve an emptied template tag. The window's
-     *  closer is the one restore call in the file: it fires at restore_templates_final, the last
-     *  entry in the table, or from the runner when the run stops, bails or throws before that.
-     *  The bodies ride $ctx->removedTemplates; the closer restores them and clears it. */
+    
+
+
+
+
     public function stage_remove_templates($html, $ctx)
     {
         $removedTemplates = $this->removeTemplates($html);
@@ -20179,9 +20742,9 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Every <use> start tag outside a script, style or comment, parked behind a token in $store (token => tag). A <use>
-     *  paints only a sprite the browser may read from the page's own origin, so no pass that moves an address onto the zone
-     *  may see one. A document that already holds a token of ours is left as it is. */
+    
+
+
     public static function use_tags_apart($html, array &$store)
     {
         if (!is_string($html) || stripos($html, '<use') === false || strpos($html, '___WPCUSE_') !== false) {
@@ -20209,8 +20772,8 @@ WPCSZRJS;
         return $out;
     }
 
-    /** Parks the document's <use> tags until stage_use_tags_restore. The 'use_tags' window gives them back, so a stop, a bail
-     *  or a throw never serves a token. */
+    
+
     public function stage_use_tags_stash($html, $ctx)
     {
         $ctx->useTagStash = [];
@@ -20227,7 +20790,7 @@ WPCSZRJS;
         return $html;
     }
 
-    /** The normal close of the 'use_tags' window, after the last pass that moves an address. */
+    
     public function stage_use_tags_restore($html, $ctx)
     {
         return $ctx->closeWindow('use_tags', $html);
@@ -20248,16 +20811,16 @@ WPCSZRJS;
         return $html;
     }
 
-    /** AMP pages cannot carry <picture>, lazy markup or delayed script, so the settings are
-     *  squashed for the rest of the run — on both lanes, because an AMP page served with the CDN
-     *  off is no less AMP. The verdict rides the context as well, because the tail passes that
-     *  inject markup AMP forbids read no setting at all and need gate_not_amp to stand them down.
-     *  The one combine instance a render gets is built here, and every pass below shares it. */
+    
+
+
+
+
     public function stage_amp_settings_squash($html, $ctx)
     {
-        // wps_ic_amp keeps its verdict in a static of its own: building it re-reads the request
-        // and isAmp($html) adds the document's own <html amp> marker, so hook callbacks outside
-        // the render that ask wps_ic_amp see the same verdict this render reached.
+        
+        
+        
         $amp = new wps_ic_amp();
         $ctx->combineInstance = new wps_ic_combine_css();
 
@@ -20271,15 +20834,15 @@ WPCSZRJS;
             self::$settings['delay-js'] = '0';
             self::$settings['inline-js'] = '0';
             $ctx->ampSquashed = ['delay-js', 'inline-js'];
-            $ctx->pictureWebpEnabled = false; // AMP doesn't allow <picture>
+            $ctx->pictureWebpEnabled = false; 
         }
 
         return $html;
     }
 
-    /** The tail passes that inject markup AMP forbids stand down on an AMP render. The verdict is
-     *  the one stage_amp_settings_squash reached, so a lane that never squashed cannot skip them
-     *  by accident and the detection is done once per render. */
+    
+
+
     public function gate_not_amp($ctx)
     {
         return $ctx->isAmp ? 'amp' : true;
@@ -20298,7 +20861,7 @@ WPCSZRJS;
         return wpc_helper_layer_pass($html);
     }
 
-    /** Runs while lever font_preload_drop or cohort icon_font_preload_drop is on for the page, on any render but an AMP one. */
+    
     public function gate_font_preload_drop($ctx)
     {
         if ($ctx->isAmp) {
@@ -20308,7 +20871,7 @@ WPCSZRJS;
         return (self::font_preload_lever_on() || self::font_preload_icons_on() || self::font_preload_unseen_on()) ? true : 'lever-off';
     }
 
-    /** The device this copy serves and whether one copy serves both are the two answers the image preloads ask. */
+    
     public function stage_font_preload_drop($html, $ctx)
     {
         $renderDevice = (class_exists('wps_rewriteLogic') && !empty(wps_rewriteLogic::$isMobile)) ? 'mobile' : 'desktop';
@@ -20319,7 +20882,7 @@ WPCSZRJS;
         return self::font_preload_drop($html, $renderDevice, $combined, self::font_preload_icons_on(), self::font_preload_lever_on(), null, $firstScreenCss);
     }
 
-    /** True unless WPC_CIO_REBASE_FIX_OFF, cohort off_cio_rebase_fix or filter wpc_cio_rebase_fix turns the browser-style ../ rebase of the wp-cio copies off. */
+    
     private static function cio_rebase_fix_on()
     {
         if (defined('WPC_CIO_REBASE_FIX_OFF') && WPC_CIO_REBASE_FIX_OFF) { return false; }
@@ -20327,7 +20890,7 @@ WPCSZRJS;
         return !function_exists('apply_filters') || apply_filters('wpc_cio_rebase_fix', true) !== false;
     }
 
-    /** Resolves the ../ and ./ segments (and their %2e spellings) of an absolute css url() as a browser does: ".." pops one real segment, never climbs above scheme://host, and ?query and #fragment stay as written. */
+    
     public static function wpc_cio_rebase_resolve($url)
     {
         $url = (string) $url;
@@ -20363,7 +20926,7 @@ WPCSZRJS;
         return $root . ($lead || $root !== '' ? '/' : '') . implode('/', $out) . $tail;
     }
 
-    /** One fetchpriority=high per page for the writers outside replaceImageTagsDo(): shares wps_rewriteLogic::$firstNHighGiven, counts an <img fetchpriority="high"> already in $html, and sets the counter when it allows. */
+    
     public static function first_n_high_allowed($lazyVerdict, $tag, $imageUrl, $html = null, $withPlan = true)
     {
         if (!class_exists('wps_ic_lazy_verdict') || !($lazyVerdict instanceof wps_ic_lazy_verdict)) {
@@ -20392,7 +20955,7 @@ WPCSZRJS;
         return true;
     }
 
-    /** An icon-font preload with no first-screen glyph is dropped unless WPC_ICON_PRELOAD_UNSEEN_OFF or cohort off_icon_preload_unseen is set. */
+    
     private static function font_preload_unseen_on()
     {
         if (defined('WPC_ICON_PRELOAD_UNSEEN_OFF') && WPC_ICON_PRELOAD_UNSEEN_OFF) {
@@ -20401,7 +20964,7 @@ WPCSZRJS;
         return !(function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_icon_preload_unseen') === 1);
     }
 
-    /** True when the page markup or a Link response header carries a font preload. */
+    
     private static function font_preload_carried($html)
     {
         if (is_string($html) && stripos($html, 'preload') !== false && stripos($html, 'font') !== false
@@ -20416,7 +20979,7 @@ WPCSZRJS;
         return false;
     }
 
-    /** The critical CSS this render serves (combined or the render device's), or null when there is none. */
+    
     private function font_preload_first_screen_css($ctx, $renderDevice, $combined)
     {
         $probe = clone $ctx;
@@ -20439,7 +21002,7 @@ WPCSZRJS;
         return null;
     }
 
-    /** True when the CSS applies one of the families through font or font-family (var() followed); an @font-face or a custom property alone paints nothing. */
+    
     public static function font_preload_family_seen(array $families, $css)
     {
         $css = (string) preg_replace('~/\*.*?\*/~s', '', (string) $css);
@@ -20491,37 +21054,37 @@ WPCSZRJS;
         return $value;
     }
 
-    /** True while lever font_preload_drop is on for this request: the service's list of unused font preloads decides. */
+    
     private static function font_preload_lever_on()
     {
         return function_exists('wpc_lever') && in_array(wpc_lever('font_preload_drop'), [1, '1', 'on', true], true);
     }
 
-    /** True while cohort icon_font_preload_drop is on for this request: a preload of an icon font goes. */
+    
     private static function font_preload_icons_on()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('icon_font_preload_drop') === 1;
     }
 
-    /**
-     * The page's own <link rel="preload" as="font"> tags that the service measured unused on the first
-     * screen of the device this copy serves (wps_ic_atf_observation::fontPreloadUnused, the page's own
-     * lcp.json; lever font_preload_drop, $lever), and, with $icons (cohort icon_font_preload_drop), the tags
-     * of an icon font whatever the service measured (font_preload_icon_files). A tag is matched by the path of
-     * the URL it names (font_preload_key), whatever its host or query. A tag stays as it is when its device's
-     * leg is not 'measured', when it sits inside a comment, script, style, noscript, template, textarea or
-     * title, when its media names the other device, and when the person's own preload list (wps_ic_preloads,
-     * wps_ic_preloadsMobile) names its URL.
-     *
-     * One copy per device ($combined false): the tags that device's list names are removed. One copy for
-     * both ($combined true): a tag both measured legs name is removed; a tag exactly one measured leg names
-     * keeps its place and gains the media that leaves that device out, and a tag that already has a media
-     * attribute is left byte for byte as it was. An icon font's tag is removed on either kind of copy: the
-     * face loads from its @font-face when the page first uses it. With $icons the Link response headers
-     * ($headerLines, wpc_response_header_lines() unless a caller passes them) lose the preloads of the same
-     * files. The font lane writes a script, and the one writer of a real font preload (prepare_preloads) runs
-     * after this pass, so no tag of ours is in the buffer.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function font_preload_drop($html, $renderDevice, $combined, $icons = false, $lever = true, $headerLines = null, $firstScreenCss = null)
     {
         if (!is_string($html) || $html === '') {
@@ -20640,7 +21203,7 @@ WPCSZRJS;
         return $out;
     }
 
-    /** True when the person's own preload list (either device, lcp or custom) names a string $href contains. $person is the list, read once per pass. */
+    
     private static function font_preload_listed($href, &$person)
     {
         if ($person === null) {
@@ -20654,13 +21217,13 @@ WPCSZRJS;
         return false;
     }
 
-    /**
-     * The font files the page's own CSS declares only under icon families, as the path key font_preload_key answers:
-     * the @font-face rules of the page's inline style blocks and of the same-site stylesheets it links, read for
-     * the families each rule gives the file (wpc_font_preload_icon_family). A file that one rule gives a text family,
-     * or that no rule this page carries declares, is not in the answer: a family that cannot be resolved is left
-     * alone. At most 64 sheet files and 4 MB are read, none over 256 KB.
-     */
+    
+
+
+
+
+
+
     public static function font_preload_icon_files($html, $firstScreenCss = null)
     {
         $families = [];
@@ -20689,7 +21252,7 @@ WPCSZRJS;
         return $files;
     }
 
-    /** The [path key, lower-case family] of every url() face the page's inline style blocks and linked same-site stylesheets declare. */
+    
     private static function font_preload_declared_faces($html)
     {
         $faces = [];
@@ -20747,7 +21310,7 @@ WPCSZRJS;
         return $faces;
     }
 
-    /** The faces of one stylesheet file as font_preload_css_faces answers them, cached per file, mtime and address. */
+    
     private static function font_preload_sheet_faces($file, $sheetPath)
     {
         $cacheKey = 'wpc_fpi_' . md5($file . '|' . $sheetPath . '|' . (int) @filemtime($file) . '|' . (int) @filesize($file));
@@ -20769,7 +21332,7 @@ WPCSZRJS;
         return $faces;
     }
 
-    /** The [path key, lower-case family] of every url() of every @font-face rule of a CSS text; $sheetPath is the sheet's own path, which a relative url() is joined to ('' for inline CSS, whose relative url() is left out). */
+    
     private static function font_preload_css_faces($css, $sheetPath)
     {
         $faces = [];
@@ -20799,7 +21362,7 @@ WPCSZRJS;
         return $faces;
     }
 
-    /** The path key a url() of a stylesheet at $sheetPath names, '' for a data URI or for a relative address of a sheet whose own path is unknown. */
+    
     private static function font_preload_face_key($url, $sheetPath)
     {
         $url = trim(html_entity_decode((string) $url, ENT_QUOTES), " \t\r\n\"'");
@@ -20826,11 +21389,11 @@ WPCSZRJS;
         return self::font_preload_key($url);
     }
 
-    /**
-     * Takes the preloads of icon font files out of the Link response headers (the files font_preload_icon_files
-     * answers for $html, minus the ones the person's list names). Reads the page's CSS only when a Link header
-     * carries a font preload. $faces and $person are the pass's memos.
-     */
+    
+
+
+
+
     private static function font_preload_icon_headers($html, &$faces, &$person, $headerLines, $firstScreenCss = null)
     {
         if (!function_exists('wpc_strip_font_preload_link_headers')) {
@@ -20860,7 +21423,7 @@ WPCSZRJS;
         });
     }
 
-    /** The path a font preload names, decoded: no host, no query, the zone's /u:http and /a:http wrappers unwrapped to the URL inside. '' when there is none. */
+    
     public static function font_preload_key($url)
     {
         $u = trim(html_entity_decode((string) $url, ENT_QUOTES));
@@ -20878,7 +21441,7 @@ WPCSZRJS;
         return ($path === '' || $path === '/') ? '' : $path;
     }
 
-    /** The attributes of one <link> tag by lower-case name, the first of a name winning; a valueless attribute is ''. */
+    
     private static function font_preload_attrs($tag)
     {
         $attrs = [];
@@ -20902,7 +21465,7 @@ WPCSZRJS;
         return $attrs;
     }
 
-    /** 'mobile', 'desktop' or 'both': the device a preload's media limits it to. */
+    
     private static function font_preload_media_device($media)
     {
         $media = strtolower((string) $media);
@@ -20911,7 +21474,7 @@ WPCSZRJS;
         return ($max && !$min) ? 'mobile' : (($min && !$max) ? 'desktop' : 'both');
     }
 
-    /** The strings of the person's own preload list, both devices: prepare_preloads looks each up in the page's attribute values. */
+    
     private static function font_preload_person_entries()
     {
         $entries = [];
@@ -20934,13 +21497,13 @@ WPCSZRJS;
         return $entries;
     }
 
-    /**
-     * A push render announces itself before any bail can end the run: it answers with the
-     * template key the page cache stores under, so a dispatch built from this corpus carries the
-     * key without a second fetch.
-     * It is an ordinary stage and never ends the run: announcing the render and answering with
-     * the key are side effects, not a refusal, so they must not ride on a bail.
-     */
+    
+
+
+
+
+
+
     public function stage_critical_combine_request($html, $ctx)
     {
         if ($ctx->pushRender) {
@@ -20955,10 +21518,10 @@ WPCSZRJS;
         return $html;
     }
 
-    /** ?no_rewriter=1 asks for the page as WordPress produced it. Firing the bail is what
-     *  delivers that: every bail that fires ends the run and the runner serves the pristine
-     *  buffer. The debug receipts that wrap a whole document are not bails — they set
-     *  $ctx->bailed themselves, so their own output is what leaves the runner. */
+    
+
+
+
     public function bail_no_rewriter($html, $ctx)
     {
         return !empty($_GET['no_rewriter']);
@@ -20969,9 +21532,9 @@ WPCSZRJS;
         return !empty($_GET['ignore_ic']);
     }
 
-    /**
-     * Woocommerce fix - store stops working
-     */
+    
+
+
     public function bail_woocommerce_ajax($html, $ctx)
     {
         return isset($_GET['wc-ajax']) || isset($_GET['product_sku']) || !empty($_POST['product_sku']);
@@ -20987,8 +21550,8 @@ WPCSZRJS;
         return (bool) self::$isAjax;
     }
 
-    /** CLI and some SAPIs hand PHP no REQUEST_URI at all, and the local lane — which now runs this
-     *  bail too — is the one that sees those requests, so the read is guarded rather than assumed. */
+    
+
     public function bail_json_or_xmlrpc($html, $ctx)
     {
         $requestUri = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '';
@@ -20996,16 +21559,16 @@ WPCSZRJS;
         return strpos($requestUri, 'xmlrpc') !== false || strpos($requestUri, 'wp-json') !== false;
     }
 
-    // This is for AJAX Replace, works on Jet Engine and some others - might need integration
-    // TODO: Integration for other ajax loaders
+    
+    
     public function gate_jet_ajax_replace($ctx)
     {
         return !empty($_POST['action']) ? true : 'no-post-action';
     }
 
-    /** A posted fragment gets the slash-safe image rewrite and nothing else, so the run ends
-     *  here. Setting $ctx->bailed by hand rather than being a bail() entry is what keeps this
-     *  pass's own output as the answer instead of the pristine buffer. */
+    
+
+
     public function stage_jet_ajax_replace($html, $ctx)
     {
         if (!class_exists('WPC_Negotiated_Delivery') || WPC_Negotiated_Delivery::cdn_images_enabled(self::$settings)) {
@@ -21043,14 +21606,14 @@ WPCSZRJS;
         }, $html);
     }
 
-    /** getRegexp primes the site-URL patterns every pass below reads. The priming is
-     *  unconditional — ahead of both the wpc_disableStrip test and the budget door — so it
-     *  happens here, before the bail can answer. It is lane-independent (it reads the home URL and the
-     *  configured directories, and memoises them on the options row), so the door standing on
-     *  both lanes primes the same two patterns either way. */
+    
+
+
+
+
     public function bail_budget_script_content($html, $ctx)
     {
-        //Prep Site URL
+        
         $this->getRegexp();
 
         if (!empty($_GET['wpc_disableStrip'])) {
@@ -21072,8 +21635,8 @@ WPCSZRJS;
         return self::$rewriteLogic->scriptContent($html);
     }
 
-    /** Script bodies masked through the tag-rewrite window (restored before URL-only passes).
-     *  The window is what unmasks them if the run stops before stage_unmask_media_scripts. */
+    
+
     public function stage_mask_media_scripts($html, $ctx)
     {
         $ctx->mediaScriptMask = [];
@@ -21085,24 +21648,24 @@ WPCSZRJS;
         return $html;
     }
 
-    /**
-     * Slider Revolution 7 owns everything inside its <sr7-module> block, so the block leaves the
-     * buffer here, before any image or background pass on either lane, and comes back unchanged
-     * at stage_slider_module_restore. SR7's engine lazy-loads its own slide images, DPR-aware,
-     * from the hidden <image_lists> map of <img data-src> tags (no src, no class) and paints them
-     * into <sr7-bg>; no image pass, eager-slot count, quiet-wire, failover or noscript rewrite may
-     * touch that map. Ticket 12263 (seelennacht.de, SR7 7.1.8): the image pass read those tags as
-     * another lazy loader's images and took them over (an eager src burning the first eager slots
-     * on display:none tags, or the quiet-wire placeholder), the data-src was gone, SR7 found no
-     * image, never requested the hero background and the canvas stayed black.
-     *
-     * Only <sr7-module>: SR6 markup carries rs-/rev classes the image pass already leaves alone.
-     * mask_media_scripts ran first, so any masked script inside a block is put back before the
-     * block is stashed: the stash holds the module's own bytes, and the mask's later unmask (which
-     * runs before the restore) has nothing of the block's to look for. The key stays at the
-     * module's spot, and the delay pass's first-screen test (wpc_sr7_first_screen_module) reads
-     * the key as the module.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public function stage_slider_module_stash($html, $ctx)
     {
         $ctx->sliderModuleStash = [];
@@ -21138,14 +21701,14 @@ WPCSZRJS;
         return (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_slider_lcp_on()) ? true : 'cohort-off';
     }
 
-    /**
-     * The images a slider's inline config names (SR7.JSON of a Slider Revolution 7 module, a Beaver
-     * Builder slideshow's script) go to the zone when the zone serves images, in the page and in the
-     * parked modules alike; the first of them is the first slide, and it is registered as an image
-     * preload when its slider sits on the first screen. A slider whose slides are in no inline script
-     * (a Beaver Builder row slideshow's layout file, an Elementor background slideshow's data-settings)
-     * is read where its slides live (wps_rewriteLogic::slider_page_first_slide).
-     */
+    
+
+
+
+
+
+
+
     public function stage_slider_first_slide($html, $ctx)
     {
         $zone = self::$cdnEnabled ? (string) wps_rewriteLogic::plain_image_host(self::$settings) : '';
@@ -21263,12 +21826,12 @@ WPCSZRJS;
     public function stage_iframe_lazy_and_video_facade($html, $ctx)
     {
         $legacy = self::wpc_video_after_hero_off();
-        // Layzload Iframe - sets load="lazy" to iframe tag
-        // TODO: Fix so that it checks does iframe already have load="lazy|auto"
-        // Also co-arms with the AGGRESSIVE default (measured pages): a funnel/player
-        // iframe boots ~MBs of vendor JS in its own document, immune to script
-        // delay — the facade is the only lever (busyprosai receipt: 3 GHL frames
-        // = TBT 1230ms). Heavy-listed frames restore at boot/gesture/IO.
+        
+        
+        
+        
+        
+        
         if ($this->iframe_parking_on($ctx)) {
             $formEmbedDomains = (array) self::wpc_form_embed_domains($html);
             $html = preg_replace_callback('/<iframe[^>]*>(.*?)<\/iframe>/si', function ($iframe) use ($ctx, $formEmbedDomains) {
@@ -21332,11 +21895,11 @@ WPCSZRJS;
         return $this->wpc_embed_object_hold_pass($html, $ctx->isAmp, (array) self::wpc_form_embed_domains($html), wps_ic_js_delay_v3::wpc_heavy_embeds());
     }
 
-    /** An <embed src> or an empty <object data> whose address is on the heavy-embeds list becomes the
-     *  parked <iframe> an iframe on that list already is (data-wpc-src, class wpc-iframe-delay), with the
-     *  box its width and height gave it and no border. Text inside <noscript>, <script>, <style>,
-     *  <template>, <textarea> and comments is left as it is, and so is any tag that carries an attribute
-     *  an iframe would not read the same way. */
+    
+
+
+
+
     public function wpc_embed_object_hold_pass($html, $isAmp, array $formEmbedDomains, array $heavy)
     {
         if (!is_string($html) || !$heavy || (stripos($html, '<embed') === false && stripos($html, '<object') === false)) {
@@ -21421,9 +21984,9 @@ WPCSZRJS;
         return $ctx->userLoggedIn ? 'logged-in' : true;
     }
 
-    /** Iframes are encoded away for the passes below. Both lanes decode them again at
-     *  stage_decode_iframe, the normal close of this one 'iframes' window, so a stop, a bail or a
-     *  throw in either lane gets the decode from the runner instead of serving encoded markup. */
+    
+
+
     public function stage_encode_iframe_tags($html, $ctx)
     {
         $html = self::$rewriteLogic->encodeIframe($html);
@@ -21434,9 +21997,9 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Park the <noscript><iframe> blocks as [noscript-wpc] placeholders. The 'noscript' window
-     *  decodes them at stage_noscript_decode_pass, or from the runner on a stop, a bail or a
-     *  throw before it, so nothing ever serves the literal placeholders. */
+    
+
+
     public function stage_crittr_css($html, $ctx)
     {
         if ((!empty($_GET['debugCritical']) || !empty($_GET['generateCriticalAPI']))) {
@@ -21452,15 +22015,15 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Turn every [noscript-wpc] placeholder back into the <noscript><iframe> block it parked.
-     *  The 'noscript' window's closer, so it runs at stage_noscript_decode_pass on a full run and
-     *  from the runner on a stop, a bail or a throw. */
+    
+
+
     public function decode_noscript_placeholders($html)
     {
         return preg_replace_callback('/\[noscript-wpc\](.*?)\[\/noscript-wpc\]/is', [$this, 'noscript_decode'], $html);
     }
 
-    // Replace Background
+    
     public function gate_background_sizing($ctx)
     {
         return (!empty(self::$settings['background-sizing']) && self::$settings['background-sizing'] == '1') ? true : 'off';
@@ -21471,7 +22034,7 @@ WPCSZRJS;
         return self::$rewriteLogic->backgroundSizing($html);
     }
 
-    /** The else arm of the same setting: exactly one of the two runs on every render. */
+    
     public function gate_background_slideshow_only($ctx)
     {
         return $this->gate_background_sizing($ctx) === true ? 'background-sizing-on' : true;
@@ -21482,11 +22045,11 @@ WPCSZRJS;
         return self::$rewriteLogic->backgroundSlideshowOnly($html);
     }
 
-    /** ?debug_preload_inject answers with the buffer before and after the injection, and that
-     *  receipt is what the visitor gets: two whole documents, well over never-blank's 255-byte
-     *  floor and carrying </body>, so never-blank leaves it alone. Ending the run by setting
-     *  $ctx->bailed here — not by being a bail() entry — is what delivers it; a bail() would
-     *  serve the pristine buffer instead. Nothing after this stage runs either way. */
+    
+
+
+
+
     public function stage_inject_preload_images($html, $ctx)
     {
         if (!empty($_GET['debug_preload_inject'])) {
@@ -21522,28 +22085,28 @@ WPCSZRJS;
         return !empty(self::$settings['remove-duplicated-fontawesome']) ? true : 'off';
     }
 
-    /**
-     * Width and height injected on every img and picture, on both lanes. Script bodies are masked
-     * around the two passes the way the CDN-off body masked them: the CDN lane reaches this stage
-     * with its own mask already open, so this one finds no script left to park and the buffer it
-     * hands back is the buffer the unmasked pass would have produced.
-     */
-    /**
-     * Width and height for every <img> the page left unsized, written once, from the image-sizing
-     * owner's answer for that exact file (wps_ic_image_sizing::dimsFor). It runs ahead of the CDN
-     * lane's <img> rewrite, which keeps a width it finds as the page's own (wpc-size="preserve").
-     *
-     * Rules. A tag whose inline style sets its width or height gets nothing (the style sizes the
-     * box; an attribute beside it becomes the constraint). A tag that carries a width or a height
-     * keeps what the page wrote; the one exception
-     * is an SVG with a width and no height, which gets the height its viewBox gives that width
-     * (a theme SVG logo declares no height, and without one the box is 0 tall until the file
-     * decodes). A tag with neither gets both, marked data-wpc-bf (or data-wpc-md when the size is
-     * the service's measurement) so the zero-specificity height:auto rule keeps the invented height
-     * from becoming a definite one. Passes used to write these four ways: the full-size meta dims
-     * on a sub-size URL, one rung's natural size on every rung of the upload (a cropped
-     * `-150x150` thumbnail given its full file's 4:3), and a page's own width overwritten.
-     */
+    
+
+
+
+
+
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public function stage_image_dims($html, $ctx)
     {
         $imageReader = $ctx->excludedImageTags === [] ? null : $ctx->lazyVerdict;
@@ -21569,21 +22132,23 @@ WPCSZRJS;
         return wps_rewriteLogic::unmaskMediaScripts($html, $scriptMask);
     }
 
-    /** One <img> through stage_image_dims's rules. */
-    private static function image_dims_for_tag($tag, $sizing)
+    
+    private static function image_dims_for_tag($tag, $sizing, $candidate = null)
     {
-        return wps_rewriteLogic::editMasked($tag, function ($tag) use ($sizing) {
-            return self::apply_image_dims_rules($tag, $sizing);
+        return wps_rewriteLogic::editMasked($tag, function ($tag) use ($sizing, $candidate) {
+            return self::apply_image_dims_rules($tag, $sizing, $candidate);
         });
     }
 
-    private static function apply_image_dims_rules($tag, $sizing)
+    private static function apply_image_dims_rules($tag, $sizing, $candidate = null)
     {
         if (preg_match('/\swpc-size=(["\'])preserve\1/i', $tag)) {
             return $tag;
         }
         $src = preg_match('/\ssrc\s*=\s*(["\'])(.*?)\1/i', $tag, $sm) ? $sm[2] : '';
-        if ($src === '' || stripos($src, 'data:') === 0) {
+        if ($candidate !== null) {
+            $src = (string) $candidate;
+        } elseif ($src === '' || stripos($src, 'data:') === 0) {
             $src = preg_match('/\sdata-(?:lazy-)?src\s*=\s*(["\'])(.*?)\1/i', $tag, $dm) ? $dm[2] : '';
         }
         if ($src === '' || stripos($src, 'data:') === 0) {
@@ -21597,11 +22162,11 @@ WPCSZRJS;
         $bothNumeric = $numericWidth > 0 && $numericHeight > 0;
         $svgWidthOnly = $isSvg && $numericWidth > 0 && $heightValue === null;
         if (!($widthValue === null && $heightValue === null) && !$bothNumeric && !$svgWidthOnly) {
-            return $tag; // one dimension, or a non-numeric one: the page's, left as written
+            return $tag; 
         }
         $class = preg_match('/\sclass\s*=\s*(["\'])(.*?)\1/i', $tag, $cm) ? $cm[2] : '';
-        // A tag whose inline style sets width or height gets no dims: the owner answers nothing
-        // for it (wps_ic_image_sizing::styleSetsSize(), the staging top-logo.svg case).
+        
+        
         $style = preg_match('/\sstyle\s*=\s*(["\'])(.*?)\1/is', $tag, $stm) ? $stm[2] : '';
         $dims = $sizing->dimsFor($src, $class, self::image_offers_other_rungs($tag, $src), $style);
         if ($dims === null || $dims['w'] <= 0 || $dims['h'] <= 0) {
@@ -21609,10 +22174,10 @@ WPCSZRJS;
         }
         $fileAspect = (float) $dims['w'] / (float) $dims['h'];
         if ($bothNumeric) {
-            // The page's width stays; its height is recomputed when the pair contradicts the
-            // file's own aspect by more than 8%: WordPress prints 800x800 for an SVG attachment
-            // whose viewBox is 561x120 (staging.wpcompress.com's logo), and the browser reserves
-            // a square until the file decodes.
+            
+            
+            
+            
             if (abs(($numericWidth / $numericHeight) - $fileAspect) / $fileAspect <= 0.08) {
                 return $tag;
             }
@@ -21625,7 +22190,7 @@ WPCSZRJS;
             return is_string($out) ? $out : $tag;
         }
         if ($svgWidthOnly) {
-            // The SVG width-only case: keep the page's width, give it the file's aspect.
+            
             if ($numericWidth < 8 || $numericWidth > 4000 || $fileAspect < 0.05 || $fileAspect > 100) {
                 return $tag;
             }
@@ -21643,17 +22208,17 @@ WPCSZRJS;
         return is_string($out) ? $out : $tag;
     }
 
-    /**
-     * Does this <img> offer the browser a file other than its src? A srcset whose candidates all
-     * name the src (WordPress prints one SVG URL under 150w/300w/1024w) offers none.
-     */
+    
+
+
+
     private static function image_offers_other_rungs($tag, $src)
     {
         if (!preg_match('/\s(?:data-)?srcset\s*=\s*(["\'])(.*?)\1/is', $tag, $ss)) {
             return false;
         }
-        // One file however the URL is spelled: WordPress joins the uploads base and the file with
-        // a doubled slash in these ladders (`uploads//2020/02/…svg`).
+        
+        
         $fileKey = function ($url) {
             $url = (string) preg_replace('/[?#].*$/', '', html_entity_decode((string) $url, ENT_QUOTES));
             return (string) preg_replace('#(?<!:)/{2,}#', '/', $url);
@@ -21668,8 +22233,8 @@ WPCSZRJS;
         return false;
     }
 
-    /** Protect existing <picture> blocks from double-wrapping by picture_webp feature. The window
-     *  restores them at stage_replace_image_tags, or wherever the run stops before that. */
+    
+
     public function stage_picture_stash($html, $ctx)
     {
         $wpcPictureBlocks = [];
@@ -21701,16 +22266,16 @@ WPCSZRJS;
                 wpc_belt_receipt('image-tags-null', ['lane' => 'zone', 'err' => preg_last_error()]);
             }
         } else {
-            // LAZY LOADING IS ITS OWN SETTING AND NEVER DEPENDS ON WHERE THE IMAGES ARE SERVED FROM.
-            // The zone rewriter above writes the zone URL, the lazy slot and the sizes in one pass, so
-            // with the Images delivery tile off (every serve[] image format 0) this stage used to
-            // rewrite nothing: no lazy slot, no leading-count eagerness, although the lazy runtime
-            // (optimizer.local-lazy, enqueued for exactly this setting pair) was on the page.
-            // warriortreeservicessc.com, 2026-10-26: image CDN switched off after ticket 12192, ten
-            // 1.1 to 1.5 MB Responsive Lightbox tiles (no loading attribute of their own, so
-            // quiet-wire never parked them) downloaded eagerly on every phone visit, 12.6 MB per page
-            // view, mobile PageSpeed LCP 12 to 21 s. The images stay on the origin and take the
-            // CDN-off lane's rewrite: lazy slot, eager leading count, sizes, no zone URL.
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             if (!($ctx->lazyVerdict instanceof wps_ic_lazy_verdict)) {
                 $ctx->lazyVerdict = wps_ic_lazy_verdict::forRequest();
             }
@@ -21730,7 +22295,7 @@ WPCSZRJS;
             }
         }
 
-        // Restore protected <picture> blocks, whether or not the rewrite above ran.
+        
         return $ctx->closeWindow('picture_stash', $html);
     }
 
@@ -21743,8 +22308,8 @@ WPCSZRJS;
 
     public function stage_replace_picture_tags($html, $ctx)
     {
-        // Both collectors are always empty: the LCP preload and the font preloads are written by
-        // their own stages, so this marker is removed rather than filled.
+        
+        
         $preloadLCP = '';
 
 
@@ -21760,8 +22325,8 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Restore masked script bodies — the passes below (URL versioning, revSlider) are quote-safe
-     *  on JS strings and some intentionally process script-embedded URLs. */
+    
+
     public function stage_unmask_media_scripts($html, $ctx)
     {
         $html = $ctx->closeWindow('media_mask', $html);
@@ -21792,13 +22357,13 @@ WPCSZRJS;
         'Tab' => 1, 'NewLine' => 1, 'NonBreakingSpace' => 1, 'MediumSpace' => 1,
     ];
 
-    /**
-     * Appends the stored lazy epoch (?v=, or &v= after a query) to every transform address on the
-     * site's zone hosts, at the end of the address. The end is where the address's own context
-     * ends it (lazy_epoch_end). An address whose brackets nest more than two deep is left as it
-     * is and reported once through the lazy-epoch-nested receipt; an address in an unquoted url()
-     * that holds a ( is left as it is and reported through the lazy-epoch-paren receipt.
-     */
+    
+
+
+
+
+
+
     public function stage_lazy_version_bust($html, $ctx)
     {
         $lazy_v = !empty(self::$options['lazy_hash'])
@@ -21882,10 +22447,10 @@ WPCSZRJS;
         return array_map('strval', array_keys($hosts));
     }
 
-    /**
-     * The offset where the address that starts at $at ends. Linear: one pass, every stop
-     * character examined once. Inside an unquoted url( the address ends at the ) that closes it.
-     */
+    
+
+
+
     private static function lazy_epoch_end($html, $at, $from, $total, &$nested)
     {
         $unquoted = $at > 0 && preg_match('~url\(\s*$~i', substr($html, max(0, $at - 24), min(24, $at))) === 1;
@@ -21950,7 +22515,7 @@ WPCSZRJS;
         return self::lazy_epoch_keep($html, $next) === 0;
     }
 
-    /** How many bytes of the address the character at $at takes, or 0 when it ends the address. */
+    
     private static function lazy_epoch_keep($html, $at)
     {
         $c = $html[$at];
@@ -22030,35 +22595,35 @@ WPCSZRJS;
         return false;
     }
 
-    // Find revSlider Data-thumb
+    
     public function stage_revslider_images($html, $ctx)
     {
         return self::$rewriteLogic->revSliderReplace($html);
     }
 
-    /* -------------------------------------------------------------------------------------
-     * Local-lane stages, in table order: one method per pass. Any value a pass hands to a later
-     * pass rides wps_ic_render_context, never $this. The runner emits the per-stage profiler
-     * checkpoints, so no stage makes a wpc_prof_cp() call of its own.
-     * ------------------------------------------------------------------------------------- */
+    
 
-    /**
-     * The request shapes a render must refuse, on both lanes: every builder, editor and preview
-     * parameter, the admin screens, the REST and login paths, the cart and fragment posts. The
-     * old local body also listed a dozen of those parameters a second time in a bail of its own;
-     * dontRunif() lists all of them and answers first, so that entry is gone and only is_feed()
-     * — which bail_feed asks — was ever outside it.
-     */
+
+
+
+
+    
+
+
+
+
+
+
     public function bail_dont_run_if($html, $ctx)
     {
         return !self::dontRunif();
     }
 
-    /**
-     * The local lane's Negotiated Delivery. The rewritten <img data-wpc-nd> tags are parked out
-     * of the buffer so no pass below rewrites them again; the window puts them back at the
-     * restore stage further down the lane, or wherever the run stops before it.
-     */
+    
+
+
+
+
     public function stage_negotiated_delivery_local($html, $ctx)
     {
         $ctx->negotiatedStash = [];
@@ -22087,7 +22652,7 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Restore masked script bodies: local_script_encode below has to see real scripts. */
+    
     public function stage_unmask_media_scripts_local($html, $ctx)
     {
         $html = $ctx->closeWindow('media_mask', $html);
@@ -22096,17 +22661,17 @@ WPCSZRJS;
         return $html;
     }
 
-    /** The gate on the local lane's image stretch: with the CDN off, local delivery rewrites
-     *  the tags itself. */
+    
+
     public function gate_cdn_disabled($ctx)
     {
         return self::$cdnEnabled == 0 ? true : 'cdn-enabled';
     }
 
-    /** Script bodies leave the buffer as [script-wpc] placeholders so the local image passes below
-     *  cannot rewrite anything inside them. The 'local_scripts' window puts them back at
-     *  stage_local_script_decode, or from the runner wherever the run stops before it, so nothing
-     *  ever serves the literal placeholders. */
+    
+
+
+
     public function stage_local_script_encode($html, $ctx)
     {
         $htmlBefore = $html;
@@ -22122,9 +22687,9 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Protect existing <picture> blocks from double-wrapping. The window restores them at
-     *  stage_local_image_tags, or wherever the run stops before that. The placeholder prefix is
-     *  the one class constant both stashes use — only one of them ever runs in a given render. */
+    
+
+
     public function stage_picture_stash_local($html, $ctx)
     {
         $wpcLocalPictureBlocks = [];
@@ -22158,17 +22723,17 @@ WPCSZRJS;
 
     public function stage_local_image_tags($html, $ctx)
     {
-        // Restore protected <picture> blocks, whether or not the rewrite ran.
+        
         return $ctx->closeWindow('picture_stash', $this->rewrite_origin_image_tags($html, $ctx));
     }
 
-    /**
-     * The <img> rewrite for images that stay on the origin: the lazy slot (data: placeholder +
-     * data-src for the lazy runtime), the eager leading count, the sizes, and the on-disk next-gen
-     * <picture> when $ctx->pictureWebpEnabled says so; never a zone URL. The CDN-off lane's image
-     * stage is this pass, and the CDN lane takes it when the Images delivery tile is off (see
-     * stage_replace_image_tags). Reads $ctx->deviceHiddenImages, which the caller fills.
-     */
+    
+
+
+
+
+
+
     public function rewrite_origin_image_tags($html, $ctx)
     {
         if (!($ctx->lazyVerdict instanceof wps_ic_lazy_verdict)) {
@@ -22206,13 +22771,13 @@ WPCSZRJS;
         return wps_rewriteLogic::fonts($html);
     }
 
-    /** The normal close of the 'local_scripts' window: the placeholders become script bodies again. */
+    
     public function stage_local_script_decode($html, $ctx)
     {
         return $ctx->closeWindow('local_scripts', $html);
     }
 
-    /** The local carrier cohort only applies when images are delivered by the origin. */
+    
     public static function local_bg_carriers_active()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('local_bg_carriers') === 1
@@ -22233,7 +22798,7 @@ WPCSZRJS;
 
     public function stage_combine_js_bundles($html, $ctx)
     {
-        //Combine JS
+        
         if ($this->doCacheCombine() && (isset(self::$settings['js_combine']) && self::$settings['js_combine'] == '1')) {
             $combine_js = new wps_ic_combine_js();
             $html = $combine_js->maybe_do_combine($html);
@@ -22242,15 +22807,15 @@ WPCSZRJS;
         return $html;
     }
 
-    /* -------------------------------------------------------------------------------------
-     * The CSS block, shared by both lanes: the critical setup, the crit generator's corpus on a
-     * push render, the font-awesome lazy pass, the critical kick, the crit/lazyCSS branch and the
-     * belts that follow it. The lanes run the same passes in the same order.
-     * ------------------------------------------------------------------------------------- */
+    
 
-    /** One helper instance per render, shared by every pass in this block. Both lanes build it
-     *  in stage_amp_settings_squash; this stands in for a run that somehow reaches the block
-     *  without one. */
+
+
+
+
+    
+
+
     private function wpc_stage_combine_css($ctx)
     {
         if (!($ctx->combineInstance instanceof wps_ic_combine_css)) {
@@ -22260,24 +22825,24 @@ WPCSZRJS;
         return $ctx->combineInstance;
     }
 
-    /**
-     * The critical values every stage in this block reads. criticalExists() is asked ONCE per
-     * render, and every later stage reads the answer from the context: nothing below writes an
-     * artifact — the kick only injects a client-side script through runCriticalAjax — so a second
-     * call could only ever repeat the answer.
-     * The debugCritical_replace branch keeps its own instance and call, because criticalExists()
-     * answers that request with a different shape entirely.
-     */
+    
+
+
+
+
+
+
+
     private function wpc_critical_resolve($ctx)
     {
-        // Critical CSS Remove from Header
+        
         $ctx->criticalActive = !(isset(self::$page_excludes['critical_css']) && self::$page_excludes['critical_css'] == '0') && ((isset(self::$settings['critical']['css']) && self::$settings['critical']['css'] == '1') || (isset(self::$page_excludes['critical_css']) && self::$page_excludes['critical_css'] == '1')) && (empty($settings['developer_mode']) || $settings['developer_mode'] == '0')
             && (!class_exists('wps_ic_plan') || wps_ic_plan::allows('crit'));
 
         $ctx->criticalInstance = new wps_criticalCss();
-        // The flag describes ONE render, and a request can render more than one URL (the v2
-        // natural-URL buffer does), so it is cleared before this render's stages re-establish
-        // it: nothing carries the previous page's answer forward.
+        
+        
+        
         unset($GLOBALS['wpc_crit_park_refused']);
         $ctx->criticalExists = $ctx->criticalInstance->criticalExists();
     }
@@ -22293,7 +22858,7 @@ WPCSZRJS;
         $this->criticalRunning = null;
     }
 
-    /** The first 8 characters of the land_uuid.txt of the crit folder this render resolved, or '' when there is no folder, no file or no match. */
+    
     private static function wpc_crit_build_id($ctx)
     {
         if (empty($ctx->criticalExists['dir'])) {
@@ -22341,21 +22906,21 @@ WPCSZRJS;
         }
     }
 
-    /**
-     * This render's critical-artifact directory: the one criticalExists() ALREADY RESOLVED.
-     *
-     * v7.24.12 — the park verdict used to derive its own key from the raw request URL, which is
-     * not the key the artifact was found under. wps_criticalCss::__construct normalises the URL
-     * against home_url (proxy hosts) and, when an unknown query parameter has no artifact of its
-     * own, falls back to the canonical key for the path. So on /features/?anything=1 the crit was
-     * found, painted and stamped under 'site-comfeatures' while this verdict looked in
-     * 'site-comfeatureswhatever-1', read no blob at all, and refused to park every sheet on the
-     * page — silently, because "no payload" is not a condition that journals. Two derivations of
-     * one fact is the defect: the artifact the render resolved is the only artifact the verdict
-     * may judge. The request-URL derivation
-     * stays as the fallback for the one caller that has no resolved artifact (?testCritical
-     * forces the crit on).
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     private function wpc_crit_dir_for_render($ctx)
     {
         if (!empty($ctx->criticalExists['dir'])) {
@@ -22368,13 +22933,13 @@ WPCSZRJS;
         return $this->wpc_crit_dir_for_request();
     }
 
-    /** This request's critical-artifact directory, or '' when the URL key cannot be resolved. */
+    
     private function wpc_crit_dir_for_request()
     {
         if (!defined('WPS_IC_CRITICAL') || !class_exists('wps_ic_url_key')) {
             return '';
         }
-        $urlKey = ltrim((string) (new wps_ic_url_key())->setup(), '/');
+        $urlKey = ltrim(wps_ic_url_key::critRequestKey(), '/');
         if ($urlKey === '' || strpos($urlKey, '..') !== false) {
             return '';
         }
@@ -22382,11 +22947,11 @@ WPCSZRJS;
         return rtrim(WPS_IC_CRITICAL, '/') . '/' . $urlKey . '/';
     }
 
-    /**
-     * The request tests the whole crit block stands behind. The lanes spell the push-render
-     * test differently: the CDN lane reads $ctx->pushRender (criticalCombine=true or the header),
-     * the local lane $ctx->pushRenderLoose, so there any non-empty value closes the block.
-     */
+    
+
+
+
+
     private function wpc_css_block_open($ctx)
     {
         if (!empty($_GET['disableCritical']) || !empty($_GET['generateCriticalAPI'])) {
@@ -22404,39 +22969,40 @@ WPCSZRJS;
         return !is_user_logged_in() && !is_admin_bar_showing();
     }
 
-    /** The inner test: addCritical/lazyCSS, the belts and dropfaces run only inside this. */
+    
     private function wpc_css_crit_open($ctx)
     {
-        return $this->wpc_css_block_open($ctx) && $ctx->criticalActive && !self::$preloaderAPI && !self::isURLExcluded('critical_css');
+        return $this->wpc_css_block_open($ctx) && $ctx->criticalActive && !self::$preloaderAPI && !self::isURLExcluded('critical_css')
+            && !self::wpc_csp_engine_stands_down((string) $ctx->pristine);
     }
 
-    /**
-     * The critical setup both lanes need before the CSS block: which crit artifact exists, whether
-     * critical CSS is active, one shared wps_criticalCss instance. It is pure request and option
-     * reads, so the entry leaves the buffer untouched and gives both lanes the same context from
-     * this point on. On a LiteSpeed Cache site it also puts the plugin's own `<style id="wpc-…">` tags on
-     * LiteSpeed's CSS-combine exclude list, so the crit tag reaches the served page and the store verdict.
-     */
+    
+
+
+
+
+
+
     public function stage_critical_setup($html, $ctx)
     {
         $this->wpc_stage_critical_setup($ctx, $html);
         wps_rewriteLogic::wpc_lscwp_own_styles_arm();
 
-        // Nothing below reads this: cdn_rewrite_url takes an argument of the same name and does
-        // not consult the context.
+        
+        
         $ctx->addSlashes = !empty($_POST['action']);
 
         return $html;
     }
 
-    /** Only the crit generator's render (?criticalCombine, or its header) links the corpus;
-     *  ?stopCombineCSS leaves that render's sheets as the page wrote them. */
+    
+
     public function gate_crit_corpus_push($ctx)
     {
         return $ctx->pushRenderLoose && empty($_GET['stopCombineCSS']);
     }
 
-    /** The crit generator's render: the page with its sheets replaced by one link to its corpus. */
+    
     public function stage_crit_corpus_push($html, $ctx)
     {
         return (new wps_ic_crit_corpus())->push_render($html);
@@ -22445,17 +23011,17 @@ WPCSZRJS;
     public function stage_lazy_fontawesome($html, $ctx)
     {
         if (isset(self::$settings['fontawesome-lazy']) && self::$settings['fontawesome-lazy'] == '1') {
-            // TODO: Maybe add something?
+            
             $html = $this->wpc_stage_combine_css($ctx)->lazyFontawesome($html);
         }
 
         return $html;
     }
 
-    /**
-     * The kick's condition set, in short-circuit order: AMP first, the criticalCombine request
-     * next. Only the spelling of that second test differs between the lanes.
-     */
+    
+
+
+
     public function gate_critical_kick($ctx)
     {
         if ($ctx->isAmp) {
@@ -22498,7 +23064,7 @@ WPCSZRJS;
         }
 
         if (empty($ctx->criticalExists)) {
-            // The debugCriticalRunning receipt below reads this, and only this branch assigns it.
+            
             $this->criticalRunning = $ctx->criticalInstance->criticalRunning();
             if (!$this->criticalRunning) {
                 set_transient('wpc_critical_ajax_' . md5(wp_parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH)), date('d.m.Y H:i:s'), 60 * 5);
@@ -22509,18 +23075,18 @@ WPCSZRJS;
         return $html;
     }
 
-    /**
-     * The crit branch itself: the three debug answers, then addCritical + lazyCSS when an
-     * artifact exists and the sentinel tag when it does not. The above-the-fold passes both arms
-     * copied are crit_atf_passes, one entry after the branch — called with the same argument in
-     * the same order in both arms, so one run reproduces either.
-     *
-     * Two debug GETs answer out of here with a string instead of a buffer, exactly as the old
-     * bodies did: debugCritical_replace returns a print_r of the crit artifact and the preload
-     * links it would emit, and it keeps its own wps_criticalCss instance because criticalExists()
-     * answers that request with a different shape. (The local body also built an unused
-     * $getCSSAfterPreloadComment closure here; it is not part of the returned string.)
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     public function stage_critical_and_lazy_css($html, $ctx)
     {
         if (!$this->wpc_css_block_open($ctx)) {
@@ -22533,18 +23099,18 @@ WPCSZRJS;
 
 
         if (!empty($_GET['debugCritical_replace'])) {
-            #global $post;
+            
             $criticalCSS = new wps_criticalCss();
             $criticalCSSExists = $criticalCSS->criticalExists();
             $criticalCSSContent = file_get_contents($criticalCSSExists['file']);
 
-            // Adjusted function to create preload links only if the "/* Preload Fonts */" comment is found
+            
             $createPreloadLinks = function ($cssContent) {
                 $preloadLinks = '';
-                $loadedFonts = []; // Array to track already added URLs
+                $loadedFonts = []; 
                 $commentPos = strpos($cssContent, '/* Preload Fonts */');
 
-                // Proceed only if the comment is found
+                
                 if ($commentPos !== false) {
                     $relevantContent = substr($cssContent, 0, $commentPos);
                     $fontPattern = '/url\((\'|")?(.+?\.(woff2?|ttf|otf|eot))\1?\)/i';
@@ -22554,11 +23120,11 @@ WPCSZRJS;
                             if (strpos($fontUrl, 'icon') !== false || strpos($fontUrl, 'fa-') !== false || strpos($fontUrl, 'la-') !== false) {
                                 continue;
                             }
-                            // Check if the font URL is already in the array
+                            
                             if ((!empty(self::$settings['preload-crit-fonts'])) && self::$settings['preload-crit-fonts'] == '1') {
                                 if (!in_array($fontUrl, $loadedFonts)) {
                                     $preloadLinks .= "<link rel=\"preload\" href=\"$fontUrl\" as=\"font\" type=\"font/woff2\" crossorigin=\"anonymous\">\n";
-                                    $loadedFonts[] = $fontUrl; // Add the URL to the tracking array
+                                    $loadedFonts[] = $fontUrl; 
                                 }
                             }
                         }
@@ -22573,13 +23139,13 @@ WPCSZRJS;
             return print_r(['critActive:' => $ctx->criticalActive, 'preloadApi' => self::$preloaderAPI, 'excluded' => self::isURLExcluded('critical_css'), $preloadLinks_Desktop, $criticalCSSExists, $criticalCSSContent], true);
         }
 
-        if (!empty($_GET['testCritical'])) {
-            // The debug flag forces the crit on, so it takes the same verdict as a real render:
-            // it must not be able to park a page behind a carrier that never paints.
+        if (!empty($_GET['testCritical']) && !self::wpc_csp_engine_stands_down((string) $ctx->pristine)) {
+            
+            
             self::$settings['critical']['css'] = '1';
             $wpc_test_park = $this->wpc_crit_park_allowed($ctx);
             self::$rewriteLogic->set_park_allowed($wpc_test_park);
-            $html = self::$rewriteLogic->addCritical($html, $ctx->fontFaces, $ctx->imagePreloads);
+            $html = self::$rewriteLogic->addCritical($html, $ctx->fontFaces, $ctx->imagePreloads, $ctx->planRules);
             $html = self::$rewriteLogic->lazyCSS($html, $wpc_test_park, $ctx->fontFaces, $ctx->lazyVerdict);
             self::$rewriteLogic->set_park_allowed(false);
         }
@@ -22589,44 +23155,44 @@ WPCSZRJS;
         }
 
         if (!empty($ctx->criticalExists)) {
-            // v7.10.553 — decided whether to run lazyCSS with a SUBSTRING test while lazyCSS's
-            // own guard requires id="wpc-critical-css". The delay loader emits
-            // document.getElementById("wpc-critical-css"), so this matched on pages
-            // carrying NO crit: lazyCSS was called, bailed at its guard, and 36 sheets
-            // stayed render-blocking while perf-debug's crit= (same loose test) said Y.
-            // Both sides now test the TAG. Same set, same granularity.
-            //
-            // v7.24.09/.10/.11 — THE PARK VERDICT, DECIDED ONCE, BEFORE ANY PARKER RUNS. It has
-            // to be settled here rather than after addCritical, because addCritical's used-CSS
-            // lane parks its own rest link ~450 lines before it builds the crit tag. There is
-            // one condition: the crit blob paints something, so a crit tag will be emitted. The
-            // test is the blob, not the artifact: a faces-only or comment-only file exists on
-            // disk and paints nothing.
-            // A crit that is inlined is parked behind, always. Nothing about the crit itself is a
-            // condition, here or anywhere in the plugin: its size (the cap is the service's),
-            // whether it fits the page (the service compares the pushed page with the artifact)
-            // and whether the stylesheets moved since it was built (the page is stale-marked and
-            // regenerated, and serves what it has meanwhile). Each of those was a leg here once,
-            // and each inlined the crit and left every sheet blocking: greenvalleytint served a
-            // 121 KB crit AND 43 blocking sheets on the size leg (2026-09-24), hawkeye.design
-            // its crit and 22 blocking sheets for six days on the blind leg (2026-09-30).
-            // It is settled before anything is parked, so no later pass has to un-park.
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
+            
             $ctx->critParkAllowed = $this->wpc_crit_park_allowed($ctx);
             self::$rewriteLogic->set_park_allowed($ctx->critParkAllowed);
-            $html = self::$rewriteLogic->addCritical($html, $ctx->fontFaces, $ctx->imagePreloads);
-            // Always called: parking is refused per sheet by the verdict, and the rest of the
-            // pass — the parked-combine, the late-faces relocation and the sizes ladder — is work
-            // a page that may not park needs exactly as much. (The used-css droplist is the one
-            // part that obeys the verdict: see lazyCSS.)
+            $html = self::$rewriteLogic->addCritical($html, $ctx->fontFaces, $ctx->imagePreloads, $ctx->planRules);
+            
+            
+            
+            
             $html = self::$rewriteLogic->lazyCSS($html, $ctx->critParkAllowed, $ctx->fontFaces, $ctx->lazyVerdict, $ctx->planRules);
             self::$rewriteLogic->set_park_allowed(false);
-            // Refusing to park is not by itself enough to make the page total-live: the crit lane
-            // arms the late-faces block (media="not all") and the href-less flip links whether or
-            // not a sheet parked, and their post-parse flip is the white flash the .101 receipt
-            // names. The refusal is published here and the disarm is taken at saveCache's
-            // terminal seam, below the face-gate stages and the flip-link mint that would
-            // otherwise re-arm what this stage undid. The call below still covers the renders
-            // that bail out of saveCache before that seam.
+            
+            
+            
+            
+            
+            
+            
             if (!$ctx->critParkAllowed && class_exists('wps_cacheHtml')) {
                 $GLOBALS['wpc_crit_park_refused'] = true;
                 $html = wps_cacheHtml::wpc_make_managed_css_live($html);
@@ -22638,13 +23204,13 @@ WPCSZRJS;
         return $html;
     }
 
-    /**
-     * The park verdict for this render. See the call site for what each condition answers.
-     *
-     * A refusal writes one crit-park-refused receipt naming the condition, sampled once an hour
-     * per condition: a page that parks nothing serves every sheet blocking, and the log has to
-     * say why.
-     */
+    
+
+
+
+
+
+
     private function wpc_crit_park_allowed($ctx)
     {
         $refusal = $this->wpc_crit_park_refusal($ctx);
@@ -22664,7 +23230,7 @@ WPCSZRJS;
         return false;
     }
 
-    /** Why this render may not park, or '' when it may. */
+    
     private function wpc_crit_park_refusal($ctx)
     {
         $critDir = $this->wpc_crit_dir_for_render($ctx);
@@ -22683,6 +23249,9 @@ WPCSZRJS;
         if (!wps_rewriteLogic::crit_payload_present($critBlob)) {
             return 'no-payload';
         }
+        if (self::wpc_csp_engine_stands_down((string) $ctx->pristine)) {
+            return 'csp-no-restorer';
+        }
 
         return '';
     }
@@ -22692,14 +23261,14 @@ WPCSZRJS;
         return $this->wpc_css_crit_open($ctx) ? true : 'no-crit-block';
     }
 
-    /**
-     * The above-the-fold passes, run once for every render that reaches the crit block: unlazy
-     * the first-frame images, hoist their preloads, park the backgrounds below the fold.
-     *
-     * Nothing here repairs the crit. A crit that landed is the fold as the service built it,
-     * and the face set never registers a face for a family it cannot back, so there is nothing
-     * to sweep out of the written blocks either.
-     */
+    
+
+
+
+
+
+
+
     public function stage_crit_atf_passes($html, $ctx)
     {
         $html = self::wpc_unlazy_above_fold_images($html, $ctx->imagePreloads, $ctx->imageSizing, $ctx->lazyVerdict);
@@ -22709,22 +23278,22 @@ WPCSZRJS;
 
 
 
-    /** Both lanes skip the iframe decode for a logged-in visitor. */
+    
     public function gate_decode_iframe($ctx)
     {
         return $ctx->userLoggedIn ? 'logged-in' : true;
     }
 
-    /* ------------------------------------------------------------------------------------- *
-     * The CDN lane's URL stretch, from the cdn_rewrite_url_2 checkpoint down to the noscript
-     * decode, one stage per pass. State that crosses these stages rides the render context:
-     * $ctx->metaEncodeStore and $ctx->negotiatedStash, both restored through a window. The
-     * document-URL pattern is not carried at all — the two passes that want it call
-     * documentUrlPattern(). The runner emits one profiler checkpoint per stage.
-     * ------------------------------------------------------------------------------------- */
+    
 
-    /** Park the og:image meta and JSON-LD tags so the URL passes below cannot rewrite them. The
-     *  'meta' window puts them back at stage_decode_meta, or wherever the run stops before it. */
+
+
+
+
+
+
+    
+
     public function stage_encode_meta($html, $ctx)
     {
         $ctx->metaEncodeStore = null;
@@ -22745,8 +23314,8 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Park the Negotiated Delivery imgs so the URL passes below cannot touch them. The window
-     *  restores them at stage_reencode_data_code, or wherever the run stops before that. */
+    
+
     public function stage_negotiated_stash($html, $ctx)
     {
         $wpcnd_stash = [];
@@ -22763,7 +23332,7 @@ WPCSZRJS;
         }
         $ctx->negotiatedStash = $wpcnd_stash;
         $ctx->openWindow('nd_stash', function ($html) use ($ctx) {
-            // Restore the stashed negotiated imgs (their data-wpc-fb origin fallback intact).
+            
             if (!empty($ctx->negotiatedStash)) {
                 $html = strtr($html, $ctx->negotiatedStash);
             }
@@ -22774,8 +23343,8 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Parks the <link> and <script> start tags that carry integrity= so the URL passes below cannot move their address to the
-     *  zone. The 'integrity_pins' window gives them back at stage_integrity_restore, or wherever the run stops before it. */
+    
+
     public function stage_integrity_stash($html, $ctx)
     {
         $ctx->integrityStash = [];
@@ -22792,13 +23361,13 @@ WPCSZRJS;
         return $html;
     }
 
-    /** The normal close of the 'integrity_pins' window, after the last URL pass that moves a script or sheet address. */
+    
     public function stage_integrity_restore($html, $ctx)
     {
         return $ctx->closeWindow('integrity_pins', $html);
     }
 
-    /** Replaces each <link> or <script> start tag that carries integrity= with a token and keys the tag by it in $store. A comment is left alone. */
+    
     public static function integrity_tags_apart($html, array &$store)
     {
         if (!is_string($html) || stripos($html, 'integrity') === false || strpos($html, '___WPCINT_') !== false) {
@@ -22826,11 +23395,11 @@ WPCSZRJS;
         return $out;
     }
 
-    /** The pattern that matches every not-yet-rewritten URL in the document, built from the site's
-     *  own URL and directory alternations. Two passes run it: stage_rewrite_document_urls over the
-     *  buffer and stage_reencode_data_code inside the base64 data-code payloads. They each ask for
-     *  it here rather than sharing one property, so the background-image pass — which builds a
-     *  different pattern of its own — can no longer decide what the data-code re-encode matches. */
+    
+
+
+
+
     public function documentUrlPattern()
     {
         return '#(?<=url\(|[\"\']|&quot;)(?:' . self::$regExURL . ')?/(?:((?:' . self::$regExDir . ')[^\"\')]+)|([^/\"\']+\.[^/\"\')]+))(?=[\"\')]|&quot;)#';
@@ -22838,11 +23407,11 @@ WPCSZRJS;
 
     public function stage_rewrite_document_urls($html, $ctx)
     {
-        // Find all URLs on page that have not been replaced
-        // v7.10.535 — the SHAPE of the dynamic pattern is what drives the cost of this stage, so
-        // the same slow-render that times it should be able to report it. self::$regExDir is an
-        // unbounded alternation built from site directories (implode('|', quotemeta(...))), and
-        // the branch count multiplies the per-position work of the lookbehind+alternation.
+        
+        
+        
+        
+        
         $pattern = $this->documentUrlPattern();
         $rewrite = function ($m) use ($ctx) {
             return $this->cdn_rewrite_url($m, false, $ctx);
@@ -22855,10 +23424,10 @@ WPCSZRJS;
         return preg_replace_callback($pattern, $rewrite, $html);
     }
 
-    /** The background-image pass owns its pattern: it is a local, so it stays inside this stage. */
+    
     public function stage_rewrite_css_background_urls($html, $ctx)
     {
-        //Find background images inlined in html, and pass only the url to cdn_rewrite_url (above regex does not capture relative urls)
+        
         if (!empty(self::$settings['background-sizing']) && self::$settings['background-sizing'] == 1) {
             $backgroundUrlPattern = '/background-image:\s*url\((\'|"|&quot;)(.*?)(\'|"|&quot;)\)/i';
             $html = preg_replace_callback($backgroundUrlPattern, function ($matches) use ($ctx) {
@@ -22878,9 +23447,9 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Rewrite the URLs inside base64 data-code payloads, with the document-URL pattern: the pass
-     *  asks documentUrlPattern() for it, so the background-image pass above cannot hand it a
-     *  background pattern that matches nothing in a payload. */
+    
+
+
     public function stage_reencode_data_code($html, $ctx)
     {
         $documentUrlPattern = $this->documentUrlPattern();
@@ -22923,8 +23492,8 @@ WPCSZRJS;
         return $html;
     }
 
-    /** All-links only runs with external URLs off; the two are the arms of one branch. The
-     *  branch is the gate, so the stop trace names which arm the request took. */
+    
+
     public function gate_all_links($ctx)
     {
         return self::$externalUrlEnabled == '1' ? 'external-urls' : true;
@@ -22944,11 +23513,11 @@ WPCSZRJS;
         $combine_css = $this->wpc_stage_combine_css($ctx);
 
         if (!$ctx->pushRenderLoose) {
-            // Find and Preload Fonts!!
+            
             $preloadLinks = $combine_css->preparePreloads($ctx->imageReadDocument($html), $ctx->imagePreloads);
 
             if (!empty($preloadLinks)) {
-                // Extract href values from preload links
+                
                 preg_match_all('/href=["\']([^"\']+)["\']/', $preloadLinks, $matches);
 
                 $html = str_replace('<!--WPC_INSERT_PRELOAD-->', $preloadLinks, $html);
@@ -22958,8 +23527,8 @@ WPCSZRJS;
         return $html;
     }
 
-    /** The normal close of the 'meta' window: the parked og:image and JSON-LD tags go back in.
-     *  A run that stops, bails or throws before this entry gets the same closer from the runner. */
+    
+
     public function stage_decode_meta($html, $ctx)
     {
         return $ctx->closeWindow('meta', $html);
@@ -22979,44 +23548,44 @@ WPCSZRJS;
         return $html;
     }
 
-    /** The normal close of the 'iframes' window stage_encode_iframe_tags opened, for both lanes.
-     *  A run that stops, bails or throws before this entry gets the same closer from the runner. */
+    
+
     public function stage_decode_iframe($html, $ctx)
     {
         return $ctx->closeWindow('iframes', $html);
     }
 
-    /** The normal close of the 'noscript' window: the [noscript-wpc] placeholders become
-     *  <noscript><iframe> blocks again, through decode_noscript_placeholders. */
+    
+
     public function stage_noscript_decode_pass($html, $ctx)
     {
         return $ctx->closeWindow('noscript', $html);
     }
 
-    /* ------------------------------------------------------------------------------------- *
-     * The delay-JS block and the 3491 group, from the Inline checkpoint down to the mid-pipeline
-     * face gate, one stage per pass, shared by both lanes. Three things that could be lane splits
-     * are not: the render-budget door in front of the theme integrations stands on both lanes;
-     * the per-page delay_js force-off is honoured on both; and the
-     * google-fonts display pass runs once for both lanes, up at replaceImageTags2, where it
-     * reads the font hosts before the zone rewrite moves them.
-     * ------------------------------------------------------------------------------------- */
+    
 
-    /** True when the render takes the v2/v3 delay branch rather than the delay-js fallback. */
+
+
+
+
+
+
+
+    
     private function delay_branch_is_v2_or_v3()
     {
         return (isset(self::$settings['delay-js-v2']) && self::$settings['delay-js-v2'] == '1')
             || (class_exists('wps_ic_js_delay_v3') && wps_ic_js_delay_v3::wpc_delay_master_on(self::$settings));
     }
 
-    /** The request guard both delay branches carried around their whole body. */
+    
     private function delay_request_allowed($ctx)
     {
         return !$ctx->isAmp && empty($_GET['disableDelay'])
             && !$ctx->pushRenderLoose;
     }
 
-    /** The engine the v2/v3 branch built before it decided which way to go. */
+    
     private function delay_engine_v2_or_v3(&$isV3)
     {
         $isV3 = (!isset(self::$settings['delay-js-v3']) || self::$settings['delay-js-v3'] != '0') && class_exists('wps_ic_js_delay_v3');
@@ -23024,7 +23593,7 @@ WPCSZRJS;
         return $isV3 ? new wps_ic_js_delay_v3() : new wps_ic_js_delay_v2();
     }
 
-    /** The CDN body opened the block with a budget door; the local body never had one. */
+    
     public function bail_budget_integrations($html, $ctx)
     {
         return self::wpc_render_budget_exceeded('integrations');
@@ -23032,6 +23601,9 @@ WPCSZRJS;
 
     public function stage_theme_integrations($html, $ctx)
     {
+        if (!is_object(self::$themeIntegrations)) {
+            return $html;
+        }
         return self::$themeIntegrations->getIntegration($html, $ctx->excludedImageTags === [] ? null : $ctx->lazyVerdict);
     }
 
@@ -23061,13 +23633,23 @@ WPCSZRJS;
         return $speculationRules->process_html($html);
     }
 
-    /** The executor branch: every condition that has to hold before process_html runs. */
+    
     public function gate_delay_scripts($ctx)
     {
         if (!$this->delay_branch_is_v2_or_v3()) {
             return 'no-v2-v3';
         }
         return $this->gate_delay_request($ctx);
+    }
+
+    public function gate_delay_stage($ctx)
+    {
+        $why = $this->gate_delay_scripts($ctx);
+        if (wps_ic_atf_observation::planOn() && class_exists('wps_ic_plan_dispatch')) {
+            $owner = ['page-excluded' => 'force_off', 'page-excluded-v2' => 'force_off', 'disable-critical' => 'disable_param', 'delay-override' => 'foreign_delay'];
+            wps_ic_plan_verb_when::ownerOff(is_string($why) && isset($owner[$why]) ? $owner[$why] : '');
+        }
+        return $why;
     }
 
     private function gate_delay_request($ctx)
@@ -23078,9 +23660,9 @@ WPCSZRJS;
         if (!empty($_GET['disableCritical'])) {
             return 'disable-critical';
         }
-        // The per-page "Force Off" saves under 'delay_js' and is honoured on both lanes. The old
-        // CDN body computed the same flag from the same page exclude and never looked at it, so a
-        // CDN-delivery site could not switch delay off for one page.
+        
+        
+        
         if (isset(self::$page_excludes['delay_js']) && self::$page_excludes['delay_js'] == '0') {
             return 'page-excluded';
         }
@@ -23111,7 +23693,13 @@ WPCSZRJS;
             $js_delay->setImageReader($ctx->lazyVerdict);
         }
         $critDir = $this->wpc_crit_dir_for_render($ctx);
-        $html = $wpc_delay_v3 ? $js_delay->process_html($html, $critDir, $ctx->planRules) : $js_delay->process_html($html, $critDir);
+        if ($ctx->planScriptSwap && method_exists($js_delay, 'wpc_plan_swap_arm')) {
+            $planDevice = !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop';
+            $js_delay->wpc_plan_swap_arm(function ($bytes, $probe) use ($planDevice) {
+                return wps_ic_plan_dispatch::run($bytes, $planDevice, ['probe' => $probe], 'early')[0];
+            });
+        }
+        $html = $wpc_delay_v3 ? $js_delay->process_html($html, $critDir, $ctx->planRules, $ctx->fontFaces) : $js_delay->process_html($html, $critDir);
         if (!$wpc_delay_v3 && $ctx->traceEnabled && function_exists('wpc_policy_cohort') && wpc_policy_cohort('script_queue_after_load') === 1) {
             $ctx->delayKeepReasons = 'script-queue=delay-v3-off';
         }
@@ -23130,13 +23718,13 @@ WPCSZRJS;
         return $html;
     }
 
-    /** Both belts below the delay pass ran only on the v3 engine's output. */
+    
     public function gate_delay_v3_ran($ctx)
     {
         return $ctx->delayV3Ran ? true : 'no-v3-pass';
     }
 
-    /** Runs after the v3 pass, while lever scripts_late is on for the page. */
+    
     public function gate_scripts_late($ctx)
     {
         if (!$ctx->delayV3Ran) {
@@ -23146,15 +23734,15 @@ WPCSZRJS;
         return (function_exists('wpc_lever') && in_array(wpc_lever('scripts_late'), [1, '1', 'on', true], true)) ? true : 'lever-off';
     }
 
-    /**
-     * The no-delay marker cleanup. Two shapes of render need it: a v2/v3 render whose request
-     * guard holds while the executor gate does not, and a delay-js fallback render whose request
-     * guard holds. $ctx->delayV3Ran cannot express that on its own — a v2 engine runs
-     * process_html and leaves the flag false, and a guarded-off render leaves it false too — so
-     * the gate asks both questions directly. Which engine the callback rides does not matter:
-     * wps_ic_js_delay::removeNoDelay and wps_ic_js_delay_v2::removeNoDelay are byte-identical
-     * and v3 inherits v2's.
-     */
+    
+
+
+
+
+
+
+
+
     public function gate_remove_nodelay_markers($ctx)
     {
         if ($this->delay_branch_is_v2_or_v3()) {
@@ -23177,8 +23765,8 @@ WPCSZRJS;
             $wpc_delay_v3 = false;
             $js_delay = $this->delay_engine_v2_or_v3($wpc_delay_v3);
         } else {
-            // v3 or nothing: the v1 delay transform (type="wpc-delay-script") had no replayer
-            // once the legacy optimize.js emitter went in .53 — only this cleanup stays.
+            
+            
             $js_delay = new wps_ic_js_delay();
         }
 
@@ -23190,28 +23778,28 @@ WPCSZRJS;
             }
             return $tag;
         }, $html);
-        // No-delay markers are minted before the render knows whether the delay engine runs; the
-        // engine did not run, so they are stripped. Sampled: the same scripts carry them on every
-        // render of a page the delay does not reach.
+        
+        
+        
         if ($stripped > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('nodelay-markers-stripped', ['scripts' => $stripped], true);
         }
         return $out;
     }
 
-    /**
-     * v7.23.15 — CRITICAL CSS OWNS ITS RESTORER. lazyCSS parks every sheet and the combine
-     * lane parks every background url() behind html.wpc-bgl255 whenever a crit file exists;
-     * the only runtime that restores them, keeps #wpc-critical-css until CSS is live and
-     * arms the class is the v3 loader, which only process_html emitted. 7.22.53 removed the
-     * legacy optimize.js (the previous restorer) with nothing in its place, so crit on +
-     * delay off restored sheets then dropped crit with backgrounds still parked (7.22.x,
-     * standoutedu hero) or restored nothing at all (7.23.x). Critical CSS and delay JS are
-     * separate settings that must each work alone: when the v3 pass did not run, the crit
-     * lane ships the SAME loader with an empty registry and a cssOnly cfg — nothing to
-     * replay, no traps, so the .53 rule (engine off = no delayed scripts) is untouched.
-     * Kill: wpc_css_only_loader.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
     public function gate_css_only_loader($ctx)
     {
         if ($ctx->delayV3Ran) {
@@ -23226,16 +23814,16 @@ WPCSZRJS;
 
     public function stage_css_only_loader($html, $ctx)
     {
-        $out = wps_ic_js_delay_v3::wpc_css_only_loader($html, $this->wpc_crit_dir_for_render($ctx));
+        $out = wps_ic_js_delay_v3::wpc_css_only_loader($html, $this->wpc_crit_dir_for_render($ctx), $ctx->fontFaces);
         $ctx->cssOnlyLoader = is_string($out) && $out !== $html && (bool) preg_match('/["\']cssOnly["\']\s*:\s*1/', $out);
         return $out;
     }
 
-    /**
-     * A parked frame (class wpc-iframe-delay, address in data-wpc-src) gets its address back when
-     * the page carries no loader that restores frames: no delay loader, or only the CSS-only one.
-     * A frame that is not a form frame and has no loading attribute gets the browser's own loading="lazy".
-     */
+    
+
+
+
+
     public static function wpc_unpark_frames_without_restorer($html)
     {
         if (!is_string($html) || strpos($html, 'wpc-iframe-delay') === false) {
@@ -23288,39 +23876,50 @@ WPCSZRJS;
 
     public function stage_scripts_to_footer($html, $ctx)
     {
+        $destination = wps_ic_script_graph::body_close_offset($html);
+        if ($destination === null) {
+            return $html;
+        }
         $js_delay = new wps_ic_js_delay();
-        preg_match_all('/<script\b[^>]*>(.*?)<\/script>/si', $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $tags = wps_ic_script_graph::scripts($html);
+        $foreign = wps_ic_script_graph::foreign_offsets($html);
         $pinned = 0;
         foreach ($tags as $tag) {
             list($original, $offset) = $tag[0];
-            if (wpc_author_opted_out($original)) {
+            if (wpc_author_opted_out($original) || ($offset < $destination && isset($foreign[$offset]))) {
                 $pinned = $offset + strlen($original);
             }
         }
-        $destination = stripos($html, '</body>');
         $moves = [];
         $moving = [];
         foreach ($tags as $tag) {
             list($original, $offset) = $tag[0];
-            if ($offset >= $pinned && $js_delay->can_move_to_footer($original)) {
-                $moves[$offset] = [null, $destination === false ? PHP_INT_MAX : $destination];
-                $moving[$offset] = [$original, $tag[1][0]];
+            if ($offset >= $pinned && !isset($foreign[$offset]) && $js_delay->can_move_to_footer($original)) {
+                $moves[$offset] = [null, $destination];
+                $moving[$offset] = [$original, $tag[2][0]];
             }
         }
         $protected = wps_ic_script_graph::for_request()->protected_tags($html, $moves);
         $edits = array_map([$js_delay, 'scriptsToFooter'], array_diff_key($moving, $protected));
+        $shift = 0;
+        foreach ($edits as $offset => $edit) {
+            if ($offset < $destination) {
+                $shift += strlen($edit) - strlen($moving[$offset][0]);
+            }
+        }
+        $destination += $shift;
         $html = wps_ic_script_graph::replace_tags($html, $tags, $edits);
 
-        return preg_replace_callback('/<\/body>/si', [$js_delay, 'printFooterScripts'], $html);
+        return substr($html, 0, $destination) . substr($js_delay->printFooterScripts(), 0, -7) . substr($html, $destination);
     }
 
-    /**
-     * v7.10.708 — checkpoints for both render lanes. Placed after scripts-to-footer so that pass
-     * can never sweep the tags, before minify so every cached copy carries them. The delay-mode
-     * flag is assigned inside this same function_exists() door and the final face gate reads it,
-     * so when the injector is absent the flag stays at its context default of false and that
-     * gate stands down. Both face-gate entries therefore share this gate.
-     */
+    
+
+
+
+
+
+
     public function gate_yield_checkpoints($ctx)
     {
         return function_exists('wpc_yield_checkpoints_pass') ? true : 'no-injector';
@@ -23343,17 +23942,17 @@ WPCSZRJS;
     }
 
 
-    /* ------------------------------------------------------------------------------------- *
-     * The post-checkpoint stretch, in table order: the last passes before the tail. One entry
-     * carries both lanes for every pass here, the bunny swap, scripts-to-footer, the minify door
-     * and the budget door in front of the stack splice included. Exactly one entry is
-     * lane-specific: the negotiated-delivery restore, because only the CDN-off lane stashes
-     * those tags in the first place.
-     * ------------------------------------------------------------------------------------- */
+    
 
-    /** The minify door the CDN body ran right below the cache_minify checkpoint — on both lanes
-     *  now: the setting is a cache setting, not a delivery one. */
-    public function gate_minify_html($ctx)
+
+
+
+
+
+
+    
+
+    public static function gate_minify_html($ctx)
     {
         if (empty(self::$settings['cache']['minify']) || self::$settings['cache']['minify'] != '1') {
             return 'off';
@@ -23367,18 +23966,18 @@ WPCSZRJS;
         return self::$minifyHtml->minify($html);
     }
 
-    /** The WPC placeholder sweep both lanes ran below the cache_mobile checkpoint. */
+    
     public function stage_strip_wpc_comments($html, $ctx)
     {
         return preg_replace('/<!--WPC[\s\S]*?-->/', '', $html);
     }
 
-    /**
-     * The replace-fonts door both lanes ran. Its bunny branch drops the gstatic links and swaps
-     * the gstatic host; the googleapis half of the same swap is fonts_bunny_swap, the entry listed
-     * after this one. The two touch disjoint hosts and neither mints a string the other matches,
-     * so they complete each other rather than overlap, and the bytes are the same either way.
-     */
+    
+
+
+
+
+
     public function stage_fonts_replace_frontend($html, $ctx)
     {
         if (!empty(self::$settings['replace-fonts'])) {
@@ -23403,8 +24002,8 @@ WPCSZRJS;
         return true;
     }
 
-    /** Bunny Fonts — GDPR-compliant Google Fonts drop-in, on both lanes: a site that asked for
-     *  Bunny asked for it whichever lane delivers, and only the CDN-off body ever ran this half. */
+    
+
     public function stage_fonts_bunny_swap($html, $ctx)
     {
         return str_replace('fonts.googleapis.com', 'fonts.bunny.net', $html);
@@ -23419,7 +24018,7 @@ WPCSZRJS;
         return (class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::is_active()) ? 'negotiated' : true;
     }
 
-    /** The mask opens and closes inside the stage, so no pass outside it sees a placeholder. */
+    
     public function stage_modern_delivery($html, $ctx)
     {
         $wpcMdMask = [];
@@ -23443,23 +24042,23 @@ WPCSZRJS;
         return strtr(self::wpc_srcset_defect_pass(strtr((string) $html, $held)), $ctx->excludedImageTags);
     }
 
-    /**
-     * Put every Slider Revolution 7 module back, byte for byte, after the last pass that rewrites
-     * images, backgrounds, lazy state or preloads (slider_settle included) and before the
-     * freshness marker. The stash was taken by stage_slider_module_stash, so this is the close of
-     * the window it opened. The module must reach the browser as SR7 wrote it: its engine reads
-     * the <image_lists> data-src map, and on seelennacht.de (ticket 12263) a rewritten map left
-     * the hero canvas black.
-     */
+    
+
+
+
+
+
+
+
     public function stage_slider_module_restore($html, $ctx)
     {
         return $ctx->closeWindow('sr7_modules', $html);
     }
 
-    /**
-     * Restore the Edge-negotiate (Mode-B) stashed <img data-wpc-nd> tags. The stash was taken by
-     * stage_negotiated_delivery_local, so this is the close of the window it opened.
-     */
+    
+
+
+
     public function stage_negotiated_stash_restore_local($html, $ctx)
     {
         return $ctx->closeWindow('nd_stash_local', $html);
@@ -23480,7 +24079,7 @@ WPCSZRJS;
         return wps_rewriteLogic::plain_image_urls($html, self::$settings);
     }
 
-    /** The parked template bodies are the one part of the page plain_image_urls never saw; they are converted here, before the 'templates' window gives them back. */
+    
     public function stage_plain_image_templates($html, $ctx)
     {
         foreach ((array) $ctx->removedTemplates as $id => $body) {
@@ -23495,7 +24094,7 @@ WPCSZRJS;
         return wps_rewriteLogic::plain_image_urls($html, self::$settings, true);
     }
 
-    /** One door for both naturalize entries. */
+    
     public function gate_natural_assets_on($ctx)
     {
         if (!class_exists('wps_rewriteLogic') || !wps_rewriteLogic::natural_assets_on()) {
@@ -23531,11 +24130,11 @@ WPCSZRJS;
         return class_exists('wps_rewriteLogic') ? true : 'no-rewrite-logic';
     }
 
-    // Eager small SVGs inline as data: at the last stage - the img-pass net cannot see
-    // picture-protected tags (receipted live: the header logo rode a wpc-picture block
-    // and kept its zone URL on .718). AFTER logo_rightsize: that pass matches the
-    // literal token logo in src, which a data: URI no longer carries - inlining first
-    // would cost the logo its CLS right-sizing.
+    
+    
+    
+    
+    
     public function gate_svg_inline_data($ctx)
     {
         return function_exists('wpc_svg_inline_data') ? true : 'no-inliner';
@@ -23543,9 +24142,9 @@ WPCSZRJS;
 
     public function stage_svg_inline_data($html, $ctx)
     {
-        // A tag with the page's own data-src keeps its URL (wps_rewriteLogic::pageDataSrcAttribute):
-        // a data: svg src beside a data-src reads as a parked slot to the delay loader's
-        // never-blank restore, which swaps the data-src in (ticket 12244).
+        
+        
+        
         return preg_replace_callback('#' . wps_rewriteLogic::IMG_TAG . '#i', function ($tagMatch) {
             if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::pageDataSrcAttribute($tagMatch[0]) !== '') {
                 return $tagMatch[0];
@@ -23558,11 +24157,11 @@ WPCSZRJS;
         }, $html);
     }
 
-    /**
-     * The render-budget door in front of the stack splice, on both lanes. It sits behind
-     * gate_stack_splice with the splice itself, so a build without the splicer reaches neither.
-     * The journal label names the pass, not the lane, because the same door stands on both.
-     */
+    
+
+
+
+
     public function bail_budget_stack($html, $ctx)
     {
         return self::wpc_render_budget_exceeded('stack');
@@ -23695,7 +24294,7 @@ WPCSZRJS;
             $escapedSiteURL = quotemeta(self::$home_url);
             self::$options['regExUrl'] = $regExURL = '(https?:|)' . substr($escapedSiteURL, strpos($escapedSiteURL, '//'));
 
-            //Prep Included Directories
+            
             $directories = 'wp\-content|wp\-includes';
             if (!empty($cdn['cdn_directories'])) {
                 $directoriesArray = array_map('trim', explode(',', $cdn['cdn_directories']));
@@ -23720,7 +24319,7 @@ WPCSZRJS;
     public function removeDuplicatedFontawesome($html)
     {
         if (preg_match('#<link[^>]+href=["\'][^"\']*font-awesome/css/all\.min\.css[^"\']*["\'][^>]*>#i', $html)) {
-            // If it does, remove the first fontawesome.css link
+            
             $html = preg_replace_callback('~<link\b(?=[^>]+href=["\'][^"\']*fontawesome\.css[^"\']*["\'])'
                 . WPC_CSS_TAG_ATTRIBUTES . '>\s*~i', function ($match) {
                 return wpc_css_opt_out($match[0]) ? $match[0] : '';
@@ -23730,47 +24329,47 @@ WPCSZRJS;
         return $html;
     }
 
-    /**
-     * Cleans up script templates from HTML, adds IDs
-     *
-     * @param string $html The original HTML content
-     * @return array Associative array containing modified HTML and saved templates
-     */
+    
+
+
+
+
+
     function removeTemplates($html)
     {
         $templates = [];
         $templateIdPrefix = 'template_';
         $templateCounter = 0;
 
-        // First, find all script tags with their content
+        
         preg_match_all('/<script\b[^>]*>(.*?)<\/script>/is', $html, $matches, PREG_SET_ORDER);
 
-        // Process each script tag
+        
         foreach ($matches as $match) {
             $fullTag = $match[0];
             $content = $match[1];
 
-            // Check if this is a template script
+            
             if (preg_match('/type\s*=\s*["\']text\/template["\']/i', $fullTag)) {
-                // Generate a unique ID
+                
                 $templateId = $templateIdPrefix . $templateCounter++;
 
-                // Save the content
+                
                 $templates[$templateId] = $content;
 
-                // Check if there's already an id attribute
+                
                 if (preg_match('/\swpc_id\s*=\s*["\'][^"\']*["\']/i', $fullTag)) {
-                    // Replace existing id
+                    
                     $newTag = preg_replace('/(\swpc_id\s*=\s*["\'])[^"\']*(["\'])/i', '$1' . $templateId . '$2', $fullTag);
                 } else {
-                    // Add id attribute before the closing >
+                    
                     $newTag = preg_replace('/(<script\b[^>]*)>/i', '$1 wpc_id="' . $templateId . '">', $fullTag);
                 }
 
-                // Remove the content
+                
                 $newTag = preg_replace('/(<script\b[^>]*>).*(<\/script>)/is', '$1$2', $newTag);
 
-                // Replace in the original HTML
+                
                 $html = str_replace($fullTag, $newTag, $html);
             }
         }
@@ -23778,17 +24377,17 @@ WPCSZRJS;
         return ['html' => $html, 'templates' => $templates];
     }
 
-    /**
-     * Encode meta tags to protect them from URL rewriting
-     * @param string $html
-     * @return array ['html' => modified_html, 'store' => meta_tags_store]
-     */
+    
+
+
+
+
     public function encodeMeta($html)
     {
         $metaTagsStore = [];
         $metaCounter = 0;
 
-        // Find and encode all meta tags with image content
+        
         $html = preg_replace_callback('#<meta\s+(?:property=["\'](?:og:image|twitter:image)["\']|name=["\']twitter:image["\'])[^>]*>#i', function ($matches) use (&$metaTagsStore, &$metaCounter) {
             $placeholder = '<!--META_PLACEHOLDER_' . $metaCounter . '-->';
             $metaTagsStore[$metaCounter] = $matches[0];
@@ -23796,7 +24395,7 @@ WPCSZRJS;
             return $placeholder;
         }, $html);
 
-        // Also handle JSON-LD scripts
+        
         $html = preg_replace_callback('#<script\s+type=["\']application/ld\+json["\'][^>]*>.*?</script>#si', function ($matches) use (&$metaTagsStore, &$metaCounter) {
             $placeholder = '<!--JSONLD_PLACEHOLDER_' . $metaCounter . '-->';
             $metaTagsStore[$metaCounter] = $matches[0];
@@ -23824,8 +24423,8 @@ WPCSZRJS;
         return (bool) apply_filters('wpc_webp_origin_natural', !empty($opt));
     }
 
-    /** One URL on the CDN lane. $ctx is the render's: its AMP verdict widens the transform. A URL
-     *  in the external-URL exclude list (is_excluded()) stays off the CDN. */
+    
+
     public function cdn_rewrite_url($url, $addslashes, $ctx)
     {
         $width = 1;
@@ -23877,10 +24476,10 @@ WPCSZRJS;
         $siteUrl = self::$home_url;
         $newUrl = str_replace($siteUrl, '', $url);
 
-        // Check if site url is staging url? Anything after .com/something?
+        
         preg_match('/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9][a-z0-9-]{0,61}[a-z0-9]\/([a-zA-Z0-9]+)/', $siteUrl, $isStaging);
 
-        // TODO: This is required for STAGING TO WORK!!! Don't remove SiteURL!!! LOOK for next TODO!!!
+        
 
         $originalUrl = $url;
         $newSrcSet = '';
@@ -23910,8 +24509,8 @@ WPCSZRJS;
                 if (self::is_excluded_link($srcset_url) || self::is_excluded($srcset_url, $srcset_url)) {
                     $newSrcSet .= $srcset_url . ' ' . $srcset_width . ',';
                 } elseif (class_exists('WPC_Negotiated_Delivery') && !WPC_Negotiated_Delivery::cdn_images_enabled(self::$settings)) {
-                    // Images-master gate: Images tile OFF ⇒ leave srcset entries at origin (no
-                    // /q:i/wp:N/ transform). Mirrors the single-URL serve gates.
+                    
+                    
                     $newSrcSet .= $srcset_url . ' ' . $srcset_width . ',';
                 } else {
                     if (strpos($srcset_width, 'x') !== false) {
@@ -23974,13 +24573,13 @@ WPCSZRJS;
                 return $this->maybe_slash($url, $addslashes);
             }
 
-            // External is disabled?
+            
             if (empty(self::$externalUrlEnabled) || self::$externalUrlEnabled == '0') {
                 if (!self::image_url_matching_site_url($url)) {
                     return $this->maybe_slash($url, $addslashes);
                 }
             } else {
-                // Check if the URL is an image, then check if it's instagram etc...
+                
                 if (strpos($url, '.jpg') !== false || strpos($url, '.png') !== false || strpos($url, '.gif') !== false || strpos($url, '.svg') !== false || strpos($url, '.jpeg') !== false) {
                     foreach (self::$default_excluded_list as $i => $excluded_string) {
                         if (strpos($url, $excluded_string) !== false) {
@@ -23991,7 +24590,7 @@ WPCSZRJS;
             }
 
             if (!empty($url)) {
-                // Todo: Quick fix for Password Protected Pages
+                
                 if (strpos($url, 'login') !== false) {
                     return $this->maybe_slash($url, $addslashes);
                 }
@@ -24007,19 +24606,19 @@ WPCSZRJS;
                         && apply_filters('wpc_font_subset_forces_css_minify', false, $url)) {
                         $fileMinify = '1';
                     }
-                    /**
-                     * CSS File
-                     */
+                    
+
+
                     $newUrl = wpc_asset_zone_url(self::$zone_name, 'm:' . $fileMinify, self::reformat_url($url), $url);
 
                     return $newUrl;
                 } elseif (preg_match('/\.js(?:[?#]|$)/i', $url) && self::$js == '1') {
-                    // v7.10.723 - SIXTH writer, the flagship lane: the doc-wide URL regex feeds
-                    // every matched script through here into the /m:N/a: form; the belt skips
-                    // /a: by design and wpc_asset_naturalize then collapses it to the mirror
-                    // form after the URL stretch returns (the :2439 chain) - so zoned
-                    // scripts reappeared behind four earlier writer standdowns. Stand down at
-                    // the mint, same filter as the other five.
+                    
+                    
+                    
+                    
+                    
+                    
                     if (apply_filters('wpc_scripts_same_origin', true)) {
                         return $this->maybe_slash($url, $addslashes);
                     }
@@ -24028,9 +24627,9 @@ WPCSZRJS;
                         $fileMinify = '0';
                     }
 
-                    /**
-                     * JS File
-                     */
+                    
+
+
                     if (strpos($url, 'wp-content') !== false || strpos($url, 'wp-includes') !== false) {
                         if (empty(self::$js_minify) || self::$js_minify == 'false') {
                             $newUrl = wpc_asset_zone_url(self::$zone_name, 'm:' . $fileMinify, self::reformat_url($url, false), $url);
@@ -24044,9 +24643,9 @@ WPCSZRJS;
                     return $newUrl;
                 } elseif (strpos($url, '.svg') !== false) {
                     if (self::format_delivered('svg')) {
-                        /**
-                         * SVG File
-                         */
+                        
+
+
                         if (!self::is_excluded($url, $url)) {
                             if (self::$zone_test == 0 && (strpos($url, 'wp-content') !== false || strpos($url, 'wp-includes') !== false)) {
                                 $newUrl = wpc_asset_zone_url(self::$zone_name, 'm:0', self::reformat_url($url), $url);
@@ -24065,7 +24664,7 @@ WPCSZRJS;
                     return $this->maybe_slash($originalUrl, $addslashes);
                 }
 
-                // Skip CDN MC for locally-optimized images — they're served via <picture> tags instead
+                
                 if (function_exists('wpc_url_to_attachment_id') && function_exists('wpc_get_local_optimized_ids')) {
                     $local_att_id = wpc_url_to_attachment_id($url);
                     if ($local_att_id) {
@@ -24103,8 +24702,8 @@ WPCSZRJS;
                 }
 
                 if (strpos($url, '.webp') !== false) {
-                    // Images-master gate: Images tile OFF ⇒ serve the origin .webp, never a
-                    // /q:i/wp:N/ transform.
+                    
+                    
                     if (class_exists('WPC_Negotiated_Delivery') && !WPC_Negotiated_Delivery::cdn_images_enabled(self::$settings)) {
                         return self::reformat_url($url, false);
                     }
@@ -24130,14 +24729,14 @@ WPCSZRJS;
                 return $url;
 
 
-                // TODO: This is required for STAGING TO WORK!!! Don't remove SiteURL!!! LOOK for next TODO!!!
+                
                 if (self::$is_multisite) {
                     return $this->maybe_slash($newUrl, $addslashes);
                 } elseif (empty($isStaging) || empty($isStaging[0])) {
-                    // Not a staging site
+                    
                     return $this->maybe_slash($newUrl, $addslashes);
                 } else {
-                    // It's a staging site
+                    
                     return $this->maybe_slash($originalUrl, $addslashes);
                 }
             }
@@ -24155,9 +24754,9 @@ WPCSZRJS;
         return $url;
     }
 
-    /** Is this image in the external-URL exclude list (wpc-ic-external-url-exclude)? Matched on its
-     *  file name with any -WxH suffix removed. The lazy list used to be read here too, which on
-     *  the CDN lane kept a lazy-excluded URL off the CDN; the lazy verdict is its only reader. */
+    
+
+
     public static function is_excluded($image_element, $image_link)
     {
         $image_path = '';
@@ -24177,10 +24776,10 @@ WPCSZRJS;
 
         preg_match("/([0-9]+)x([0-9]+)\.[a-zA-Z0-9]+/", $basename_original, $matches);
         if (empty($matches)) {
-            // Full Image
+            
             $basename = $basename_original;
         } else {
-            // Some thumbnail
+            
             $basename = str_replace('-' . $matches[1] . 'x' . $matches[2], '', $basename_original);
         }
 
@@ -24199,12 +24798,12 @@ WPCSZRJS;
         return false;
     }
 
-    /**
-     * Decode meta tags back to their original form
-     * @param string $html
-     * @param array $metaTagsStore
-     * @return string
-     */
+    
+
+
+
+
+
     public function decodeMeta($html, $metaTagsStore)
     {
         if (empty($metaTagsStore)) {
@@ -24215,7 +24814,7 @@ WPCSZRJS;
             $metaPlaceholder = '<!--META_PLACEHOLDER_' . $index . '-->';
             $jsonldPlaceholder = '<!--JSONLD_PLACEHOLDER_' . $index . '-->';
 
-            // Try meta placeholder first, then JSON-LD placeholder
+            
             if (strpos($html, $metaPlaceholder) !== false) {
                 $html = str_replace($metaPlaceholder, $originalTag, $html);
             } elseif (strpos($html, $jsonldPlaceholder) !== false) {
@@ -24229,24 +24828,24 @@ WPCSZRJS;
 
     function restoreTemplates($html, $templates)
     {
-        // Find all script tags
+        
         preg_match_all('/<script\b[^>]*><\/script>/is', $html, $matches, PREG_SET_ORDER);
 
-        // Process each empty script tag
+        
         foreach ($matches as $match) {
             $fullTag = $match[0];
 
-            // Check if this is a template script with an id
+            
             if (preg_match('/type\s*=\s*["\']text\/template["\']/i', $fullTag) && preg_match('/wpc_id\s*=\s*["\']([^"\']+)["\']/i', $fullTag, $idMatch)) {
 
                 $templateId = $idMatch[1];
 
-                // Check if we have content for this ID
+                
                 if (isset($templates[$templateId])) {
-                    // Restore the content
+                    
                     $newTag = str_replace('></script>', '>' . $templates[$templateId] . '</script>', $fullTag);
 
-                    // Replace in the HTML
+                    
                     $html = str_replace($fullTag, $newTag, $html);
                 }
             }
@@ -24255,7 +24854,7 @@ WPCSZRJS;
         return $html;
     }
 
-    /** $pictureWebpEnabled is the render's <picture> wrap flag ($ctx->pictureWebpEnabled). */
+    
     public function injectPreloadImages($matches, $pictureWebpEnabled)
     {
         $originalHead = $matches[0];
@@ -24265,31 +24864,31 @@ WPCSZRJS;
         $inject .= '<!--WPC_INSERT_PRELOAD_MAIN-->';
         $inject .= '<!--WPC_INSERT_PRELOAD-->';
 
-        // Picture tag CSS safety net — makes <picture> transparent to CSS layout
+        
         if ($pictureWebpEnabled) {
             $inject .= '<style id="wpc-picture-css">picture.wpc-picture:not([data-wpc-mir]){display:contents}picture.wpc-picture source{display:none}</style>';
         }
 
-        // v7.21.265 — ELEMENTOR POSTS SPLIT-PAIR BELT. The cards skin ships its ratio
-        // padding as STATIC CSS but the matching img-fill rules key on
-        // .elementor-has-item-ratio, a class only Elementor's (delayed) posts handler
-        // adds at runtime — so every post card shows the image at natural height with a
-        // grey ratio-void under it until that JS runs (bestexteriorsinc blog: img 183px
-        // in a 411px box, James's extra-space screenshot). While the class is un-armed
-        // the orphan padding is zeroed; the moment the handler arms it, :not() stops
-        // matching and Elementor's own pair applies pixel-exact.
-        // (.266: this callback receives only the <head> match — a body-marker gate can
-        // never see the widget, so the filter is the only gate. .267: killing the padding
-        // was WRONG — CDP matched-styles proof: the ratio padding is the DESIGN, an
-        // element-scoped rule minted from the widget's item_ratio (padding-bottom:
-        // calc(.66*100%) at (0,5,0) — it outranks any container-level zero). Only the
-        // img-fill PARTNER waits on the JS-armed class. Supply the partner: Elementor's
-        // own armed declarations verbatim behind :not(), so cards render at their
-        // designed ratio pre-JS and the identical native rules take over on arm.)
-        // (.268: the verbatim mirror centered a natural-ratio image inside the taller
-        // ratio box — 22px letterbox bands top and bottom (James's receipt); Elementor's
-        // JS branches per-image with elementor-fit-height, which static CSS can't. One
-        // object-fit:cover fill covers both orientations; on arm the native rules win.)
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (apply_filters('wpc_elementor_posts_pair_belt', true)) {
             $inject .= '<style id="wpc-posts-pair">.elementor-posts-container:not(.elementor-has-item-ratio) .elementor-post__thumbnail img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;transform:none}</style>';
         }
@@ -24435,8 +25034,8 @@ JS;
     {
         $animationData = $matches[1];
         if (strpos($animationData, '_animation')) {
-            #$matches[0] = str_replace('elementor-invisible', '', $matches[0]);
-            #$matches[0] = preg_replace('/(<div[^>]*\sclass="[^"]*)(")/si', "$1 " . "animated fadeInLeft" . " $2", $matches[0]);
+            
+            
             return $matches[0];
         }
         return $matches[0];
@@ -24862,7 +25461,8 @@ JS;
                 }
 
                 $quote = strpos($attValues[$i], '"') === false ? '"' : "'";
-                $iFrame .= ' ' . $attName . '=' . $quote . $attValues[$i] . $quote . ' ';
+                $iFrame .= ' ' . $attName . '=' . $quote . $attValues[$i] . $quote
+                    . ' ';
             }
 
             if (!$hasClass) {
@@ -24877,8 +25477,8 @@ JS;
         }
     }
 
-    /** The opening tag of an element at the start of $markup, '' when it does not start with one. A
-     *  quoted value may hold a > or the other quote, so the tag ends at the first > outside quotes. */
+    
+
     private static function wpc_open_tag($markup, $name)
     {
         if (!is_string($markup) || !preg_match('/^<' . $name . '\b(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+>/i', $markup, $tag)) {
@@ -24887,11 +25487,11 @@ JS;
         return $tag[0];
     }
 
-    /** The attributes of an opening tag in document order, each [name lower-cased, value, start, end,
-     *  name as written, whether it has a value]: a value may be double-quoted, single-quoted or bare and
-     *  may hold the other quote; start and end are byte offsets in $tag, start taking in the whitespace
-     *  that separates the attribute from the one before, so cutting start..end leaves the rest of the
-     *  tag as it was. A name is anything up to whitespace, a quote, = or >, so xml:lang is one name. */
+    
+
+
+
+
     private static function wpc_tag_attributes($tag)
     {
         $attributes = [];
@@ -24913,17 +25513,17 @@ JS;
         return $attributes;
     }
 
-    /** An attribute value as the source wrote it, made safe to write back: & < > are escaped, an entity
-     *  the value already carries (&amp;, &#039;, &apos;) is kept, and the quotes are left to the caller,
-     *  which delimits the value with whichever quote it does not hold. */
+    
+
+
     private static function wpc_escape_attribute_value($value)
     {
         return htmlspecialchars($value, ENT_NOQUOTES | ENT_HTML5, 'UTF-8', false);
     }
 
-    /** The attributes a parked tag is rebuilt from, as [names as written, values] in document order. A
-     *  value is null for an attribute written without one (allowfullscreen). A bare src, data-src,
-     *  data-wpc-src, class or loading names nothing and is left out. */
+    
+
+
     private static function wpc_parkable_attributes($openTag)
     {
         $names = [];
@@ -24938,9 +25538,9 @@ JS;
         return [$names, $values];
     }
 
-    /** The domain a form_embed.js host stands for: its parent when it is a sub-domain of a branded
-     *  domain (link.agency.com serves the script, api.agency.com the frames), the host itself for an
-     *  address, a bare domain or a second-level public suffix. */
+    
+
+
     private static function wpc_embed_family_domain($host)
     {
         $labels = explode('.', $host);
@@ -24951,9 +25551,9 @@ JS;
         return preg_match('/^(?:co|com|org|net|gov|edu|ac)\.[a-z]{2}$/', $parent) ? $host : $parent;
     }
 
-    /** Whether a form_embed.js family may widen what counts as a GoHighLevel frame: not the site's own
-     *  (home_url and the request host, www or not: a self-hosted script says nothing about other
-     *  frames of the site) and not a public CDN that mirrors scripts. */
+    
+
+
     private static function wpc_embed_family_unusable($family)
     {
         $unusable = ['jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'googleapis.com', 'gstatic.com', 'cloudflare.com'];
@@ -24971,9 +25571,9 @@ JS;
         return false;
     }
 
-    /** The domains the GoHighLevel form_embed.js scripts on the page load from, null when the page
-     *  loads none. A script with no host (a relative src), on the site's own host or on a public CDN
-     *  counts as loaded and names no domain. */
+    
+
+
     public static function wpc_form_embed_domains($html)
     {
         if (!is_string($html) || stripos($html, 'form_embed') === false
@@ -25004,11 +25604,11 @@ JS;
         return $domains === null ? null : array_values(array_unique($domains));
     }
 
-    /** Whether an iframe is a GoHighLevel embed (a LeadConnector form, survey, calendar, booking, group
-     *  or chat frame), under any white-label host: it carries data-layout-iframe-id, or its src
-     *  (or data-wpc-src) is on leadconnectorhq.com, msgsndr.com or one of $formEmbedDomains
-     *  (wpc_form_embed_domains()), or a sub-domain of one, at any path. $iframeMarkup may be the whole
-     *  <iframe>…</iframe>; only the opening tag is read. */
+    
+
+
+
+
     public static function wpc_is_ghl_embed_iframe($iframeMarkup, array $formEmbedDomains = [])
     {
         $tag = self::wpc_open_tag($iframeMarkup, 'iframe');
@@ -25037,11 +25637,11 @@ JS;
         return false;
     }
 
-    /** Removes loading="lazy" from a GoHighLevel embed iframe on a page that loads form_embed.js, for
-     *  a frame no pass of ours rewrote: the one the facade keeps eager (page not measured) or never
-     *  reached (iframe-lazy off), carrying the lazy attribute its own markup wrote. A frame the
-     *  facade parked (data-wpc-src) is skipped, since replace_iframe_tags writes no loading onto a
-     *  GoHighLevel frame. Every other iframe is left as it is. One receipt when it acted. */
+    
+
+
+
+
     public static function wpc_ghl_embed_native_lazy_pass($html)
     {
         $domains = self::wpc_form_embed_domains($html);
@@ -25081,15 +25681,15 @@ JS;
         return $out;
     }
 
-    // Fleet P0 guard: the facade may AUTO-arm only where the v3 loader is
-    // guaranteed on the page — a facaded iframe with no restorer is permanently
-    // blank. Mirrors every engine-blocking condition around the process_html
-    // call (agency, AMP, per-page exclude, overrides, v2-engine choice) on top
-    // of the measured gate. The manual iframe-lazy setting keeps its historic
-    // path (optimize.js restores there) and does not route through this.
-    /** $isAmp is the render's AMP verdict ($ctx->isAmp). The answer is memoised for the request,
-     *  so the first caller's verdict is the one kept; both callers sit in one stage, after the
-     *  AMP squash, so they hand the same value. */
+    
+    
+    
+    
+    
+    
+    
+
+
     public static function wpc_facade_aggr_ok($isAmp)
     {
         static $aggressiveFacadeAllowed = null;
@@ -25117,7 +25717,7 @@ JS;
                 return $aggressiveFacadeAllowed;
             }
             if (isset(self::$settings['delay-js-v3']) && self::$settings['delay-js-v3'] == '0') {
-                return $aggressiveFacadeAllowed; // v2 engine: frames() restorer not guaranteed
+                return $aggressiveFacadeAllowed; 
             }
             if (!class_exists('wps_ic_js_delay_v3')
                 || !wps_ic_js_delay_v3::wpc_aggr_live()
@@ -25148,10 +25748,10 @@ JS;
             || strpos($wpc_if_ns, 'left:-99999') !== false) {
             return $iframe[0];
         }
-        // GHL/LeadConnector frames: hard-kept eager historically (facading them
-        // pre-io left the form blank). Under the aggressive default the heavy
-        // list restores them at boot/gesture and the IO restore covers scroll-
-        // toward — same reconciliation as the .359 form-family script release.
+        
+        
+        
+        
         $isGhlEmbed = self::wpc_is_ghl_embed_iframe($wpc_if, $formEmbedDomains);
         if ($isGhlEmbed && !self::wpc_facade_aggr_ok($isAmp)) {
             return $iframe[0];
@@ -25174,7 +25774,7 @@ JS;
                 $srcValue = $iframeAtts[1][$srcIndex];
 
                 if (strpos($srcValue, 'data:') === 0) {
-                    // Probably already delayed with a placeholder in src
+                    
                     return $iframe[0];
                 }
             }
@@ -25224,34 +25824,34 @@ JS;
 
             return $iFrame;
         } else {
-            return $iframe[0]; // Return original if no attributes found
+            return $iframe[0]; 
         }
     }
 
     private function conditionallyEscapeUrl($url)
     {
-        // Common patterns that indicate the URL is already encoded
-        $encodedPatterns = ['&amp;',     // & encoded
-            '&#038;',    // WordPress-style & encoding
-            '%20',       // Space encoded
-            '%2C',       // Comma encoded
-            '&quot;',    // Quote encoded
-            '&lt;',      // < encoded
-            '&gt;'       // > encoded
+        
+        $encodedPatterns = ['&amp;',     
+            '&#038;',    
+            '%20',       
+            '%2C',       
+            '&quot;',    
+            '&lt;',      
+            '&gt;'       
         ];
 
         foreach ($encodedPatterns as $pattern) {
             if (strpos($url, $pattern) !== false) {
-                return $url; // Already encoded
+                return $url; 
             }
         }
 
-        // Check for any HTML entity pattern
+        
         if (preg_match('/&[a-zA-Z0-9#]+;/', $url)) {
-            return $url; // Already encoded
+            return $url; 
         }
 
-        // Not encoded, apply escaping only if needed
+        
         if (strpos($url, '&') !== false || strpos($url, '"') !== false || strpos($url, '<') !== false || strpos($url, '>') !== false) {
             return htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
         }
@@ -25293,10 +25893,10 @@ JS;
         $webpMainExists = false;
         $isLazy = false;
 
-        // .297 — PARK IDEMPOTENCE (this lane's missing twin of replaceImageTagsDo's guard):
-        // a tag we already processed must pass through untouched. Re-parking a parked tag
-        // destroys the payload (beucomply carousel: data-src re-minted at w:1, source
-        // data-srcset overwritten with the placeholder — the real URL gone from the bytes).
+        
+        
+        
+        
         if (strpos($image[0], 'wps-ic-lazy-image') !== false
             || strpos($image[0], 'data-wpc-fb') !== false
             || strpos($image[0], 'wps-ic-cdn') !== false
@@ -25304,12 +25904,12 @@ JS;
             return $image[0];
         }
 
-        // File has already been replaced
+        
         if ($this->defaultExcluded($image[0])) {
             return $image[0];
         }
 
-        // File is not an image
+        
         if (strpos($image[0], '.webp') === false && strpos($image[0], '.jpg') === false && strpos($image[0], '.jpeg') === false && strpos($image[0], '.png') === false && strpos($image[0], '.ico') === false && strpos($image[0], '.svg') === false && strpos($image[0], '.gif') === false) {
             return $image[0];
         }
@@ -25325,10 +25925,10 @@ JS;
         if ($lazyVerdict->planKeepsLoading($image[0])) { return $image[0]; }
         $lazyDecides = $ctx->lane === wps_ic_render_pipeline::LANE_LOCAL || $lazyVerdict->lazyLoadingOn();
 
-        // File is excluded: the external-URL list only. "Exclude from Lazy" is the lazy verdict's
-        // list, and a listed image is still rewritten (webp, <picture>), only eager. This lane
-        // used to match two legacy options the single-site UI cannot write instead of the popup's
-        // list (dbmwebdesign.de: the listed hero stayed lazy).
+        
+        
+        
+        
         if (self::is_excluded($image[0], '')) {
             if (!$excluded) {
                 $ctx->nextgenPictureCounts['excluded']++;
@@ -25349,28 +25949,28 @@ JS;
             return $image[0];
         }
 
-        // v7.10.717 - an image the markup hides on THIS device must not consume an
-        // eager-window slot, must not carry high fetch priority, and stays lazy.
+        
+        
         $hiddenReason = $lazyVerdict->hiddenReason($image[0], $ctx->deviceHiddenImages);
         $hiddenOrBelowFold = $hiddenReason !== '';
 
-        // Count images that were lazy loaded
+        
         if (!$hiddenOrBelowFold) {
             $ctx->localVisibleImageCount++;
         }
-        // The page's leading count less the slots Negotiated Delivery's walk gave to the images
-        // it built and stashed out of this lane's sight (wps_ic_lazy_verdict, "one leading count
-        // for the page"): counting only its own tags against the full count, this lane made
-        // images eager past the page's first N.
+        
+        
+        
+        
         $leadingCount = $lazyVerdict->leadingCountAfterNegotiated(self::$lazyLoadSkipFirstImages);
 
 
         $original_img_tag = [];
         $original_img_tag['original_tags'] = $this->getAllTags($image[0], []);
 
-        // The page's own data-src (not a lazy loader's slot) is not the image and is never parked
-        // or replaced: the tag keeps its real src and gets the attribute back as the page wrote
-        // it. WooCommerce's gallery zoom reads it as the full-size file (ticket 12244).
+        
+        
+        
         $pageDataSrc = wps_rewriteLogic::pageDataSrcAttribute($image[0]);
         if ($pageDataSrc !== '') {
             unset($original_img_tag['original_tags']['data-src']);
@@ -25388,9 +25988,9 @@ JS;
 
         $original_img_tag['original_src'] = $image_source;
 
-        // Old Code Below
+        
 
-        // Figure out image class
+        
         $ownSrcset = wps_rewriteLogic::ownAttribute($image[0], 'srcset', true);
         if ($ownSrcset !== null) {
             $original_img_tag['srcset'] = $ownSrcset;
@@ -25402,18 +26002,18 @@ JS;
             ? '<svg xmlns="http://www.w3.org/2000/svg" width="' . $size[0] . '" height="' . $size[1] . '"><path d="M2 2h' . $size[0] . 'v' . $size[1] . 'H2z" fill="#fff" opacity="0"/></svg>'
             : '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
 
-        // OriginalImageSource
+        
         $original_img_src = $image_source;
 
-        // Path to CSS File
+        
         $site_url = str_replace(['https://', 'http://'], '', self::$site_url);
         $image_path = str_replace(['https://' . $site_url . '/', 'http://' . $site_url . '/'], '', $image_source);
         $image_path = explode('?', $image_path);
         $image_path = ABSPATH . $image_path[0];
 
-        /**
-         * Local File does not exists?
-         */
+        
+
+
         if (!wpc_nextgen_variant_exists($image_path)) {
             return $image[0];
         } else {
@@ -25422,7 +26022,7 @@ JS;
             $wpc_ng_ceiling = class_exists('WPC_Delivery_Resolver')
                 ? WPC_Delivery_Resolver::effective_ceiling(self::$settings) : 'avif';
             if ($wpc_ng_ceiling !== 'off' && self::origin_webp_flag_on($ctx)) {
-                // Check if WebP Exists in PATH?
+                
                 $webP = wps_rewriteLogic::swap_ext_to($image_path, 'webp');
 
                 if (!wpc_nextgen_variant_exists($image_path, 'webp')) {
@@ -25439,8 +26039,8 @@ JS;
         }
 
 
-        // The one lazy/eager verdict for this tag. The viewport lane's leading slots end one
-        // image earlier than the native lane's (it parks from count == lazySkipCount on).
+        
+        
         $viewportLazyLane = !empty($ctx->lazyEnabled) && $ctx->lazyEnabled == '1' && !self::$lazy_override;
         $leadingEndsBefore = $viewportLazyLane && $ctx->lane === wps_ic_render_pipeline::LANE_LOCAL;
         $withinLeadingCount = !$hiddenOrBelowFold && ($leadingEndsBefore
@@ -25451,18 +26051,18 @@ JS;
             $lazyVerdict->notePageDataSrcKept();
         }
 
-        // Is LazyLoading enabled in the plugin?
+        
         if (!$lazyDecides) {
             $image_tag = 'src="' . $image_source . '"';
 
         } elseif ($viewportLazyLane) {
 
-            // Never parked behind the page's own data-src: the runtime restores a parked tag from
-            // data-src, which would be the page's full-size file. It stays native lazy.
+            
+            
             if ($lazyVerdictForTag['loading'] === 'lazy' && $pageDataSrc === '' && $lazyVerdictForTag['why'] !== 'slide-below') {
                 $isLazy = true;
 
-                // If Logo remove wps-ic-lazy-image
+                
                 if (strpos($image_source, 'logo') !== false) {
                     $image_tag = 'src="' . $image_source . '"';
                 } else {
@@ -25477,12 +26077,12 @@ JS;
                     $lazyClass = 'wps-ic-lazy-image';
                 }
 
-                // If Logo remove wps-ic-lazy-image
+                
                 if (strpos($image_source, 'logo') !== false) {
-                    // Image is for logo
+                    
                     $class_Addon .= $lazyClass . ' wps-ic-logo';
                 } else {
-                    // Image is not for logo
+                    
                     $class_Addon .= $lazyClass . ' ';
                 }
 
@@ -25491,7 +26091,7 @@ JS;
             }
 
         } else if ((!empty(self::$native_lazy_enabled) && self::$native_lazy_enabled == '1' && !self::$lazy_override)) {
-            // Its loading="lazy" is the verdict's, written once on the finished tag below.
+            
             $image_tag = 'src="' . $image_source . '"';
 
         } else {
@@ -25546,15 +26146,15 @@ JS;
         }
 
 
-        /**
-         * Srcset to WebP
-         */
+        
+
+
         $srcset_att = '';
-        // A <source type="image/webp"> lists the rungs that have a .webp twin: a natural .jpg named for
-        // a missing rung goes to the Apache block, which answers it by Accept with a private body
-        // (ticket 12001). With the encode-on-view cohort on ($fullLadder) it lists every rung and a rung
-        // without a twin names its original, so the browser chooses from the ladder the page has.
-        // The <img> keeps every rung.
+        
+        
+        
+        
+        
         $webpSourceRungs = [];
         $webpRungOnDisk = false;
         $webpNeed = [];
@@ -25573,8 +26173,8 @@ JS;
 
                         if (!empty($src_w)) {
                             $real_src = $src_w[0];
-                            // Guard against malformed srcset entries missing the width descriptor
-                            // (we don't control upstream srcset formatting, e.g. from theme/plugins)
+                            
+                            
                             $real_src_width = $src_w[1] ?? '';
                             if ($real_src_width === '') continue;
 
@@ -25620,8 +26220,8 @@ JS;
         }
 
         if (!empty($original_img_tag['original_tags'])) {
-            // Each original attribute is written as 'name="value" ', so the one before it must
-            // end in a space too; without a srcset it did not, and the two ran together.
+            
+            
             $image_tag = rtrim($image_tag) . ' ';
             foreach ($original_img_tag['original_tags'] as $tag => $value) {
                 if ($tag == 'class') {
@@ -25637,9 +26237,9 @@ JS;
         }
 
         $finalTag = wps_rewriteLogic::withPageDataSrc('<img ' . $image_tag . ' />', $pageDataSrc);
-        // The tag's one `loading`. This lane used to append loading="lazy" and then copy the
-        // page's own attribute after it, so dbmwebdesign.de's hero went out as
-        // loading="lazy" ... loading="eager" and the browser obeyed the first.
+        
+        
+        
         if ($lazyDecides) {
             $loadingWriter = $readOnly ? clone $lazyVerdict : $lazyVerdict;
             $finalTag = $loadingWriter->applyLoading($finalTag, $lazyVerdictForTag);
@@ -25663,9 +26263,9 @@ JS;
             }
 
             if (!$skipFormats) {
-                // A <source> names only files that exist in its own format, each with the
-                // variant's own ?v= (mtime+size), so a re-encode under the same name is a new URL
-                // at a shared edge; the <img> keeps the original for browsers without either.
+                
+                
+                
                 $srcsetKey = $isLazy ? 'data-srcset' : 'srcset';
                 $sourceSizes = '';
                 $ownSizes = wps_rewriteLogic::ownAttribute($finalTag, 'sizes', true);
@@ -25710,7 +26310,7 @@ JS;
                     } elseif ($avifMainOnDisk) {
                         $avifEntries = array_column($avifRungsOnDisk, 'entry');
                         if (empty($avifEntries)) {
-                            // No srcset (single image) — emit just the main .avif URL.
+                            
                             $avifEntries[] = self::nextgen_versioned_url(preg_replace('/\.(jpe?g|png|webp)$/i', '.avif', $avifBaseUrl));
                         }
                     }
@@ -25742,8 +26342,8 @@ JS;
                         $ctx->nextgenPictureCounts['no-variant']++;
                     }
                 } else {
-                    // Build fallback tag with original (non-webp) URLs
-                    // Replace srcset FIRST (before src), otherwise src replacement corrupts the srcset match
+                    
+                    
                     $fallbackTag = $finalTag;
                     if (!empty($srcset_att) && !empty($original_img_tag['srcset'])) {
                         $fallbackTag = str_replace($srcsetKey . '="' . $srcset_att . '"', $srcsetKey . '="' . $original_img_tag['srcset'] . '"', $fallbackTag);
@@ -25781,12 +26381,12 @@ JS;
         if (isset($matches[1]) && isset($matches[2])) {
             return [$matches[1], $matches[2]];
         }
-        // v7.21.229 — NEVER GUESS SQUARE. The 1024x1024 fallback gave every suffixless
-        // image a SQUARE placeholder, and aspect-ratio:auto var(--wpc-ar) prefers the
-        // loaded placeholder's intrinsic ratio over the var — a 388x91 image reserved a
-        // 388px square, then collapsed ~300px on arrival (bestexteriorsinc mobile CLS
-        // 0.165, crit-team receipt). Read the real file; else return the 0x0 sentinel and
-        // the minter emits a DIMENSIONLESS placeholder (no intrinsic ratio, the var wins).
+        
+        
+        
+        
+        
+        
         if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_true_image_dimensions')) {
             $trueDimensions = wps_rewriteLogic::wpc_true_image_dimensions($url);
             if (is_array($trueDimensions) && !empty($trueDimensions['width']) && !empty($trueDimensions['height'])) {

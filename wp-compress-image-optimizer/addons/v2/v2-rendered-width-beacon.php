@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-rendered-width-beacon.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 
 if (!defined('ABSPATH')) {
@@ -13,6 +21,37 @@ if (!function_exists('wpc_v2_rendered_width_beacon_enabled')) {
     }
 }
 
+if (!function_exists('wpc_v2_rw_beacon_same_origin')) {
+    function wpc_v2_rw_beacon_same_origin()
+    {
+        $origin = isset($_SERVER['HTTP_ORIGIN']) ? (string) $_SERVER['HTTP_ORIGIN'] : '';
+        if ($origin === '' || $origin === 'null') {
+            $origin = isset($_SERVER['HTTP_REFERER']) ? (string) $_SERVER['HTTP_REFERER'] : '';
+        }
+        if ($origin === '' || $origin === 'null') {
+            return strtolower(isset($_SERVER['HTTP_SEC_FETCH_SITE']) ? (string) $_SERVER['HTTP_SEC_FETCH_SITE'] : '') === 'same-origin';
+        }
+        $theirs = strtolower((string) parse_url($origin, PHP_URL_HOST));
+        $ours = [strtolower((string) parse_url((string) get_option('home', ''), PHP_URL_HOST)), strtolower((string) parse_url((string) get_option('siteurl', ''), PHP_URL_HOST))];
+        return $theirs !== '' && in_array($theirs, $ours, true);
+    }
+}
+
+if (!function_exists('wpc_v2_rw_beacon_rate_take')) {
+    function wpc_v2_rw_beacon_rate_take()
+    {
+        $now = time();
+        $held = get_transient('wpc_v2_rw_beacon_rate');
+        $held = is_array($held) && isset($held['w'], $held['n']) && $now - (int) $held['w'] < 60 ? $held : ['w' => $now, 'n' => 0];
+        if ((int) $held['n'] >= (int) apply_filters('wpc_v2_rw_beacon_writes_per_minute', 20)) {
+            return false;
+        }
+        $held['n'] = (int) $held['n'] + 1;
+        set_transient('wpc_v2_rw_beacon_rate', $held, 120);
+        return true;
+    }
+}
+
 if (!function_exists('wpc_v2_rw_beacon_receive')) {
 
     function wpc_v2_rw_beacon_receive()
@@ -21,15 +60,20 @@ if (!function_exists('wpc_v2_rw_beacon_receive')) {
             wp_send_json_error('disabled', 403);
         }
 
-        // Light validation only: don't die on a bad/expired nonce (anonymous page caches), just bail.
-        if (function_exists('check_ajax_referer') && !check_ajax_referer('wpc_rw_beacon', 'nonce', false)) {
-
+        if (!(function_exists('check_ajax_referer') && check_ajax_referer('wpc_rw_beacon', 'nonce', false)) && !wpc_v2_rw_beacon_same_origin()) {
+            wp_send_json_error('origin', 403);
         }
 
         $raw     = isset($_POST['samples']) ? wp_unslash($_POST['samples']) : '';
+        if (!is_string($raw) || strlen($raw) > 65536) {
+            wp_send_json_error('too-large', 413);
+        }
         $samples = json_decode((string) $raw, true);
         if (!is_array($samples) || empty($samples)) {
             wp_send_json_error('no-samples');
+        }
+        if (!wpc_v2_rw_beacon_rate_take()) {
+            wp_send_json_error('busy', 429);
         }
 
         $store = get_option('wpc_v2_rw_beacon_samples', []);
@@ -56,7 +100,7 @@ if (!function_exists('wpc_v2_rw_beacon_receive')) {
             }
         }
 
-        // Rolling window (newest last), hard-capped so the option can't grow unbounded.
+        
         if (count($store) > 500) {
             $store = array_slice($store, -500);
         }
@@ -66,7 +110,7 @@ if (!function_exists('wpc_v2_rw_beacon_receive')) {
     }
 }
 
-// Register the endpoint ONLY when enabled (priv + nopriv — most visitors are anonymous).
+
 if (wpc_v2_rendered_width_beacon_enabled()) {
     add_action('wp_ajax_wpc_v2_rw_beacon',        'wpc_v2_rw_beacon_receive');
     add_action('wp_ajax_nopriv_wpc_v2_rw_beacon', 'wpc_v2_rw_beacon_receive');

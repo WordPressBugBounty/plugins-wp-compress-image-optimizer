@@ -1,4 +1,15 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/criticalCss/criticalCss.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+    include __DIR__ . '/../cache/wpc-shim.php';
+}
 
 if (!class_exists('wps_ic_url_key')) {
     include_once WPS_IC_DIR . 'traits/url_key.php';
@@ -77,25 +88,30 @@ class wps_criticalCss
             require_once(ABSPATH . 'wp-admin/includes/file.php');
         }
 
-        $CSS = wp_remote_get($CritUrl, [
+        $CSS = wpc_asset_fetch_get($CritUrl, [
             'headers' => [
                 'user-agent' => WPS_IC_API_USERAGENT
             ]
-        ]);
+        ], wpc_crit_artifact_hosts());
 
+        if (!is_wp_error($CSS) && ((int) wp_remote_retrieve_response_code($CSS) !== 200
+                || wp_remote_retrieve_body($CSS) === '')) {
+            $CSS = new WP_Error('wpc_critical_download_failed', 'Critical CSS download failed.');
+        }
         if (is_wp_error($CSS)) {
-            // Get the error message
+            
             $error_message = $CSS->get_error_message();
 
-            // Optional: Get the error code
+            
             $error_code = $CSS->get_error_code();
 
-            // Send a JSON response with the error message and code
+            
             wp_send_json_error([
                 'msg' => 'Error downloading css file: ' . $error_message,
-                'code' => $error_code, // Optional
+                'code' => $error_code, 
                 'url' => $url
             ]);
+            return;
         }
         if (!file_exists($critical_path)) {
             mkdir($critical_path, 0777, true);
@@ -389,10 +405,11 @@ class wps_criticalCss
         $args = ['v7' => 'true', 'url' => $url, 'pages' => json_encode($pages), 'apikey' => get_option(WPS_IC_OPTIONS)
         ['api_key']];
 
-        $dispatch = wpc_gen_with_capacity((string) $url_key, static function ($commit) use ($requests, $args, $timeout) {
+        $dispatch = wpc_gen_with_capacity((string) $url_key, static function ($commit) use ($requests, $args, $timeout, $url_key) {
             if (!$commit()) {
                 return ['sent' => false, 'refused' => 'dispatch-budget-store'];
             }
+            $args = wpc_gen_executor_args($args, (string) $url_key);
             return ['sent' => true, 'response' => $requests->POST(self::$API_URL, $args, ['timeout' => $timeout])];
         }, wpc_gen_dispatch_class() === 'automatic');
         if (!$dispatch['sent']) {
@@ -455,7 +472,7 @@ class wps_criticalCss
 
         if (is_wp_error($cssContent) || empty($cssContent)) {
 
-            // Send a JSON response with the error message and code
+            
             wp_send_json_error([
                 'msg' => 'Error downloading css content - empty API response',
             ]);
@@ -528,16 +545,16 @@ class wps_criticalCss
         ]);
 
         if (is_wp_error($desktop)) {
-            // Get the error message
+            
             $error_message = $desktop->get_error_message();
 
-            // Optional: Get the error code
+            
             $error_code = $desktop->get_error_code();
 
-            // Send a JSON response with the error message and code
+            
             wp_send_json_error([
                 'msg' => 'Error downloading css file: ' . $error_message,
-                'code' => $error_code, // Optional
+                'code' => $error_code, 
                 'url' => $json['desktop']
             ]);
         }
@@ -653,17 +670,19 @@ class wps_criticalCss
 
 
         $args = ['url' => $url];
-        // v7.10.515 — this host BLACK-HOLES: DNS resolves in ~3ms, then the TCP connect
-        // never completes (measured 60s+ with no response). At the old timeout of 300 a
-        // single click pinned an FPM worker for five minutes, and on a 4-worker host two
-        // clicks took out half the pool. Bounded, plus a breaker so repeat clicks during
-        // an outage cost nothing instead of the timeout each.
+        
+        
+        
+        
+        
         if (get_transient('wpc_v1_assets_down515')) {
             return 0;
         }
-        $call = wp_remote_post(self::$API_ASSETS_URL, ['timeout' => (int) apply_filters('wpc_v1_assets_timeout', 20), 'body' => $args, 'sslverify' => false, 'user-agent' => WPS_IC_API_USERAGENT]);
+        $call = wpc_tls_request('wp_remote_post', self::$API_ASSETS_URL, ['timeout' => (int) apply_filters('wpc_v1_assets_timeout', 20), 'body' => $args, 'user-agent' => WPS_IC_API_USERAGENT]);
         if (is_wp_error($call)) {
-            set_transient('wpc_v1_assets_down515', 1, (int) apply_filters('wpc_v1_assets_breaker_s', 900));
+            if ($call->get_error_code() !== 'wpc_net_breaker') {
+                set_transient('wpc_v1_assets_down515', 1, (int) apply_filters('wpc_v1_assets_breaker_s', 900));
+            }
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('v1-assets-unreachable', '', '', ['err' => substr((string) $call->get_error_message(), 0, 80)]);
             }
@@ -716,14 +735,16 @@ class wps_criticalCss
     public function generateCriticalAjax()
     {
         $args = ['pages' => urldecode(json_encode(['ajax' => $this->serverRequest]))];
+        $urlKey = ltrim((string) $this->urlKey, '/');
 
-        $dispatch = wpc_gen_with_capacity((string) $this->urlKey, static function ($commit) use ($args) {
+        $dispatch = wpc_gen_with_capacity((string) $this->urlKey, static function ($commit) use ($args, $urlKey) {
             if (!$commit()) {
                 return ['sent' => false, 'refused' => 'dispatch-budget-store'];
             }
-            return ['sent' => true, 'response' => wp_remote_post(self::$API_URL, [
+            $args = wpc_gen_executor_args($args, (string) $urlKey);
+            return ['sent' => true, 'response' => wpc_tls_request('wp_remote_post', self::$API_URL, [
                 'timeout' => (int) apply_filters('wpc_v1_generate_timeout', 20), 'body' => $args,
-                'sslverify' => false, 'user-agent' => WPS_IC_API_USERAGENT,
+               'user-agent' => WPS_IC_API_USERAGENT,
             ])];
         }, wpc_gen_dispatch_class() === 'automatic');
         if (!$dispatch['sent']) {

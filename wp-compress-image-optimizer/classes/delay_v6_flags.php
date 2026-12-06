@@ -1,41 +1,49 @@
 <?php
 /**
- * Delay JS loader v6: opt-in mechanisms. Every one is OFF until switched on.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/delay_v6_flags.php
  *
- * Switching one on (any of these; the filter has the last word):
- *   - cohort   delay_v6_<name> = 1   the plugin's own staged-rollout switch (an unlisted cohort is treated as render-changing, so a flip re-renders cached pages)
- *   - filter   wpc_delay_v6_<name>   receives the decision so far (cohort), returns the final value
- * <name> is one of the suffixes in wpc_v6_flag_names().
- *
- * Kill switch (any one of these; it wins over every switch above):
- *   - constant WPC_DELAY_V6_OFF
- *   - cohort   off_delay_v6 = 1
- *   - filter   wpc_delay_v6          returning anything but an explicit on-value (return false to kill)
- *
- * Reader: only an explicit on-value is on. "false", "no", "off", "0", "", null, an array and an unknown word are all OFF
- * (a PHP truthiness cast of the stored string would switch "false" ON).
- *
- * With every switch off nothing is added to the page: no config key, no extra script, and the loader is the stock
- * assets/js/delay-v3-loader.min.js (same bytes, same name, same copy under uploads). With at least one switch on the page
- * carries wpcDelayV3Cfg.v6 = {key: 0|1, ...} and names assets/js/v6/delay-v3-loader.min.js: the stock loader source built with the
- * v6 hooks on (./build-loader.sh). Its uploads copy keeps the stock name pattern
- * delay-v3-loader-<version>-<hash>.min.js, so every reader of that name keeps working. foldImages and preloader are served by a small
- * inline helper (assets/js/v6/delay-v6-fold.min.js) that does not depend on the loader.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 trait WpcDelayV6Flags
 {
-    /** Runtime key (read by the loader) => filter / cohort suffix. The order is the emitted order. */
+    
     public static function wpc_v6_flag_names()
     {
         return [
-            'foldForm'      => 'fold_form',      // G: a Forminator form above the fold gets its script family early
-            'preloader'     => 'preloader',      // M8: a full-screen decorative preloader is released at load
-            'foldImages'    => 'fold_images',    // C: above-the-fold images parked behind a delayed lazy loader get their file at load
-            'menuOutcome'   => 'menu_outcome',   // M1/M1b: one outcome-checked replay for a hamburger the stock selector misses (tier2)
+            'foldForm'      => 'fold_form',      
+            'preloader'     => 'preloader',      
+            'foldImages'    => 'fold_images',    
+            'menuOutcome'   => 'menu_outcome',   
         ];
     }
 
-    /** True only for an explicit on-value. Never a PHP truthiness cast. */
+    
     public static function wpc_v6_on($value)
     {
         if (is_bool($value)) {
@@ -50,7 +58,7 @@ trait WpcDelayV6Flags
         return false;
     }
 
-    /** True while the kill switch is pulled: no v6 key, no v6 loader, the page is the stock page. */
+    
     public static function wpc_v6_killed()
     {
         if (defined('WPC_DELAY_V6_OFF') && WPC_DELAY_V6_OFF) {
@@ -62,7 +70,7 @@ trait WpcDelayV6Flags
         return function_exists('apply_filters') && !self::wpc_v6_on(apply_filters('wpc_delay_v6', true));
     }
 
-    /** One mechanism's switch by its suffix, with the kill switch applied. */
+    
     public static function wpc_v6_flag_on($suffix)
     {
         if (self::wpc_v6_killed()) {
@@ -76,10 +84,10 @@ trait WpcDelayV6Flags
         return $on;
     }
 
-    /** The loader's switches as {key: 0|1}, or [] when none is on (then the page carries no v6 trace at all). */
+    
     public static function wpc_v6_runtime_flags()
     {
-        // A partial deploy without the v6 loader must fall back to the stock page; never name a file that is not there.
+        
         if (!is_file(__DIR__ . '/../assets/js/v6/delay-v3-loader.min.js')) {
             return [];
         }
@@ -92,7 +100,7 @@ trait WpcDelayV6Flags
         return $any ? $flags : [];
     }
 
-    /** $cfg with the v6 switches added, or $cfg untouched when none is on. */
+    
     public static function wpc_v6_config($cfg)
     {
         $flags = self::wpc_v6_runtime_flags();
@@ -102,11 +110,11 @@ trait WpcDelayV6Flags
         return $cfg;
     }
 
-    /**
-     * The inline fold helper (foldImages, preloader) for a page whose v6 switches include either of them, else ''.
-     * It is inline and marked data-no-optimize so it neither costs a request nor can another optimizer hold it, and it reads its own
-     * switches (window.wpcV6Flags), not the delay config: another optimizer can hold the registry and the loader until a gesture.
-     */
+    
+
+
+
+
     public static function wpc_v6_bootstrap_tag($v6 = [])
     {
         if (!is_array($v6) || (empty($v6['foldImages']) && empty($v6['preloader']))) {
@@ -127,7 +135,7 @@ trait WpcDelayV6Flags
         return '<script id="wpc-v6-fold" data-no-optimize="1">window.wpcV6Flags=' . json_encode($fold) . ';' . $code . '</script>';
     }
 
-    /** The directory under the plugin that holds the loader a page names: the stock one, or the v6 build when $v6 is true. */
+    
     public static function wpc_v6_loader_dir($v6)
     {
         return $v6 ? 'assets/js/v6/' : 'assets/js/';

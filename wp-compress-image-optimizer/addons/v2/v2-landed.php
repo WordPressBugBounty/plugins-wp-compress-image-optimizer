@@ -1,22 +1,32 @@
 <?php
 /**
- * The landed receipt: what is on this site's disk for a variant the image service delivered.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-landed.php
  *
- * Every lane that lands image bytes reports here after the file is on disk, with the facts of the
- * file as it stands (its SHA-256, size and mtime read back from disk, never the hash the service
- * declared). The receipts queue in a file spool under uploads/wpci-journal/landed/ and go to the
- * service in batches:
- *
- *   wpc_v2_landed_receipt($id, $size, $fmt, $dest, $lane, $job)      a file that is on disk
- *   wpc_v2_landed_failure($id, $size, $fmt, $dest, $lane, $job, $e)  a store write that failed
- *   wpc_v2_landed_from_store($variant, $dest, $error)                the store's one call
- *   wpc_v2_landed_flush()                                            send the spool, retry later
- *
- * Loaded by v2-store.php, so the direct-entry files under SHORTINIT (api/v2/) have it too: nothing
- * here may need a WordPress function outside the options, plugin and formatting APIs without a
- * function_exists() guard, and the sender falls back to raw curl where wp_remote_post is absent.
- * Nothing here ever throws or fails a landing: a receipt that cannot be queued is dropped.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+include __DIR__ . '/../cache/wpc-shim.php';
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 if (!defined('ABSPATH')) {
     exit;
@@ -82,19 +92,19 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return is_writable($dir) ? $dir : '';
     }
 
-    /**
-     * Whether the service takes receipts: its /v2/config answer carried `landed_receipts: 1`, which
-     * wpc_v2_landed_ingest() recorded as the file `enabled` in the spool's directory. The file, not
-     * the options table, is what every sender reads, so the SHORTINIT lane asks the same question
-     * the full-WordPress lanes do. Off until the service says otherwise.
-     */
+    
+
+
+
+
+
     function wpc_v2_landed_enabled()
     {
         $dir = wpc_v2_landed_dir(false);
         return $dir !== '' && @is_file($dir . '/enabled');
     }
 
-    /** True while the service takes receipts, some wait in the spool and the site has a key to send them with: a sender has work. */
+    
     function wpc_v2_landed_pending()
     {
         $dir = wpc_v2_landed_dir(false);
@@ -108,7 +118,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return wpc_v2_landed_target() !== null;
     }
 
-    /** A receipt was queued: when the service takes them, makes sure the 5-minute event exists to send them even where the response cannot be released. */
+    
     function wpc_v2_landed_wake()
     {
         if (function_exists('wpc_v2_pull_cron_ensure') && wpc_v2_landed_pending()) {
@@ -116,7 +126,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
         }
     }
 
-    /** Turns the flag on or off (the file `enabled`) and journals `landed-receipts {state}` when the answer to "does the service take receipts" changed. */
+    
     function wpc_v2_landed_set_enabled($on)
     {
         $was = wpc_v2_landed_enabled();
@@ -140,16 +150,16 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return $now;
     }
 
-    /**
-     * Reads `landed_receipts` from a /v2/config answer (the key at the top of the answer, else in its
-     * policy object or a zone's): the integer 1 or the string "1" turns the flag on, the integer 0,
-     * the string "0" or false turns it off. A key that is there with any other value (true, 1.0,
-     * "yes", null, an array) is a value this plugin does not know how to read: the flag is left as
-     * it was and `landed-receipts {state: unrecognised, type, value}` is journalled. An answer that
-     * has the key at none of the three places says nothing about receipts (a 202 `{queued,
-     * status_url}` is one): the flag is left as it was, as the other fields of this answer are. Not an
-     * answer (not an array): left alone.
-     */
+    
+
+
+
+
+
+
+
+
+
     function wpc_v2_landed_ingest($rbody)
     {
         try {
@@ -210,10 +220,10 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return $entry;
     }
 
-    /**
-     * Appends one entry to the spool under the file's lock. A spool past its byte bound loses its
-     * oldest entries first, and one `landed-dropped {reason:spool-full, n}` receipt counts them.
-     */
+    
+
+
+
     function wpc_v2_landed_append(array $entry)
     {
         $dir = wpc_v2_landed_dir();
@@ -265,7 +275,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return $written !== false ? true : wpc_v2_landed_unwritable();
     }
 
-    /** A receipt could not be put in the spool (no directory, the file refused to open, lock or write): one `landed-dropped {reason: spool-unwritable}` per request. Answers false. */
+    
     function wpc_v2_landed_unwritable()
     {
         if (empty($GLOBALS['wpc_v2_landed_unwritable_noted'])) {
@@ -285,11 +295,11 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return $queued;
     }
 
-    /**
-     * A file older than the service takes receipts for (its mtime is past the age limit) is not hashed
-     * or spooled: the flush would drop it as aged. Counted, and journalled once per request as
-     * `landed-dropped {reason: too-old-at-queue, n}` when the request ends. Answers false.
-     */
+    
+
+
+
+
     function wpc_v2_landed_too_old()
     {
         if (empty($GLOBALS['wpc_v2_landed_too_old_n'])) {
@@ -309,7 +319,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
         }
     }
 
-    /** Queues a landed twin whose asking pages are purged by a later request (a direct-entry lane, or a landing past the per-request cap): wpc_landed_pages_drain() takes it. */
+    
     function wpc_v2_landed_pages_defer($abs_path)
     {
         $abs_path = (string) $abs_path;
@@ -320,7 +330,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return wpc_v2_landed_pages_hold($abs_path);
     }
 
-    /** Queues one page's purge ("post:<id>:hard|soft") for wpc_landed_pages_drain(): the pages of an image past this request's page budget. */
+    
     function wpc_v2_landed_pages_defer_post($post_id, $mode = null)
     {
         $post_id = (int) $post_id;
@@ -330,7 +340,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return wpc_v2_landed_pages_hold('post:' . $post_id . ':' . ($mode === 'hard' ? 'hard' : 'soft'));
     }
 
-    /** Holds one key in wpc_landed_pages_pending and arms the one event that drains it; past 1000 entries the oldest soft and plain-path keys go first, a hard key is never dropped, and the drops are counted in a note. */
+    
     function wpc_v2_landed_pages_hold($key)
     {
         $held = get_option('wpc_landed_pages_pending', []);
@@ -356,7 +366,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return true;
     }
 
-    /** Schedules the single event that runs wpc_landed_pages_drain() when none is pending. */
+    
     function wpc_v2_landed_pages_arm_drain($delay = 60)
     {
         if (!defined('WPC_LANDED_PAGES_DRAIN_HOOK') || !function_exists('wp_next_scheduled') || !function_exists('wp_schedule_single_event') || wp_next_scheduled(WPC_LANDED_PAGES_DRAIN_HOOK)) {
@@ -366,13 +376,13 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return true;
     }
 
-    /**
-     * A file the service delivered is on disk at $dest: queues its receipt from the file as it
-     * stands (hash, size and mtime read back now). Nothing is queued for a path outside the uploads
-     * directory, a file that cannot be read, a file last written more than the age limit ago
-     * (three days: see wpc_v2_landed_too_old()), or an entry that carries no image id (the policy
-     * store's materialize lane builds its manifest entries without one).
-     */
+    
+
+
+
+
+
+
     function wpc_v2_landed_receipt($imageID, $sizeLabel, $format, $dest, $lane, $jobId = '')
     {
         try {
@@ -417,7 +427,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
         }
     }
 
-    /** The store could not write the file ($error is its error code): queues the failed receipt. */
+    
     function wpc_v2_landed_failure($imageID, $sizeLabel, $format, $dest, $lane, $jobId, $error)
     {
         try {
@@ -431,11 +441,11 @@ if (!function_exists('wpc_v2_landed_limits')) {
         }
     }
 
-    /**
-     * The one call wpc_v2_store_bytes() makes after an attempt to place a variant: the variant's
-     * identity is $variant (id, size, fmt, src, job); $error is '' for a file that landed and the
-     * store's error code for one that could not be written.
-     */
+    
+
+
+
+
     function wpc_v2_landed_from_store(array $variant, $dest, $error = '')
     {
         $imageID = (int) ($variant['id'] ?? 0);
@@ -461,7 +471,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
         register_shutdown_function('wpc_v2_landed_shutdown');
     }
 
-    /** True when the request in flight is an administrator's page (not an ajax call, cron or the CLI). */
+    
     function wpc_v2_landed_page_response()
     {
         if (defined('WP_CLI') && WP_CLI) {
@@ -476,17 +486,17 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return function_exists('is_admin') && is_admin();
     }
 
-    /**
-     * True when no client waits for this process: WP-CLI, a cron run, or a request whose response
-     * is already released. It releases nothing itself, so it is safe to ask in the middle of a
-     * request that still has an answer to give.
-     */
+    
+
+
+
+
     function wpc_v2_landed_detached()
     {
         return (defined('WP_CLI') && WP_CLI) || (defined('DOING_CRON') && DOING_CRON) || !empty($GLOBALS['wpc_response_released']);
     }
 
-    /** True when no client waits for this process any more: detached, or released now (shutdown only: this finishes the response). */
+    
     function wpc_v2_landed_released()
     {
         if (wpc_v2_landed_detached()) {
@@ -509,7 +519,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
                 return;
             }
             if (function_exists('ignore_user_abort')) {
-                @ignore_user_abort(true);
+                @wpc_host_call('ignore_user_abort', true);
             }
             wpc_v2_landed_flush(true);
         } catch (\Throwable $e) {
@@ -528,14 +538,14 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return ['url' => rtrim($orch, '/') . '/optimize-v2/landed?apikey=' . rawurlencode($apikey), 'apikey' => $apikey];
     }
 
-    /** WordPress's bundled CA file when it is there, else '' (curl then uses the system store). */
+    
     function wpc_v2_landed_ca_bundle()
     {
         $bundle = defined('ABSPATH') && defined('WPINC') ? ABSPATH . WPINC . '/certificates/ca-bundle.crt' : '';
         return ($bundle !== '' && is_readable($bundle)) ? $bundle : '';
     }
 
-    /** The curl options of the raw sender. */
+    
     function wpc_v2_landed_curl_options(array $headers, $body_raw)
     {
         $lines = [];
@@ -558,17 +568,17 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return $options;
     }
 
-    /** True when the sender is raw curl: SHORTINIT, or WordPress's HTTP API is not loaded. */
+    
     function wpc_v2_landed_raw_lane()
     {
         return (defined('SHORTINIT') && SHORTINIT) || !function_exists('wp_remote_post');
     }
 
-    /**
-     * POSTs $body_raw (signed as the bytes it is) and answers the HTTP status, 0 when nothing
-     * answered. wp_remote_post in a full WordPress request; raw curl under SHORTINIT, where
-     * WordPress's HTTP API is not loaded.
-     */
+    
+
+
+
+
     function wpc_v2_landed_post(array $target, $body_raw)
     {
         $headers = ['Content-Type' => 'application/json'] + wpc_v2_service_sign($target['apikey'], $body_raw);
@@ -579,10 +589,13 @@ if (!function_exists('wpc_v2_landed_limits')) {
             return wpc_v2_landed_post_raw($target['url'], $headers, $body_raw);
         }
         $resp = wp_remote_post($target['url'], ['timeout' => 4, 'redirection' => 0, 'headers' => $headers, 'body' => $body_raw]);
+        if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($resp)) {
+            return -1;
+        }
         return is_wp_error($resp) ? 0 : (int) wp_remote_retrieve_response_code($resp);
     }
 
-    /** The spool's lines, read under a shared lock. */
+    
     function wpc_v2_landed_read($spool)
     {
         $fh = @fopen($spool, 'r');
@@ -596,7 +609,7 @@ if (!function_exists('wpc_v2_landed_limits')) {
         return array_values(array_filter(explode("\n", $all), 'strlen'));
     }
 
-    /** Removes from the spool every line whose md5 is a key of $gone; lines appended meanwhile stay. */
+    
     function wpc_v2_landed_remove($spool, array $gone)
     {
         if (empty($gone)) {
@@ -625,23 +638,23 @@ if (!function_exists('wpc_v2_landed_limits')) {
         @fclose($fh);
     }
 
-    /**
-     * Sends the spool in batches to POST /optimize-v2/landed. Answers ['sent', 'posts', 'left',
-     * 'skipped']. Nothing is sent, and no wait is started or changed, until the service has said it
-     * takes receipts (wpc_v2_landed_enabled(); skipped `off`): the spool fills as ever, within its
-     * bound, and goes out when the flag turns on. A flush asked for by a request's shutdown ($coalesce) waits until the last POST
-     * is ten seconds old, so a burst of callbacks leaves one batch, not one POST each; the
-     * drain and the 5-minute tick always send. At most one flush runs at a time. A POST that gets no
-     * answer or a 5xx, 408 or 429 keeps its batch and waits (60 s doubling to an hour, a state file
-     * per sender so a local curl failure never holds the other); any other 4xx is the service
-     * refusing that batch for good: it is dropped and counted (`rejected`) and the next batch goes,
-     * after a 413 split in two once. An entry older than three days is dropped
-     * (the service takes none later), and so is a written receipt whose file has been removed since
-     * (a restore, a purge) or no longer has the size and mtime it was queued with (`file-changed`: a
-     * newer write queued its own receipt): the service is never told a variant is landed that is not.
-     * The same pass runs on a site with no key, which sends nothing (`no-target`), so its spool ages
-     * out. Entries leave the spool only once a 2xx has taken them.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     function wpc_v2_landed_flush($coalesce = false)
     {
         $out = ['sent' => 0, 'posts' => 0, 'left' => 0, 'skipped' => ''];
@@ -775,6 +788,9 @@ if (!function_exists('wpc_v2_landed_limits')) {
                         continue;
                     }
                     $code = wpc_v2_landed_post($target, $body_raw);
+                    if ($code === -1) {
+                        break;
+                    }
                     $out['posts']++;
                     @touch($dir . '/flush.at');
                     if ($code >= 200 && $code < 300) {
@@ -830,6 +846,7 @@ if (!function_exists('wpc_v2_landed_post_raw')) {
         if (!function_exists('curl_init') || !function_exists('curl_setopt_array') || !function_exists('curl_exec') || !function_exists('curl_getinfo')) {
             return 0;
         }
+        if (wpc_self_loopback_blocked($url)) { return 0; }
         $ch = curl_init($url);
         curl_setopt_array($ch, wpc_v2_landed_curl_options($headers, $body_raw));
         @curl_exec($ch);

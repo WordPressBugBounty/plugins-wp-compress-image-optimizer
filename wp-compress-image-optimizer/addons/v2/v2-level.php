@@ -1,20 +1,28 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-level.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
-// The image-compression quality level: one settings reader for every consumer. The dispatch
-// envelope (/optimize-v2 `level`) and the /v2/config sync (`local_quality`) both ask here, so the
-// level the admin chose is the level every request carries.
+
+
+
 
 if (!function_exists('wpc_v2_level_for_setting')) {
-    /**
-     * The orchestrator level a stored `optimization` setting names, or null when it names none.
-     * The UI stores the name; older saves and the settings grid also store 1/2/3, and older
-     * presets `maximum`.
-     */
+    
+
+
+
+
     function wpc_v2_level_for_setting($raw)
     {
         switch (strtolower(trim((string) $raw))) {
@@ -37,7 +45,7 @@ if (!function_exists('wpc_v2_level_for_setting')) {
 }
 
 if (!function_exists('wpc_v2_normalize_quality')) {
-    /** The level for a setting value, `intelligent` when it names none (the /v2/config sync). */
+    
     function wpc_v2_normalize_quality($raw)
     {
         $level = wpc_v2_level_for_setting($raw);
@@ -46,7 +54,7 @@ if (!function_exists('wpc_v2_normalize_quality')) {
 }
 
 if (!function_exists('wpc_v2_local_quality')) {
-    /** The level the /v2/config sync sends as `local_quality`: the site's `optimization` setting normalised, `intelligent` when none is set. Read by the direct report entry too, where the plugin's constants are not loaded. */
+    
     function wpc_v2_local_quality()
     {
         $settings = get_option(defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings');
@@ -59,7 +67,7 @@ if (!function_exists('wpc_v2_local_quality')) {
 }
 
 if (!function_exists('wpc_v2_service_quality')) {
-    /** The level the service last acknowledged through the /v2/config sync: the first field of the stored synced-config signature, the site's own level (wpc_v2_local_quality) when none is stored or the field names no level. The level its encodes ran at, which can lag the live setting. Read by the direct report entry too. */
+    
     function wpc_v2_service_quality()
     {
         $signature = get_option('wpc_v2_synced_image_config', '');
@@ -75,7 +83,7 @@ if (!function_exists('wpc_v2_service_quality')) {
 }
 
 if (!function_exists('wpc_cdn_quality_letter')) {
-    /** The quality letter a CDN image URL carries: `l`, `i` or `u`, and `i` for a value that names no level. */
+    
     function wpc_cdn_quality_letter($raw)
     {
         $letters = ['lossless' => 'l', 'intelligent' => 'i', 'ultra' => 'u'];
@@ -85,11 +93,11 @@ if (!function_exists('wpc_cdn_quality_letter')) {
 }
 
 if (!function_exists('wpc_v2_level')) {
-    /**
-     * The level every /optimize-v2 request carries: the site's `optimization` setting, or
-     * `intelligent` when none is set. A stored value that names no level falls back to
-     * `intelligent` with a v2-level-fallback {value} receipt, so the mismatch is visible.
-     */
+    
+
+
+
+
     function wpc_v2_level()
     {
         $settings = get_option(WPS_IC_SETTINGS);

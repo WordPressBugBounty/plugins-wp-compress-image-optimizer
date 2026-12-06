@@ -3,24 +3,32 @@
  * WP Compress — Instant Performance & Speed Optimization.
  * File: addons/cdn/si-reserve.php
  *
- * Stage si_reserve: a CSS gradient of the image's own colours as the background of each first-screen
- * <img> (cohort si_reserve; cohort off_si_reserve is the kill: render, queue and drain are then the
- * bytes and behaviour of a build without this file).
- *
- * Tag: an <img> whose file has a row in the page's own lcp.json (wps_ic_atf_observation::rows), that
- * the page uses once, whose box is reserved by width and height or an aspect-ratio, with no
- * background in its style and no img_lqip marker. Written: the declarations added to its style
- * attribute (5 columns x 8 rows of 3-digit hex, one vertical gradient per column, 400 bytes at most). src, srcset, loading, width and
- * height are not touched. Nothing is written on a page that carries the background hero placeholder.
- *
- * Colours: wps_ic_si_reserve::colors (GD, else Imagick; 40 x 64 downscale, 8 x 8 block means), kept in
- * the option wpc_si_reserve under md5(upload-relative path | size | mtime), at most STORE_CAP keys;
- * '' marks a file that gets no reserve (transparency, unreadable). A render with no kept colours
- * writes nothing for that tag and spools its file (option wpc_si_reserve_spool) with one scheduled
- * wpc_si_reserve_drain, which computes DRAIN_BATCH files per run. The render opens no image.
- *
  * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 if (!defined('ABSPATH')) { exit; }
 
@@ -39,7 +47,7 @@ final class wps_ic_si_reserve
     const DRAIN_DELAY = 20;
     const MAX_PIXELS = 36000000;
 
-    /** True when the lever is on and its kill is not: the one reader of both cohorts. */
+    
     public static function on()
     {
         return function_exists('wpc_policy_cohort')
@@ -47,7 +55,7 @@ final class wps_ic_si_reserve
             && (int) wpc_policy_cohort('off_si_reserve') !== 1;
     }
 
-    /** The stage table's gate: true, or why the stage does not run ('off' first, so a default render does no other work). */
+    
     public static function gate($ctx, $headers = null)
     {
         if (!self::on()) {
@@ -62,7 +70,7 @@ final class wps_ic_si_reserve
         return true;
     }
 
-    /** The store key of a file: upload-relative path, size and mtime; '' when the file cannot be read. */
+    
     public static function key($file)
     {
         clearstatcache(true, $file);
@@ -76,7 +84,7 @@ final class wps_ic_si_reserve
         return md5($rel . '|' . (int) $size . '|' . (int) $time);
     }
 
-    /** The cells kept for a key ('rgbrgb…', COLS * ROWS * 3 hex digits), '' for a file that gets no reserve, null when nothing is kept. */
+    
     public static function get($key)
     {
         $store = get_option(self::STORE, []);
@@ -87,7 +95,7 @@ final class wps_ic_si_reserve
         return $cells === '' || preg_match('/^[0-9a-f]{' . (self::COLS * self::ROWS * 3) . '}$/', $cells) ? $cells : null;
     }
 
-    /** Keeps the cells (or '' for no reserve) of a key; the oldest write leaves first past STORE_CAP. */
+    
     public static function put($key, $cells)
     {
         $store = get_option(self::STORE, []);
@@ -101,7 +109,7 @@ final class wps_ic_si_reserve
         update_option(self::STORE, $store, false);
     }
 
-    /** The style declarations that paint the cells: one vertical gradient per column, each laid across its own column of the box. */
+    
     public static function declarations($cells)
     {
         $layers = [];
@@ -119,13 +127,13 @@ final class wps_ic_si_reserve
         return strlen($text) <= self::MAX_BYTES ? $text : '';
     }
 
-    /** The first attribute value of a tag by name, or ''. */
+    
     private static function attr($tag, $name)
     {
         return preg_match('/\s' . $name . '\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $tag, $m) ? html_entity_decode($m[1] !== '' ? $m[1] : (isset($m[2]) ? $m[2] : ''), ENT_QUOTES) : '';
     }
 
-    /** The address a tag loads: src, else the carriers the lazy lanes move it to; a data: address is no address. */
+    
     private static function address($tag)
     {
         foreach (['src', 'data-wpc-qw-src', 'data-src', 'data-wpc-src'] as $name) {
@@ -137,14 +145,14 @@ final class wps_ic_si_reserve
         return '';
     }
 
-    /** Whether the tag's box is reserved before the file lands: width and height attributes, or an aspect-ratio in its style. */
+    
     private static function reserved($tag)
     {
         return (preg_match('/\swidth\s*=\s*["\']?\d/i', $tag) && preg_match('/\sheight\s*=\s*["\']?\d/i', $tag))
             || stripos(self::attr($tag, 'style'), 'aspect-ratio') !== false;
     }
 
-    /** The tag with the declarations added to its style attribute (made if it has none). */
+    
     private static function withStyle($tag, $declarations)
     {
         if (preg_match('/\sstyle\s*=\s*(["\'])(.*?)\1/is', $tag, $m, PREG_OFFSET_CAPTURE)) {
@@ -155,7 +163,7 @@ final class wps_ic_si_reserve
         return (string) preg_replace('/(\s*\/?>)$/', ' style="' . $declarations . '"$1', $tag, 1);
     }
 
-    /** The stage: the reserve on each first-screen <img> that has stored colours, a queued computation for each that has none. */
+    
     public static function stage($html, $ctx)
     {
         if (!is_string($html) || $html === '' || stripos($html, '<img') === false || !class_exists('wps_ic_atf_observation')) {
@@ -234,7 +242,7 @@ final class wps_ic_si_reserve
         return $html;
     }
 
-    /** Spools the files (key => upload-relative path) and schedules the one drain. */
+    
     public static function enqueue(array $files)
     {
         $spool = get_option(self::SPOOL, []);
@@ -256,7 +264,7 @@ final class wps_ic_si_reserve
         }
     }
 
-    /** The drain: computes and keeps the colours of up to DRAIN_BATCH spooled files, then schedules itself again while any remain. */
+    
     public static function drain()
     {
         if (!self::on()) {
@@ -284,7 +292,7 @@ final class wps_ic_si_reserve
         }
     }
 
-    /** The cells of a file ('' for a file with transparency, null when it cannot be read): a 40 x 64 downscale averaged over 8 x 8 blocks, each channel to one hex digit. */
+    
     public static function colors($file)
     {
         $size = @getimagesize($file);
@@ -323,13 +331,16 @@ final class wps_ic_si_reserve
         return $cells;
     }
 
-    /** The w x h samples [r, g, b, alpha 0-127] of a file through GD, or null. */
+    
     private static function sampleGd($file, $w, $h)
     {
         if (!function_exists('imagecreatefromstring') || !function_exists('imagecreatetruecolor')) {
             return null;
         }
         $blob = @file_get_contents($file);
+        if (is_string($blob) && function_exists('wpc_v2_variant_identity_gd_may_decode') && !wpc_v2_variant_identity_gd_may_decode($blob)) {
+            return null;
+        }
         $source = is_string($blob) ? @imagecreatefromstring($blob) : false;
         if (!$source) {
             return null;
@@ -355,7 +366,7 @@ final class wps_ic_si_reserve
         return $pixels;
     }
 
-    /** The same samples through Imagick, or null. */
+    
     private static function sampleImagick($file, $w, $h)
     {
         if (!class_exists('Imagick')) {

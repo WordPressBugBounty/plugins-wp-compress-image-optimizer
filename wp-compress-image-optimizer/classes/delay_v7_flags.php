@@ -1,5 +1,13 @@
 <?php
-/** v7 additions to v6. All switches default off; each uses the loaded policy cohort and a filter. */
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/delay_v7_flags.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
+
 trait WpcDelayV7Flags
 {
     public static function wpc_v7_flag_names()
@@ -55,7 +63,7 @@ trait WpcDelayV7Flags
         $file = __DIR__ . '/../assets/js/v7/delay-v7-dom.min.js';
         $code = is_file($file) ? (string) file_get_contents($file) : '';
         if ($code === '' || stripos($code, '</script') !== false) { return ''; }
-        // Own flags let the eager helper work even if another optimizer parks the registry.
+        
         $dom = ['diviMenuGuard' => empty($flags['diviMenuGuard']) ? 0 : 1, 'menuResizeGuard' => empty($flags['menuResizeGuard']) ? 0 : 1];
         return '<script id="wpc-v7-dom" data-no-optimize="1">window.wpcV7Flags=' . json_encode($dom) . ';' . $code . '</script>';
     }

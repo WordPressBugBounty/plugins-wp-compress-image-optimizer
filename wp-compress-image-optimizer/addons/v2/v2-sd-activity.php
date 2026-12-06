@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/v2/v2-sd-activity.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 if (!defined('WPC_SD_FEED_OPTION')) {
     define('WPC_SD_FEED_OPTION', 'wpc_sd_feed');

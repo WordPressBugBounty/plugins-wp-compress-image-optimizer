@@ -1,15 +1,23 @@
 <?php
 /**
- * Per-file cache-buster for the css/js URLs the plugin rewrites.
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/asset_version.class.php
  *
- * The ?icv= / ?js_icv= value used to be one site-wide hash re-minted on every purge, so a
- * purge changed the URL of every stylesheet and script whether or not the file changed, and
- * the CDN treated them all as new objects (15–18% of CDN misses on the fixed 50-zone sample).
- * The value is now derived from the file itself: substr(md5(filemtime . filesize), 0, 8),
- * cached in a transient keyed by path under a salt that a purge bumps. A remote or missing
- * file gets the plugin version string, never a random value, so an unchanged file keeps its
- * URL across purges and only an edited file changes.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
 class wps_ic_asset_version
 {
     const SALT_OPTION = 'wpc_asset_ver_salt';
@@ -17,14 +25,14 @@ class wps_ic_asset_version
 
     protected static $memo = [];
 
-    /** Version token for the local file behind a first-party css/js URL. */
+    
     public static function for_url($url)
     {
         $path = self::local_path($url);
         return $path !== '' ? self::for_path($path) : self::fallback();
     }
 
-    /** Version token for a local file path. */
+    
     public static function for_path($path)
     {
         $path = (string) $path;
@@ -51,10 +59,10 @@ class wps_ic_asset_version
         return self::$memo[$path] = $v;
     }
 
-    /**
-     * Local file behind a first-party URL: /wp-content/ paths map to WP_CONTENT_DIR,
-     * /wp-includes/ and /wp-admin/ to ABSPATH. Anything else is remote and gets ''.
-     */
+    
+
+
+
     public static function local_path($url)
     {
         $path = (string) parse_url(html_entity_decode((string) $url, ENT_QUOTES), PHP_URL_PATH);
@@ -72,7 +80,7 @@ class wps_ic_asset_version
         return ($real !== '' && @is_file($real)) ? $real : '';
     }
 
-    /** Invalidates every cached token: the next request re-reads mtime and size. */
+    
     public static function reset()
     {
         self::$memo = [];
@@ -81,7 +89,7 @@ class wps_ic_asset_version
         }
     }
 
-    /** Drops one file's cached token: the next request re-reads its mtime and size. */
+    
     public static function forget($path)
     {
         $path = (string) $path;

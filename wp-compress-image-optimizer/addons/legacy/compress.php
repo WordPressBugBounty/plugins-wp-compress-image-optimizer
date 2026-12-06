@@ -1,19 +1,30 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/legacy/compress.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
-    include_once __DIR__ . '/../cache/wpc-shim.php';
+    include __DIR__ . '/../cache/wpc-shim.php';
 }
-/**
- * Local Compress
- * @since 5.00.59
- */
+if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/legacy/restore-plan.php', 'callable', 'wpc_restore_attached_path')) {
+    return;
+}
 
 
-// 7.01.0 Modern Image Delivery — trigger infrastructure (global helpers)
 
 
-/**
- * Rate-limited diagnostic log — ring buffer, 500 entries max, 1 entry/hour/attachment/event (G14)
- */
+
+
+
+
+
+
+
+
 if (!function_exists('wpc_log_trigger')) {
     function wpc_log_trigger($event, $attachmentId = 0, $context = [])
     {
@@ -45,7 +56,7 @@ if (!function_exists('wpc_purge_variants_for_image')) {
             return ['imageID' => $imageID, 'cleared' => [], 'error' => 'invalid_image'];
         }
 
-        // The set and its savings are cleared by their owner; the rest here.
+        
         $cleared = [];
         foreach (array_merge(['ic_local_variants'], wps_ic_image_variants::SAVINGS_KEYS) as $key) {
             $val = get_post_meta($imageID, $key, true);
@@ -69,7 +80,7 @@ if (!function_exists('wpc_purge_variants_for_image')) {
             }
         }
 
-        // Heartbeat transient — clear so card re-renders without stale state
+        
         delete_transient('wps_ic_heartbeat_' . $imageID);
 
         error_log(sprintf(
@@ -106,10 +117,10 @@ if (!function_exists('wpc_compute_best_savings')) {
             $base = preg_replace('/-(avif|webp|jpe?g|png)$/i', '', $key);
 
             if ($can_canonical) {
-                // Canonical 4-tier lookup (matches modal's logic)
+                
                 $orig = WPC_Modern_Delivery::canonical_original_size($imageID, $base, $meta, $variants);
             } else {
-                // Legacy fallback path — read stored, then sibling-derive
+                
                 $orig = (int) ($vdata['originalSize'] ?? 0);
                 if ($orig === 0) {
                     foreach ($variants as $skey => $sdata) {
@@ -138,10 +149,10 @@ if (!function_exists('wpc_compute_best_savings')) {
     }
 }
 
-/**
- * Atomic queue-dedup gate (L7). Uses object-cache ADD semantics when persistent cache is available,
- * falls back to transient check. The queue worker lock (wps_local_compress::queue_lock_take) bounds worst case (G4).
- */
+
+
+
+
 if (!function_exists('wpc_atomic_queue_gate')) {
     function wpc_atomic_queue_gate($attachmentId)
     {
@@ -161,18 +172,18 @@ if (!function_exists('wpc_atomic_queue_gate')) {
     }
 }
 
-/**
- * Lazy-trigger local-mc optimization on HTML render (Modern Image Delivery).
- * Multi-gate dedup: already-compressed, permanent-fail cooldown, retry ceiling,
- * atomic concurrent-visitor dedup, queue-array dedup.
- */
+
+
+
+
+
 if (!function_exists('wpc_maybe_trigger_optimize')) {
     function wpc_maybe_trigger_optimize($attachmentId)
     {
         $attachmentId = (int) $attachmentId;
         if ($attachmentId <= 0) return;
 
-        // Gate 1: already successfully compressed
+        
         if (class_exists('wps_local_compress') && method_exists('wps_local_compress', 'is_already_compressed')) {
             $inst = new wps_local_compress();
             if ($inst->is_already_compressed($attachmentId)) return;
@@ -181,10 +192,10 @@ if (!function_exists('wpc_maybe_trigger_optimize')) {
         if (class_exists('wps_ic_image_variants') ? wps_ic_image_variants::restore_held($attachmentId) : (string) get_post_meta($attachmentId, 'ic_status', true) === 'restored') return;
         if ((string) get_post_meta($attachmentId, 'wps_ic_exclude_live', true) !== '') return;
 
-        // Gate 2: permanent-fail cooldown (24h after retry ceiling hit)
+        
         if (get_transient('wpc_failed_' . $attachmentId)) return;
 
-        // Gate 3: retry ceiling
+        
         $attempts = (int) get_post_meta($attachmentId, '_wpc_optimize_attempts', true);
         if ($attempts >= 3) {
             set_transient('wpc_failed_' . $attachmentId, 1, DAY_IN_SECONDS);
@@ -192,15 +203,15 @@ if (!function_exists('wpc_maybe_trigger_optimize')) {
             return;
         }
 
-        // Gate 4: atomic 30-min concurrent-visitor dedup
+        
         if (!wpc_atomic_queue_gate($attachmentId)) return;
 
-        // Gate 5: queue-array dedup (belt-and-suspenders)
+        
         wps_local_compress::queue_add($attachmentId);
 
         wpc_log_trigger('queued_lazy_gen', $attachmentId);
 
-        // Fire non-blocking worker (existing infrastructure, worker-lock already guarded)
+        
         if (class_exists('wps_local_compress')) {
             $inst = isset($inst) ? $inst : new wps_local_compress();
             if (method_exists($inst, 'fireQueueWorker')) {
@@ -227,15 +238,15 @@ if (!function_exists('wpc_backfill_local_variants')) {
         $variants      = [];
         $found_nextgen = false;
 
-        // Locate a variant file on disk, trying both naming conventions.
-        // Returns the relative path (from uploads root) if found, null otherwise.
+        
+        
         $resolve = function ($base_name, $format) use ($base_dir, $rel_dir) {
-            // Convention 1: local-mc strips -scaled (e.g. hero.avif)
+            
             $p = $base_dir . '/' . $rel_dir . '/' . $base_name . '.' . $format;
             if (file_exists($p) && filesize($p) > 0) {
                 return $rel_dir . '/' . $base_name . '.' . $format;
             }
-            // Convention 2: legacy kept -scaled (e.g. hero-scaled.avif)
+            
             $stripped = preg_replace('/-scaled$/', '', $base_name);
             if ($stripped !== $base_name) {
                 $p2 = $base_dir . '/' . $rel_dir . '/' . $stripped . '.' . $format;
@@ -246,7 +257,7 @@ if (!function_exists('wpc_backfill_local_variants')) {
             return null;
         };
 
-        // WP-registered sizes
+        
         foreach ($meta['sizes'] ?? [] as $size_name => $size_info) {
             if (empty($size_info['file'])) continue;
             $size_base = pathinfo($size_info['file'], PATHINFO_FILENAME);
@@ -268,7 +279,7 @@ if (!function_exists('wpc_backfill_local_variants')) {
             $variants[$size_name] = $entry;
         }
 
-        // Scaled / full-size master
+        
         if (!empty($meta['file'])) {
             $file_base = pathinfo($meta['file'], PATHINFO_FILENAME);
             $key       = strpos($file_base, '-scaled') !== false ? 'scaled' : 'full';
@@ -303,21 +314,21 @@ if (!function_exists('wpc_maybe_trigger_ladder_gen')) {
         $attachmentId = (int) $attachmentId;
         if ($attachmentId <= 0 || empty($missing_widths)) return;
 
-        // Gate 1: permanent-fail cooldown (24h after retry ceiling)
+        
         if (get_transient('wpc_failed_ladder_' . $attachmentId)) return;
 
-        // Gate 2: retry ceiling (3 failures per 24h)
+        
         $attempts = (int) get_post_meta($attachmentId, '_wpc_ladder_attempts', true);
         if ($attempts >= 3) {
             set_transient('wpc_failed_ladder_' . $attachmentId, 1, DAY_IN_SECONDS);
             return;
         }
 
-        // Gate 3: atomic 30-min concurrent-visitor dedup
+        
         $gate_key = 'wpc_ladder_queued_' . $attachmentId;
         if (function_exists('wp_cache_add') && function_exists('wp_using_ext_object_cache') && wp_using_ext_object_cache()) {
             if (!wp_cache_add($gate_key, time(), 'wpc', 30 * MINUTE_IN_SECONDS)) {
-                // Merge widths into existing queue entry (more widths might have been detected)
+                
                 wpc_merge_ladder_queue_widths($attachmentId, $missing_widths);
                 return;
             }
@@ -330,11 +341,11 @@ if (!function_exists('wpc_maybe_trigger_ladder_gen')) {
             set_transient($gate_key, time(), 30 * MINUTE_IN_SECONDS);
         }
 
-        // Gate 4: queue-array dedup + size cap
+        
         $queue = get_option('wpc_ladder_gen_queue', []);
         if (!is_array($queue)) $queue = [];
 
-        // Soft cap at 1000 attachments — prevents options table bloat on large libraries
+        
         if (count($queue) >= 1000 && !isset($queue[$attachmentId])) {
             if (function_exists('wpc_log_trigger')) {
                 wpc_log_trigger('ladder_queue_full', $attachmentId);
@@ -342,7 +353,7 @@ if (!function_exists('wpc_maybe_trigger_ladder_gen')) {
             return;
         }
 
-        // Merge new widths with any already-queued for this attachment
+        
         $existing_widths = isset($queue[$attachmentId]) ? (array) $queue[$attachmentId] : [];
         $queue[$attachmentId] = array_values(array_unique(array_merge($existing_widths, array_map('intval', $missing_widths))));
         update_option('wpc_ladder_gen_queue', $queue, false);
@@ -352,15 +363,15 @@ if (!function_exists('wpc_maybe_trigger_ladder_gen')) {
             wpc_log_trigger('ladder_queued', $attachmentId, ['widths' => $missing_widths]);
         }
 
-        // Fire non-blocking async worker (primary trigger — Layer 2)
+        
         wpc_fire_ladder_gen_worker();
     }
 }
 
-/**
- * Merge additional widths into an existing queue entry without re-firing the worker.
- * Called when the atomic gate blocks (another visitor already queued this attachment).
- */
+
+
+
+
 if (!function_exists('wpc_merge_ladder_queue_widths')) {
     function wpc_merge_ladder_queue_widths($attachmentId, $widths)
     {
@@ -382,19 +393,19 @@ if (!function_exists('wpc_site_has_basic_auth')) {
         static $cached = null;
         if ($cached !== null) return $cached;
 
-        // Server-level markers
+        
         if (!empty($_SERVER['HTTP_AUTHORIZATION']) && stripos($_SERVER['HTTP_AUTHORIZATION'], 'basic') === 0) {
             return $cached = true;
         }
         if (!empty($_SERVER['PHP_AUTH_USER'])) {
             return $cached = true;
         }
-        // Common .htaccess auth markers
+        
         if (!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION']) || !empty($_SERVER['HTTP_X_ORIGINAL_AUTHORIZATION'])) {
             return $cached = true;
         }
 
-        // Admin-configured auth (Jetpack staging, WP Engine, Flywheel staging flags)
+        
         if (defined('WPE_ATLAS_STAGING') || defined('IS_STAGING')) {
             return $cached = true;
         }
@@ -403,16 +414,16 @@ if (!function_exists('wpc_site_has_basic_auth')) {
     }
 }
 
-/**
- * Fire the ladder-gen worker via non-blocking loopback POST (Layer 2 primary trigger).
- * Uses the same pattern as fireQueueWorker() — proven on shared hosts.
- *
- * Skipped on Basic-Auth sites (loopback would 401). Layers 3/4 drain the queue instead.
- */
+
+
+
+
+
+
 if (!function_exists('wpc_fire_ladder_gen_worker')) {
     function wpc_fire_ladder_gen_worker()
     {
-        // Skip loopback on Basic-Auth sites — will hang/fail. Shutdown + admin hooks handle drain.
+        
         if (wpc_site_has_basic_auth()) return;
 
 
@@ -429,54 +440,54 @@ if (!function_exists('wpc_fire_ladder_gen_worker')) {
     }
 }
 
-/**
- * Detect coexisting image optimization plugins/CDNs that may conflict.
- * Returns array of detected conflicts with names. Non-blocking — used for admin warnings.
- */
+
+
+
+
 if (!function_exists('wpc_detect_image_coexistence')) {
     function wpc_detect_image_coexistence()
     {
         $detected = [];
 
-        // Jetpack Photon (image CDN) — rewrites <img src> to i0.wp.com at render time
+        
         if (class_exists('Jetpack_Photon') || (function_exists('jetpack_is_photon_module_active') && jetpack_is_photon_module_active())) {
             $detected[] = ['key' => 'jetpack_photon', 'name' => 'Jetpack Photon (Image CDN)'];
         }
 
-        // Cloudflare Polish — server-level, detected via response headers (can't check from PHP reliably)
-        // Skip — warn in docs instead.
+        
+        
 
-        // Kinsta CDN (auto-rewrites uploads URLs)
+        
         if (defined('KINSTAMU_VERSION') || !empty($_SERVER['KINSTA_CACHE_ZONE'])) {
             $detected[] = ['key' => 'kinsta_cdn', 'name' => 'Kinsta Cache/CDN'];
         }
 
-        // WP Engine CDN / Image Optimizer
+        
         if (class_exists('WpeCommon') && class_exists('WpeImageProcessor')) {
             $detected[] = ['key' => 'wpe_image_optimizer', 'name' => 'WP Engine Image Optimizer'];
         }
 
-        // ShortPixel Image Optimizer
+        
         if (class_exists('ShortPixelPlugin') || class_exists('WPShortPixel')) {
             $detected[] = ['key' => 'shortpixel', 'name' => 'ShortPixel Image Optimizer'];
         }
 
-        // Imagify
+        
         if (class_exists('Imagify') || class_exists('Imagify_Assets')) {
             $detected[] = ['key' => 'imagify', 'name' => 'Imagify'];
         }
 
-        // Smush (by WPMU DEV) — active as plugin, not checking for S3 specifically
+        
         if (class_exists('WP_Smush') && !class_exists('WDEV_Plugin_Dashboard')) {
             $detected[] = ['key' => 'smush', 'name' => 'Smush Image Compression'];
         }
 
-        // EWWW Image Optimizer
+        
         if (defined('EWWW_IMAGE_OPTIMIZER_VERSION') || class_exists('EWWW_Image_Optimizer')) {
             $detected[] = ['key' => 'ewww', 'name' => 'EWWW Image Optimizer'];
         }
 
-        // Optimole
+        
         if (class_exists('Optml_Main') || defined('OPTML_VERSION')) {
             $detected[] = ['key' => 'optimole', 'name' => 'Optimole'];
         }
@@ -485,10 +496,10 @@ if (!function_exists('wpc_detect_image_coexistence')) {
     }
 }
 
-/**
- * Admin notice when coexistence conflicts detected + Modern Delivery active.
- * Warns but does NOT block — customer decides whether to disable the other plugin.
- */
+
+
+
+
 if (!function_exists('wpc_modern_delivery_coexistence_notice')) {
     function wpc_modern_delivery_coexistence_notice()
     {
@@ -521,7 +532,7 @@ if (!function_exists('wpc_handle_async_ladder_gen')) {
                 return 0;
             }
 
-            // Track max queue depth ever seen (for ops visibility)
+            
             wpc_record_queue_depth(count($queue));
 
             $iterations = 0;
@@ -599,10 +610,10 @@ if (!function_exists('wpc_generate_ladder_widths')) {
         }
 
 
-        // The ladder's widths go through the dispatch door, which refuses them (ladder-retired)
-        // until decision D5 on the ladder is taken; this leg sends nothing. Before, it POSTed the
-        // full image to the v1 /optimize route, which has answered 404 since the orchestrator
-        // replaced the v1 service.
+        
+        
+        
+        
         $result = wps_ic_image_optimize::dispatch($attachmentId, 'ladder', [
             'needed_widths'  => array_values(array_map('intval', (array) $widths)),
             'triggerContext' => 'ladder_' . $trigger_source,
@@ -627,43 +638,43 @@ if (!function_exists('wpc_generate_ladder_widths')) {
     }
 }
 
-/**
- * Layer 3 — Frontend shutdown hook (cron replacement).
- * Processes 1 queue item per page load. Natural rate limiting via traffic.
- * WP "shutdown" still holds the visitor's connection AND the FPM worker through the
- * 120s optimize POST unless the request is detached first — so detach or skip.
- */
+
+
+
+
+
+
 if (!function_exists('wpc_ladder_shutdown_hook')) {
     function wpc_ladder_shutdown_hook()
     {
         if (!get_option('wpc_ladder_gen_queue_has_items')) return;
         if (is_admin()) return;
-        if (!(function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) return; // no detach → loopback/admin lanes drain instead
+        if (!(function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) return; 
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) return;
         wpc_finish_request();
-        @set_time_limit(150);
+        @wpc_host_call('set_time_limit', 150);
 
         wpc_handle_async_ladder_gen(1, 'shutdown');
     }
     add_action('shutdown', 'wpc_ladder_shutdown_hook', 1);
 }
 
-/**
- * Layer 4 — Admin page hook (parallel drain path).
- * Every admin page view processes 1-3 queue items.
- * Customer browsing settings → queue drains naturally.
- */
+
+
+
+
+
 if (!function_exists('wpc_ladder_admin_hook')) {
     function wpc_ladder_admin_hook()
     {
         if (!get_option('wpc_ladder_gen_queue_has_items')) return;
-        // Skip when WE are the ajax action being processed — let the loopback handler own
-        // this execution + attribute it correctly. admin_init fires on admin-ajax.php too.
+        
+        
         if (defined('DOING_AJAX') && DOING_AJAX) {
             $ajax_action = isset($_REQUEST['action']) ? (string) $_REQUEST['action'] : '';
             if ($ajax_action === 'wpc_async_ladder_gen' || $ajax_action === 'wpc_ladder_process_manual') return;
         }
-        // NEVER inline in an admin render: fire the detached loopback worker instead
+        
         if (function_exists('wpc_fire_ladder_gen_worker')) {
             wpc_fire_ladder_gen_worker();
             return;
@@ -673,8 +684,8 @@ if (!function_exists('wpc_ladder_admin_hook')) {
     add_action('admin_init', 'wpc_ladder_admin_hook', 99);
 }
 
-// These endpoints are nopriv because loopbacks carry no cookies/Origin — a short-lived
-// single-use token minted at fire time is the auth. Anonymous calls without it: 403.
+
+
 if (!function_exists('wpc_loopback_token_mint')) {
     function wpc_loopback_token_mint($name)
     {
@@ -684,20 +695,16 @@ if (!function_exists('wpc_loopback_token_mint')) {
     }
     function wpc_loopback_token_ok($name)
     {
-        if (function_exists('current_user_can') && current_user_can('manage_options')) {
-            return true;
-        }
-        $t = isset($_GET['t']) ? (string) $_GET['t'] : '';
+        $t = is_string($_GET['t'] ?? null) ? $_GET['t'] : '';
         $s = (string) get_transient('wpc_lbtok_' . $name);
         if ($t === '' || $s === '' || !hash_equals($s, $t)) {
             return false;
         }
-        delete_transient('wpc_lbtok_' . $name);
-        return true;
+        return delete_transient('wpc_lbtok_' . $name);
     }
 }
 
-// Layer 2 — AJAX handler for loopback POST (primary trigger)
+
 if (!function_exists('wpc_register_async_ladder_gen_ajax')) {
     function wpc_register_async_ladder_gen_ajax()
     {
@@ -768,9 +775,9 @@ if (!function_exists('wpc_register_prewarm_ajax')) {
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
             wp_die('busy', '', ['response' => 503]);
         }
-        // Single-flight: N concurrent fires must never mean N pinned ~90s workers.
+        
         $coalesced = !wpc_prewarm_claim();
-        ignore_user_abort(true);
+        wpc_host_call('ignore_user_abort', true);
         status_header(202);
         if (!headers_sent()) {
             header('Content-Type: text/plain; charset=UTF-8');
@@ -785,7 +792,7 @@ if (!function_exists('wpc_register_prewarm_ajax')) {
             wp_die('', '', ['response' => 200]);
         }
         try {
-            @set_time_limit(120);
+            @wpc_host_call('set_time_limit', 120);
             if (function_exists('wpc_modern_delivery_prewarm')) {
                 wpc_modern_delivery_prewarm();
             }
@@ -798,14 +805,11 @@ if (!function_exists('wpc_register_prewarm_ajax')) {
     add_action('wp_ajax_nopriv_wpc_modern_delivery_prewarm', 'wpc_register_prewarm_ajax');
 }
 
-// Layer 5 — Manual "Process Queue" admin button (last resort for stuck queues)
+
 if (!function_exists('wpc_register_manual_process_ajax')) {
     function wpc_register_manual_process_ajax()
     {
-        if (!current_user_can('manage_options')) {
-            wp_die('Forbidden', '', ['response' => 403]);
-        }
-        if (!check_ajax_referer('wps_ic_nonce_action', 'nonce', false)) {
+        if (!check_ajax_referer('wps_ic_nonce_action', 'nonce', false) || !current_user_can('manage_options')) {
             wp_die('Forbidden', '', ['response' => 403]);
         }
         $processed = wpc_handle_async_ladder_gen(10, 'manual');
@@ -818,7 +822,7 @@ if (!function_exists('wpc_register_manual_process_ajax')) {
     add_action('wp_ajax_wpc_ladder_process_manual', 'wpc_register_manual_process_ajax');
 }
 
-// Layer 6 — WP Cron fallback (best-effort — many hosts disable)
+
 if (!function_exists('wpc_ladder_cron_hook')) {
     function wpc_ladder_cron_hook()
     {
@@ -832,20 +836,20 @@ if (!function_exists('wpc_ladder_cron_hook')) {
 }
 
 
-// SECURITY (v7.10.821) — the two legacy loopback workers (wpc_download_variants / wpc_regen_thumbs)
-// registered wp_ajax_nopriv_ handlers that did real work (remote variant fetches, full
-// wp_generate_attachment_metadata thumbnail regen with a raised memory ceiling) on an int-cast
-// imageID. No SQLi, but an UNAUTHENTICATED resource-abuse / DoS trigger: anyone could POST imageIDs
-// and drive image work on the box. These endpoints are ONLY ever hit by our own server-side
-// loopback firer, so they can carry a self-minted token — but a plain wp_create_nonce is wrong
-// here: the firer may run as an admin (bulk compress) or cron, while the cookieless loopback always
-// arrives as uid 0, so a uid-bound nonce would fail to verify and silently break admin-initiated
-// downloads. This token is uid-INDEPENDENT (HMAC over action+id+time-bucket with the site's nonce
-// salt) and binds the imageID, so a captured token cannot be replayed for a different image.
-// NOT the existing wpc_loopback_token_ok() single-use transient: that keys ONE token per action
-// name, so two images firing concurrently (these endpoints run per-image in parallel, unlike the
-// single-flight ladder/prewarm/retry loopbacks) would clobber each other's transient and silently
-// drop a download. This variant is stateless, so concurrent per-image fires never collide.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 if (!function_exists('wpc_loopback_token')) {
     function wpc_loopback_token($action, $imageID, $bucket = null)
     {
@@ -857,8 +861,8 @@ if (!function_exists('wpc_loopback_token')) {
     {
         $token = (string) $token;
         if ($token === '' || !function_exists('hash_equals')) { return false; }
-        // Accept the current and previous 5-min bucket so a token minted just before a boundary
-        // still verifies across the loopback's sub-second flight; ~5–10 min total validity.
+        
+        
         $now = (int) floor(time() / 300);
         foreach ([$now, $now - 1] as $b) {
             $expect = wpc_loopback_token($action, $imageID, $b);
@@ -872,7 +876,7 @@ if (!function_exists('wpc_loopback_token')) {
 if (!function_exists('wpc_run_admin_drain')) {
     function wpc_run_admin_drain()
     {
-        // The whole drain (thumb regens, compression) yields on a hot box
+        
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
             if (function_exists('wpc_sweep_pending_thumb_regens')) {
                 wpc_sweep_pending_thumb_regens();
@@ -882,7 +886,7 @@ if (!function_exists('wpc_run_admin_drain')) {
 
         global $wpdb;
 
-        // Pending thumbnail regens (from restore Phase B)
+        
         $regen_rows = $wpdb->get_results("
             SELECT post_id FROM {$wpdb->postmeta}
             WHERE meta_key = '_wpc_pending_thumb_regen'
@@ -917,7 +921,7 @@ if (!function_exists('wpc_run_admin_drain')) {
             }
         }
 
-        // Nothing pending anywhere → arm the 60s idle throttle
+        
         if (empty($regen_rows) && !$compress_queue_busy) {
             update_option('wpc_admin_drain_idle_at', time(), false);
         }
@@ -949,20 +953,20 @@ if (!function_exists('wpc_admin_drain_pending_downloads')) {
     {
         if (!is_admin() || wp_doing_ajax() || (defined('DOING_CRON') && DOING_CRON)) return;
 
-        // Idle throttle (durable): when the last pass found nothing, re-scan at most once/60s
+        
         $drainIdleAt = (int) get_option('wpc_admin_drain_idle_at');
         if ($drainIdleAt && (time() - $drainIdleAt) < 60) return;
 
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) return;
 
-        // A worker, not a page hook: one dispatch per 60s whatever the outcome, and NEVER
-        // inside the admin response (spessart-militaria: 2.84s of a 3.03s wp-admin load was
-        // this drain's blocking optimize-v2 POST, on every backend page view).
+        
+        
+        
         if (get_transient('wpc_admin_drain_fired48')) return;
         set_transient('wpc_admin_drain_fired48', time(), 60);
         if (wpc_dispatch_admin_drain_loopback()) return;
 
-        // No loopback on this host: run after the response is released, never before
+        
         add_action('shutdown', 'wpc_run_admin_drain_after_response', 9999);
     }
     add_action('admin_init', 'wpc_admin_drain_pending_downloads', 99);
@@ -972,7 +976,7 @@ if (!function_exists('wpc_run_admin_drain_after_response')) {
     function wpc_run_admin_drain_after_response()
     {
         if (function_exists('wpc_finish_request')) { wpc_finish_request(); }
-        @set_time_limit(120);
+        @wpc_host_call('set_time_limit', 120);
         wpc_run_admin_drain();
     }
 }
@@ -983,7 +987,7 @@ if (!function_exists('wpc_admin_drain_loopback_ajax')) {
         if (!function_exists('wpc_loopback_token_ok') || !wpc_loopback_token_ok('drain')) {
             wp_die('', '', ['response' => 403]);
         }
-        @set_time_limit(120);
+        @wpc_host_call('set_time_limit', 120);
         wpc_run_admin_drain();
         wp_die('', '', ['response' => 200]);
     }
@@ -1056,8 +1060,8 @@ if (!function_exists('wpc_sweep_pending_thumb_regens')) {
             if (function_exists('wpc_finish_request') && empty($GLOBALS['wpc_response_released'])) {
                 wpc_finish_request();
             }
-            @ignore_user_abort(true);
-            @set_time_limit(120);
+            @wpc_host_call('ignore_user_abort', true);
+            @wpc_host_call('set_time_limit', 120);
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('regen-nudge', (string) $imageID, '', ['age' => time() - (int) get_post_meta($imageID, '_wpc_pending_thumb_regen', true)['scheduled_at']]);
             }
@@ -1074,10 +1078,13 @@ if (!function_exists('wpc_sweep_pending_thumb_regens')) {
     }
     function wpc_regen_retry_ajax()
     {
-        if (!current_user_can('upload_files') || !check_ajax_referer('wps_ic_nonce_action', 'nonce', false)) {
+        if (!check_ajax_referer('wps_ic_nonce_action', 'nonce', false) || !current_user_can('upload_files')) {
             wp_send_json_error(['msg' => 'forbidden'], 403);
         }
         $id = (int) ($_POST['imageID'] ?? 0);
+        if ($id > 0 && !current_user_can('edit_post', $id)) {
+            wp_send_json_error(['msg' => 'forbidden'], 403);
+        }
         if ($id <= 0 || !get_post_meta($id, '_wpc_pending_thumb_regen', true)) {
             wp_send_json_success(['pending' => false]);
         }
@@ -1095,8 +1102,8 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
         $imageID = (int) $imageID;
         if (!$imageID || get_post_type($imageID) !== 'attachment') return;
 
-        // Per-image concurrency lock — prevents two workers (e.g. loopback + admin_init drain)
-        // from regenerating the same image's thumbnails simultaneously.
+        
+        
         $lock_key = 'wpc_regen_thumbs_lock_' . $imageID;
         if (get_transient($lock_key)) return;
         set_transient($lock_key, 1, 180);
@@ -1105,16 +1112,16 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
         $cap = defined('WPC_MAX_CONCURRENT_REGEN') ? max(1, (int) WPC_MAX_CONCURRENT_REGEN) : 1;
         $active = (int) get_transient('wpc_regen_active_count');
         if ($active >= $cap) {
-            // At cap. Release per-image lock so a future drain can reacquire.
-            // post_meta `_wpc_pending_thumb_regen` stays set — self-chain or admin_init picks it up.
+            
+            
             delete_transient($lock_key);
             return;
         }
         set_transient('wpc_regen_active_count', $active + 1, 300);
 
         try {
-            // Race-guard: user may have compressed again between restore and this worker firing.
-            // If so, ic_status is no longer 'restored' — abort cleanly without regenerating.
+            
+            
             if (get_post_meta($imageID, 'ic_status', true) !== 'restored') {
                 delete_post_meta($imageID, '_wpc_pending_thumb_regen');
                 return;
@@ -1126,19 +1133,19 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
             $regenSource = $plan['regen_source'] ?? get_attached_file($imageID);
             if (!$regenSource || !file_exists($regenSource)) {
                 delete_post_meta($imageID, '_wpc_pending_thumb_regen');
-                // Unlock the "Restoring..." card UI even if regen aborts due to
-                // missing source. Without this trigger, the card stays locked forever.
+                
+                
                 set_transient('wps_ic_heartbeat_' . $imageID, ['imageID' => $imageID, 'status' => 'restored', 'time' => time()], 60);
                 return;
             }
 
-            @set_time_limit(180);
+            @wpc_host_call('set_time_limit', 180);
             if (!function_exists('wpc_memory_raise_allowed') || wpc_memory_raise_allowed()) {
                 wp_raise_memory_limit('image');
             }
 
-            // Suppress the on_upload auto-compress hook during regen — we don't want the
-            // just-restored image to immediately re-compress.
+            
+            
             if (class_exists('wps_local_compress')) {
                 wps_local_compress::unhook_upload();
             }
@@ -1173,20 +1180,20 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
             if (!empty($missing)) {
                 $attempts = (int) get_post_meta($imageID, '_wpc_regen_retry_attempts', true);
                 if ($attempts < 1) {
-                    // First miss — leave _wpc_pending_thumb_regen set so the chain re-fires this image
+                    
                     update_post_meta($imageID, '_wpc_regen_retry_attempts', $attempts + 1);
                     error_log('[WPC RegenThumbs] image=' . $imageID . ' duration=' . $regen_duration . 's cap=' . $cap . ' missing=' . implode(',', $missing) . ' retry_queued');
                 } else {
-                    // Already retried once and still missing — give up gracefully + loud log
+                    
                     delete_post_meta($imageID, '_wpc_pending_thumb_regen');
                     delete_post_meta($imageID, '_wpc_regen_retry_attempts');
                     error_log('[WPC RegenThumbs] image=' . $imageID . ' duration=' . $regen_duration . 's cap=' . $cap . ' FAILED after retry, missing=' . implode(',', $missing));
-                    // Unlock the "Restoring..." card UI on give-up so the card
-                    // doesn't stay locked forever after a failed regen attempt.
+                    
+                    
                     set_transient('wps_ic_heartbeat_' . $imageID, ['imageID' => $imageID, 'status' => 'restored', 'time' => time()], 60);
                 }
             } else {
-                // All sizes verified on disk — clean up retry counter + happy log
+                
                 delete_post_meta($imageID, '_wpc_pending_thumb_regen');
                 delete_post_meta($imageID, '_wpc_regen_retry_attempts');
 
@@ -1201,7 +1208,7 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
                 set_transient('wps_ic_heartbeat_' . $imageID, ['imageID' => $imageID, 'status' => 'restored', 'time' => time()], 60);
             }
         } finally {
-            // Decrement counter on EVERY exit (success, race-guard abort, exception).
+            
             $current = (int) get_transient('wpc_regen_active_count');
             set_transient('wpc_regen_active_count', max(0, $current - 1), 300);
             delete_transient($lock_key);
@@ -1214,7 +1221,7 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
     }
     add_action('wpc_regen_thumbs', 'wpc_regen_thumbs_hook', 10, 1);
 
-    // Layer 1 AJAX endpoint — loopback POST target
+    
     function wpc_regen_thumbs_ajax()
     {
         $imageId = (int) ($_REQUEST['imageID'] ?? 0);
@@ -1236,7 +1243,7 @@ if (!function_exists('wpc_chain_next_pending_regen')) {
     {
         global $wpdb;
         $just_finished_id = (int) $just_finished_id;
-        // Pick oldest pending regen excluding the one that just finished (safety vs. stuck post_meta).
+        
         $row = $wpdb->get_row($wpdb->prepare("
             SELECT post_id FROM {$wpdb->postmeta}
             WHERE meta_key = '_wpc_pending_thumb_regen' AND post_id != %d
@@ -1256,11 +1263,11 @@ if (!function_exists('wpc_parent_has_backup')) {
         $imageID = (int) $imageID;
         if ($imageID <= 0) return false;
 
-        // (a) Bunny CDN / pointer post_meta — set when service backs up source after first compress
+        
         $backup_path = get_post_meta($imageID, 'wpc_backup_path', true);
         if (!empty($backup_path)) return true;
 
-        // (b) /wpc-backups/<file> local backup folder
+        
         $main = function_exists('get_attached_file') ? get_attached_file($imageID) : '';
         if ($main && defined('WP_CONTENT_DIR')) {
             $upload_dir = function_exists('wp_upload_dir') ? wp_upload_dir() : null;
@@ -1271,7 +1278,7 @@ if (!function_exists('wpc_parent_has_backup')) {
             }
         }
 
-        // (c) Sibling _bkp file (legacy local backup pattern)
+        
         if ($main && file_exists($main)) {
             $info = pathinfo($main);
             $bkp = $info['dirname'] . '/' . $info['filename'] . '_bkp.' . ($info['extension'] ?? 'jpg');
@@ -1324,9 +1331,9 @@ if (!function_exists('wpc_run_lazy_variant_ladder')) {
                 return false;
             }
 
-            // The rungs go through the dispatch door, which refuses them (ladder-retired) until
-            // decision D5 on the ladder is taken; this leg sends nothing. Before, it resized each
-            // width here and POSTed the bytes to the v1 /optimize route, which answers 404.
+            
+            
+            
             $result = wps_ic_image_optimize::dispatch($attachmentId, 'ladder', [
                 'needed_widths'  => array_values(array_map('intval', (array) $widths)),
                 'triggerContext' => 'ladder_' . $trigger_source,
@@ -1360,12 +1367,12 @@ if (!function_exists('wpc_resolve_size_label_width')) {
     {
         if (empty($size_label) || !is_array($meta)) return 0;
 
-        // 'scaled' — the WP-attached file (post big_image_size_threshold)
+        
         if ($size_label === 'scaled') {
             return (int) ($meta['width'] ?? 0);
         }
 
-        // 'original' — the true unscaled original on disk (may be larger than meta['width'])
+        
         if ($size_label === 'original') {
             if ($imageID && function_exists('wp_get_original_image_path')) {
                 $unscaled = wp_get_original_image_path($imageID);
@@ -1377,26 +1384,26 @@ if (!function_exists('wpc_resolve_size_label_width')) {
             return (int) ($meta['width'] ?? 0);
         }
 
-        // 'wpc_<N>' (legacy ladder convention)
+        
         if (preg_match('/^wpc_(\d+)$/', $size_label, $m)) {
             return (int) $m[1];
         }
 
-        // '<N>w' (newer ladder convention)
+        
         if (preg_match('/^(\d+)w$/', $size_label, $m)) {
             return (int) $m[1];
         }
 
-        // '<N>x<N>' (WP-registered sizes like '2048x2048', '1536x1536')
+        
         if (preg_match('/^(\d+)x(\d+)$/', $size_label, $m)) {
-            // Use registered size first if present (it has the actual aspect-fitted width)
+            
             if (!empty($meta['sizes'][$size_label]['width'])) {
                 return (int) $meta['sizes'][$size_label]['width'];
             }
             return (int) $m[1];
         }
 
-        // WP-registered size by exact label match
+        
         if (!empty($meta['sizes'][$size_label]['width'])) {
             return (int) $meta['sizes'][$size_label]['width'];
         }
@@ -1442,8 +1449,8 @@ if (!function_exists('wpc_backfill_missing_avif')) {
             $coverage[$base][$fmt] = true;
         }
 
-        // Pick base size_labels with WebP or JPEG but no AVIF, then resolve each to a width
-        // that wpc_generate_ladder_widths accepts. Skip widths that exceed our source-on-disk.
+        
+        
         $needs_avif = [];
         foreach ($coverage as $base => $c) {
             if (!$c['avif'] && ($c['webp'] || $c['jpeg'])) {
@@ -1525,7 +1532,7 @@ if (!function_exists('wpc_backfill_missing_avif')) {
     }
 }
 
-// Layer 1 dispatcher — non-blocking loopback POST (0.1s timeout). Skipped on Basic-Auth sites.
+
 if (!function_exists('wpc_fire_regen_thumbs_worker')) {
     function wpc_fire_regen_thumbs_worker($imageID)
     {
@@ -1554,7 +1561,7 @@ if (!function_exists('wpc_update_ladder_stats')) {
         $stats = get_option('wpc_ladder_stats', []);
         if (!is_array($stats)) $stats = [];
 
-        // Initialise missing fields so the option stays stable
+        
         $defaults = [
             'fleet' => [
                 'total_backfills_fired'      => 0,
@@ -1569,7 +1576,7 @@ if (!function_exists('wpc_update_ladder_stats')) {
                 'samples'          => 0,
                 'sum_ms'           => 0,
                 'max_ms'           => 0,
-                // 20-sample sliding window for p95 approximation
+                
                 'recent_ms'        => [],
             ],
             'queue' => [
@@ -1587,7 +1594,7 @@ if (!function_exists('wpc_update_ladder_stats')) {
                 'unknown'   => 0,
             ],
         ];
-        // Deep-merge defaults (PHP 7.2+ compatible)
+        
         foreach ($defaults as $section => $fields) {
             if (!isset($stats[$section]) || !is_array($stats[$section])) {
                 $stats[$section] = $fields;
@@ -1615,7 +1622,7 @@ if (!function_exists('wpc_update_ladder_stats')) {
         if (isset($formats['webp'])) $stats['fleet']['total_variants_webp'] += (int) $formats['webp'];
         if (isset($formats['jpg']))  $stats['fleet']['total_variants_jpg']  += (int) $formats['jpg'];
 
-        // Timing — only record non-zero durations
+        
         if ($duration_ms > 0) {
             $stats['timing']['samples']++;
             $stats['timing']['sum_ms'] += $duration_ms;
@@ -1626,7 +1633,7 @@ if (!function_exists('wpc_update_ladder_stats')) {
             }
         }
 
-        // Trigger attribution
+        
         $trigger_key = isset($stats['triggers'][$trigger]) ? $trigger : 'unknown';
         $stats['triggers'][$trigger_key]++;
 
@@ -1634,9 +1641,9 @@ if (!function_exists('wpc_update_ladder_stats')) {
     }
 }
 
-/**
- * Phase 1 instrumentation — record peak queue depth when worker picks up work.
- */
+
+
+
 if (!function_exists('wpc_record_queue_depth')) {
     function wpc_record_queue_depth($depth)
     {
@@ -1655,10 +1662,10 @@ if (!function_exists('wpc_record_queue_depth')) {
     }
 }
 
-/**
- * Compute p95 from the rolling 20-sample window (simple sort-and-pick).
- * Returns int ms or 0 if no samples.
- */
+
+
+
+
 if (!function_exists('wpc_ladder_stats_p95')) {
     function wpc_ladder_stats_p95($stats = null)
     {
@@ -1672,10 +1679,9 @@ if (!function_exists('wpc_ladder_stats_p95')) {
     }
 }
 
-/**
- * Restore telemetry — cumulative stats mirroring wpc_ladder_stats structure.
- * Sources: local_bkp (_bkp files), cloud_bkp (/wpc-backups/), service (local-mc /restore).
- */
+
+
+
 if (!function_exists('wpc_update_restore_stats')) {
     function wpc_update_restore_stats($event_data)
     {
@@ -1698,6 +1704,7 @@ if (!function_exists('wpc_update_restore_stats')) {
             'sources' => [
                 'local_bkp' => 0,
                 'cloud_bkp' => 0,
+                'unscaled'  => 0,
                 'service'   => 0,
                 'unknown'   => 0,
             ],
@@ -1767,17 +1774,17 @@ if (!function_exists('wpc_compress_stats_p95')) {
     }
 }
 
-/**
- * Phase 2.5 instrumentation — log variant emission counts per render.
- * Counts how often each (attachment, width) pair appears in rendered srcset.
- */
+
+
+
+
 if (!function_exists('wpc_log_variant_emitted')) {
     function wpc_log_variant_emitted($attachment_id, $widths)
     {
-        // Rate-limit to avoid hammering options table on high-traffic sites
+        
         $rate_key = 'wpc_emit_ratelimit_' . (int) $attachment_id;
         if (get_transient($rate_key)) return;
-        set_transient($rate_key, 1, 300); // 5 min per attachment
+        set_transient($rate_key, 1, 300); 
 
         $counts = get_option('wpc_variant_emit_counts', []);
         if (!is_array($counts)) $counts = [];
@@ -1785,7 +1792,7 @@ if (!function_exists('wpc_log_variant_emitted')) {
             $key = (int) $attachment_id . ':' . (int) $w;
             $counts[$key] = ($counts[$key] ?? 0) + 1;
         }
-        // Cap to 10k keys to prevent options bloat
+        
         if (count($counts) > 10000) {
             $counts = array_slice($counts, -10000, null, true);
         }
@@ -1793,25 +1800,25 @@ if (!function_exists('wpc_log_variant_emitted')) {
     }
 }
 
-/**
- * Phase 1 activation pre-warm — homepage + top 5 pages scanned synchronously on toggle-on.
- * Generates ladder widths for up to 20 "large" images immediately so first visitor sees
- * optimized output. Bounded: max 20 images, 10s timeout per image.
- */
+
+
+
+
+
 if (!function_exists('wpc_modern_delivery_prewarm')) {
     function wpc_modern_delivery_prewarm($confirmed = false)
     {
-        @set_time_limit(120);
+        @wpc_host_call('set_time_limit', 120);
         update_option('wpc_prewarm_status', ['state' => 'running', 'started_at' => time(), 'prewarmed' => 0], false);
 
-        // Skip on Basic-Auth sites — page fetch will 401 and hang.
-        // Shutdown + admin hook drain the queue as visitors browse instead.
+        
+        
         if (function_exists('wpc_site_has_basic_auth') && wpc_site_has_basic_auth()) {
             update_option('wpc_prewarm_status', ['state' => 'skipped_basic_auth', 'started_at' => time(), 'prewarmed' => 0], false);
             return 0;
         }
 
-        // Pages to scan: homepage + sitemap top 5 (if available)
+        
         $urls = [home_url('/')];
         $urls = array_merge($urls, wpc_get_prewarm_candidate_urls(5));
         $urls = array_unique($urls);
@@ -1827,10 +1834,10 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
             if (time() - $start_time > 90) break;
             if ($failed_pages >= 3) break;
 
-            // Fetch page server-side
-            $response = wp_remote_get($url, [
+            
+            $response = wpc_tls_request('wp_remote_get', $url, [
                 'timeout'   => 10,
-                'sslverify' => false,
+                'sslverify' => wpc_tls_loopback_sslverify($url),
                 'headers'   => ['User-Agent' => 'WP Compress Pre-Warm'],
             ]);
             if (is_wp_error($response)) {
@@ -1848,13 +1855,13 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
                 continue;
             }
 
-            // Parse <img> tags
+            
             if (!preg_match_all('#<img([^>]+)/?>#i', $html, $matches)) continue;
 
             foreach ($matches[1] as $attrs_str) {
                 if ($prewarmed >= 20) break;
 
-                // Extract src + class
+                
                 $src = '';
                 $class = '';
                 $width = 0;
@@ -1862,11 +1869,11 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
                 if (preg_match('#\bclass\s*=\s*["\']([^"\']+)["\']#i', $attrs_str, $m)) $class = $m[1];
                 if (preg_match('#\bwidth\s*=\s*["\']?(\d+)#i', $attrs_str, $m)) $width = (int) $m[1];
 
-                // Skip small images (never LCP candidates)
+                
                 if ($width > 0 && $width < 400) continue;
                 if (empty($src)) continue;
 
-                // Resolve to attachment ID
+                
                 $aid = 0;
                 if (preg_match('/\bwp-image-(\d+)\b/', $class, $m)) {
                     $aid = (int) $m[1];
@@ -1882,7 +1889,7 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
                 if (empty($meta) || empty($meta['file'])) continue;
                 if ((int) ($meta['width'] ?? 0) < 400) continue;
 
-                // Find missing ladder widths for this attachment
+                
                 $missing_avif = class_exists('WPC_Modern_Delivery')
                     ? WPC_Modern_Delivery::find_missing_ladder_widths($aid, $meta, 'avif')
                     : [];
@@ -1892,7 +1899,7 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
                 $missing = array_unique(array_merge($missing_avif, $missing_webp));
                 if (empty($missing)) continue;
 
-                // Synchronously generate (blocks activation — user expects progress)
+                
                 if (wpc_generate_ladder_widths($aid, $missing, 'prewarm')) {
                     $prewarmed++;
                 } elseif (!wpc_ladder_refused() && !wpc_ladder_settled()) {
@@ -1915,15 +1922,15 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
     }
 }
 
-/**
- * Get top page URLs for pre-warm — sitemap, front-page children, recent posts.
- */
+
+
+
 if (!function_exists('wpc_get_prewarm_candidate_urls')) {
     function wpc_get_prewarm_candidate_urls($limit = 5)
     {
         $urls = [];
 
-        // Recent posts (most likely to have hero images and get traffic)
+        
         $posts = get_posts([
             'numberposts' => $limit,
             'post_status' => 'publish',
@@ -1934,7 +1941,7 @@ if (!function_exists('wpc_get_prewarm_candidate_urls')) {
             $urls[] = get_permalink($p->ID);
         }
 
-        // WooCommerce shop page if active
+        
         if (function_exists('wc_get_page_id')) {
             $shop_id = wc_get_page_id('shop');
             if ($shop_id > 0) $urls[] = get_permalink($shop_id);
@@ -1965,12 +1972,12 @@ class wps_local_compress
     const QUEUE_REMOVE_TRIES = 600;
 
 
-    /**
-     * Reads the settings the methods below consult. Nothing else: no file, no directory, no
-     * HTTP call and no hook, because a request constructs this class many times (core init,
-     * the front-end router, rest_api_init, every ajax handler and drain that restores or
-     * backs up). Hooks are register_hooks()'s job.
-     */
+    
+
+
+
+
+
     public function __construct()
     {
         self::$allowed_types = ['jpg' => 'jpg', 'jpeg' => 'jpeg', 'gif' => 'gif', 'png' => 'png'];
@@ -1987,12 +1994,12 @@ class wps_local_compress
         }
     }
 
-    /**
-     * Hooks the upload, image-edit and delete handlers once per request, on one instance.
-     * Rule: registration is idempotent. Observed failure: the constructor registered them, and
-     * WordPress keys an object callback by instance, so every construction in a request added
-     * another on_upload; one upload in an admin request dispatched once per instance.
-     */
+    
+
+
+
+
+
     public static function register_hooks()
     {
         static $registered = false;
@@ -2021,13 +2028,13 @@ class wps_local_compress
         add_action('wpc_reoptimize_edited_image_event', [$owner, 'wpc_run_edited_reoptimize'], 10, 1);
     }
 
-    /**
-     * Unhooks on_upload for the rest of this request. Rule: a pass that regenerates an
-     * attachment's metadata itself (restore, the thumbnail regen, the compress worker) must
-     * not re-enter the upload compress. The hook lives on register_hooks()'s instance, so
-     * removing [$this, 'on_upload'] from any other instance matches nothing and the restored
-     * image would be compressed again by its own regeneration.
-     */
+    
+
+
+
+
+
+
     public static function unhook_upload()
     {
         if (self::$hook_owner) {
@@ -2054,12 +2061,12 @@ class wps_local_compress
     }
 
 
-    /**
-     * The loopback's end of the compress queue: answers `queued` at once (the caller waits for
-     * it, fireQueueWorker) and releases the client, then drains the queue.
-     */
+    
+
+
+
     public function wpc_handle_async_compress(\WP_REST_Request $request) {
-        @ignore_user_abort(true);
+        @wpc_host_call('ignore_user_abort', true);
         http_response_code(200);
         echo 'queued';
         if (!(function_exists('wpc_finish_request') && wpc_finish_request())) {
@@ -2070,17 +2077,17 @@ class wps_local_compress
         exit;
     }
 
-    /**
-     * Sequential queue worker: takes the worker lock, then processes one image at a time until
-     * the queue is empty. The loopback, the cron event and the admin drain all start it here, so
-     * one worker runs at a time. The lock is refreshed before an image, before its dispatch and
-     * after it; a worker that finds the lock taken over stops, and when that is before the
-     * dispatch the image is left, in flight, to the worker that holds the lock. A worker takes
-     * an image at most once: one still at the head after it was processed (its removal did not
-     * reach the database) stops the worker. An image leaves the queue only when its processing
-     * is done; an image a dead worker held is tried once more, then dropped. False when another
-     * worker holds the lock.
-     */
+    
+
+
+
+
+
+
+
+
+
+
     public function runQueue($source = 'upload') {
         self::unhook_upload();
 
@@ -2165,9 +2172,9 @@ class wps_local_compress
         return $processed;
     }
 
-    /** The cron event's end of the queue: a worker runs, or a live worker is asked about again in a minute. */
+    
     public static function queue_cron_run() {
-        @ignore_user_abort(true);
+        @wpc_host_call('ignore_user_abort', true);
         if (!self::queue_ids()) {
             return;
         }
@@ -2177,7 +2184,7 @@ class wps_local_compress
         }
     }
 
-    /** Queues the one cron event that runs the worker in-process when no loopback reaches this site. */
+    
     public static function queue_cron_arm($delay = 0) {
         if (!function_exists('wp_next_scheduled') || !function_exists('wp_schedule_single_event')) {
             return false;
@@ -2188,11 +2195,11 @@ class wps_local_compress
         return true;
     }
 
-    /**
-     * The queue, read past the object cache (the worker runs in another process than the page that
-     * adds to it): the stored list, then every add recorded beside it that a write has not folded
-     * in yet.
-     */
+    
+
+
+
+
     public static function queue_ids() {
         $queue = self::queue_stored();
         foreach (array_keys(self::queue_added_rows()) as $imageID) {
@@ -2203,7 +2210,7 @@ class wps_local_compress
         return $queue;
     }
 
-    /** The stored id list alone, read past the object cache. */
+    
     private static function queue_stored() {
         if (function_exists('wp_cache_delete')) {
             wp_cache_delete('wpc_compress_queue', 'options');
@@ -2212,7 +2219,7 @@ class wps_local_compress
         return is_array($queue) ? array_values($queue) : [];
     }
 
-    /** The adds recorded beside the list (one option row per image, QUEUE_ADD_ROW . id): [id => time queued], oldest first. */
+    
     private static function queue_added_rows() {
         global $wpdb;
         if (!isset($wpdb) || !is_object($wpdb) || !method_exists($wpdb, 'get_results')) {
@@ -2229,11 +2236,11 @@ class wps_local_compress
         return $added;
     }
 
-    /**
-     * The one writer of the stored queue: under the queue mutex it folds in the adds recorded beside
-     * the list, applies $change(list, times) => [list, times], writes both, then deletes the rows it
-     * folded in. False when the mutex could not be had in $tries tries; nothing is written then.
-     */
+    
+
+
+
+
     private static function queue_write(callable $change, $tries) {
         global $wpdb;
         if (!self::queue_mutex_take($tries)) {
@@ -2265,11 +2272,11 @@ class wps_local_compress
         return true;
     }
 
-    /**
-     * Takes the queue mutex: an INSERT IGNORE of its row, at most $tries times 10 ms apart; a mutex
-     * older than QUEUE_MUTEX_TTL is a dead writer's and is taken over by a compare-and-swap. A
-     * statement the database refused ends the tries at once.
-     */
+    
+
+
+
+
     private static function queue_mutex_take($tries) {
         global $wpdb;
         $token = md5(uniqid((string) mt_rand(), true));
@@ -2306,12 +2313,12 @@ class wps_local_compress
         self::$queue_mutex_value = '';
     }
 
-    /**
-     * The one writer that adds an image to the queue; it records when the image was queued. It
-     * never waits: when the queue mutex is busy after QUEUE_ADD_TRIES tries (about 20 ms) the add
-     * is recorded beside the list as its own option row, which every reader counts and the next
-     * write folds in.
-     */
+    
+
+
+
+
+
     public static function queue_add($imageID) {
         global $wpdb;
         $imageID = (int) $imageID;
@@ -2333,7 +2340,7 @@ class wps_local_compress
         }
     }
 
-    /** Empties the queue: the list, the times and every add recorded beside it. */
+    
     public static function queue_clear() {
         global $wpdb;
         delete_option('wpc_compress_queue');
@@ -2341,11 +2348,11 @@ class wps_local_compress
         $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like(self::QUEUE_ADD_ROW) . '%'));
     }
 
-    /**
-     * The image at the head of the queue, marked in flight, or 0 when the queue is empty. The
-     * image stays in the queue until queue_done(); an image that was in flight when its worker
-     * died comes back once, and the second time it is dropped with a receipt.
-     */
+    
+
+
+
+
     public static function queue_next() {
         for ($guard = 0; $guard < 1000; $guard++) {
             $queue = self::queue_ids();
@@ -2378,17 +2385,17 @@ class wps_local_compress
         return 0;
     }
 
-    /** An image's processing is over: it leaves the queue. False when the queue could not be written. */
+    
     public static function queue_done($imageID) {
         return self::queue_remove((int) $imageID);
     }
 
-    /**
-     * The one remover: takes an image out of the queue (processed, deleted, restored, invalid) and
-     * clears its in-flight mark. It waits for the queue mutex up to QUEUE_REMOVE_TRIES tries (6 s,
-     * past QUEUE_MUTEX_TTL, so a dead writer's mutex is always taken over). False when the queue
-     * could not be written.
-     */
+    
+
+
+
+
+
     public static function queue_remove($entry) {
         $written = self::queue_write(function ($queue, $times) use ($entry) {
             $left = [];
@@ -2409,7 +2416,7 @@ class wps_local_compress
         return true;
     }
 
-    /** Takes the worker lock: true for exactly one caller at a time, a dead worker's lock (older than QUEUE_LOCK_TTL) included. */
+    
     public static function queue_lock_take() {
         global $wpdb;
         if (self::$queue_lock_token === '') {
@@ -2433,7 +2440,7 @@ class wps_local_compress
         return false;
     }
 
-    /** The holder of the lock says it is alive; false when the lock is no longer this worker's. */
+    
     public static function queue_lock_touch() {
         global $wpdb;
         if (self::$queue_lock_token === '') {
@@ -2452,7 +2459,7 @@ class wps_local_compress
         $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value LIKE %s", self::QUEUE_LOCK, $wpdb->esc_like(self::$queue_lock_token) . ':%'));
     }
 
-    /** Whether a worker holds the lock (a lock older than QUEUE_LOCK_TTL is a dead worker's). */
+    
     public static function queue_worker_running() {
         global $wpdb;
         $held = (string) $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::QUEUE_LOCK));
@@ -2472,7 +2479,7 @@ class wps_local_compress
         return $oldest > 0 ? max(0, time() - $oldest) : 0;
     }
 
-    /** Receipt `compress-queue-stalled {reason, queued, oldest_age, ...}`, one line per reason per 10 minutes. */
+    
     private static function queue_journal($reason, array $fields = []) {
         $reason = (string) $reason;
         $seen = get_transient('wpc_compress_stalled_seen');
@@ -2490,7 +2497,7 @@ class wps_local_compress
         error_log('[WPC Queue] stalled reason=' . $reason);
     }
 
-    /** The loopback did not start a worker: say why, and let the cron run it in-process. */
+    
     private static function queue_fallback($reason, array $fields = []) {
         self::queue_journal($reason, $fields);
         self::queue_cron_arm();
@@ -2500,15 +2507,15 @@ class wps_local_compress
         return false;
     }
 
-    /**
-     * Start the queue worker through a loopback POST and wait (at most `wpc_loopback_confirm_timeout`,
-     * 2.5 s) for it to answer `queued`. Any other outcome (no socket, no answer, a non-2xx answer,
-     * a page that is not the worker's) is not a started worker: it journals
-     * `compress-queue-stalled {reason}` and queues the cron event that runs the worker in-process.
-     * A loopback that went unanswered is not asked again for 10 minutes. On a visitor render the
-     * fire waits for the response to be released, or goes to the cron where it cannot be. True
-     * when the worker answered.
-     */
+    
+
+
+
+
+
+
+
+
     public function fireQueueWorker() {
         if (!self::queue_ids() || self::queue_worker_running()) return false;
 
@@ -2556,7 +2563,7 @@ class wps_local_compress
         return true;
     }
 
-    /** fireQueueWorker after the response is released, where it can be; the upload never waits for the answer. */
+    
     public function fireQueueWorkerAfterResponse() {
         $releasable = function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request');
         if (!$releasable || !function_exists('wpc_finish_request') || !function_exists('add_action')) {
@@ -2567,14 +2574,14 @@ class wps_local_compress
             $self = $this;
             add_action('shutdown', function () use ($self) {
                 wpc_finish_request();
-                @ignore_user_abort(true);
+                @wpc_host_call('ignore_user_abort', true);
                 $self->fireQueueWorker();
             }, PHP_INT_MAX - 1);
         }
         return false;
     }
 
-    // ─── Backup image files to /wpc-backups/ before compression ────────
+    
 
 
     public function wait_for_regen_or_clear_stale($imageID, $max_wait_sec = 15)
@@ -2584,13 +2591,13 @@ class wps_local_compress
         $max_wait_sec = max(1, (int) $max_wait_sec);
 
         $start = microtime(true);
-        $poll_interval_us = 250000; // 250ms polls
+        $poll_interval_us = 250000; 
         $checked = 0;
 
         while ((microtime(true) - $start) < $max_wait_sec) {
             $marker = get_post_meta($imageID, '_wpc_pending_thumb_regen', true);
             if (empty($marker)) {
-                // Regen finished (or never had one). Done.
+                
                 if ($checked > 0) {
                     error_log('[WPC RegenWait] image=' . $imageID . ' cleared after ' .
                               round(microtime(true) - $start, 2) . 's');
@@ -2612,51 +2619,50 @@ class wps_local_compress
             usleep($poll_interval_us);
         }
 
-        // Budget exhausted, marker still fresh. Proceed anyway but log loudly so support
-        // can correlate any incomplete-filenames symptom.
+        
+        
         error_log('[WPC RegenWait] image=' . $imageID . ' BUDGET EXHAUSTED after ' .
                   $max_wait_sec . 's, proceeding with current disk state');
         return false;
     }
 
-    /**
-     * Back up an image's files before compression rewrites them in place. True when the image
-     * may be compressed (backed up, or no local backup is wanted). The bool answer of
-     * backup_result(), for the callers that only need go / no-go.
-     */
+    
+
+
+
+
     public function backup_all_sizes($imageID) {
         return $this->backup_result($imageID) === 'ok';
     }
 
-    /**
-     * The backup's outcome: 'ok' (backed up, or no local backup is wanted), 'source-missing'
-     * (neither the scaled nor the unscaled file is on disk, so there is nothing to back up and
-     * nothing to compress; wps_ic_image_library::source_state()), or 'failed' (the backup folder
-     * is not writable or a copy did not land). Rule: a missing source is not a failed attempt,
-     * a retry cannot bring the file back. Observed (ticket 12006): 39 images whose 2024 files
-     * were gone logged `files=0 main=FAIL` on every bulk run, and each run counted an attempt
-     * until they were parked for seven days.
-     */
+    
+
+
+
+
+
+
+
+
     public function backup_result($imageID) {
         $backupMode = self::$settings['backup'] ?? 'full';
         if (function_exists('wpc_should_rewrite_jpeg_inplace') && !wpc_should_rewrite_jpeg_inplace()) {
             return 'ok';
         }
 
-        // 'off' = no backup, compression is permanent — proceed without backup
+        
         if ($backupMode === 'off') {
             error_log('[WPC Backup] image=' . $imageID . ' mode=off — skipped');
             return 'ok';
         }
 
-        // 'cloud' = skip local backup — rely on service cloud backup only
         if ($backupMode === 'cloud') {
             update_post_meta($imageID, 'wpc_backup_mode', 'cloud');
             error_log('[WPC Backup] image=' . $imageID . ' mode=cloud — local skipped');
             return 'ok';
         }
 
-        // 'originals' or 'full' or 'local' or 'local-cloud' (legacy values) = local backup
+        
         $backupBase = WP_CONTENT_DIR . '/wpc-backups/';
         $uploadDir = wp_upload_dir()['basedir'];
         $filesCopied = 0;
@@ -2669,7 +2675,7 @@ class wps_local_compress
             return 'source-missing';
         }
 
-        // Verify backup directory is writable
+        
         $testDir = $backupBase . 'test_' . $imageID;
         if (!wp_mkdir_p($testDir)) {
             error_log('[WPC Backup] FAILED — backup directory not writable: ' . $backupBase);
@@ -2677,7 +2683,7 @@ class wps_local_compress
         }
         @rmdir($testDir);
 
-        // Unscaled original (the real camera file) — ALWAYS backed up for local modes
+        
         $unscaled = function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : null;
         if ($unscaled && file_exists($unscaled)) {
             $rel = str_replace($uploadDir . '/', '', $unscaled);
@@ -2697,7 +2703,7 @@ class wps_local_compress
             }
         }
 
-        // Scaled version — backed up for 'full' and 'local'/'local-cloud' modes
+        
         $scaled = get_attached_file($imageID);
         if ($backupFull || $backupMode === 'local') {
             if ($scaled && file_exists($scaled) && $scaled !== $unscaled) {
@@ -2719,7 +2725,7 @@ class wps_local_compress
             }
         }
 
-        // Thumbnails — only for 'full' mode (non-critical, don't block on failure)
+        
         if ($backupFull) {
             $meta = wp_get_attachment_metadata($imageID);
             if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
@@ -2739,7 +2745,7 @@ class wps_local_compress
             }
         }
 
-        // Store backup metadata for restore
+        
         $mainFile = $scaled ?: $unscaled;
         if ($mainFile) {
             update_post_meta($imageID, 'wpc_backup_path', str_replace($uploadDir . '/', '', $mainFile));
@@ -2751,10 +2757,10 @@ class wps_local_compress
     }
 
     public function wpc_permission_api_key(\WP_REST_Request $request) {
-        // Read header-based key (preferred)
+        
         $provided = $request->get_header('x-api-key');
 
-        // Fallback: Authorization: Bearer <key>
+        
         if (!$provided) {
             $auth = $request->get_header('authorization');
             if ($auth && preg_match('/Bearer\s+(.+)/i', $auth, $m)) {
@@ -2774,11 +2780,11 @@ class wps_local_compress
         return true;
     }
 
-    /**
-     * Prefer defining the key in wp-config.php:
-     *   define('WPC_API_KEY', 'your-long-random-secret');
-     * Or set an option 'wpc_api_key'.
-     */
+    
+
+
+
+
     public function wpc_get_expected_api_key($apikey) {
         if (!wpc_site_key_matches($apikey)) {
             wp_send_json_error('Unauthorized', 403);
@@ -2792,9 +2798,9 @@ class wps_local_compress
         return $expected_token;
     }
 
-    /**
-     * Main handler: returns original, thumb, filesizes (and unscaled if present).
-     */
+    
+
+
     public function wpc_handle_fetch_image(\WP_REST_Request $request) {
         $image_id = (int) $request->get_param('image_id');
 
@@ -2811,7 +2817,7 @@ class wps_local_compress
             return new \WP_Error('wpc_bad_request', 'Invalid image ID', ['status' => 402]);
         }
 
-        // Save OLD post meta for restore usage (once)
+        
         if (!get_post_meta($image_id, 'wpc_old_meta', true)) {
             $oldMeta = wp_get_attachment_metadata($image_id);
             if (!empty($oldMeta)) {
@@ -2819,34 +2825,34 @@ class wps_local_compress
             }
         }
 
-        // Top-level fields
+        
         $original = wp_get_attachment_url($image_id);
         $thumbArr = wp_get_attachment_image_src($image_id, 'thumbnail');
         $thumb    = is_array($thumbArr) && !empty($thumbArr[0]) ? $thumbArr[0] : '';
 
-        // Build filesizes from attachment metadata (includes all custom sizes)
+        
         $filesizes  = [];
         $meta       = wp_get_attachment_metadata($image_id);
         $uploads    = wp_upload_dir();
 
         if (!empty($meta) && !empty($meta['file'])) {
-            // Base directory like "2025/08"
+            
             $subdir   = ltrim(dirname($meta['file']), './\\');
             $baseUrl  = trailingslashit($uploads['baseurl']) . ($subdir ? trailingslashit($subdir) : '');
 
-            // Every generated intermediate size that exists on disk
+            
             if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
                 foreach ($meta['sizes'] as $sizeName => $info) {
                     if (!empty($info['file'])) {
-                        // Preserve the size key EXACTLY as stored in metadata (even if it has spaces)
+                        
                         $filesizes[$sizeName] = $baseUrl . $info['file'];
                     }
                 }
             }
 
-            // Add "unscaled" if a non -scaled original exists
+            
             if (!empty($original)) {
-                $origRelPath = $meta['file']; // e.g. 2025/08/file-scaled.jpeg
+                $origRelPath = $meta['file']; 
                 if (strpos($origRelPath, '-scaled.') !== false) {
                     $unscaledRel = str_replace('-scaled.', '.', $origRelPath);
                     $unscaledAbs = path_join($uploads['basedir'], $unscaledRel);
@@ -2857,7 +2863,7 @@ class wps_local_compress
             }
         }
 
-        // Ensure "thumbnail" key is present in filesizes (nice to have)
+        
         if ($thumb && !isset($filesizes['thumbnail'])) {
             $filesizes['thumbnail'] = $thumb;
         }
@@ -2879,10 +2885,10 @@ class wps_local_compress
     }
 
 
-    /**
-     * Raise PHP / Server Limits
-     * @return void
-     */
+    
+
+
+
     public function raiseLimits() {
         if (!function_exists('wpc_memory_raise_allowed') || wpc_memory_raise_allowed()) {
             wp_raise_memory_limit('image');
@@ -2894,14 +2900,14 @@ class wps_local_compress
 
 
 
-    /**
-     * Delete WebP once Image Gets Deleted
-     * @param $post_id
-     * @return void
-     */
+    
+
+
+
+
     public function on_delete($post_id)
     {
-        // Delete webP if exists
+        
         $imagesCompressed = get_post_meta($post_id, 'wpc_images_compressed', true);
         if (!empty($imagesCompressed) && is_array($imagesCompressed)) {
             foreach ($imagesCompressed as $image => $data) {
@@ -2911,7 +2917,7 @@ class wps_local_compress
             }
         }
 
-        // AVIF sibling cleanup + trigger-state transient/queue cleanup (G10)
+        
         $variants = get_post_meta($post_id, 'ic_local_variants', true);
         if (!empty($variants) && is_array($variants)) {
             foreach ($variants as $variant) {
@@ -2940,7 +2946,7 @@ class wps_local_compress
         $file_data = get_attached_file($imageID);
         $type = wp_check_filetype($file_data);
 
-        // Is file extension allowed
+        
         if (!in_array(strtolower($type['ext']), self::$allowed_types)) {
             return false;
         } else {
@@ -2972,28 +2978,28 @@ class wps_local_compress
             return $data;
         }
 
-        // Pre-empt any pending ladder backfill. The full compress will deliver
-        // every variant the ladder would have backfilled, so the ladder fire is redundant.
+        
+        
         self::preempt_ladder_for($imageID);
 
-        // Save metadata to DB now so the async process can read filenames.
+        
         remove_filter('wp_generate_attachment_metadata', [$this, 'on_upload'], PHP_INT_MAX);
         wp_update_attachment_metadata($imageID, $data);
         add_filter('wp_generate_attachment_metadata', [$this, 'on_upload'], PHP_INT_MAX, 2);
 
         update_post_meta($imageID, 'wpc_old_meta', $data);
 
-        // Mark as queued so media library shows spinner
+        
         set_transient('wps_ic_compress_' . $imageID, ['imageID' => $imageID, 'status' => 'queued', 'time' => time()], 300);
 
-        // Add to sequential queue
+        
         self::queue_add($imageID);
 
         $queueSize = count(self::queue_ids());
         $workerRunning = self::queue_worker_running() ? 'YES' : 'NO';
         error_log('[WPC Queue] on_upload image=' . $imageID . ' queue_size=' . $queueSize . ' worker_running=' . $workerRunning . ' elapsed=' . round(microtime(true) - $t0, 3) . 's');
 
-        // Start worker if not already running
+        
         $this->fireQueueWorkerAfterResponse();
 
         return $data;
@@ -3026,14 +3032,14 @@ class wps_local_compress
             return $data;
         }
 
-        // Auto-optimization must be on for this mode (skips Manual + any kill-switch),
-        // mirroring on_upload's policy so an edit follows the same rule as a fresh upload.
+        
+        
         if (function_exists('wpc_auto_encoding_disabled') && wpc_auto_encoding_disabled()) {
             return $data;
         }
 
-        // Skip mid-restore / post-restore-regen cycles (mirror on_upload's guards) so an
-        // edit triggered by restore thumb-regen does not clobber just-restored pristine bytes.
+        
+        
         if (!empty($_GET['restoreImage'])
             || get_post_meta($attachment_id, '_wpc_pending_thumb_regen', true)
             || get_transient('wpc_post_restore_grace_' . $attachment_id)) {
@@ -3066,7 +3072,7 @@ class wps_local_compress
         wps_ic_image_optimize::dispatch($attachment_id, 'edit', ['resubmit_reason' => 'user_recompress']);
     }
 
-    // ─── Loopback health check ─────────────────────────────────
+    
 
     public function testLoopback() {
         $api_key = $this->getApiKey();
@@ -3082,12 +3088,12 @@ class wps_local_compress
         set_transient('wpc_loopback_test_at', time(), HOUR_IN_SECONDS);
 
 
-        $response = wp_remote_post(rest_url('wpc/v1/fetch'), [
+        $response = wpc_tls_request('wp_remote_post', rest_url('wpc/v1/fetch'), [
             'blocking'  => true,
             'timeout'   => 3,
             'headers'   => ['x-api-key' => $api_key],
             'body'      => ['image_id' => 0],
-            'sslverify' => wpc_service_sslverify(rest_url('wpc/v1/fetch')),
+            'sslverify' => wpc_tls_loopback_sslverify(rest_url('wpc/v1/fetch'), true),
         ]);
 
         $code = wp_remote_retrieve_response_code($response);
@@ -3133,7 +3139,7 @@ class wps_local_compress
 
     public function singleCompressV4($imageID, $output = 'json', $allowRetry = true, $source = 'unknown')
     {
-        @set_time_limit(120);
+        @wpc_host_call('set_time_limit', 120);
         if (!function_exists('wpc_memory_raise_allowed') || wpc_memory_raise_allowed()) {
             wp_raise_memory_limit('image');
         }
@@ -3142,7 +3148,7 @@ class wps_local_compress
 
         update_post_meta($imageID, '_wpc_compress_started_at', time());
 
-        // Is the image type supported
+        
         if (!$this->is_supported($imageID)) {
             delete_transient('wps_ic_compress_' . $imageID);
             delete_transient('wps_ic_queue_' . $imageID);
@@ -3153,7 +3159,7 @@ class wps_local_compress
             }
         }
 
-        // Is the image already Compressed
+        
         if ($this->is_already_compressed($imageID)) {
             delete_transient('wps_ic_compress_' . $imageID);
             delete_transient('wps_ic_queue_' . $imageID);
@@ -3171,12 +3177,12 @@ class wps_local_compress
         if (function_exists('wpc_use_v2_protocol') && wpc_use_v2_protocol()
             && class_exists('WPS_LocalV2')
             && class_exists('wps_ic_ajax')) {
-            // The source names who asked: the upload hook and its queue are automatic, the
-            // bulk worker is the bulk run, the Compress button's fallback is the person.
+            
+            
             $dispatch_reasons = ['upload' => 'upload', 'page-load-drain' => 'upload', 'bulk' => 'bulk', 'single' => 'ml-button'];
             $v2_result = wps_ic_image_optimize::dispatch($imageID, $dispatch_reasons[$source] ?? 'upload');
             if (!empty($v2_result['ok'])) {
-                // v2 success. Clear queue transients (we're done with this image).
+                
                 delete_transient('wps_ic_compress_' . $imageID);
                 delete_transient('wps_ic_queue_' . $imageID);
                 error_log('[WPC] singleCompressV4 image=' . $imageID . ' source=' . $source . ' routed to v2 — SUCCESS');
@@ -3190,7 +3196,7 @@ class wps_local_compress
                 return 'success-v2';
             }
             error_log('[WPC] singleCompressV4 image=' . $imageID . ' source=' . $source . ' v2 failed — error=' . ($v2_result['error'] ?? 'unknown') . ' (NOT falling through to v1 — endpoint retired)');
-            // Clean up so the queue worker doesn't loop forever on this image.
+            
             delete_transient('wps_ic_compress_' . $imageID);
             delete_transient('wps_ic_queue_' . $imageID);
             if ($output === 'json') {
@@ -3199,8 +3205,8 @@ class wps_local_compress
             return 'v2-failed';
         }
 
-        // The v2 orchestrator is the only compression service. Reached only when its client is
-        // not loaded; the v1 upload to /optimize that stood here answered 404 on every call.
+        
+        
         delete_transient('wps_ic_compress_' . $imageID);
         delete_transient('wps_ic_queue_' . $imageID);
         if (function_exists('wpc_cache_first_log')) {
@@ -3224,21 +3230,19 @@ class wps_local_compress
             return ['ok' => false, 'reason' => 'in-flight'];
         }
 
-        // Rule: a restore with nothing on this site to restore from refuses before it touches any
-        // state. Observed: "Cloud Only" keeps no local copy, the cloud restore asked the retired v1
-        // /restore route (404), and the scaled-file branch of the safety net answered true anyway,
-        // so the image's meta was wiped to "restored" over still-compressed files and the UI
-        // reported success (review 2026-09-26, A-D1).
-        $refusal = $this->restore_refusal($imageID);
-        if ($refusal !== null) {
-            return $refusal;
+        set_transient('wpc_restoring_' . $imageID, 1, 60);
+        $plan = wpc_attachment_restore_plan($imageID, true);
+        if ($plan['reason'] !== null) {
+            delete_transient('wpc_restoring_' . $imageID);
+            wpc_log_restore_refusal($imageID, $plan);
+            $result = ['ok' => false, 'reason' => $plan['reason']];
+            if ($plan['reason'] === 'no-backup') {
+                $result['mode'] = $plan['mode'];
+            }
+            return $result;
         }
 
-
         set_transient('wpc_v2_callbacks_blocked_' . $imageID, time(), 600);
-
-
-        set_transient('wpc_restoring_' . $imageID, 1, 60);
         delete_transient('wpc_v2_pending_' . $imageID);
 
         if (!function_exists('download_url')) {
@@ -3251,104 +3255,27 @@ class wps_local_compress
             wp_raise_memory_limit('image');
         }
 
-        $restored = false;
-        $restore_source = 'unknown';
-        $backupBase = WP_CONTENT_DIR . '/wpc-backups/';
-        $uploadDir = wp_upload_dir()['basedir'];
-
-        // Check if backup mode was 'off' — compression was permanent
-        $backupMode = get_post_meta($imageID, 'wpc_backup_mode', true);
-        if ($backupMode === 'off') {
-            error_log('[WPC Restore] BLOCKED image=' . $imageID . ' — backup mode was off, compression is permanent');
-            delete_transient('wpc_restoring_' . $imageID);
-            return ['ok' => false, 'reason' => 'backup-off'];
-        }
-
-        // Skipped images — just clear metadata
-        $skipped = get_post_meta($imageID, 'ic_skipped', true);
-        if (!empty($skipped) && $skipped == 'true') {
+        if (!empty($plan['skipped'])) {
             $this->cleanRestoreMeta($imageID);
             error_log('[WPC Restore] DONE image=' . $imageID . ' method=skipped time=' . round(microtime(true) - $t_total, 2) . 's');
             return ['ok' => true, 'source' => 'skipped', 'deferred' => false];
         }
 
-        // Originals never rewritten in place and no copy on this site: the files on disk are the
-        // originals, so restoring is dropping the variants and the meta (cleanRestoreMeta below).
-        if (!$this->has_restore_copy($imageID) && !$this->originals_rewritten($imageID)) {
-            $restored = true;
-            $restore_source = 'variants-only';
-        }
-
-        // Suppress on_upload hook during any regeneration in this function
         self::unhook_upload();
-
-        // ── PRIORITY 1: New /wpc-backups/ directory ──────────────────
-        $backupRel = get_post_meta($imageID, 'wpc_backup_path', true);
-        if ($backupRel && file_exists($backupBase . $backupRel)) {
-            $restored = $this->restore_from_new_backup($imageID, $backupBase, $uploadDir);
-            if ($restored) {
-                $restore_source = 'cloud_bkp';
-                error_log('[WPC Restore] Restored from /wpc-backups/ image=' . $imageID);
-            }
+        $restore_source = $this->apply_restore_plan($imageID, $plan);
+        $restored = $restore_source !== 'unknown';
+        $legacyBackup = get_post_meta($imageID, 'ic_backup_images', true);
+        if ($restored && $restore_source !== 'cloud_bkp' && $restore_source !== 'variants-only'
+            && !empty($legacyBackup) && is_array($legacyBackup)
+            && !wpc_restore_readable_file($legacyBackup['original'] ?? '')
+            && !wpc_restore_readable_file($legacyBackup['full'] ?? '')) {
+            delete_post_meta($imageID, 'ic_backup_images');
+            delete_post_meta($imageID, 'ic_compressed_images');
+            delete_post_meta($imageID, 'ic_compressed_thumbs');
         }
-
-        // ── PRIORITY 2: Legacy backup directory (ic_backup_images meta) ──
         if (!$restored) {
-            $legacyBackup = get_post_meta($imageID, 'ic_backup_images', true);
-            if (!empty($legacyBackup) && is_array($legacyBackup)) {
-                $legacyPath = $legacyBackup['original'] ?? $legacyBackup['full'] ?? '';
-                if ($legacyPath && file_exists($legacyPath) && filesize($legacyPath) > 0) {
-                    $scaledPath = get_attached_file($imageID);
-                    $unscaledPath = function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : $scaledPath;
-                    $targetPath = ($unscaledPath && $unscaledPath !== $scaledPath) ? $unscaledPath : $scaledPath;
-
-                    @copy($legacyPath, $targetPath);
-                    @unlink($legacyPath);
-
-                    // Defer thumbnail regen to async worker (same as /wpc-backups/ path)
-                    update_post_meta($imageID, '_wpc_pending_thumb_regen', [
-                        'regen_source' => $targetPath,
-                        'backup_mode'  => 'legacy',
-                        'scheduled_at' => time(),
-                    ]);
-
-                    $restored = true;
-                    $restore_source = 'local_bkp';
-                    error_log('[WPC Restore] Restored from legacy backup image=' . $imageID . ' size=' . filesize($targetPath) . ' (thumb regen deferred)');
-                }
-                delete_post_meta($imageID, 'ic_backup_images');
-                delete_post_meta($imageID, 'ic_compressed_images');
-                delete_post_meta($imageID, 'ic_compressed_thumbs');
-            }
-        }
-
-        // ── PRIORITY 3: Inline _bkp files ────────────────────────────
-        if (!$restored) {
-            $restored = $this->restore_from_bkp_files($imageID);
-            if ($restored) {
-                $restore_source = 'local_bkp';
-                error_log('[WPC Restore] Restored from _bkp files image=' . $imageID);
-            }
-        }
-
-        // ── PRIORITY 4: Safety net — regenerate from unscaled ────────
-        if (!$restored) {
-            $restored = $this->regenerate_from_unscaled($imageID);
-            if ($restored) {
-                $restore_source = 'service';
-                error_log('[WPC Restore] Restored via regeneration image=' . $imageID);
-            }
-        }
-
-        // Gate cleanup_backups on actual restore success. If we couldn't
-        // verify a single byte-identical copy, the backup directory is the only
-
-        if ($restored) {
-            $this->cleanup_backups($imageID, $backupBase, $uploadDir);
-        } else {
             error_log('[WPC Restore] BACKUP_RETAINED image=' . $imageID . ' — restore failed verification; backups NOT deleted (so user can retry or manual-recover)');
         }
-
 
         $cleaned = $this->cleanRestoreMeta($imageID);
         $journal_dropped = (int) $cleaned['journal_dropped'];
@@ -3360,8 +3287,8 @@ class wps_local_compress
         }
 
         clearstatcache(true);
-        $finalFile = get_attached_file($imageID);
-        $finalSize = ($finalFile && file_exists($finalFile)) ? filesize($finalFile) : 'MISSING';
+        $finalFile = wpc_restore_attached_path($imageID);
+        $finalSize = is_file($finalFile) ? filesize($finalFile) : 'MISSING';
         $duration_ms = (int) round((microtime(true) - $t_total) * 1000);
         error_log('[WPC Restore] DONE image=' . $imageID . ' restored=' . ($restored ? 'Y' : 'N') . ' source=' . $restore_source . ' file_size=' . $finalSize . ' time=' . round($duration_ms / 1000, 2) . 's');
 
@@ -3393,8 +3320,8 @@ class wps_local_compress
             wpc_v2_purge_html_for_attachment((int) $imageID, 'restoreV4', 'hard', function_exists('wpc_v2_restore_sd_on') && wpc_v2_restore_sd_on());
         }
 
-        // Clear lazy_cdn sha256 dedup transients tied to variants
-        // that just got deleted. Without this, the 10-min dedup TTL would
+        
+        
 
 
         if (function_exists('wpc_v2_lazy_cdn_clear_dedup_transients')) {
@@ -3411,129 +3338,6 @@ class wps_local_compress
         }
         return ['ok' => true, 'source' => $restore_source, 'deferred' => $deferred];
     }
-
-    /**
-     * The refusal a restore answers when this attachment's originals were rewritten in place and
-     * nothing on this site can put them back, or null otherwise. A source is one of the copies
-     * restoreV4() restores from (see has_restore_copy()). No service keeps an original: the v1
-     * /restore route answers 404 and the v2 orchestrator stores none, so "Cloud Only" leaves
-     * nothing. An image whose originals were never rewritten (see originals_rewritten()) needs no
-     * copy: its restore drops the variants and the meta. Backup mode "off" and skipped images are
-     * answered by restoreV4() itself. Logs image-restore-refused {id, reason, mode} when it refuses.
-     *
-     * @return array|null ['ok' => false, 'reason' => 'no-backup', 'mode' => string] or null
-     */
-    public function restore_refusal($imageID)
-    {
-        $imageID = (int) $imageID;
-        $mode = (string) get_post_meta($imageID, 'wpc_backup_mode', true);
-        if ($mode === 'off' || get_post_meta($imageID, 'ic_skipped', true) == 'true') {
-            return null;
-        }
-        if ($this->has_restore_copy($imageID) || !$this->originals_rewritten($imageID)) {
-            return null;
-        }
-
-        $refusal = ['ok' => false, 'reason' => 'no-backup', 'mode' => $mode !== '' ? $mode : 'unknown'];
-        if (function_exists('wpc_cache_first_log')) {
-            wpc_cache_first_log('image-restore-refused', 'site', '', ['id' => $imageID, 'reason' => 'no-backup', 'mode' => $refusal['mode']]);
-        }
-        return $refusal;
-    }
-
-    /**
-     * Whether this site holds a copy restoreV4() can restore the original from: the /wpc-backups/
-     * copy, the legacy ic_backup_images copy, an inline *_bkp file, or WordPress's own unscaled
-     * original beside a -scaled file.
-     */
-    private function has_restore_copy($imageID)
-    {
-        $backupRel = get_post_meta($imageID, 'wpc_backup_path', true);
-        if ($backupRel && file_exists(WP_CONTENT_DIR . '/wpc-backups/' . $backupRel)) {
-            return true;
-        }
-        $legacyBackup = get_post_meta($imageID, 'ic_backup_images', true);
-        if (is_array($legacyBackup)) {
-            $legacyPath = $legacyBackup['original'] ?? $legacyBackup['full'] ?? '';
-            if ($legacyPath && file_exists($legacyPath) && filesize($legacyPath) > 0) {
-                return true;
-            }
-        }
-        $scaled = get_attached_file($imageID);
-        $unscaled = function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : $scaled;
-        if ($unscaled && $unscaled !== $scaled && file_exists($unscaled)) {
-            return true;
-        }
-        if ($scaled || $unscaled) {
-            $baseName = pathinfo($unscaled ?: $scaled, PATHINFO_FILENAME);
-            if (wpc_glob(preg_replace('/([*?\[\]{}])/', '[$1]', dirname($scaled ?: $unscaled) . '/' . $baseName) . '*_bkp.*', GLOB_NOESCAPE)) {
-                return true;
-            }
-            $scaledBkp = $scaled ? preg_replace('/\.(jpe?g|png|gif)$/i', '_bkp.$1', $scaled) : '';
-            if ($scaledBkp && $scaledBkp !== $scaled && file_exists($scaledBkp)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Whether a compression rewrote this attachment's original files in place, so that a restore
-     * needs a copy to put them back. Rule: refuse a restore only for an image whose originals
-     * were rewritten. Observed: with in-place rewrite off (lazy_cdn, the fresh-install default)
-     * the variants are separate .webp/.avif files, no copy is taken, and every restore on such a
-     * site was refused as no-backup while each .jpg on disk was the original (review 2026-09-26,
-     * finding 1; hosted rig row d). The evidence, any one of which answers yes:
-     *   - a wpc_backup_mode, which backup_all_sizes() writes only once the in-place gate passed;
-     *   - first-generation compression meta (ic_compressed_images), which always rewrote in place;
-     *   - a variant entry in the image's own format (key without a -webp/-avif suffix, or the
-     *     source's own format), which lands on the original's file name;
-     *   - a file on disk whose size differs from the originalSize the set recorded for it.
-     */
-    private function originals_rewritten($imageID)
-    {
-        if ((string) get_post_meta($imageID, 'wpc_backup_mode', true) !== '') {
-            return true;
-        }
-        if (!empty(get_post_meta($imageID, 'ic_compressed_images', true))) {
-            return true;
-        }
-        $set = get_post_meta($imageID, 'ic_local_variants', true);
-        if (!is_array($set) || empty($set)) {
-            return false;
-        }
-        $scaled = get_attached_file($imageID);
-        $unscaled = function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : $scaled;
-        $sourceFormat = strtolower((string) pathinfo((string) ($scaled ?: $unscaled), PATHINFO_EXTENSION));
-        $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($imageID) : [];
-        $dir = dirname((string) ($scaled ?: $unscaled));
-        foreach ($set as $key => $entry) {
-            if (!is_array($entry)) {
-                continue;
-            }
-            if (!preg_match('/^(.*)-(webp|avif)$/', (string) $key, $m) || $m[2] === $sourceFormat) {
-                return true;
-            }
-            $label = $m[1];
-            $originalSize = (int) ($entry['originalSize'] ?? 0);
-            if ($label === 'original') {
-                $file = $unscaled;
-            } elseif ($label === 'scaled') {
-                $file = $scaled;
-            } else {
-                $file = !empty($meta['sizes'][$label]['file']) ? $dir . '/' . $meta['sizes'][$label]['file'] : '';
-            }
-            if ($originalSize > 0 && $file && file_exists($file) && (int) filesize($file) !== $originalSize) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-
-    // ─── Restore sub-functions ──────────────────────────────────────
-
 
     private function verify_restore_atomic($src, $dest, $imageID, $size_label = 'unknown') {
         if (!is_string($src) || !is_string($dest) || $src === '' || $dest === '') return false;
@@ -3596,184 +3400,88 @@ class wps_local_compress
         return false;
     }
 
-    private function restore_from_new_backup($imageID, $backupBase, $uploadDir) {
-        $meta = wp_get_attachment_metadata($imageID);
-        $scaled = get_attached_file($imageID);
-        $unscaled = function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : $scaled;
+    private function apply_restore_plan($imageID, array $plan)
+    {
+        $source = 'unknown';
+        $scaled = $plan['scaled'];
+        $unscaled = $plan['unscaled'];
 
-
-        if ($unscaled === $scaled && is_string($scaled) && preg_match('/-scaled\.([^.]+)$/i', $scaled)) {
-            $derived = preg_replace('/-scaled\.([^.]+)$/i', '.$1', $scaled);
-            $derived_rel = str_replace($uploadDir . '/', '', $derived);
-            $derived_bkp = $backupBase . $derived_rel;
-            if ($derived !== $scaled && (file_exists($derived) || file_exists($derived_bkp))) {
-                $unscaled = $derived;
-                error_log('[WPC Restore] DERIVED_UNSCALED image=' . $imageID . ' from=' . basename($scaled) . ' to=' . basename($derived));
+        foreach ($plan['sources'] as $kind => $entry) {
+            if ($source === 'local_bkp' && $kind !== 'inline') {
+                break;
             }
-        }
-
-        $filesCopied = 0;
-
-
-        $filesAttempted = 0;
-
-        // Restore unscaled
-        if ($unscaled) {
-            $rel = str_replace($uploadDir . '/', '', $unscaled);
-            $src = $backupBase . $rel;
-            if (file_exists($src)) {
-                $filesAttempted++;
-                if ($this->verify_restore_atomic($src, $unscaled, $imageID, 'original')) $filesCopied++;
+            if ($kind === 'variants-only') {
+                return 'variants-only';
             }
-        }
-
-        // Restore scaled
-        if ($scaled && $scaled !== $unscaled) {
-            $rel = str_replace($uploadDir . '/', '', $scaled);
-            $src = $backupBase . $rel;
-            if (file_exists($src)) {
-                $filesAttempted++;
-                if ($this->verify_restore_atomic($src, $scaled, $imageID, 'scaled')) $filesCopied++;
+            if ($kind === 'unscaled') {
+                $this->defer_restore_regen($imageID, $unscaled, 'unscaled-safety-net');
+                return 'unscaled';
             }
-        }
 
-        // Restore thumbnails
-        if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
-            $dir = dirname($scaled ?: $unscaled);
-            foreach ($meta['sizes'] as $size => $info) {
-                if (empty($info['file'])) continue;
-                $thumbPath = $dir . '/' . $info['file'];
-                $rel = str_replace($uploadDir . '/', '', $thumbPath);
-                $src = $backupBase . $rel;
-                if (file_exists($src)) {
-                    $filesAttempted++;
-                    if ($this->verify_restore_atomic($src, $thumbPath, $imageID, $size)) $filesCopied++;
+            $copied = [];
+            foreach ($entry['files'] as [$src, $dest, $label]) {
+                if ($this->verify_restore_atomic($src, $dest, $imageID, $label)) {
+                    $copied[$dest] = $src;
+                    if ($kind !== 'modern') {
+                        @unlink($src);
+                    }
                 }
             }
-        }
-
-        // If any attempted file failed verification, log it explicitly so the gap
-        // between attempted/copied is visible in debug.log.
-        if ($filesAttempted > $filesCopied) {
-            error_log('[WPC Restore] new_backup PARTIAL_FAIL image=' . $imageID . ' attempted=' . $filesAttempted . ' verified=' . $filesCopied);
-        }
-
-        // If backup mode was 'originals', or main file is missing, regenerate from unscaled
-        $backupMode = get_post_meta($imageID, 'wpc_backup_mode', true) ?: 'full';
-        $needsRegen = ($backupMode === 'originals' || $backupMode === 'local');
-        $mainMissing = ($scaled && !file_exists($scaled) && $unscaled && file_exists($unscaled));
-
-        if ($needsRegen || $mainMissing) {
-            $regenSource = ($unscaled && file_exists($unscaled)) ? $unscaled : $scaled;
-            if ($regenSource && file_exists($regenSource)) {
-
-
-                update_post_meta($imageID, '_wpc_pending_thumb_regen', [
-                    'regen_source' => $regenSource,
-                    'backup_mode'  => $backupMode,
-                    'scheduled_at' => time(),
-                ]);
-                error_log('[WPC Restore] Thumbnail regen deferred to async worker image=' . $imageID . ' mode=' . $backupMode);
+            if (!$copied) {
+                continue;
             }
+
+            if ($kind === 'modern') {
+                $master = $entry['unscaled'];
+                $mode = $plan['mode'] === 'unknown' ? 'full' : $plan['mode'];
+                $mainMissing = $scaled !== '' && !is_file($scaled) && is_file($master);
+                $onlyMasterRestored = $scaled !== '' && isset($copied[$master]) && !isset($copied[$scaled]);
+                if ($mode === 'originals' || $mode === 'local' || $mainMissing || $onlyMasterRestored) {
+                    $this->defer_restore_regen($imageID, is_file($master) ? $master : $scaled, $mode);
+                }
+                $this->cleanup_backups($plan['sizes'], $copied);
+                return 'cloud_bkp';
+            }
+            if ($kind === 'legacy') {
+                $this->defer_restore_regen($imageID, $unscaled, 'legacy');
+                return 'local_bkp';
+            }
+            $source = 'local_bkp';
         }
 
-        error_log('[WPC Restore] new_backup files_copied=' . $filesCopied . ' image=' . $imageID);
-        return $filesCopied > 0;
+        if ($source === 'local_bkp' && $scaled !== '' && $unscaled !== $scaled && !is_file($scaled)) {
+            $this->defer_restore_regen($imageID, $unscaled, 'bkp_files');
+        }
+        return $source;
     }
 
-    private function restore_from_bkp_files($imageID) {
-        $scaled = get_attached_file($imageID);
-        $unscaled = function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : $scaled;
-        $dir = dirname($scaled ?: $unscaled);
-        $baseName = pathinfo($unscaled ?: $scaled, PATHINFO_FILENAME);
-        $restored = false;
-
-
-        foreach (wpc_glob(preg_replace('/([*?\[\]{}])/', '[$1]', $dir . '/' . $baseName) . '*_bkp.*', GLOB_NOESCAPE) as $bkpFile) {
-            $original = str_replace('_bkp.', '.', $bkpFile);
-            $label = basename($original);
-            if ($this->verify_restore_atomic($bkpFile, $original, $imageID, $label)) {
-                @unlink($bkpFile);
-                $restored = true;
-            }
-        }
-
-        // Also check exact _bkp suffix (e.g. photo-scaled_bkp.jpg)
-        $scaledBkp = preg_replace('/\.(jpe?g|png|gif)$/i', '_bkp.$1', $scaled);
-        if ($scaledBkp && file_exists($scaledBkp)) {
-            if ($this->verify_restore_atomic($scaledBkp, $scaled, $imageID, 'scaled')) {
-                @unlink($scaledBkp);
-                $restored = true;
-            }
-        }
-
-        // Defer thumbnail regen to async worker
-        if ($restored && $scaled && !file_exists($scaled) && $unscaled && file_exists($unscaled) && $unscaled !== $scaled) {
+    private function defer_restore_regen($imageID, $file, $mode)
+    {
+        if (is_file($file)) {
             update_post_meta($imageID, '_wpc_pending_thumb_regen', [
-                'regen_source' => $unscaled,
-                'backup_mode'  => 'bkp_files',
+                'regen_source' => $file,
+                'backup_mode' => $mode,
                 'scheduled_at' => time(),
             ]);
         }
-
-        return $restored;
     }
 
-    private function regenerate_from_unscaled($imageID) {
-        $scaled = get_attached_file($imageID);
-        $unscaled = function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : $scaled;
-
-        if ($unscaled && file_exists($unscaled) && $unscaled !== $scaled) {
-
-
-            update_post_meta($imageID, '_wpc_pending_thumb_regen', [
-                'regen_source' => $unscaled,
-                'backup_mode'  => 'unscaled-safety-net',
-                'scheduled_at' => time(),
-            ]);
-            error_log('[WPC Restore] Priority-5 regen deferred to async worker image=' . $imageID);
-            return true;
-        }
-
-        // No unscaled original: nothing to regenerate from. Answering true here reported a
-        // restore that restored nothing (review 2026-09-26, A-D1).
-        return false;
-    }
-
-    private function cleanup_backups($imageID, $backupBase, $uploadDir) {
-
-
-        $meta = wp_get_attachment_metadata($imageID);
-        $scaled = get_attached_file($imageID);
-        $unscaled = function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : $scaled;
-
-        // Sub-size backups only — masters are preserved.
-        $filesToClean = [];
-        if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
-            $dir = dirname($scaled ?: $unscaled);
-            foreach ($meta['sizes'] as $info) {
-                if (!empty($info['file'])) $filesToClean[] = $dir . '/' . $info['file'];
+    private function cleanup_backups(array $sizes, array $copied)
+    {
+        foreach ($sizes as $file) {
+            if (isset($copied[$file]) && is_file($copied[$file])) {
+                @unlink($copied[$file]);
             }
         }
-        foreach ($filesToClean as $f) {
-            $rel = str_replace($uploadDir . '/', '', $f);
-            $backupFile = $backupBase . $rel;
-            if (file_exists($backupFile)) @unlink($backupFile);
-        }
-
-        // Keep wpc_backup_path meta so restore Priority 1 continues to work for
-        // future restores. The masters are still on disk in wpc-backups/ pointed to by this.
     }
 
-    // ─── End restore sub-functions ──────────────────────────────────
+
+    
 
 
-    /**
-     * Clean all optimization metadata and variants. Used by every restore exit path.
-     * Guarantees the image is never stuck in a compressed/optimizing state.
-     * Answers ['journal_dropped' => how many journal files the variant owner dropped,
-     * 'twins' => how many twin files (AVIF, WebP, a non-JPEG source's JPEG) the variant owner deleted] (the image-restored receipt).
-     */
+
+
+
     private function cleanRestoreMeta($imageID) {
         delete_post_meta($imageID, 'wpc_reopt_intent');
         $twins = 0;
@@ -3788,8 +3496,7 @@ class wps_local_compress
             '_transient_timeout_wpc_fmtfill_' . $imageID . '_%'
         ));
 
-        $attachedFile = get_attached_file($imageID);
-        if ($attachedFile) {
+        if (wpc_restore_attached_path($imageID) !== '') {
             $twins = wps_ic_image_variants::delete_twins($imageID, 'restore');
         }
 
@@ -3802,14 +3509,14 @@ class wps_local_compress
         delete_transient('wps_ic_compress_' . $imageID);
         delete_transient('wps_ic_queue_' . $imageID);
 
-        // Modern Image Delivery trigger-state cleanup
+        
         delete_post_meta($imageID, '_wpc_optimize_attempts');
         delete_transient('wpc_queued_' . $imageID);
         delete_transient('wpc_failed_' . $imageID);
         if (function_exists('wp_cache_delete')) {
             wp_cache_delete('wpc_queued_' . $imageID, 'wpc');
         }
-        // Remove from in-flight queue option
+        
         if (in_array($imageID, self::queue_ids())) {
             self::queue_remove($imageID);
         }
@@ -3834,8 +3541,8 @@ class wps_local_compress
             update_option('wpc_ladder_gen_queue_has_items', !empty($ladder_queue), false);
         }
 
-        // Phase B async-download cleanup: cancel any in-flight variant download
-        // so we don't race-write files to a just-restored attachment
+        
+        
         delete_post_meta($imageID, '_wpc_pending_downloads');
         delete_post_meta($imageID, '_wpc_download_fail_count');
         $next_dl = wp_next_scheduled('wpc_download_variants', [$imageID]);

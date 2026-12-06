@@ -1,8 +1,16 @@
 <?php
 /**
- * Plugin: WP Compress – Instant Performance & Speed Optimization
- * Description: Legitimate script handling for WP Compress Optimizer
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/js_delay_v2.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
 class wps_ic_js_delay_v2
 {
 
@@ -12,27 +20,27 @@ class wps_ic_js_delay_v2
     protected $excludes;
     protected $priority_run;
 
-    // WooCommerce's cart fragments script, as the keep list can see it: the keep list is matched
-    // against the script's src only (never its id), and the file is
-    // woocommerce/assets/js/frontend/cart-fragments(.min).js. Written as the handle name
-    // wc-cart-fragments it matched nothing, so the script meant to stay eager was delayed until
-    // a gesture and a shopper's header cart showed 0 until the first click (ticket 12239).
+    
+    
+    
+    
+    
     const WOO_CART_FRAGMENTS = '/cart-fragments';
 
-    // The jQuery/WooCommerce chain kept out of delay on a WooCommerce site or beside a consent
-    // manager (the cart, the variation form and the checkout must work before a gesture). One
-    // list, read by both branches here and by the v3 engine's closure.
+    
+    
+    
     const WOO_EAGER_CHAIN = ['jquery.min.js', 'jquery.js', 'jquery-migrate', 'jquery-ui', 'jquery.blockUI',
         'js-cookie', 'js.cookie', 'woocommerce.min.js', self::WOO_CART_FRAGMENTS,
         'wc-add-to-cart', 'wc-checkout'];
 
-    // The ids of the scripts the plugin prints itself: never delayed, in every engine. One list, read
-    // by both engines' exclude lists and by the v3 own-script test.
+    
+    
     const WPC_OWN_SCRIPT_IDS = ['wpc-css-orb-fallback', 'wpc-icon-belt', 'wpc-ga-bot-shield', 'wpc-rum-beacon', 'wpc-ela', 'wpc-dev-check'];
 
-    // The Elementor settings keys that name an entrance animation (per device) or its delay. One list:
-    // the head owner script, the loader's scrub and its first-screen reveal all read it (the loader
-    // through wpcDelayV3Cfg.animKeys).
+    
+    
+    
     const WPC_ANIMATION_KEYS = ['animation', '_animation', 'animation_tablet', '_animation_tablet', 'animation_mobile', '_animation_mobile',
         'animation_laptop', '_animation_laptop', 'animation_widescreen', '_animation_widescreen', 'animation_tablet_extra', '_animation_tablet_extra',
         'animation_mobile_extra', '_animation_mobile_extra', 'animation_delay', '_animation_delay'];
@@ -49,11 +57,11 @@ class wps_ic_js_delay_v2
         $this->script_id = 0;
         $this->excludes = ['dark-mode',
           'woocommerce-no-js',
-          'wpcJqueryDeferMarker', // .52: the jquery-defer replay-gate marker must run at parse — a delay pass eating it disarms the gate
-          'n489D_var', // WPC js_delay config vars (inline block must run at parse time)
-          'ngf298gh738qwbdh0s87v_vars', // WPC adaptive optimizer config vars (inline wp_localize_script output)
+          'wpcJqueryDeferMarker', 
+          'n489D_var', 
+          'ngf298gh738qwbdh0s87v_vars', 
           'wpcRunningCritical',
-          'wpc-presc-reserve', // A3 uniqueness guard must run at parse (apply-time count)
+          'wpc-presc-reserve', 
           'trustLogo',
           'turnstile',
 
@@ -70,26 +78,26 @@ class wps_ic_js_delay_v2
 
           'wp-includes/js/dist/hooks',
           'wp-includes/js/dist/i18n',
-          // Rename-proof twins: security plugins that rewrite /wp-includes/ (Hide My WP)
-          // serve these as /lib/js/dist/hooks.min.js, where the forms above match nothing
-          // and the keep fails silently — the dependency gets delayed while its eager
-          // dependants (Elementor, WPForms) call wp.hooks and half-render.
+          
+          
+          
+          
           'js/dist/hooks',
           'js/dist/i18n',
           'wp-polyfill',
           'document.write',
           'sourcebuster',
-          'SR7.', // Slider Revolution inline scripts, load ugly if delayed
+          'SR7.', 
 
 
-          'form_embed',       // GoHighLevel / LeadConnector form_embed.js (sizes + reveals the form iframe)
-          'msgsndr',          // GoHighLevel / LeadConnector (link.msgsndr.com)
-          'leadconnectorhq',  // LeadConnector widget host
-          'hsforms',          // HubSpot Forms loader (js.hsforms.net)
-          'hbspt',            // HubSpot inline embed (hbspt.forms.create)
-          'calendly',         // Calendly embed (reveals/sizes the booking iframe)
-          'typeform',         // Typeform embed
-          'jotform',          // JotForm embed
+          'form_embed',       
+          'msgsndr',          
+          'leadconnectorhq',  
+          'hsforms',          
+          'hbspt',            
+          'calendly',         
+          'typeform',         
+          'jotform',          
         ];
         $this->excludes = array_merge($this->excludes, wpc_consent_tokens(), self::WPC_OWN_SCRIPT_IDS);
 
@@ -112,20 +120,20 @@ class wps_ic_js_delay_v2
 
 
                 $cookieEcosystem = self::WOO_EAGER_CHAIN;
-                // Exclude from delay (must load eagerly for Complianz / consent gates)
+                
                 foreach ($cookieEcosystem as $script) {
                     $this->excludes[] = $script;
                 }
 
 
                 foreach ($cookieEcosystem as $script) {
-                    // v7.21.136 — jQuery CORE never rides the naive defer list: a bare defer on
-                    // jquery flips plugin-off ordering for every EAGER dependent outside this
-                    // hardcoded list (optica-suiza: eager wp-util + inline callers -> "jQuery is
-                    // not defined"). Only the jq-defer lane may defer jquery — it converts every
-                    // subsequent dependent (external->defer, inline->data:URI rider) and arms the
-                    // replay gate. Chain leaves (wc-*, blockUI, migrate) stay defer-listed:
-                    // deferred order still puts them after an eager OR lane-deferred jquery.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     if ($script === 'jquery.min.js' || $script === 'jquery.js') { continue; }
                     $this->deferPatterns[] = $script;
                 }
@@ -136,14 +144,14 @@ class wps_ic_js_delay_v2
                 break;
             }
         }
-        // WooCommerce WITHOUT a listed consent plugin: the cart/variation chain
-        // still must run eagerly — a delayed wc-cart-fragments lies about the
-        // mini-cart and a delayed variation form deadens the money path.
+        
+        
+        
         if (class_exists('WooCommerce') && !in_array(self::WOO_CART_FRAGMENTS, (array) $this->excludes, true)) {
             foreach (self::WOO_EAGER_CHAIN as $woo_script) {
                 $this->excludes[] = $woo_script;
-                // v7.21.136 — same rule as the cookie chain above: jquery core is excluded-eager
-                // here; ONLY the jq-defer lane may defer it (full dependent closure + gate).
+                
+                
                 if ($woo_script === 'jquery.min.js' || $woo_script === 'jquery.js') { continue; }
                 $this->deferPatterns[] = $woo_script;
             }
@@ -169,9 +177,9 @@ class wps_ic_js_delay_v2
 
         $this->userExcludes = new wps_ic_excludes();
 
-        // Auto-defer WPC's own scripts — no inline dependencies, safe on all sites.
-        // MERGE, never reassign: the cookie/Woo eager-chain appends above must
-        // survive or their scripts run parse-blocking instead of deferred.
+        
+        
+        
         $this->deferPatterns = array_values(array_unique(array_merge((array) $this->deferPatterns, [
             'optimizer.adaptive',
             'optimizer.pixel',
@@ -211,7 +219,7 @@ class wps_ic_js_delay_v2
 
         $tagLower = strtolower($tag);
 
-        // It's excluded
+        
         if (strpos($tagLower, 'text/javascript-no-delay') !== false) {
             $tag = str_replace('type="text/javascript-no-delay"', 'type="text/javascript"', $tag);
         }
@@ -238,9 +246,16 @@ class wps_ic_js_delay_v2
         $this->script_registry = array();
         $this->script_id = 0;
 
+        $served = function_exists('wpc_response_header_lines') ? wpc_response_header_lines() : [];
+        if (is_callable(['wps_cdn_rewrite', 'wpc_csp_blocks_inline_scripts'])
+            && wps_cdn_rewrite::wpc_csp_blocks_inline_scripts($html, is_array($served) && $served !== [] ? $served : null)) {
+            $this->wpc_plan_swap_run = null;
+            return $html;
+        }
+
         $html = $this->rewrite_script_tags($html);
 
-        //Integrations
+        
         $html = $this->elementor_integration($html);
 
         $delay_script = '';
@@ -265,9 +280,66 @@ class wps_ic_js_delay_v2
         return $html;
     }
 
+    private $wpc_plan_swap_run = null;
+
+    public function wpc_plan_swap_arm(callable $run)
+    {
+        $this->wpc_plan_swap_run = $run;
+    }
+
+    private function wpc_plan_swap_class($tag)
+    {
+        if (!preg_match('/^<script\b[^>]*>(.*?)<\/script>/si', (string) $tag, $parts)) {
+            return null;
+        }
+        $attributes = $this->parse_script_attributes($tag);
+        unset($attributes['data-wpc-p']);
+        return [
+            (bool) wpc_script_opted_out($attributes),
+            (bool) $this->should_exclude_script($attributes, $parts[1]),
+            (bool) $this->should_defer_script($attributes),
+        ];
+    }
+
+    private function wpc_plan_swap_probe($original, $swapped)
+    {
+        $was = $this->wpc_plan_swap_class($original);
+        if ($was === $this->wpc_plan_swap_class($swapped)) {
+            return '';
+        }
+        $attributes = $this->parse_script_attributes($original);
+        $target = $this->parse_script_attributes($swapped);
+        foreach ([$attributes, $target] as $named) {
+            if (!empty($named['src']) && $this->wpc_user_delay_excluded((string) $named['src'])) {
+                return 'page_owns';
+            }
+        }
+        if (!empty($attributes['src']) && method_exists(static::class, 'wpc_consent_tokens')
+            && $this->checkKeyword(strtolower((string) $attributes['src'] . ' ' . (isset($attributes['id']) ? $attributes['id'] : '')), static::wpc_consent_tokens())) {
+            return 'consent';
+        }
+        return 'page_owns';
+    }
+
+    public static function script_tags($html)
+    {
+        $tags = [];
+        foreach (wps_ic_script_graph::paired_scripts((string) $html) as $tag) {
+            $tags[] = [$tag[0], $tag[2]];
+        }
+        return $tags;
+    }
+
     protected function rewrite_script_tags($html, &$restoredQueue = 0)
     {
-        preg_match_all('/<script\b[^>]*>(.*?)<\/script>/si', $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        if ($this->wpc_plan_swap_run !== null) {
+            $run = $this->wpc_plan_swap_run;
+            $this->wpc_plan_swap_run = null;
+            $html = (string) call_user_func($run, $html, function ($original, $swapped) {
+                return $this->wpc_plan_swap_probe($original, $swapped);
+            });
+        }
+        $tags = self::script_tags($html);
         $edits = [];
         $moves = [];
         $ranges = [];
@@ -286,7 +358,8 @@ class wps_ic_js_delay_v2
             }
             $edits[$offset] = $edit;
             $last = count($this->script_registry);
-            if ($last > $first) {
+            if ($last > $first || (method_exists($this, 'wpc_delay_receipt_note') && $this->wpc_delay_receipt_reason === 'plan-held'
+                    && class_exists('wps_ic_plan_verb_when') && wps_ic_plan_verb_when::overrides())) {
                 $moves[$offset] = [wps_ic_script_graph::PARK];
             } elseif (preg_match('~^<script\b([^>]*)>~i', $edit, $opening)
                 && !wps_ic_script_graph::parse_time(wps_ic_jquery_dependency::attributes($opening[1]))) {
@@ -609,10 +682,10 @@ class wps_ic_js_delay_v2
 
         $attributes = $this->parse_script_attributes($full_script);
 
-        // This keep-path defer bypasses the paired/jQuery guards downstream (it returns before
-        // they run), so it must consult them itself: a script whose handle has an inline -after
-        // companion, or a jQuery tag on a page whose companions call jQuery at parse, must stay
-        // truly eager — deferring it here re-creates the order inversion the guards exist for.
+        
+        
+        
+        
         $may_defer = !wpc_script_opted_out($attributes);
         $script_id = isset($attributes['id']) ? strtolower(trim((string) $attributes['id'])) : '';
         if ($script_id !== '') {
@@ -628,12 +701,12 @@ class wps_ic_js_delay_v2
             $may_defer = false;
         }
 
-        // The defer this path adds carries data-wpc-defer like every other defer the plugin writes:
-        // the split pass only takes back marked defers, so an unmarked one stayed deferred under a
-        // dependent it moved back to parse (Elementor's frontend-modules under frontend.min.js:
-        // "elementorModules is not defined", ticket 12295 noktal).
+        
+        
+        
+        
         if ($this->should_exclude_script($attributes, $script_content)) {
-            // Excluded from delay — but still add defer if user opted in via "Scripts to Defer"
+            
             if ($may_defer && $this->should_defer_script($attributes)) {
                 if (strpos($full_script, 'defer') === false && strpos($full_script, 'async') === false) {
                     return str_replace('<script ', '<script defer data-wpc-defer="1" ', $full_script);
@@ -656,7 +729,7 @@ class wps_ic_js_delay_v2
         return $this->register_script($attributes, $script_content);
     }
 
-    /** Add a classic script to the ordered delay registry and return its inert position. */
+    
     protected function register_script($attributes, $script_content)
     {
         $do_nat = class_exists('wps_rewriteLogic')
@@ -688,8 +761,8 @@ class wps_ic_js_delay_v2
         foreach ($attributes as $attr => $value) {
             if (!in_array($attr, array('src', 'type'))) {
 
-                // URL (loader.min.js replays these onto the injected tag). Naturalize it too, same
-                // gate as src/content. No-op unless natural assets are on AND the value contains /a:.
+                
+                
                 if ($do_nat && is_string($value) && $value !== '' && strpos($value, '/a:') !== false) {
                     $nv = wps_rewriteLogic::naturalize_asset_urls($value);
                     if (is_string($nv) && $nv !== '') $value = $nv;
@@ -768,16 +841,16 @@ class wps_ic_js_delay_v2
         }
 
         if (!empty($attributes['src'])) {
-            // v7.10.495 — MATCH THE KEEP LIST ON id AS WELL AS src. Our own JS combine rewrites a
-            // script's src to /wp-content/<hash>/dist/<n>.js, which erases every vendor name the
-            // keep list is written in terms of — so on any combine-enabled site the whole 28-entry
-            // consent keep list was silently inert. The id survives combining
-            // (real-cookie-banner-pro-banner_tcf-js), so it is the durable identifier.
+            
+            
+            
+            
+            
             $keep_subject = (string) $attributes['src']
                 . (apply_filters('wpc_keep_match_id', false) && !empty($attributes['id'])
                     ? ' ' . (string) $attributes['id'] : '');
             if ($this->checkKeyword($keep_subject, $this->excludes)) {
-                // Diagnostic: capture when jQuery-ecosystem or WPC vars fire on the exclude path
+                
                 if (function_exists('wpc_diagnostic_log')) {
                     $src = $attributes['src'];
                     if (stripos($src, 'jquery') !== false || stripos($src, 'blockui') !== false || stripos($src, 'woocommerce') !== false || stripos($src, 'wc-') !== false) {
@@ -787,14 +860,14 @@ class wps_ic_js_delay_v2
                 return $this->wpc_keep_reason('exclude', $attributes);
             }
 
-            // User excludes
+            
             if ($this->wpc_user_delay_excluded($attributes['src'])) {
                 return $this->wpc_keep_reason('user-exclude', $attributes);
             }
         }
 
         if (!empty($content) && $this->checkKeyword($content, $this->excludes)) {
-            // Diagnostic: capture when WPC inline vars are preserved (not delayed)
+            
             if (function_exists('wpc_diagnostic_log')) {
                 if (stripos($content, 'ngf298gh738qwbdh0s87v_vars') !== false) {
                     wpc_diagnostic_log('VARS_PRESERVED', 'ngf298gh738qwbdh0s87v_vars (adaptive optimizer)');
@@ -805,7 +878,7 @@ class wps_ic_js_delay_v2
             return $this->wpc_keep_reason('exclude-inline', $attributes);
         }
 
-        // User excludes
+        
         if ($this->wpc_user_delay_excluded($content)) {
             return $this->wpc_keep_reason('user-inline', $attributes);
         }
@@ -813,8 +886,8 @@ class wps_ic_js_delay_v2
         return false;
     }
 
-    // The user's Delay JS exclude list. Both engines read the one list (`delay_js_v3`, see
-    // wpc_delay_excludes_fold in defines.php); v3 overrides this only to ask its own method name.
+    
+    
     protected function wpc_user_delay_excluded($x)
     {
         return is_object($this->userExcludes)
@@ -846,12 +919,12 @@ class wps_ic_js_delay_v2
         if (!empty($keywordArray)) {
             foreach ($keywordArray as $needle) {
                 if (strpos($tag, $needle) !== false) {
-                    return true; // Match found
+                    return true; 
                 }
             }
         }
 
-        return false; // No match found
+        return false; 
     }
 
     protected function is_priority_run($attributes = [], $content = '')

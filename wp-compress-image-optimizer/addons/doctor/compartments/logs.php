@@ -1,15 +1,23 @@
 <?php
-/*
- * The logs compartment: "something threw", and the catch-all for receipts no compartment claims.
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: addons/doctor/compartments/logs.php
  *
- * The journal itself (the cache-first log): its file, what the window actually holds (a busy site
- * rotates hours, a quiet one keeps weeks, so "no receipt" means nothing before the first entry),
- * how many entries each compartment claims over the whole site, and the events none claims. Then
- * the three option logs no screen reads: PHP warnings raised in plugin files
- * (wpc_error_debug_log), the diagnostic log and whether it is armed (wpc_diagnostic_log,
- * wpc_diag_until), the purge debug log (wpc_purge_debug_log); and the old text log files under
- * cache/logs/ when that log is switched on. Its receipts are this page's unclaimed entries.
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
+
+
+
+
+
+
 if (!class_exists('wps_ic_doctor_logs')) {
     class wps_ic_doctor_logs extends wps_ic_doctor_compartment
     {
@@ -17,10 +25,10 @@ if (!class_exists('wps_ic_doctor_logs')) {
         const TITLE = 'Logs';
         const SYMPTOMS = 'something threw; a receipt no other card explains';
         const EVENTS = [];
-        /** The runner hands this card the page's entries no compartment claims. */
+        
         const UNCLAIMED = true;
 
-        /** How many lines of each old text log file the report carries. */
+        
         const TEXT_LOG_TAIL = 20;
 
         public function collect(wps_ic_doctor_context $ctx)
@@ -40,7 +48,7 @@ if (!class_exists('wps_ic_doctor_logs')) {
                 'truncated' => $truncated,
             ], 'fn:wpc_cflog_lines');
 
-            // Entries per compartment over the whole site, and the ones none claims.
+            
             $registry = function_exists('wpc_doctor_registry') ? wpc_doctor_registry() : [];
             $perCompartment = [];
             $unclaimed = 0;
@@ -60,7 +68,7 @@ if (!class_exists('wps_ic_doctor_logs')) {
             $perCompartment['unclaimed'] = $unclaimed;
             $facts[] = self::fact('entries per compartment (every page)', $perCompartment, 'receipt: grouped by the compartments\' event prefixes');
 
-            // The option logs.
+            
             $errors = self::option_lines('wpc_error_debug_log', 50);
             $recentErrors = self::lines_since($errors, (int) ($meta['since'] ?? 0));
             $facts[] = self::fact('PHP warnings in plugin files', $errors === [] ? 'none recorded' : ['in_window' => count($recentErrors), 'lines' => $errors], 'option:wpc_error_debug_log (last 50)');
@@ -71,7 +79,7 @@ if (!class_exists('wps_ic_doctor_logs')) {
             ], 'option:wpc_diag_until, wpc_diagnostic_log (last 100)');
             $facts[] = self::fact('purge debug log', self::option_lines('wpc_purge_debug_log', 20), 'option:wpc_purge_debug_log (last 20)');
 
-            // The old text log.
+            
             $textOn = (string) get_option('wps_ic_debug_log', '') === 'true';
             $files = [];
             if (defined('WPS_IC_LOG')) {
@@ -93,14 +101,14 @@ if (!class_exists('wps_ic_doctor_logs')) {
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => $state === null ? [] : [$state]];
         }
 
-        /** An option log (an array of strings) as it is stored, the last $max lines. */
+        
         private static function option_lines($option, $max)
         {
             $lines = get_option($option, []);
             return is_array($lines) ? array_values(array_slice($lines, -(int) $max)) : [];
         }
 
-        /** The lines of an option log stamped "Y-m-d H:i:s | ..." at or after $since. */
+        
         private static function lines_since(array $lines, $since)
         {
             $out = [];
@@ -113,7 +121,7 @@ if (!class_exists('wps_ic_doctor_logs')) {
             return $out;
         }
 
-        /** The last $n lines of a text file, read from its last 64 KB. */
+        
         private static function tail($path, $n)
         {
             $size = (int) @filesize($path);

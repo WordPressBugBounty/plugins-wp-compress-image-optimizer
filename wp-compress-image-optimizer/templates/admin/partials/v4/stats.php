@@ -1,5 +1,13 @@
 <?php
 
+
+
+
+
+
+
+
+
 global $wps_ic;
 
 $user_credits = self::$user_credits;
@@ -7,16 +15,16 @@ $stats_live = self::$stats_live;
 $stats_local = self::$stats_local;
 $stats_local_sum = self::$stats_local_sum;
 
-/**
- * Quick fix for PHP undefined notices
- */
+
+
+
 $wps_ic_active_settings['optimization']['lossless'] = '';
 $wps_ic_active_settings['optimization']['intelligent'] = '';
 $wps_ic_active_settings['optimization']['ultra'] = '';
 
-/**
- * Decides which setting is active
- */
+
+
+
 if (!empty($wps_ic::$settings['optimization'])) {
   if ($wps_ic::$settings['optimization'] == 'lossless') {
     $wps_ic_active_settings['optimization']['lossless'] = 'class="current"';
@@ -68,7 +76,7 @@ if (!empty($wps_ic::$settings['optimization'])) {
                                         echo $donut_text; ?>%</h5>
                                       <h4><?php esc_html_e('Savings', WPS_IC_TEXTDOMAIN); ?></h4>
                                   </div>
-                                  <!-- -35s == 35% -->
+                                  
                               </div>
                               <div class="youve-saved">
                                 <?php

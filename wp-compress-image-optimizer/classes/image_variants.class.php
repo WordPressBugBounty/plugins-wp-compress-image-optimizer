@@ -1,66 +1,74 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/image_variants.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
-    include_once __DIR__ . '/../addons/cache/wpc-shim.php';
+    include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
 
-/**
- * The one writer of an attachment's variant set (`ic_local_variants`), the savings the media
- * library shows for it (`ic_savings`, `_format`, `_bytes`, `_baseline`) and its `ic_status`
- * promotion to compressed.
- *
- * Twenty-one places wrote the set, eleven wrote the savings. They disagreed: only the Phase A
- * writer kept an entry a callback had already refined (`bg_upgraded`), the retry give-up wrote
- * without the lock, and each savings block computed its own number (the variant just landed,
- * the byte count the service announced, the best of the set) under its own lock or none, so the
- * figure on the card depended on which lane landed last (review 2026-09-26, B-F4).
- *
- *   get($id)                              the set as stored (meta only; disk is not consulted)
- *   record($id, $entries, $src, $opts)    merge entries into the set, then the savings, under one lock,
- *                                         then the compressed promotion (below)
- *   note_provisional_savings(...)         a saving announced before its bytes are in the set
- *   mark_compressed($id, $src)            ic_status = compressed (a promotion with no bytes to record)
- *   twin_files($id) / delete_twins($id)  the AVIF and WebP files beside an attachment's own files, matched by whole stem (restore, delete, purge)
- *   landed_stems($id)  the sizes an attachment holds, adaptive widths included; the service's delete names exactly these (wpc_v2_attachment_paths)
- *   oversized_twins($id) / drop_oversized($id, $src)  the twins no smaller than the file they stand for; remove them with their set entries
- *   landing_refused($id)                  true while a restore runs or a restored image has no fresh wpc_reopt_intent
- *   restore_held($id)                     true while a restored image is held: always outside Smart Delivery, inside its 300 s cool-off under it
- *   stamp_restore($id)                    the restore doors' one write of wpc_restored_at
- *   clear($id, $reason)                   drop the set, its savings and its journal files (restore, purge)
- *   forget($id, $keys, $src)              drop entries whose file left the disk, then the savings of what is left
- *
- * THE MERGE RULE. An entry merges over the one stored under its key (array_merge: fields the new
- * entry does not carry are kept). With `first` set (the dispatch's own Phase A answer) an entry
- * replaces the stored one outright, except an entry a callback already refined (`bg_upgraded`),
- * which a first answer never touches: the Phase A response of a re-dispatch arrives after the
- * previous run's refined bytes, and overwriting them put the coarse bytes back.
- *
- * THE SAVINGS are always the best of the whole set (wpc_compute_best_savings), written after the
- * merge in the same locked step, and only when the set has a saving to show.
- *
- * THE PROMOTION is decided here, not by the lane that landed the bytes. An image is compressed as
- * soon as a record carries its full-size encode: an entry with bytes (`size` > 0) under a parent
- * key, the size label `scaled`, `original` or `unscaled` (the lazy lane's name for an unscaled
- * main file), bare for jpeg or with the format suffix (wpc_v2_variant_key); a `first` record is
- * the Phase A parent answer whatever label the service named, and promotes on every answer.
- * Whichever source
- * recorded it: only Phase A, the journal drain and the lazy lane promoted, so variants that came
- * back through the manifest pull or a bg-swap batch (the path the service's duplicate answer
- * takes) left a restored image reading `restored` over its landed set, and every later bulk run
- * sent it again and got the duplicate answer again. A lane that treats any landed variant as the
- * image compressed passes `any_variant` (the lazy lane encodes size by size on demand; the
- * journal drain lands a dispatch's own Phase B): with no dispatch in flight (`ic_compressing` not
- * optimizing/queueing) any entry with a `size` promotes it and sets `ic_compressing` to
- * compressed, as those lanes did at their call sites.
- *
- * Receipt: `image-variants-recorded {id, src, n}`; a write that could not take the lock is still
- * made (the entries would otherwise be lost) and says so with `lock: 0`.
- */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 class wps_ic_image_variants
 {
     const SAVINGS_KEYS = ['ic_savings', 'ic_savings_format', 'ic_savings_bytes', 'ic_savings_baseline'];
 
-    /** The stored set, read fresh. */
+    
     public static function get($id)
     {
         $id = (int) $id;
@@ -69,14 +77,14 @@ class wps_ic_image_variants
         return is_array($set) ? $set : [];
     }
 
-    /**
-     * The width in pixels a stored variant stands for, 0 when it cannot be told. `$label` is the
-     * set key (wpc_v2_variant_key) and `$file` the variant's file name. Apart from the original, a `-WxH` name carries its
-     * width; `scaled` and a `-scaled` file are the attached file (its metadata width); `unscaled`
-     * is the attached file when WordPress did not scale it; `original` (and the pre-scale file's
-     * own name beside a scaled attachment) is the pre-scale original encoded inside the site's
-     * maxWidth box, so a 4000 px original reads as the width its encode has.
-     */
+    
+
+
+
+
+
+
+
     public static function width($id, $label, $file)
     {
         $file = basename((string) $file);
@@ -126,16 +134,31 @@ class wps_ic_image_variants
         return 0;
     }
 
-    /**
-     * Merge $entries (variant key => entry) into the set and refresh the savings, under the
-     * image's meta lock, then promote the image (see the promotion rule). Options: `first` =>
-     * true for the dispatch's Phase A answer (see the merge rule); `any_variant` => true for a
-     * lane that treats any landed variant as the image compressed. Answers the set as written.
-     */
+    
+    public static function local_path($entry, $uploads = null)
+    {
+        $uploads = is_array($uploads) ? $uploads : wp_get_upload_dir();
+        $prefix = rtrim(rawurldecode((string) parse_url((string) $uploads['baseurl'], PHP_URL_PATH)), '/') . '/';
+        $path = is_array($entry) ? rawurldecode((string) parse_url((string) ($entry['url'] ?? ''), PHP_URL_PATH)) : '';
+        if (strpos($path, $prefix) !== 0 || strpos($path, "\0") !== false || wpc_path_has_dot_segment($path)) {
+            return '';
+        }
+        return rtrim((string) $uploads['basedir'], '/') . '/' . substr($path, strlen($prefix));
+    }
+
+    
+
+
+
+
+
+
+
+
     public static function record($id, array $entries, $src, array $opts = [])
     {
         $id = (int) $id;
-        if ($id <= 0 || empty($entries)) {
+        if ($id <= 0 || (empty($entries) && ($opts['grid_complete'] ?? null) !== 336)) {
             return self::get($id);
         }
         if (self::landing_refused($id)) {
@@ -146,6 +169,7 @@ class wps_ic_image_variants
         $locked = function_exists('wpc_worker_lock') ? wpc_worker_lock($lock) : false;
         try {
             $set = self::get($id);
+            self::clear_identity_mismatch_entries($entries, (array) ($opts['identity_writes'] ?? []));
             $first = !empty($opts['first']);
             $landed = [];
             foreach ($entries as $key => $entry) {
@@ -159,11 +183,39 @@ class wps_ic_image_variants
                     if (!empty($set[$key]['bg_upgraded'])) {
                         continue;
                     }
+                    if (($set[$key]['no_improvement_reason'] ?? '') === 'identity_mismatch' && empty($entry['bg_no_improvement'])) {
+                        foreach (['bg_no_improvement', 'no_improvement_reason', 'identity_mismatch_reason'] as $field) {
+                            if (isset($set[$key][$field])) { $entry[$field] = $set[$key][$field]; }
+                        }
+                    }
                     $set[$key] = $entry;
                 } else {
                     $set[$key] = array_merge(isset($set[$key]) && is_array($set[$key]) ? $set[$key] : [], $entry);
                 }
             }
+            if (($opts['grid_complete'] ?? null) === 336) {
+                self::reopen_identity_mismatch_entries($set, (array) ($opts['identity_refusals'] ?? []));
+            }
+            self::clear_identity_mismatch_entries($set, (array) ($opts['identity_writes'] ?? []));
+            $uploads = wp_get_upload_dir();
+            $localPath = static function ($entry) use ($uploads) {
+                return self::local_path($entry, $uploads);
+            };
+            $written = [];
+            foreach ($entries as $entry) {
+                $path = $localPath($entry);
+                if ($path !== '' && !array_key_exists($path, $written)) {
+                    clearstatcache(true, $path);
+                    $written[$path] = @is_file($path) ? (string) @hash_file('sha256', $path) : '';
+                }
+            }
+            foreach ($set as &$entry) {
+                $path = $localPath($entry);
+                if (!array_key_exists($path, $written)) { continue; }
+                unset($entry['bytes_sha256']);
+                if ($written[$path] !== '') { $entry['bytes_sha256'] = $written[$path]; }
+            }
+            unset($entry);
             update_post_meta($id, 'ic_local_variants', $set);
             self::write_savings($id, $set);
         } finally {
@@ -178,10 +230,11 @@ class wps_ic_image_variants
             wpc_cache_first_log('image-variants-recorded', (string) $id, '', ['id' => $id, 'src' => (string) $src, 'n' => count($entries), 'lock' => $locked ? 1 : 0]);
         }
         self::promote($id, $entries, $src, $opts);
+        if (class_exists('wps_ic_hero_land')) { wps_ic_hero_land::delivered($id); }
         return $set;
     }
 
-    /** The promotion rule (class docblock), for the entries one record() carried. */
+    
     private static function promote($id, array $entries, $src, array $opts)
     {
         if (!empty($opts['any_variant'])) {
@@ -202,20 +255,20 @@ class wps_ic_image_variants
         }
         $lands_parent = false;
         foreach ($entries as $key => $entry) {
-            // A first answer is the Phase A parent itself, whatever size label the service named.
+            
             if (is_array($entry) && !empty($entry['size'])
                 && (!empty($opts['first']) || preg_match('/^(scaled|original|unscaled)(-[a-z0-9]+)?$/', (string) $key))) {
                 $lands_parent = true;
                 break;
             }
         }
-        // Phase A promotes on every answer, as its own call did; any other source only once.
+        
         if ($lands_parent && (!empty($opts['first']) || get_post_meta($id, 'ic_status', true) !== 'compressed')) {
             self::mark_compressed($id, $src);
         }
     }
 
-    /** Whether a landing for this image must be refused: a restore is running, or it reads restored with no fresh optimise intent. */
+    
     public static function landing_refused($id)
     {
         if (!function_exists('wpc_v2_landing_refused') && is_file(dirname(__DIR__) . '/addons/v2/v2-store.php')) {
@@ -224,7 +277,7 @@ class wps_ic_image_variants
         return function_exists('wpc_v2_landing_refused') && wpc_v2_landing_refused((int) $id);
     }
 
-    /** Whether the image reads restored and is still held (the owner of the restore gate, wpc_v2_restore_held). */
+    
     public static function restore_held($id)
     {
         if (!function_exists('wpc_v2_restore_held') && is_file(dirname(__DIR__) . '/addons/v2/v2-store.php')) {
@@ -233,7 +286,7 @@ class wps_ic_image_variants
         return function_exists('wpc_v2_restore_held') && wpc_v2_restore_held((int) $id);
     }
 
-    /** Record the moment of a restore: every restore door's one write of wpc_restored_at; a second restore may tell the service again. */
+    
     public static function stamp_restore($id)
     {
         if (!function_exists('wpc_v2_restore_stamp') && is_file(dirname(__DIR__) . '/addons/v2/v2-store.php')) {
@@ -245,7 +298,7 @@ class wps_ic_image_variants
         delete_transient('wpc_forget_done14_' . (int) $id);
     }
 
-    /** The AVIF, WebP and (for a source that is not a JPEG) JPEG files its variant record lists beside this attachment's own files, as absolute paths; never its own files and never a file of another attachment's upload. */
+    
     public static function twin_files($id)
     {
         return self::twins_on_disk($id, true, true);
@@ -254,34 +307,35 @@ class wps_ic_image_variants
     private static function twins_on_disk($id, $ask_uploads, $with_jpeg)
     {
         $id = (int) $id;
-        $attached = $id > 0 ? (string) get_attached_file($id) : '';
-        if ($attached === '') {
+        $attached = $id > 0 ? get_attached_file($id) : '';
+        if (!is_string($attached) || $attached === '') {
             return [];
         }
         $dir = dirname($attached);
-        $original = function_exists('wp_get_original_image_path') ? (string) wp_get_original_image_path($id) : '';
+        $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($id) : [];
+        $original = function_exists('wp_get_original_image_path') && is_string($meta['original_image'] ?? '')
+            ? wp_get_original_image_path($id) : '';
         $own = [basename($attached) => true];
         $exact = [(string) pathinfo($attached, PATHINFO_FILENAME) => true];
         $bases = [preg_replace('/-scaled$/', '', (string) pathinfo($attached, PATHINFO_FILENAME)) => true];
-        if ($original !== '') {
+        if (is_string($original) && $original !== '') {
             $own[basename($original)] = true;
             $exact[(string) pathinfo($original, PATHINFO_FILENAME)] = true;
             $bases[preg_replace('/-scaled$/', '', (string) pathinfo($original, PATHINFO_FILENAME))] = true;
         }
-        $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($id) : [];
         $listed = [];
         if (is_array($meta)) {
             foreach (is_array($meta['sizes'] ?? null) ? $meta['sizes'] : [] as $size) {
-                $listed[] = is_array($size) && !empty($size['file']) ? (string) $size['file'] : '';
+                $listed[] = is_array($size) ? ($size['file'] ?? '') : '';
             }
-            $listed[] = !empty($meta['original_image']) ? (string) $meta['original_image'] : '';
+            $listed[] = $meta['original_image'] ?? '';
         }
         $backups = get_post_meta($id, '_wp_attachment_backup_sizes', true);
         foreach (is_array($backups) ? $backups : [] as $size) {
-            $listed[] = is_array($size) && !empty($size['file']) ? (string) $size['file'] : '';
+            $listed[] = is_array($size) ? ($size['file'] ?? '') : '';
         }
         foreach ($listed as $file) {
-            if ($file !== '') {
+            if (is_string($file) && $file !== '') {
                 $own[basename($file)] = true;
                 $exact[(string) pathinfo($file, PATHINFO_FILENAME)] = true;
             }
@@ -353,7 +407,7 @@ class wps_ic_image_variants
         return $twins;
     }
 
-    /** Which of these file names (no extension, in this attachment's month directory) another attachment holds as its own upload or its -scaled copy; asks at most 40 names, and a name past that counts as held. Answers [name => true]. */
+    
     public static function held_by_others($id, array $names)
     {
         global $wpdb;
@@ -385,13 +439,13 @@ class wps_ic_image_variants
         return $held;
     }
 
-    /** Whether WordPress holds this file for an attachment of its own; a file the owner can't check counts as held. */
+    
     public static function held_upload($path)
     {
         return !function_exists('wpc_v2_variant_identity_sweep_referenced') || wpc_v2_variant_identity_sweep_referenced($path);
     }
 
-    /** The month directory of this attachment's upload, relative to the uploads root ('' at the root), or null when it has none. */
+    
     private static function upload_prefix($id)
     {
         $rel = (string) get_post_meta((int) $id, '_wp_attached_file', true);
@@ -407,7 +461,7 @@ class wps_ic_image_variants
         return strpos($rel, '/') !== false ? substr($rel, 0, strrpos($rel, '/') + 1) : '';
     }
 
-    /** The formats in which another attachment uploaded one of these stems: that upload's sizes share the names, so no file of that format and stem is a twin. Answers [ext => true]. */
+    
     public static function formats_held_by_others($id, array $stems, array $exts)
     {
         global $wpdb;
@@ -431,7 +485,7 @@ class wps_ic_image_variants
         return $held;
     }
 
-    /** Whether another attachment's upload outranks this one for the twin names of its stem (wpc_outranking_upload_names). */
+    
     public static function rival_source_held($id)
     {
         global $wpdb;
@@ -450,7 +504,7 @@ class wps_ic_image_variants
         return !empty($hit);
     }
 
-    /** The file names, without extension, of every size this attachment's landed variants carry: the set's keys and urls, the ideal widths asked, and the twin files on disk; only names of this attachment's own stem. */
+    
     public static function landed_stems($id)
     {
         $id = (int) $id;
@@ -509,7 +563,7 @@ class wps_ic_image_variants
         return $out;
     }
 
-    /** Remove the files twin_files() names; with a reason, the service is told first which sizes this attachment holds. Answers how many were removed. */
+    
     public static function delete_twins($id, $reason = '')
     {
         $removed = 0;
@@ -528,7 +582,7 @@ class wps_ic_image_variants
         return $removed;
     }
 
-    /** The twins no smaller than the file they stand for: [twin path => ['source' => path, 'twin' => bytes, 'source_bytes' => bytes]]. */
+    
     public static function oversized_twins($id)
     {
         $id = (int) $id;
@@ -582,7 +636,7 @@ class wps_ic_image_variants
         return !empty($over) && self::rival_source_held($id) ? [] : $over;
     }
 
-    /** Remove the oversized twins and their set entries. Answers ['paths' => removed files, 'bytes' => bytes freed, 'keys' => entries dropped]. */
+    
     public static function drop_oversized($id, $src)
     {
         $id = (int) $id;
@@ -612,7 +666,7 @@ class wps_ic_image_variants
         return $out;
     }
 
-    /** The receipt of a landing the restored image refused. */
+    
     public static function landing_refused_receipt($id, $src)
     {
         if (function_exists('wpc_v2_landing_refused_receipt')) {
@@ -620,7 +674,7 @@ class wps_ic_image_variants
         }
     }
 
-    /** Promote the image to compressed: the status every library count and the render lanes read. */
+    
     public static function mark_compressed($id, $src, $settle_compressing = true)
     {
         $id = (int) $id;
@@ -637,18 +691,18 @@ class wps_ic_image_variants
             update_post_meta($id, 'ic_compressing', $settled);
         }
         delete_post_meta($id, 'wpc_reopt_intent');
-        // The path-A optimized-ids cache names which images get the origin <picture> upgrade;
-        // refresh it so the next render sees this one instead of waiting out its 300 s TTL.
+        
+        
         if (function_exists('wpc_invalidate_local_cache')) {
             wpc_invalidate_local_cache();
         }
     }
 
-    /**
-     * A variant the service announced, or whose bytes are journaled but not yet merged into the
-     * set: raise the card's figure when this one is higher, so the first poll that sees the image
-     * compressed already shows a saving. The next record() writes the set's own best over it.
-     */
+    
+
+
+
+
     public static function note_provisional_savings($id, $format, $orig, $opt)
     {
         $id = (int) $id;
@@ -667,11 +721,11 @@ class wps_ic_image_variants
         update_post_meta($id, 'ic_savings_baseline', $orig);
     }
 
-    /**
-     * Drop the set, its savings and the image's callbacks still waiting in the landing journal
-     * (a restore or purge is a clean slate: no earlier outcome is left unaccounted, so the next
-     * dispatch is not refused for it). Answers how many journal files were dropped.
-     */
+    
+
+
+
+
     public static function clear($id, $reason)
     {
         $id = (int) $id;
@@ -691,12 +745,82 @@ class wps_ic_image_variants
         return $journal_dropped;
     }
 
-    /**
-     * Take entries out of the set under the image's meta lock: variants whose file was removed from
-     * the disk (the renderer emits a <source> for a recorded entry, and a recorded entry no file
-     * backs would 404 where the origin serves it). The savings are re-derived from what is left.
-     * Answers how many entries went.
-     */
+    
+    public static function clear_identity_mismatches($id, array $writes = [])
+    {
+        $id = (int) $id;
+        if ($id <= 0 || !function_exists('get_post_meta') || !function_exists('update_post_meta') || self::landing_refused($id)) {
+            return 0;
+        }
+        $lock = 'wpc_bg_meta_' . $id;
+        $locked = function_exists('wpc_worker_lock') ? wpc_worker_lock($lock) : false;
+        $cleared = 0;
+        try {
+            $set = self::get($id);
+            $cleared = $writes ? self::clear_identity_mismatch_entries($set, $writes) : self::reopen_identity_mismatch_entries($set);
+            if ($cleared > 0) {
+                update_post_meta($id, 'ic_local_variants', $set);
+            }
+        } finally {
+            if ($locked) {
+                wpc_worker_unlock($lock);
+            }
+        }
+        return $cleared;
+    }
+
+    private static function reopen_identity_mismatch_entries(array &$set, array $preserve = [])
+    {
+        $cleared = 0;
+        if (!function_exists('wpc_v2_variant_identity_can_verify')) {
+            return $cleared;
+        }
+        foreach ($set as $key => &$entry) {
+            if (in_array($key, $preserve, true) || !is_array($entry) || ($entry['no_improvement_reason'] ?? '') !== 'identity_mismatch' || ($entry['identity_mismatch_reason'] ?? '') !== '') {
+                continue;
+            }
+            $format = preg_match('/-(avif|webp|png|gif|jpe?g)$/', (string) $key, $m) ? $m[1] : 'jpeg';
+            if (!in_array($format, ['avif', 'webp'], true) || wpc_v2_variant_identity_can_verify($format)) {
+                continue;
+            }
+            unset($entry['bg_no_improvement'], $entry['no_improvement_reason'], $entry['identity_mismatch_reason']);
+            $cleared++;
+        }
+        unset($entry);
+        return $cleared;
+    }
+
+    private static function clear_identity_mismatch_entries(array &$set, array $writes = [])
+    {
+        $cleared = 0;
+        if (!function_exists('wpc_v2_variant_identity')) {
+            return $cleared;
+        }
+        foreach ($writes as $key => $write) {
+            if (!is_array($write) || ($set[$key]['no_improvement_reason'] ?? '') !== 'identity_mismatch') {
+                continue;
+            }
+            $path = (string) ($write['path'] ?? '');
+            $bytes = $path !== '' && @is_file($path) ? @file_get_contents($path) : false;
+            if (!is_string($bytes)) {
+                continue;
+            }
+            $identity = wpc_v2_variant_identity($bytes, $path, (array) ($write['claim'] ?? []));
+            if (($identity['verdict'] ?? '') !== 'match') {
+                continue;
+            }
+            unset($set[$key]['bg_no_improvement'], $set[$key]['no_improvement_reason'], $set[$key]['identity_mismatch_reason']);
+            $cleared++;
+        }
+        return $cleared;
+    }
+
+    
+
+
+
+
+
     public static function forget($id, array $keys, $src)
     {
         $id = (int) $id;

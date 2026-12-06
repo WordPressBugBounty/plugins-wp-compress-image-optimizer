@@ -4,6 +4,14 @@
         <div style="padding-bottom:30px;">
             <div class="wps-ic-mu-popup-select-sites">
                 <img src="<?php
+
+
+
+
+
+
+
+
                 echo WPS_IC_URI; ?>assets/images/projected-alert.svg" style="width:160px;"/>
             </div>
             <h3><?php echo esc_html__('You need to insert your CNAME!', WPS_IC_TEXTDOMAIN); ?></h3>
@@ -28,9 +36,9 @@
                     </div>
                   <?php
                   $zone_name = get_option('ic_cdn_zone_name');
-                  // v7.10.501 — instruct for the ACTIVE path. This printed the Bunny pull zone
-                  // unconditionally, so CF-linked sites were told to point at the wrong host — how
-                  // cdn.<domain> ended up CNAME'd at the pull zone with no certificate for it.
+                  
+                  
+                  
                   $cf_settings     = get_option(WPS_IC_CF);
                   $cf_linked  = is_array($cf_settings) && !empty($cf_settings['token']) && !empty($cf_settings['zone']);
                   $cname_target = $cf_linked
@@ -55,7 +63,7 @@
                     </div>
                     <form method="post" action="#" class="wpc-form-inline">
                       <?php
-                      // Show the hostname we MANAGE — CF's when CF owns the CDN, else the zone one.
+                      
                       $custom_cname = get_option('ic_custom_cname');
                       if ($cf_linked) {
                           $cf_cname = trim((string) get_option(WPS_IC_CF_CNAME));
@@ -88,9 +96,9 @@
                     </div>
                   <?php
                   $zone_name = get_option('ic_cdn_zone_name');
-                  // v7.10.501 — instruct for the ACTIVE path. This printed the Bunny pull zone
-                  // unconditionally, so CF-linked sites were told to point at the wrong host — how
-                  // cdn.<domain> ended up CNAME'd at the pull zone with no certificate for it.
+                  
+                  
+                  
                   $cf_settings     = get_option(WPS_IC_CF);
                   $cf_linked  = is_array($cf_settings) && !empty($cf_settings['token']) && !empty($cf_settings['zone']);
                   $cname_target = $cf_linked
@@ -112,7 +120,7 @@
                     </div>
                     <form method="post" action="#" class="wpc-form-inline">
                       <?php
-                      // Show the hostname we MANAGE — CF's when CF owns the CDN, else the zone one.
+                      
                       $custom_cname = get_option('ic_custom_cname');
                       if ($cf_linked) {
                           $cf_cname = trim((string) get_option(WPS_IC_CF_CNAME));

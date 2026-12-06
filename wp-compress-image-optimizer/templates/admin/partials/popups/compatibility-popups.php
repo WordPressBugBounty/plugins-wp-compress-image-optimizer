@@ -2,7 +2,15 @@
     <div id="cdn-popup-inner" class="ic-compress-all-popup ic-lazy-compatibility-popup">
 
         <div class="cdn-popup-top">
-            <img class="popup-icon" src="<?php echo WPS_IC_URI; ?>assets/images/compatibility.svg"/>
+            <img class="popup-icon" src="<?php
+
+
+
+
+
+
+
+ echo WPS_IC_URI; ?>assets/images/compatibility.svg"/>
         </div>
 
         <div class="cdn-popup-content">
@@ -21,7 +29,7 @@
         </div>
 
         <h3><?php echo esc_html__('Hide Plugin from Admin Area', WPS_IC_TEXTDOMAIN); ?></h3>
-        <p><?php echo esc_html__('This will remove WP Compress from the WordPress admin menu. To restore access, add the following query parameter to any wp-admin URL:', WPS_IC_TEXTDOMAIN); ?></p>
+        <p><?php echo esc_html__('This will remove WP Compress from the WordPress admin menu. To restore access, add this query parameter to a wp-admin page URL and confirm on that page.', WPS_IC_TEXTDOMAIN); ?></p>
 
         <div class="wpc-copy-chip" onclick="(function(el){var t=document.createElement('textarea');t.value='?show_optimizer=true';t.style.position='absolute';t.style.left='-9999px';document.body.appendChild(t);t.select();document.execCommand('copy');document.body.removeChild(t);el.classList.add('copied');setTimeout(function(){el.classList.remove('copied')},2000)})(this)">
             <code>?show_optimizer=true</code>

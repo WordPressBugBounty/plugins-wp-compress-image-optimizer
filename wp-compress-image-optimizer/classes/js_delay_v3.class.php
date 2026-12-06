@@ -1,4 +1,12 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/js_delay_v3.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
+ */
+
 
 require_once __DIR__ . "/delay_v6_flags.php";
 require_once __DIR__ . "/delay_v7_flags.php";
@@ -15,8 +23,8 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
     protected $manifest_inline = [];
     protected $manifest_names = [];
     protected $manifest_rc = [];
-    protected $companion_ids = [];  // {handle}-js-before/-after/-extra of excluded-at-parse parents
-    protected $wpc_family_keep_ids = [];  // dependency-family members coupled to a kept lane
+    protected $companion_ids = [];  
+    protected $wpc_family_keep_ids = [];  
     protected $wpc_first_screen_sliders = [];
     protected $wpc_sd_families = [];
     protected $wpcImageReader = null;
@@ -24,44 +32,43 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
     protected $wpc_foreign_html = '';
     protected $wpc_foreign_state = [];
     protected $wpc_foreign_probing = false;
-    protected $wpc_first_screen_sr7_module = false;  // a Slider Revolution 7 module sits on the first screen
-    protected $wpc_first_screen_slider = [];  // kinds, binder urls and config names of the sliders on the first screen
-    protected $wpc_slider_lane = [];  // the same scope for a measured slider that does not hold the LCP: its set runs on the after-LCP lane
+    protected $wpc_first_screen_sr7_module = false;  
+    protected $wpc_first_screen_slider = [];  
+    protected $wpc_slider_lane = [];  
     protected $wpc_slider_file_cache = [];
 
 
-    // JetFormBuilder's main.js by basename, its jet-plugins provider stayed delayed → ReferenceError
-    // cascade killed the whole form chain). Collisions must only ever widen the KEEP direction.
+    
+    
     protected $promoted_src_ids = [];
+    protected $wpc_kept_apart_ids = [];
     protected $parse_time_src_ids = [];
 
-    // AUTO-100 per-vendor interaction-only cohort (A4: second release cohort for EVERY
-    // visitor) + external-src dedupe map (recaptcha ×6 class), reset per document.
-    // Lane patterns are SRC-ONLY force-delays — never userForceDelay, which content-
-    // matches inline scripts ahead of every consent keep (the dm class via a side door).
+    
+    
+    
+    
     protected $wpc_io_patterns = [];
     protected $wpc_src_force_delay = [];
-    // v7.10.393: lane entries checked WITHOUT the external-host guard — theme scripts
-    // (sticky) are first-party and usually served through our zone.
+    
+    
     protected $wpc_lane_force_delay = [];
     protected $wpc_seen_ext_srcs = [];
-    // True when THIS page's delay.json is a current-schema measured gen (ceiling{}
-    // + render_critical emitted) — the gate for the aggressive interaction-only
-    // default. A stale template-cached gen carries neither and stays on the timer.
+    
+    
+    
     protected $wpc_measured = false;
-    // Owner opted into delaying the consent manager (force-delay-consent=1):
-    // the ordering invariant then also holds every tracking-class script and the
-    // pre-gesture embed tick, so the CMP always boots first in the replay.
+    
+    
+    
     protected $wpc_consent_delayed = false;
     protected $wpc_inline_pair_ids = [];
-    // True when this page keeps a Google tag loader (gtm.js / gtag/js) eager: its inline
-    // gtag()/dataLayer block then rides the same lane (wpc_is_google_tag_bootstrap).
     protected $wpc_google_tag_loader_kept = false;
     protected $wpc_analytics_srcs = [];
     protected $wpc_nodefer_all_keeps = false;
     protected $wpc_inline_wait_ids = [];
-    // Script-module pages: vendor families of the executable type="module" tags on this
-    // page and the WP core dist handles they consume (see wpc_module_consumer).
+    
+    
     protected $wpc_mod_vendors = [];
     protected $wpc_mod_core = [];
     protected $wpc_jquery_parse_needed = false;
@@ -77,6 +84,9 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
     protected $wpc_queue_trace_rest = 0;
     protected $wpc_keep_trace_enabled = false;
     protected $wpc_keep_trace_capture = false;
+    protected $wpc_provider_inline_keep = [];
+    protected $wpc_provider_demoted = [];
+    protected $wpc_closure_pulled = [];
     protected $wpc_keep_trace_reason = '';
     protected $wpc_keep_trace_entries = [];
     protected $wpc_keep_trace_bytes = 0;
@@ -91,6 +101,10 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
     private $wpc_plan_rules = null;
     private $wpc_plan_scripts = [];
     private $wpc_plan_releases = [];
+    private $wpc_nonce = '';
+    private $wpc_nonce_cand = '';
+    private static $wpc_nonce_landed = false;
+    private $wpc_no_eval = false;
 
     protected function wpc_delay_receipt_note($tag, $body, $reason)
     {
@@ -158,7 +172,7 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
         $this->wpc_delay_receipt = null;
     }
 
-    /** Enable bounded keep diagnostics for the stage trace of this render. */
+    
     public function wpc_keep_trace_start($html = '')
     {
         $this->wpc_keep_trace_enabled = true;
@@ -250,8 +264,8 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
 
         $this->wpc_fontawesome_keep = (bool) apply_filters('wpc_never_delay_fontawesome_kit', true) && !(function_exists('wpc_icon_kit_after_hero_on') && wpc_icon_kit_after_hero_on());
 
-        // Dependency closure the parent computed conditionally (consent plugin active → jQuery/Woo
-        // chain must run at parse WITH the consent manager). Preserve exactly what it decided.
+        
+        
         $wpc_closure = [];
         foreach (self::WOO_EAGER_CHAIN as $wpc_dep) {
             if (in_array($wpc_dep, (array) $this->excludes, true)) {
@@ -259,22 +273,22 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
             }
         }
 
-        // SEMANTIC-ONLY excludes: run-at-parse because running late changes their MEANING, not
-        // because of dependency ordering (v3's ordered replay solves ordering by construction).
+        
+        
         $this->excludes = array_values(array_unique(array_merge([
-            // WPC's own parse-time config + guards
+            
             'dist/optimizer',
             'wps-ic-lazy-image',
             'wps-ic-local-lazy',
             'wpcJqueryDeferMarker',
             'ngf298gh738qwbdh0s87v_vars',
             'wpcRunningCritical',
-            'wpc-presc-reserve', // A3 uniqueness guard: apply-time count, never delayed
-            'wpcVitals', // RUM collector — an observer released on gesture misses the load it
-                         // exists to measure, and a bounce view never beacons at all
+            'wpc-presc-reserve', 
+            'wpcVitals', 
+                         
 
-            // /elementor/optimize.js (served from the service CDN) owns the deferred-STYLESHEET
-            // activation (rel="wpc-stylesheet" -> stylesheet), crit-CSS cleanup, and delayed
+            
+            
 
 
             'optimizerwpc',
@@ -299,18 +313,18 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
 
             'ameliaShortcodeData',
 
-            // 'SR7.' matches the inline SR7.JSON config scripts only (case-sensitive match); the
-            // SR7 engine keep (sr7.js, tptools.js) lives in should_exclude_script.
+            
+            
             'dark-mode', 'SR7.',
-            // v7.21.12 — Bricks names its dark-mode lane "dl-mode" (bricks-dl-mode handle,
-            // bricks-dl-mode-js-after inline): the 'dark-mode' keep above never matched it, so
-            // the theme setter delayed behind gesture — ridgeway relit light-themed on every
-            // navigation and mobile stayed light until first touch. A theme-mode setter owns
-            // first paint; it can never wait on a gesture.
+            
+            
+            
+            
+            
             'dl-mode',
             'woocommerce-no-js',
 
-            // Theme nav-inits that own first-paint layout.
+            
             'wpbf',
             'page-builder-framework',
 
@@ -319,20 +333,20 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
 
         ], $wpc_closure, self::WPC_OWN_SCRIPT_IDS)));
 
-        // v7.21.25 — v3's constructor REPLACES v2's excludes list instead of extending it
-        // (the literal above, merged only with $wpc_closure — v2's list never enters it), so
-        // v2's unconditional wp-core-namespace protection vanished on every v3 site. v3's
-        // ordered replay only fixes ordering WITHIN the delayed partition; an EAGER dependant
-        // (kept consent bundle, inline wp.* caller) still runs at parse against a delayed
-        // wp.hooks/wp.i18n — the .493 class, and this customer's: Elementor/WPForms/PixFort
-        // half-rendered. Their site runs Hide My WP (/wp-includes/ -> /lib/), zero
-        // 'wp-includes' occurrences in the served page, so the rename-proof tail forms ride
-        // alongside the path forms — v2's proven set exactly. Plain excludes lane only (same
-        // as 'dark-mode'/'wpbf' above); the SEPARATE wpc_keep_core_namespace filter (adds
-        // HANDLE forms, frozen off by the .497 incident) is untouched.
-        // v7.21.26 — its own switch, per the .497 law (an ordering-engine behaviour change
-        // ships with a per-site kill, BEFORE it breaks something). Default ON: this restores
-        // v2 behaviour, it does not invent new behaviour.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (apply_filters('wpc_core_ns_keep2126', true)) {
             $this->excludes = array_values(array_unique(array_merge((array) $this->excludes, [
                 'wp-includes/js/dist/hooks', 'wp-includes/js/dist/i18n',
@@ -341,40 +355,40 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
             ])));
         }
 
-        // v7.10.497 — DEFAULT OFF. Keeping the core namespace eager is correct in isolation but the
-        // keep path also DEFERS. Since .512 a page carrying any inline -after/-before companion
-        // defers NO keeps, so the mixed-order hazard is gone; still needs a staging pass before
-        // enabling, because widening the keep set changes what the service measured against.
+        
+        
+        
+        
         if (apply_filters('wpc_keep_core_namespace', false)) {
             $this->excludes = array_values(array_unique(array_merge((array) $this->excludes, [
                 'wp-includes/js/dist/i18n', 'wp-includes/js/dist/hooks', 'wp-polyfill',
                 'wp-i18n', 'wp-hooks',
-                // Security plugins that rename /wp-includes/ (Hide My WP et al) serve the same
-                // files as /lib/js/dist/hooks.min.js — the wp-includes forms above then match
-                // NOTHING and the keep fails silently. Match the path tail, which survives any
-                // prefix rewrite.
+                
+                
+                
+                
                 'js/dist/i18n', 'js/dist/hooks',
             ])));
         }
 
 
-        // jQuery + captcha stay in the keep-eager excludes by default; opt in per site via
-        // force-delay-jquery / force-delay-captcha (wpc_force_delay_on), never fleet-wide.
+        
+        
 
 
-        // Vendor io lanes (option-sourced via the warm.php bridges). io patterns also
-        // enter the SRC-ONLY force list (capture door); lane 'delay' patterns are
-        // src-only force too. Neither ever touches userForceDelay: userForceDelay
-        // content-matches inline scripts before every consent keep (the dm class).
+        
+        
+        
+        
         foreach ((array) apply_filters('wpc_builtin_interaction_only', []) as $io_pattern) {
             if (self::wpc_io_pattern_ok($io_pattern)) {
                 $this->wpc_io_patterns[] = strtolower((string) $io_pattern);
                 $this->wpc_src_force_delay[] = strtolower((string) $io_pattern);
             }
         }
-        // v7.10.387 — built-in lane-delay floor: scroll-behavior scripts whose function is
-        // interaction-gated by definition (sticky repositioning needs a scroll; the scroll
-        // releases the delay). Removes the tag at capture = out of the pre-LCP request graph.
+        
+        
+        
         foreach ((array) apply_filters('wpc_builtin_lane_delay', ['sticky-elements.js']) as $lane_pattern) {
             if (self::wpc_io_pattern_ok($lane_pattern)) {
                 $this->wpc_src_force_delay[] = strtolower((string) $lane_pattern);
@@ -384,11 +398,11 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
         $this->wpc_io_patterns = array_slice(array_values(array_unique($this->wpc_io_patterns)), 0, 24);
         $this->wpc_src_force_delay = array_slice(array_values(array_unique($this->wpc_src_force_delay)), 0, 32);
 
-        // Consent stays eager BY DEFAULT (a delayed CMP can't prior-block trackers
-        // booting in the same replay wave — regulatory exposure on the customer's
-        // site, not a visual bug). This is an EXPLICIT per-site owner opt-in only:
-        // settings force-delay-consent=1 / WPC_FORCE_DELAY_CONSENT — never auto.
-        if (apply_filters('wpc_force_delay_consent', self::wpc_force_delay_on('consent'))) {
+        
+        
+        
+        
+        if (self::wpc_consent_delay_effective()) {
             $this->wpc_consent_delayed = true;
             $this->excludes = array_values(array_diff((array) $this->excludes, array_merge(self::wpc_consent_tokens(), [
                 'sourcebuster', 'gtag', 'googletag',
@@ -410,17 +424,17 @@ class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
         $this->wpc_release_io_form_keeps();
     }
 
-    // The form/booking families we hard-keep by default (form_embed, GHL/
-    // LeadConnector, HubSpot, Calendly) — delaying their JS leaves the embed
-    // unsized/blank. delay-v3's interaction-only + human-signal warming
-    // loads them the instant a real person reaches for the form and leaves them
-    // deferred for a cold measurement pass, so when the SERVICE measures one as
-    // delay-interaction-only its built-in keep yields and it can go io. Consent
-    // families are deliberately NOT in this set (the dm law: never auto-delay
-    // consent), and a user's explicit UI keep is enforced separately via
-    // userExcludes — so this releases only OUR conservative default, never
-    // consent and never user intent. Idempotent; driven by wpc_io_patterns
-    // (which is service-sourced: option lanes + the delay.json manifest).
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     protected function wpc_release_io_form_keeps()
     {
         if (empty($this->wpc_io_patterns)) {
@@ -583,15 +597,15 @@ JS;
         ]);
     }
 
-    /** Is $host one of OUR hosts — the site origin, a wpc CDN edge (b-cdn/zapwp), or the
-     *  customer's configured CDN zone (custom CNAME / zone name / verified CF CNAME)?
-     *  Scripts on our zone are rewritten LOCALS and must never be io-demoted or
-     *  force-delayed as external vendors. */
+    
+
+
+
     protected static function wpc_is_own_host($host)
     {
         $host = strtolower((string) $host);
         if ($host === '') {
-            return true; // relative/protocol-relative to our own origin
+            return true; 
         }
         $st = function ($h) { return strpos($h, 'www.') === 0 ? substr($h, 4) : $h; };
         $host = $st($host);
@@ -607,7 +621,7 @@ JS;
             $host_of = function ($z) use ($st) {
                 $z = strtolower(trim((string) $z));
                 if ($z === '') { return ''; }
-                $z = (string) strtok($z, '/'); // drop any path/key suffix (zoneName can carry /key:)
+                $z = (string) strtok($z, '/'); 
                 if (strpos($z, ':') !== false) { $z = (string) strtok($z, ':'); }
                 return $st($z);
             };
@@ -624,22 +638,22 @@ JS;
         return in_array($host, $own, true);
     }
 
-    /** The consent managers' script and style names: the tokens the keep-eager list holds, the force-delay-consent opt-in releases, and the delay-pattern gate refuses (lowercased when $lower). */
+    
     public static function wpc_consent_tokens($lower = false)
     {
         return wpc_consent_tokens($lower);
     }
 
-    /** The tokens that mark a tag or id as a consent manager's: the owner list plus the names the markup carries that the script keep list has no entry for. */
+    
     public static function wpc_consent_family_tokens()
     {
         return wpc_consent_family_tokens();
     }
 
-    /** A1 pattern sanity gate: match[] entries are applied via userForceDelay, which
-     *  BEATS every keep — a generic or consent-family pattern here is the receipted
-     *  bug factory (dm banner). Reject short/bare tokens and anything touching the
-     *  consent or jQuery families. */
+    
+
+
+
     public static function wpc_io_pattern_ok($p, $formsSafe = false)
     {
         if (!is_string($p)) {
@@ -656,28 +670,28 @@ JS;
         foreach (array_merge(['jquery', 'gdpr', 'cookie', 'borlabs', 'consent', 'wpl_viewed'], self::wpc_consent_tokens(true), [
                      'wp-i18n', 'wp-polyfill', 'wp-hooks',
                      'wp-includes/', 'sourcebuster',
-                     // form-embed / booking revealers: builtin keeps whose delay collapses forms
+                     
                      'form_embed', 'msgsndr', 'leadconnector', 'hsforms', 'hbspt', 'calendly',
                      'typeform', 'jotform',
-                     // WPC's own machinery + theme nav-init keeps
+                     
                      'optimize.js', 'optimizerwpc', 'wpbf', 'page-builder-framework', 'wpc-presc',
                      'revslider', 'sr7']) as $tok) {
             if (strpos($pl, $tok) !== false) {
-                // v7.10.386 — CHAT lanes are not the form family: LeadConnector's forms ride
-                // msgsndr/form_embed (ban stays), its chat rides *.leadconnectorhq.com. The
-                // vendor-wide token also banned the chat, so the manifest's measured
-                // delay-interaction-only could never engage (chat booted ~5.6s = the LCP
-                // re-record). Allow ONLY chat-scoped subdomain patterns; bare stays banned.
+                
+                
+                
+                
+                
                 if ($tok === 'leadconnector'
                     && preg_match('/^(widgets|beta|stcdn|services|images)\.leadconnectorhq\b/', $pl)
                     && apply_filters('wpc_chat_io_allowed', true)) {
                     continue;
                 }
-                // v7.10.388 — the form-vendor bans obey MEASUREMENT, same recipe as the
-                // captcha-keep release: when the service observed has_form:false there is no
-                // visible form to protect, so a measured delay-io pattern for a form vendor
-                // may engage (HubSpot chat / Calendly badge = the .386 class, other vendors).
-                // Consent/jQuery/WPC-machinery stay sacred regardless.
+                
+                
+                
+                
+                
                 if ($formsSafe
                     && in_array($tok, ['form_embed', 'msgsndr', 'leadconnector', 'hsforms', 'hbspt',
                         'calendly', 'typeform', 'jotform'], true)
@@ -690,8 +704,8 @@ JS;
         return true;
     }
 
-    /** v7.10.386 — expand a bare vendor io pattern into its chat-scoped hosts (the only
-     *  form the validator accepts for this family). Non-matching patterns pass through. */
+    
+
     public static function wpc_io_pattern_expand($p)
     {
         $pl = strtolower(trim((string) $p));
@@ -702,7 +716,7 @@ JS;
         return [$p];
     }
 
-    /** Does this (local) script file reference jQuery? mtime-keyed verdict cache. */
+    
     public static function wpc_src_needs_jquery($url)
     {
         if ($url === '' || ($cp = strrpos($url, 'wp-content/')) === false) {
@@ -731,12 +745,12 @@ JS;
         return $need;
     }
 
-    /**
-     * Is this script id one of the jQuery tags a parse-time inline companion depends on?
-     * WP emits the library as jquery-core-js (and the alias handle as jquery-js), with
-     * jquery-migrate-js riding the same lane; matching the id keeps this off every other
-     * handle that merely has "jquery" in its name (jquery-ui-*, jquery.validate, ...).
-     */
+    
+
+
+
+
+
     public static function wpc_is_jquery_script_id($script_id)
     {
         $script_id = strtolower(trim((string) $script_id));
@@ -758,9 +772,9 @@ JS;
         if (!$this->wpc_consent_delayed || !is_string($html) || $html === '' || !apply_filters('wpc_consent_css_lazy', true)) {
             return $html;
         }
-        // The banner is off the wire until a gesture, so its sheets need not block first paint:
-        // load them non-blocking (media=print → all on load). Complianz ids: cmplz-general-css,
-        // cmplz-banner-*-css; other CMPs via the filter.
+        
+        
+        
         $ids = (array) apply_filters('wpc_consent_css_ids', ['cmplz-']);
         $n = 0;
         $out = preg_replace_callback('~<link\b(?=[^>]*\brel=(["\'])stylesheet\1)' . WPC_CSS_TAG_ATTRIBUTES . '>~i', function ($m) use ($ids, &$n) {
@@ -789,6 +803,11 @@ JS;
         return is_string($out) ? $out : $html;
     }
 
+    public static function wpc_consent_delay_effective()
+    {
+        return (bool) apply_filters('wpc_force_delay_consent', self::wpc_force_delay_on('consent'));
+    }
+
     public static function wpc_force_delay_on($which, $with_cohort = true)
     {
         $const = 'WPC_FORCE_DELAY_' . strtoupper((string) $which);
@@ -802,10 +821,10 @@ JS;
         if ($with_cohort && $which === 'jquery' && function_exists('wpc_policy_cohort') && wpc_policy_cohort('force_delay_jquery') === 1) {
             return true;
         }
-        // v7.22.60 — consent AUTO: the checkbox forces it on; unchecked means "decide by CMP".
-        // On only when the active consent plugin blocks server-side (rewrites trackers to
-        // text/plain in the HTML), so delaying its banner cannot change what runs before consent.
-        // Explicit off: filter wpc_consent_auto false / WPC_CONSENT_AUTO_OFF.
+        
+        
+        
+        
         if ($which === 'consent') {
             return self::wpc_consent_auto_enabled();
         }
@@ -824,8 +843,8 @@ JS;
         if (function_exists('get_site_option')) {
             $active = array_merge($active, array_keys((array) get_site_option('active_sitewide_plugins', [])));
         }
-        // Server-side blockers only. Complianz verified on a live page (09-06: zero text/plain-typed
-        // scripts survive to the browser un-typed). Add others via the filter once verified.
+        
+        
         $servers = (array) apply_filters('wpc_consent_auto_plugins', ['complianz-gdpr/', 'complianz-gdpr-premium/']);
         foreach ($active as $p) {
             $p = strtolower((string) $p);
@@ -838,14 +857,14 @@ JS;
         return false;
     }
 
-    // THE measured-shape predicate — single source of truth for "this delay.json
-    // is a current-schema measured gen the aggressive flip can trust." Freshness
-    // signal = schema_epoch >= N (authoritative, additive; the service is moving
-    // the flip gate here per the Artifact Identity Contract 2026-07-22) OR the
-    // legacy ceiling{} PRESENCE proxy (NOT its score/reachable_100 — those are
-    // unreliable-pessimistic and are never consumed). render_critical is the
-    // safety keep list, required either way (a stale copy can carry render_critical
-    // WITHOUT ceiling — busyprosai — so render_critical alone is not sufficient).
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_delay_measured_shape($j)
     {
         if (!is_array($j)) {
@@ -864,16 +883,16 @@ JS;
         return false;
     }
 
-    // A measured delay.json whose mtime is NEWER than $since. FILE READS ONLY —
-    // never a render-path option write. Lets a fresh measured gen override a
-    // stale promotion kill-switch (manifest_off, set by a PROMOTED-script
-    // ReferenceError): that switch is orthogonal to the aggressive measured flip
-    // (which has its own boot-watchdog/demote safety), yet it gates the whole
-    // manifest read and is cleared only on the write-once delay.json write — so a
-    // stale switch froze the flip forever (busyprosai).
-    // v7.22.12 — ONE resolver for the page's delay.json: the exact key first, then the
-    // query-stripped key (a param variant IS the same page; keeps/delays are names-based,
-    // so a script absent from the variant is a no-op). Every manifest read routes here.
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
     public static function wpc_delay_manifest_file($urlKey = '')
     {
         try {
@@ -881,12 +900,12 @@ JS;
                 return '';
             }
             $base = rtrim(WPS_IC_CRITICAL, '/') . '/';
-            $k = $urlKey !== '' ? (string) $urlKey : (string) (new wps_ic_url_key())->setup('');
+            $k = $urlKey !== '' ? (string) $urlKey : wps_ic_url_key::critRequestKey();
             if ($k !== '' && @is_readable($base . $k . '/delay.json')) {
                 return $base . $k . '/delay.json';
             }
-            if ($urlKey === '' && method_exists('wps_ic_url_key', 'cleanRequestKey') && apply_filters('wpc_delay_manifest_clean_key', true)) {
-                $ck = (string) wps_ic_url_key::cleanRequestKey();
+            if ($urlKey === '' && apply_filters('wpc_delay_manifest_clean_key', true)) {
+                $ck = wps_ic_url_key::critRequestKey(true);
                 if ($ck !== '' && $ck !== $k && @is_readable($base . $ck . '/delay.json')) {
                     if (function_exists('wpc_cache_first_log') && function_exists('get_transient') && !get_transient('wpc_dmf112_' . md5($k))) {
                         set_transient('wpc_dmf112_' . md5($k), 1, 3600);
@@ -900,7 +919,7 @@ JS;
         return '';
     }
 
-    /** One field of this page's delay.json for one device ($manifest[$device][$field]): the array it holds, [] included, or null when the file, the device map or the field is absent or not an array. */
+    
     public static function wpc_manifest_device_field($device, $field)
     {
         try {
@@ -933,7 +952,7 @@ JS;
         return false;
     }
 
-    /** Whether the manifest-off switch set at $offAt still holds the manifest off: a newer measured delay.json lifts it unless an administrator applied it. */
+    
     public static function wpc_manifest_off_stands($offAt, $urlKey = '')
     {
         $offAt = (int) $offAt;
@@ -943,11 +962,11 @@ JS;
         return !function_exists('wpc_report_effect_held') || wpc_report_effect_held('manifest') || !self::wpc_measured_delay_newer_than($offAt, $urlKey);
     }
 
-    // OUT-OF-THE-BOX MASTER: explicit '1' = on, explicit '0' = off (owner
-    // intent always wins) — but a NEVER-CONFIGURED master arms automatically
-    // on a MEASURED page (aggr_live), v3 engine only (never auto-arm legacy
-    // v2). Best scores day one: install → traffic → gen lands → the whole
-    // delay family + facade + flip arm in one render, no settings touched.
+    
+    
+    
+    
+    
     public static function wpc_delay_master_on($s)
     {
         if (is_array($s) && isset($s['delay-js-v2'])) {
@@ -959,11 +978,11 @@ JS;
         return self::wpc_aggr_live();
     }
 
-    // Static mirror of the aggressive-default gate (measured current-schema gen
-    // + not demoted + telemetry alive + master filter) for OTHER passes that
-    // must co-arm with the flip — the iframe facade gate in cdn-rewrite reads
-    // this so funnel/player embeds go gesture-restored exactly when scripts do.
-    // Keep the predicate in lockstep with the process_html flip.
+    
+    
+    
+    
+    
     public static function wpc_aggr_live()
     {
         static $aggr_live = null;
@@ -972,10 +991,10 @@ JS;
         }
         $aggr_live = false;
         try {
-            // manifest_off blocks only if it is NEWER than the on-disk measured
-            // gen (parity with the process_html flip) — a fresh gen supersedes a
-            // stale promotion kill-switch; the facade must arm exactly when the
-            // flip does.
+            
+            
+            
+            
             $manifest_off_at = (int) get_option('wpc_delay_v3_manifest_off', 0);
             if (self::wpc_manifest_off_stands($manifest_off_at)
                 || get_option('wpc_delay_aggr_off')
@@ -998,35 +1017,35 @@ JS;
     }
 
 
-    // v7.21.31 — form-family tokens: substrings that identify a JetFormBuilder-ecosystem
-    // script by its id/src no matter how a security plugin rewrites the URL. 'jet-fb' catches
-    // the blocks-v2 field modules (jet-fb-blocks-v2-phone-field), 'jet-plugins' the shared
-    // Crocoblock loader that defines JetPlugins, 'intl-tel-input' the phone field's vendor.
+    
+    
+    
+    
     protected $wpc_form_family_token_cache = null;
     protected function wpc_form_family_tokens()
     {
         if ($this->wpc_form_family_token_cache === null) {
-            // v7.21.347 — Smash Balloon YouTube joins the family (columbus /videos-gallery/:
-            // sb-youtube's whole boot is one-shot phase machinery — YT iframe-api callback,
-            // per-feed playerAPIReady, sby_init — measured unhealable piecemeal under
-            // replay; player row never builds, clicks swap nothing; fine with disableWPC).
-            // Keep restores native document order = parity by construction (.57 law,
-            // same site: keep + dep closure; sync-jQuery arms below).
+            
+            
+            
+            
+            
+            
             $wpc_t = apply_filters('wpc_form_family_handles',
                 ['jet-form-builder', 'jetformbuilder', 'jet-fb', 'jet-plugins', 'intl-tel-input',
                  'jet-appointments', 'jet-ab-', 'jet-apb', 'sb-youtube', 'sby-scripts',
-                 // SureForms: its submit handler (srfm-form-submit, formSubmit.js) must be bound
-                 // before the visitor's first click. Delayed, a cold first click on a captcha-less
-                 // form posted natively to the page and reloaded it empty, and on a v3 form only
-                 // the loader's replayed click delivered the submit (ticket 11945, rig 2026-10-12).
-                 // srfm-frontend (frontend.min.js) rides along because formSubmit calls its
-                 // window.srfm.toggleErrorState / srfmUtility: without it a cold first click on an
-                 // empty required field was blocked with no error message shown (rig 2026-10-14).
-                 // Both matched by handle id (plus srfm-form-submit's localized data and its deps
-                 // wp-i18n, wp-hooks). Field scripts (srfm-input, dropdown, phone...) stay delayed.
-                 // Not 'sureforms' (every SureForms file by src) and not 'srfm-' (also catches
-                 // Google's v3 api.js handle 'srfm-google-recaptchaV3', which stays with the
-                 // captcha rule).
+                 
+                 
+                 
+                 
+                 
+                 
+                 
+                 
+                 
+                 
+                 
+                 
                  'srfm-form-submit', 'srfm-frontend']);
             $wpc_o = [];
             foreach ((array) $wpc_t as $wpc_ti) {
@@ -1038,9 +1057,9 @@ JS;
         return $this->wpc_form_family_token_cache;
     }
 
-    // v7.21.159 — probe verdict law: only a definitive 4xx (rule-class refusal: 403 WAF,
-    // 404 cleaner, 410) stands the uploads loader down; 2xx certifies it. 3xx/5xx/0 are
-    // inconclusive (edge hiccup, maintenance) and must NEVER become a sticky verdict.
+    
+    
+    
     public static function wpc_loader_probe_verdict($code)
     {
         $code = (int) $code;
@@ -1053,11 +1072,11 @@ JS;
         return null;
     }
 
-    // Memoized handle-keyed keep-set: every wp_scripts handle whose NAME carries a family
-    // token, PLUS its full recursive dependency closure. Built from wp_scripts->registered,
-    // which is keyed on handles the URL rewrite never touches — so a form module's vendor
-    // provider (intl-tel-input, declared as a dep of the phone field) is kept atomically with
-    // it rather than being left in the delay lane to invert. Cap-bounded; fail-open to empty.
+    
+    
+    
+    
+    
     protected $wpc_form_keep_handles = null;
     protected function wpc_form_keep_handles()
     {
@@ -1094,7 +1113,7 @@ JS;
         return $set;
     }
 
-    // The user's Delay JS exclude list: the one list, `delay_js_v3` (wpc_delay_excludes_fold).
+    
     protected function wpc_excludes_lower()
     {
         return array_map('strtolower', array_map('strval', (array) $this->excludes));
@@ -1110,14 +1129,14 @@ JS;
             && $this->userExcludes->excludedFromDelayV3((string) $x);
     }
 
-    /** True when a src URL or an inline body belongs to a first-screen widget family that safe_delay_families keeps eager on this page. */
+    
     protected function wpc_safe_delay_keeps($x)
     {
         $url = $x !== '' && strlen($x) < 2048 && !preg_match('/\s/', $x) && preg_match('~^(?:https?:)?//|^/~i', $x);
         return self::wpc_safe_delay_owns($this->wpc_sd_families, $url ? $x : '', $url ? '' : $x) !== '';
     }
 
-    /** Tests inline calls, optionally limiting them to identifiers not declared by the same body. */
+    
     protected static function wpc_inline_has_calls($content, $foreign = false)
     {
         $pattern = '"(?:[^"\\\\]++|\\\\.)*+"|\'(?:[^\'\\\\]++|\\\\.)*+\'|`(?:[^`\\\\]++|\\\\.)*+`';
@@ -1178,7 +1197,7 @@ JS;
         return false;
     }
 
-    /** True for a handle's -js-before/-js-after body that calls something while the handle's own tag will be delayed: the body waits with it. */
+    
     protected function wpc_safe_delay_parent_delayed($attributes, $content = '')
     {
         if ($this->wpc_sd_src_tags === [] || empty($attributes['id']) || !is_string($attributes['id'])
@@ -1205,7 +1224,7 @@ JS;
         return !$kept;
     }
 
-    /** Indexes the page's id-carrying src tags (the data-only keep's call guard reads them) and, under safe_delay_families, picks the widget families kept eager on this page. */
+    
     protected function wpc_safe_delay_prepare($html)
     {
         $this->wpc_sd_families = [];
@@ -1239,13 +1258,13 @@ JS;
         }
     }
 
-    // v7.21.55 — USER EXCLUDES CARRY THEIR DEP CLOSURE UNDER V3 (the .31 law generalized).
-    // A v2-era exclude kept a script eager while most of its dependencies were ALSO eager;
-    // v3's aggressive measured mode delays far more, so the same exclude now runs its script
-    // at parse BEFORE formerly-eager, now-delayed providers ("X is not defined" — the exact
-    // class James reported). Every wp_scripts handle whose src/handle matches a user v3
-    // exclude pulls its full recursive dependency closure into the eager set, so document
-    // order holds around the keep. Cap-bounded, memoized, fail-open; kill wpc_user_excl_closure.
+    
+    
+    
+    
+    
+    
+    
     protected $wpc_user_exclude_keep_handles = null;
     protected function wpc_user_exclude_keep_handles()
     {
@@ -1297,32 +1316,35 @@ JS;
         return $set;
     }
 
-    // v7.21.95 — src PATH -> wp_scripts handle, for tags a plugin printed without an id.
-    // Built once over the whole registry. Only .js sources are mapped, paths normalize to a
-    // leading slash (Amelia's v3RelativePath prints "wp-content/..." while wp_scripts holds
-    // "/wp-content/..."), and the query is dropped so a ?ver= mismatch cannot defeat it. The
-    // path is what survives our own CDN host rewrite. Last registration wins: two handles for
-    // one file share a lane by construction. Fail-open to '' — an unresolved src keeps the
-    // old skip, so this can only ever ADD keeps, never take one away.
+    
+    
+    
+    
+    
+    
+    
     protected function wpc_handle_from_src($src)
     {
         return apply_filters('wpc_srcless_id_resolve', true) ? wps_ic_script_graph::for_request()->handle_from_src($src, true) : '';
     }
 
-    protected function should_exclude_script($attributes, $content = '')
+    protected function should_exclude_script($attributes, $content = '', $sharedAfterLcp = false)
     {
         if ($this->wpc_plan_rules !== null && !empty($attributes['data-wpc-plan-keep'])) {
             return $this->wpc_keep_reason('nodefer', $attributes);
+        }
+        if ($this->wpc_provider_demoted !== [] && !empty($attributes['id']) && isset($this->wpc_provider_demoted[(string) $attributes['id']])) {
+            return false;
         }
         $wpc_type = isset($attributes['type']) ? strtolower(trim((string) $attributes['type'])) : '';
         if ($wpc_type !== '' && strpos($wpc_type, 'javascript') === false) {
             return $this->wpc_keep_reason('type', $attributes);
         }
-        // widgets class (9 Nov) — DEPENDENCY RIDES WITH ITS KEPT RENDERER. Divi's scripts.min.js kept
-        // (native defer, or the after-hero late lane) builds modules with the dynamic-assets libraries it
-        // enqueued after it (salvattore for blog/portfolio grids, easypiechart, jquery.mobile, fitvids,
-        // motion, sticky). Left in the registry they arrive only after a gesture: "salvattore is not
-        // defined", a grid in a tab panel stays empty. Kept here, they take the same lane in document order.
+        
+        
+        
+        
+        
         if (!empty($this->wpc_divi_main_kept) && self::wpc_divi_deps_keep_on() && !empty($attributes['src'])
             && preg_match(self::WPC_DIVI_DEPS_SRC, strtolower(html_entity_decode((string) $attributes['src'])))) {
             return $this->wpc_keep_reason('divi-dependency', $attributes);
@@ -1334,8 +1356,8 @@ JS;
             return $this->wpc_keep_reason('own', $attributes);
         }
 
-        // v7.21.55 — dependency providers of user-excluded scripts ride the same eager group
-        // (matched by handle-id, survives path rewriting like the .31 form keep).
+        
+        
         $handle_id = isset($attributes['id']) ? strtolower(preg_replace('/-js$/', '', (string) $attributes['id'])) : '';
         if ($handle_id !== '') {
             $user_keep_handles = $this->wpc_user_exclude_keep_handles();
@@ -1344,23 +1366,23 @@ JS;
             }
         }
 
-        // v7.21.31 — FORM-FAMILY ATOMIC KEEP, matched by HANDLE (survives path rewriting).
-        // JetFormBuilder, its jet-plugins loader, and its field modules cross-depend through
-        // RUNTIME GLOBALS (JetPlugins, window.JetFormBuilderAbstract, window.intlTelInput) — not
-        // ES imports — so their execution order MUST equal document order. Under a security
-        // plugin that rewrites plugin URLs (Hide My WP: /wp-content/plugins/... ->
-        // /core/modules/<hash>/...), the src no longer carries the family name, so the src-only
-        // keep is defeated, the set is split into the delay registry, and a module runs before
-        // its provider — the whole form dies (acrystalglass.com /contact/, logged-out:
-        // "JetPlugins is not defined" at the captcha module, "Cannot destructure 'InputData' of
-        // window.JetFormBuilderAbstract" at jet-fb-blocks-v2-phone-field). Two matches, both
-        // keyed on identifiers the rewrite CANNOT touch: (1) the script id/handle carries the
-        // family token (jet-plugins-js, jet-form-builder-frontend-forms-js, jet-fb-blocks-v2-*);
-        // (2) the wp_scripts dependency CLOSURE of any family handle — so a module's vendor
-        // provider (intl-tel-input for the phone field) rides the same eager group instead of
-        // inverting against it. Keeping the whole closure eager makes document order hold. This
-        // is scoped to the family closure ONLY — NOT the general id-into-keep-haystack match the
-        // .497 incident froze. Killable per-site via wpc_form_family_id_keep.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (apply_filters('wpc_form_family_id_keep', true)) {
             $form_id  = isset($attributes['id']) ? strtolower((string) $attributes['id']) : '';
             $form_src = isset($attributes['src']) ? strtolower(html_entity_decode((string) $attributes['src'])) : '';
@@ -1384,9 +1406,9 @@ JS;
             return $this->wpc_keep_reason('fdj-hold', $attributes);
         }
 
-        // A sync-kept theme script that references jQuery needs jQuery itself sync —
-        // an exempted nav-init throwing 'jQuery is not defined' at parse is dead forever.
-        // Wins over force-delay: correctness before preference.
+        
+        
+        
         if ($this->wpc_sync_jquery && !empty($attributes['src'])
             && preg_match('#/jquery(?:\.min)?\.js(?:\?|$)|jquery-migrate#i', (string) $attributes['src'])) {
             return $this->wpc_keep_reason('sync-jquery', $attributes);
@@ -1395,21 +1417,21 @@ JS;
             return $this->wpc_keep_reason('own-inline', $attributes);
         }
 
-        // A jQuery QUEUE-STUB (third-party defer snippet: fake window.jQuery that queues calls
-        // until the real one lands) is a structural keep, never a delay candidate: replayed
-        // inside the delayed partition it re-fakes window.jQuery around the real jQuery and
-        // every later consumer breaks (fn={}, no expr). Its 'jQuery' content matched the
-        // force-delay keyword, which is why the excludes-list pin alone was not enough — this
-        // outranks force-delay, same law as the sync-jquery keep above.
+        
+        
+        
+        
+        
+        
         if ($content !== ''
             && (strpos($content, 'jqueryParams') !== false || strpos($content, 'customHeadScripts') !== false)
             && apply_filters('wpc_keep_jquery_stub', true)) {
             return $this->wpc_keep_reason('jquery-stub', $attributes);
         }
 
-        // v7.21.347 — the sby inline config (sbyOptions/sbyajaxurl) must ride eager with its
-        // kept provider: sb-youtube.min.js reads it at parse (id/src-less inline, so the
-        // family token above can never match it).
+        
+        
+        
         if ($content !== ''
             && (strpos($content, 'sbyOptions') !== false || strpos($content, 'sbyajaxurl') !== false)
             && apply_filters('wpc_keep_sby_family', true)) {
@@ -1452,33 +1474,40 @@ JS;
             }
         }
 
-        if (!empty($attributes['src']) && $this->wpc_is_fontawesome_src((string) $attributes['src'])) {
+        if (!$this->wpc_consent_delayed && (string) (self::$settings['gtag-lazy'] ?? '') === '0'
+            && (self::wpc_is_google_tag_loader($attributes)
+                || (empty($attributes['src']) && $this->wpc_is_inline_google_tag_loader($content)))) {
+            return $this->wpc_keep_reason('tag-loader', $attributes);
+        }
+
+        if (!empty($attributes['src']) && $this->wpc_is_fontawesome_src((string) $attributes['src'])
+            && (!$sharedAfterLcp || has_filter('wpc_never_delay_fontawesome_kit') !== false)) {
             return $this->wpc_keep_reason('fontawesome', $attributes);
         }
 
-        // Family lane-coupling keep: a dependency-chain member (registrar riding its scanner's
-        // lane, runtime riding its consumer's) is a LOAD-ORDER invariant, so it outranks even
-        // the lane force-delay below — a lane pattern must never split a webpack family.
+        
+        
+        
         if (!empty($attributes['src']) && !empty($attributes['id'])
             && isset($this->wpc_family_keep_ids[(string) $attributes['id']])) {
             return $this->wpc_keep_reason('keep-closure', $attributes);
         }
 
-        // v7.10.762 — LAYOUT-VAR WRITERS ARE NEVER DELAYED. A script that writes a CSS custom
-        // property consumed by stylesheet layout rules is a LAYOUT INPUT: Breakdance's header
-        // measurer sets --site-header-height, and .hero-section's margin-top is
-        // calc(var(--site-header-height) - 1px) — with the writer delayed, the var is unset at
-        // first paint, the calc is invalid, margin falls to 0, and the whole page shifts down
-        // 119px at gesture release (heritagepavingltd served-bytes receipt: no style attr on
-        // body server-side; the var only ever comes from JS). Same law as the .747 scanner
-        // coupling: outranks lane force-delay, honors nothing below it.
-        // v7.10.786 — A GLOBAL SOMEONE ELSE DESTRUCTURES IS A LOAD-ORDER INVARIANT. Heritage,
-        // post-purge: "Cannot destructure property 'BASE_BREAKPOINT_ID' of
-        // 'window.BreakdanceFrontend.data' as it is undefined" — breakdance-swiper runs at
-        // DOM-ready and reads a global whose definition sat in a delayed carrier. Keeping the
-        // DEFINER eager costs a few bytes; delaying it breaks every consumer that does not
-        // guard, and a destructure throws rather than degrading. Keyed on the global's NAME so
-        // it holds whichever carrier defines it (inline block or external file).
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         $global_define_keeps = apply_filters('wpc_global_define_keep', ['BreakdanceFrontend']);
         if (!empty($global_define_keeps) && is_array($global_define_keeps)) {
             foreach ($global_define_keeps as $global_name) {
@@ -1514,11 +1543,11 @@ JS;
             }
         }
 
-        // A Slider Revolution 7 module on the first screen needs its engine at load: SR7's inline
-        // config ends with `if (SR7.F.init) SR7.F.init(); else … shouldBeInited = true`, so with
-        // sr7.js / tptools.js held the hero waits for the first gesture (or the 60 s timeout).
-        // The 'SR7.' keep token never matched these files (case-sensitive, it only hits the
-        // inline SR7.JSON config scripts). Ticket 12263 (seelennacht.de, proven offline).
+        
+        
+        
+        
+        
         if ($this->wpc_first_screen_sr7_module && !empty($attributes['src'])
             && preg_match(self::WPC_SR7_RUNTIME_SRC, (string) $attributes['src'])) {
             return $this->wpc_keep_reason('sr7-runtime', $attributes);
@@ -1531,10 +1560,10 @@ JS;
             }
         }
 
-        // v7.10.395: lane-listed scripts outrank STALE structural pins — a scroll-behavior
-        // script can never be a load-time dependency (its function needs the gesture that
-        // releases it), but a link-and-go-era prescription pin held sticky eager forever.
-        // Still honors per-tag opt-outs, the UI exclusion list and user keeps.
+        
+        
+        
+        
         if (!empty($attributes['src']) && !empty($this->wpc_lane_force_delay)
             && !wpc_script_opted_out($attributes)
             && (empty($attributes['data-priority']) || $attributes['data-priority'] !== 'high')
@@ -1556,13 +1585,12 @@ JS;
             return $this->wpc_keep_reason('promoted', $attributes);
         }
 
-        // Vendor lane patterns: SRC-only force-delay, deliberately BELOW every
-        // structural keep (sync-jquery, companion, promoted — a lane pattern must never
-        // break a dependency chain). Honors the per-tag opt-outs, the UI exclusion list,
-        // AND the settings/consent keep list ($this->excludes — carries gtag when
-        // gtag-lazy=0, consent families, etc.): an explicit user/preset keep always wins
-        // over a service auto-delay. External vendor hosts only (our zone = locals).
-        // Inline content is never matched against these (the dm class).
+        
+        
+        
+        
+        
+        
         if (!empty($attributes['src']) && !empty($this->wpc_src_force_delay)
             && !wpc_script_opted_out($attributes)
             && (empty($attributes['data-priority']) || $attributes['data-priority'] !== 'high')
@@ -1575,9 +1603,9 @@ JS;
                 && $this->checkKeyword($lane_src, $this->wpc_src_force_delay)) {
                 return false;
             }
-            // v7.10.393: the external-host guard above made the .387 lane a NO-OP on every
-            // CDN-on site (sticky rides our zone = own host). Lane entries are first-party
-            // scroll-behavior scripts — the same excludes/user-keeps above still win.
+            
+            
+            
             if (!empty($this->wpc_lane_force_delay)
                 && $this->checkKeyword($lane_src, $this->wpc_lane_force_delay)) {
                 return false;
@@ -1593,9 +1621,9 @@ JS;
             if ($this->wpc_google_tag_loader_kept && self::wpc_is_google_tag_bootstrap($content)) {
                 return $this->wpc_keep_reason('tag-bootstrap', $attributes);
             }
-            // WP registers jQuery's inline companions under the ALIAS handle 'jquery'
-            // (id jquery-js-after) while the tag is jquery-core-js — the companion map
-            // keys off the tag id and misses them; delaying them breaks $.each bridges
+            
+            
+            
             if (!empty($attributes['id'])
                 && preg_match('/^jquery(?:-core|-migrate)?-js-(?:before|after|extra)$/', (string) $attributes['id'])
                 && isset($this->parse_time_src_ids['jquery-core-js'])) {
@@ -1612,18 +1640,27 @@ JS;
                 }
             }
             if (!empty($this->manifest_inline) && $content !== ''
-                && isset($this->manifest_inline[substr(sha1($content), 0, 16)])) {
+                && isset($this->manifest_inline[self::wpc_inline_hash($content)])) {
                 return $this->wpc_keep_reason('manifest-inline', $attributes);
             }
-            // v7.21.24 — ANTI-FOUC THEME SETTERS ARE NEVER DELAYED, matched by SIGNATURE not by
-            // name. .12 pinned Bricks' 'dl-mode' by handle, but ridgeway's real setter is Core
-            // Framework's core-framework-theme-loader-js-after (reads localStorage['cf-theme'],
-            // falls back to matchMedia, adds cf-theme-dark to <html>) — parked as delayed-script-1,
-            // so dark visitors flashed light on every nav while the palette sat paint-ready in the
-            // live vars-guard. The signature IS the class: a tiny inline that grabs the root
-            // element, reads a stored/OS preference, and writes class/dataset/attribute state.
-            // With the .23 state-rule guarantee, eager is paint-correct by the site's own
-            // construction. Sits below userForceDelay: an explicit owner delay still wins.
+            if ($this->wpc_provider_inline_keep !== [] && $content !== ''
+                && isset($this->wpc_provider_inline_keep[self::wpc_inline_hash($content)])) {
+                return $this->wpc_keep_reason('provider-inline', $attributes);
+            }
+            if ($this->wpc_google_tag_loader_kept && !$this->wpc_consent_delayed
+                && (string) (self::$settings['gtag-lazy'] ?? '') === '0'
+                && self::wpc_is_google_tag_data_layer_init($content)) {
+                return $this->wpc_keep_reason('tag-data-layer', $attributes);
+            }
+            
+            
+            
+            
+            
+            
+            
+            
+            
             if ($content !== '' && strlen($content) <= 3500
                 && apply_filters('wpc_theme_setter_eager', true)
                 && preg_match('/documentElement|querySelector\s*\(\s*["\']html["\']\s*\)|getElementsByTagName\s*\(\s*["\']html["\']/', $content)
@@ -1631,9 +1668,9 @@ JS;
                 && preg_match('/classList|dataset\s*[.\[]|setAttribute\s*\(/', $content)) {
                 return $this->wpc_keep_reason('theme-setter', $attributes);
             }
-            // Pure data-assignment inlines (var X = {...} / window.X = [...]) are inert:
-            // delaying them buys zero TBT and starves non-delayed consumers of their data
-            // (cross-handle deps the companion map can't pair — Divi sticky-elements class)
+            
+            
+            
             if ($content !== '' && strlen($content) < 200000
                 && !$this->wpc_safe_delay_parent_delayed($attributes, $content)
                 && !preg_match('/\bfunction\b|=>|\bdocument\.|addEventListener|\bjQuery\b|\$\s*\(/i', $content)
@@ -1643,10 +1680,10 @@ JS;
                     || !self::wpc_inline_has_calls($content, true))) {
                 return $this->wpc_keep_reason('data-inline', $attributes);
             }
-            // sliderclass (9 Nov) — the value list above has no boolean/null literal, so a theme's
-            // `var slider_autoplay = true;` was parked while its kept (deferred) slider init read it at
-            // DOMContentLoaded: ReferenceError, carousel never built, blank until a gesture that never
-            // re-runs the init. The strict literal-only check (menu_early's own) is the class test.
+            
+            
+            
+            
             if ($content !== '' && strlen($content) < 20000 && self::wpc_data_inline_strict_on()
                 && !$this->wpc_safe_delay_parent_delayed($attributes, $content)
                 && self::wpc_data_inline_strict_safe($content)
@@ -1657,9 +1694,9 @@ JS;
         return parent::should_exclude_script($attributes, $content);
     }
 
-    /** data_inline_strict: literal-only data (menu_early's check) whose every statement declares data or writes a non-native window property.
-     *  A member chain (`_tpt.R.fonts.domFonts = {...}`, SR7) needs its base object, which a delayed script defines:
-     *  run early it throws ReferenceError, so it stays delayed. */
+    
+
+
     public static function wpc_data_inline_strict_safe($code)
     {
         if (!self::wpc_menu_early_inline_is_data($code)) {
@@ -1672,8 +1709,8 @@ JS;
             if ($statement === '') {
                 continue;
             }
-            // Bare writes can invoke browser setters; only explicit data declarations or
-            // window properties with non-native names may move early.
+            
+            
             if (!preg_match('/^(?:(var|let|const)\s+|(window)\s*\.\s*)([A-Za-z_$][\w$]*)\s*=(?!=)/', $statement, $target)
                 || preg_match('/^(?:location|top|name|parent|self|opener|status|document|window|history|on.*|event|length|frames|origin|closed)$/i', $target[3])) {
                 return false;
@@ -1682,7 +1719,7 @@ JS;
         return true;
     }
 
-    /** sliderclass: data-only inlines (boolean/null too) stay eager. Cohort data_inline_strict; kill WPC_DATA_INLINE_STRICT_OFF or filter. */
+    
     public static function wpc_data_inline_strict_on()
     {
         if (defined('WPC_DATA_INLINE_STRICT_OFF') && WPC_DATA_INLINE_STRICT_OFF) {
@@ -1692,8 +1729,8 @@ JS;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_data_inline_strict', $on) : $on;
     }
 
-    /** carousel_start / widget_start: the replay's element load pass fires a listener at most once per queued load event
-     *  (loader key replayLoadOnce). Rides those two cohorts; kill WPC_REPLAY_LOAD_ONCE_OFF or filter wpc_replay_load_once. */
+    
+
     public static function wpc_replay_load_once_on()
     {
         if (defined('WPC_REPLAY_LOAD_ONCE_OFF') && WPC_REPLAY_LOAD_ONCE_OFF) {
@@ -1702,7 +1739,7 @@ JS;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_replay_load_once', true) : true;
     }
 
-    /** sliderclass: start the delayed replay at window load when a carousel root sits in the first screen. Cohort carousel_start; kill WPC_CAROUSEL_START_OFF or filter. */
+    
     public static function wpc_carousel_start_on()
     {
         if (defined('WPC_CAROUSEL_START_OFF') && WPC_CAROUSEL_START_OFF) {
@@ -1712,7 +1749,7 @@ JS;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_carousel_start', $on) : $on;
     }
 
-    /** Source: assets/js/carousel-start.js; the string is that file without its comments. */
+    
     public static function wpc_carousel_start_js()
     {
         return '(function () {
@@ -1750,13 +1787,13 @@ JS;
 })();';
     }
 
-    /**
-     * sliderclass, bundle: carousel_start builds an Elementor background slideshow by starting the whole delayed
-     * replay at load, so its first slide paints only when the chain reaches Elementor (seconds later) and becomes a
-     * late LCP. This paints that first slide from CSS and preloads it, as the WPC-off page shows it, so the
-     * slideshow built later covers an equal box and is not a new LCP entry. Rides cohort carousel_start (only where
-     * carouselStart is set), or runs alone on cohort carousel_paint; kill WPC_CAROUSEL_PAINT_OFF or filter wpc_carousel_paint.
-     */
+    
+
+
+
+
+
+
     public static function wpc_carousel_paint_on()
     {
         if (defined('WPC_CAROUSEL_PAINT_OFF') && WPC_CAROUSEL_PAINT_OFF) {
@@ -1768,17 +1805,17 @@ JS;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_carousel_paint', true) : true;
     }
 
-    /** Cohort carousel_paint: the first slide is painted from CSS while the delayed replay stays where it is. */
+    
     public static function wpc_carousel_paint_alone_on()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('carousel_paint') === 1;
     }
 
-    /**
-     * The page's first Elementor background slideshow, only when it is the first top-level element of the page's own
-     * Elementor document (the hero right under the header). A later root, an inner one, one hidden per device, or one
-     * in a header/footer/popup document gets no plan. Returns ['id', 'url', 'size', 'pos'] or null.
-     */
+    
+
+
+
+
     public static function wpc_carousel_paint_plan($pageHtml)
     {
         $html = (string) $pageHtml;
@@ -1807,7 +1844,7 @@ JS;
             return null;
         }
         if (preg_match('~\bclass=["\'][^"\']*\b(?:elementor-top-section|e-parent)\b~i', (string) substr($before, $docs[0][$last][1]))) {
-            return null; // not the document's first top-level element
+            return null; 
         }
         if (!preg_match('~\bdata-id=(["\'])([0-9a-f]{5,10})\1~i', $tag, $id) || !preg_match('~\bdata-settings=(["\'])(.*?)\1~s', $tag, $set)) {
             return null;
@@ -1831,7 +1868,7 @@ JS;
         ];
     }
 
-    /** Head tags for a paint plan: the first slide's preload, and the CSS that paints it on the slideshow's box. */
+    
     public static function wpc_carousel_paint_tags($plan)
     {
         if (!is_array($plan) || empty($plan['id']) || empty($plan['url'])) {
@@ -1843,14 +1880,14 @@ JS;
             . $plan['size'] . ';background-position:' . $plan['pos'] . ';background-repeat:no-repeat}</style>';
     }
 
-    /** widgets class: Divi/Extra main bundle and its dynamic-assets libraries. */
+    
     const WPC_DIVI_MAIN_SRC = '~/(?:divi|extra)/js/scripts\\.min\\.js~';
     const WPC_DIVI_DEPS_SRC = '~/(?:divi|extra)/includes/builder/feature/dynamic-assets/assets/js/[\\w.-]+\\.js~';
 
-    /** widgets class: set once the Divi main bundle stays out of the registry on this page. */
+    
     protected $wpc_divi_main_kept = false;
 
-    /** widgets class: Divi dynamic-assets libraries ride with a kept Divi bundle. Cohort divi_deps_keep; kill WPC_DIVI_DEPS_KEEP_OFF or filter. */
+    
     public static function wpc_divi_deps_keep_on()
     {
         if (defined('WPC_DIVI_DEPS_KEEP_OFF') && WPC_DIVI_DEPS_KEEP_OFF) {
@@ -1860,7 +1897,7 @@ JS;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_divi_deps_keep', $on) : $on;
     }
 
-    /** widgets class: start the delayed replay at window load when an unbuilt widget root sits in the first screen. Cohort widget_start; kill WPC_WIDGET_START_OFF or filter. */
+    
     public static function wpc_widget_start_on()
     {
         if (defined('WPC_WIDGET_START_OFF') && WPC_WIDGET_START_OFF) {
@@ -1870,7 +1907,7 @@ JS;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_widget_start', $on) : $on;
     }
 
-    /** Source: assets/js/widget-start.js; the string is that file without its comments. */
+    
     public static function wpc_widget_start_js()
     {
         return '(function () {
@@ -1917,7 +1954,7 @@ JS;
 })();';
     }
 
-    /** Default-off page_hidden_start: release pending scripts after matching hidden-content checks at load, one second and 4.5 seconds. */
+    
     public static function wpc_page_hidden_start_js()
     {
         return <<<'JS'
@@ -1925,7 +1962,7 @@ JS;
 JS;
     }
 
-    /** widgets class, fast path: a first-screen widget's own delayed chain runs in the loader's early lane, right after the first paint, in place of widget_start's lane start. Cohort widget_fast; kill WPC_WIDGET_FAST_OFF or filter. */
+    
     public static function wpc_widget_fast_on()
     {
         if (defined('WPC_WIDGET_FAST_OFF') && WPC_WIDGET_FAST_OFF) {
@@ -1935,7 +1972,7 @@ JS;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_widget_fast', $on) : $on;
     }
 
-    /** Source: assets/js/widget-fast.js; the string is that file without its comments. */
+    
     public static function wpc_widget_fast_js()
     {
         return '(function () {
@@ -2016,22 +2053,22 @@ JS;
 })();';
     }
 
-    /**
-     * widgets class, fast path (cohort widget_fast): the delayed scripts that build a known first-screen widget, for
-     * the loader's early lane (cfg.menuEarly), so the widget is built right after the first paint while the delayed
-     * lane stays shut. Families:
-     *  - a Gutenberg block hydrated from a JSON placeholder (class wp-block-NS-NAME with data-attributes, bPlugins
-     *    h5ap players): its block.json view script (handle NS-NAME-view-script) and every delayed script of the same
-     *    plugin folder (the player library), plus up to 6 image URLs of the placeholder's JSON to preload;
-     *  - the Royal theme preloader (.royal-preloader-wrap with body.royal-page-preloader): the theme script that
-     *    dismisses it at window load (handle royal-custom-scripts).
-     * Null when nothing qualifies or the chain cannot ride the early lane: a chain entry with no src, an io or module
-     * entry, an inline -js-before/-js-extra body (the registry sidecar parks it outside the page, and the loader drops
-     * the whole early lane for such an entry), a declared dependency still delayed, or more than 8 scripts. A
-     * -js-after body stays in the delayed lane (the h5ap spinner). ['ids' => registry ids in execution order (classic
-     * scripts first, then defer, each in document order), 'handles' => their tag ids, 'dirs' => plugin folders,
-     * 'why' => families, 'imgs' => image URLs].
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public function wpc_widget_fast_plan($pageHtml)
     {
         $html = (string) $pageHtml;
@@ -2163,16 +2200,16 @@ JS;
         return $plan;
     }
 
-    /**
-     * widgets class m6 (cohort widget_fast): the video API scripts a Slider Revolution 7 module waits on before it
-     * draws its first slide. SR7.loadVideoAPI("vimeo") inserts player.vimeo.com/api/player.js with
-     * createElement, which the embed gate holds until a gesture, so the slide (its poster included) never paints and
-     * the module spins. Listed here, widget-fast.js lets exactly those scripts pass the gate when SR7 asks; the
-     * player iframes and every other held embed stay held. Vimeo only: the YouTube path is not proven (no capture).
-     * A module counts when its own SR7.JSON[id] script names a vimeo source ("type":"vimeo"), wherever it sits: the
-     * script is fetched only when SR7 itself asks for it (as with WPC off), and a held one blocks the module at any
-     * position. [] when nothing qualifies.
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function wpc_widget_fast_api($pageHtml)
     {
         $html = (string) $pageHtml;
@@ -2196,7 +2233,7 @@ JS;
         return [];
     }
 
-    /** widgets class: run once, at replay end, the jQuery window-load handlers delayed scripts bound after the native load. Cohort jq_late_load; kill WPC_JQ_LATE_LOAD_OFF or filter. */
+    
     public static function wpc_jq_late_load_on()
     {
         if (defined('WPC_JQ_LATE_LOAD_OFF') && WPC_JQ_LATE_LOAD_OFF) {
@@ -2206,7 +2243,7 @@ JS;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_jq_late_load', $on) : $on;
     }
 
-    /** Source: assets/js/jq-late-load.js; the string is that file without its comments. */
+    
     public static function wpc_jq_late_load_js()
     {
         return '(function () {
@@ -2242,18 +2279,18 @@ JS;
 })();';
     }
 
-    /** True for Google's own tag loader: googletagmanager.com/gtm.js (Tag Manager) or /gtag/js (Google tag). */
+    
     public static function wpc_is_google_tag_loader($attributes)
     {
         $src = !empty($attributes['src']) ? html_entity_decode((string) $attributes['src']) : '';
         return $src !== '' && (bool) preg_match('#^(?:https?:)?//(?:www\.)?googletagmanager\.com/(?:gtm\.js|gtag/js)(?:[?\#]|$)#i', $src);
     }
 
-    /**
-     * True for the inline half of the Google tag install code: a small block that sets up
-     * dataLayer and calls gtag(). Capped at 4 KB so a theme bundle that merely mentions gtag
-     * never rides the loader's lane.
-     */
+    
+
+
+
+
     public static function wpc_is_google_tag_bootstrap($content)
     {
         $content = (string) $content;
@@ -2263,12 +2300,24 @@ JS;
             && (bool) preg_match('/\bgtag\s*\(/', $content);
     }
 
+    private static function wpc_is_google_tag_data_layer_init($content)
+    {
+        return strlen($content) <= 4096
+            && (bool) preg_match('/^\s*(?:(?:var|let|const)\s+|window\s*\.\s*)?dataLayer\s*=\s*(?:(?:window\s*\.\s*)?dataLayer\s*\|\|\s*)?\[\s*\]\s*;?\s*$/D', $content);
+    }
+
+    private function wpc_is_inline_google_tag_loader($content)
+    {
+        return (bool) preg_match('~\.\s*src\s*=\s*([\'"])(?:https?:)?//(?:www\.)?googletagmanager\.com/gtm\.js(?:[?#][^\'"]*)?\1~i', $content)
+            && $this->wpc_analytics_inline_snippet($content);
+    }
+
 
     protected $wpc_captcha_intent = false;
 
     protected $wpc_sync_jquery = false;
 
-    /** Own-host async providers replay before the classic batches that follow them. Cohort delay_async_order; kill WPC_DELAY_ASYNC_ORDER_OFF or filter wpc_delay_async_order. */
+    
     public static function wpc_async_order_on()
     {
         if (defined('WPC_DELAY_ASYNC_ORDER_OFF') && WPC_DELAY_ASYNC_ORDER_OFF) {
@@ -2296,7 +2345,7 @@ JS;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_menu_hold_width_release', $on) : $on;
     }
 
-    /** Place deferred family providers immediately before their first later classic consumer. */
+    
     protected function wpc_defer_family_order_stamp()
     {
         if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('defer_family_order') !== 1
@@ -2404,6 +2453,61 @@ JS;
         }
     }
 
+    private function wpc_nonce_take()
+    {
+        if ($this->wpc_nonce_cand !== '') {
+            $this->wpc_nonce = $this->wpc_nonce_cand;
+            self::$wpc_nonce_landed = true;
+        }
+        return $this->wpc_nonce;
+    }
+
+    public static function wpc_nonce_landed()
+    {
+        return self::$wpc_nonce_landed;
+    }
+
+    private static function wpc_nonce_attr($nonce)
+    {
+        return $nonce === '' ? '' : ' nonce="' . htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8') . '"';
+    }
+
+    public static function wpc_nonce_stamp($markup, $nonce)
+    {
+        if ($nonce === '' || !is_string($markup) || stripos($markup, '<script') === false) { return $markup; }
+        $stamped = preg_replace_callback('~<script(?=[\s>])((?:[^>"\']++|"[^"]*"|\'[^\']*\')*)>(.*?)</script>~is', function ($tag) use ($nonce) {
+            $attrs = $tag[1];
+            if (preg_match('/\snonce\s*=/i', $attrs)) { return $tag[0]; }
+            if (preg_match('/\stype\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/i', $attrs, $type)) {
+                $kind = strtolower(trim(end($type)));
+                if ($kind !== '' && $kind !== 'module' && !preg_match('~^(?:text|application)/(?:x-)?(?:java|ecma)script$~', $kind)) { return $tag[0]; }
+            }
+            $cleaned = preg_replace(['/\sdata-wpc-lfb\s*=\s*(?:"[^"]*"|\'[^\']*\')/i', '/\sonerror\s*=\s*(?:"[^"]*"|\'[^\']*\')/i'], '', $attrs);
+            $attrs = is_string($cleaned) ? $cleaned : $attrs;
+            return '<script' . $attrs . ' nonce="' . htmlspecialchars($nonce, ENT_QUOTES, 'UTF-8') . '">' . $tag[2] . '</script>';
+        }, $markup);
+        return $stamped === null ? $markup : $stamped;
+    }
+
+    private static function wpc_plan_mark($tag, array $ids)
+    {
+        $end = strpos($tag, '>');
+        return $ids === [] || $end === false ? $tag : wps_ic_plan_rules::markTag(substr($tag, 0, $end + 1), $ids) . substr($tag, $end + 1);
+    }
+
+    private function wpc_plan_served($original, array $plan)
+    {
+        if ($original === $plan['tag']) { return ['attrs' => $plan['attrs'], 'src' => $plan['src'], 'prior' => []]; }
+        $src = '/\ssrc\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i';
+        if (!preg_match('/^(<script\b[^>]*?)\sdata-wpc-p="([^"]*)"(\s*\/?>.*)$/si', $original, $held)
+            || !preg_match($src, $plan['tag'], $was) || !preg_match($src, $held[1] . $held[3], $now, PREG_OFFSET_CAPTURE)) { return null; }
+        $bare = $held[1] . $held[3];
+        if (substr_replace($bare, $was[0], $now[0][1], strlen($now[0][0])) !== $plan['tag']) { return null; }
+        $attrs = $this->parse_script_attributes($original);
+        return ['attrs' => $attrs, 'src' => html_entity_decode((string) ($attrs['src'] ?? ''), ENT_QUOTES),
+            'prior' => preg_split('/\s+/', trim(html_entity_decode($held[2], ENT_QUOTES)), -1, PREG_SPLIT_NO_EMPTY)];
+    }
+
     protected function process_script_tag($matches)
     {
         $this->wpc_delay_receipt_reason = '';
@@ -2411,20 +2515,72 @@ JS;
             && isset($this->wpc_plan_scripts[(int) $mark[1]])) {
             $plan = $this->wpc_plan_scripts[(int) $mark[1]];
             $original = substr_replace($matches[0], '', 7, strlen($mark[0]) - 7);
-            if ($original === $plan['tag']) {
+            $served = $this->wpc_plan_served($original, $plan);
+            $matches[0] = $original;
+            if ($served !== null) {
                 unset($this->wpc_plan_scripts[(int) $mark[1]]);
-                $matches[0] = $original;
-                $attrs = $plan['attrs'];
-                if (wpc_script_opted_out($attrs) || isset($this->wpc_family_keep_ids[$plan['id']]) || $this->should_exclude_script($attrs, $matches[1])) {
-                    $this->wpc_plan_rules->record($plan['verb'], $plan['legs'], 'kept', (int) $mark[1]);
+                $attrs = $served['attrs'];
+                $plan['src'] = $served['src'];
+                $mine = $this->wpc_plan_rules instanceof wps_ic_plan_when_rules ? wps_ic_plan_verb_when::ids($plan['legs']) : [];
+                $ids = $mine === [] ? [] : array_merge($served['prior'], $mine);
+                $override = $this->wpc_plan_rules instanceof wps_ic_plan_when_rules && wps_ic_plan_verb_when::overrides();
+                $sharedAfterLcp = $mine !== [] && $plan['verb'] === 'after_lcp' && wps_ic_plan_envelope::combined();
+                $lifted = $mine !== [] && !empty($attrs['src']) && $this->wpc_is_fontawesome_src((string) $attrs['src'])
+                    && class_exists('wps_ic_plan_evidence', false) && wps_ic_plan_evidence::lifts('fontawesome', $plan['legs'], self::wpc_plan_device());
+                $keptWhy = wpc_script_opted_out($attrs) ? 'opted_out' : (isset($this->wpc_family_keep_ids[$plan['id']]) ? 'keep_closure'
+                    : $this->wpc_plan_keep_why($attrs, $matches[1], $sharedAfterLcp || $lifted));
+                $kept = $keptWhy !== '';
+                $waived = $override && ($this->wpc_plan_rules->waive('kept', $plan['legs'])
+                    || ((strcasecmp((string) ($attrs['type'] ?? ''), 'module') === 0 || array_key_exists('nomodule', $attrs)) && $this->wpc_plan_rules->waive('module', $plan['legs'])));
+                if ($override && $this->wpc_plan_page_owns($attrs, $matches[1])) {
+                    $this->wpc_plan_rules->record($plan['verb'], $plan['legs'], 'page_owns', (int) $mark[1]);
+                } elseif ($kept && !$waived) {
+                    self::wpc_plan_record_keep($this->wpc_plan_rules, $plan['verb'], $plan['legs'], $keptWhy, (int) $mark[1]);
+                } elseif ($plan['verb'] === 'drop') {
+                    $stub = '';
+                    foreach ($this->wpc_plan_rules->inlineStubs((int) $mark[1]) as $name) {
+                        $stub .= 'window.' . $name . '=window.' . $name . '||[];';
+                    }
+                    $this->wpc_plan_rules->record('drop', $plan['legs'], '', (int) $mark[1]);
+                    $this->wpc_delay_receipt_reason = 'plan-dropped';
+                    return $stub === '' ? '' : self::wpc_plan_mark(self::wpc_nonce_stamp('<script>' . $stub . '</script>', $this->wpc_nonce_take()), $ids);
+                } elseif ($plan['verb'] === 'extern') {
+                    $url = wps_ic_plan_verb_when::externUrl((int) $mark[1]);
+                    if ($url === '' || !preg_match('/^<script\b[^>]*>/i', $original, $open)) {
+                        $this->wpc_plan_rules->record('extern', $plan['legs'], 'not_landed', (int) $mark[1]);
+                    } else {
+                        $out = substr_replace(self::wpc_plan_keep_open($open[0]), ' src="' . htmlspecialchars($url, ENT_QUOTES) . '"', 7, 0) . '</script>';
+                        $this->wpc_plan_rules->record('extern', $plan['legs'], '', (int) $mark[1]);
+                        $this->wpc_delay_receipt_reason = 'plan-extern';
+                        return self::wpc_plan_mark(self::wpc_nonce_stamp($out, $this->wpc_nonce_take()), $ids);
+                    }
                 } else {
                     $out = $this->register_script($attrs, $matches[1]);
                     $entry = array_pop($this->script_registry);
                     $entry['src'] = base64_encode($plan['src']);
+                    $entry['attributes']['data-wpc-plan-hold'] = $plan['verb'];
                     $entry['planRelease'] = 1;
                     $this->wpc_plan_releases[$plan['verb']][] = $entry;
+                    $this->wpc_nonce_take();
                     $this->wpc_plan_rules->record($plan['verb'], $plan['legs'], '', (int) $mark[1]);
                     $this->wpc_delay_receipt_reason = 'plan-held';
+                    $out = substr_replace($out, ' data-wpc-plan-hold="' . $plan['verb'] . '"', 7, 0);
+                    if ($ids !== []) { $out = self::wpc_plan_mark($out, $ids); }
+                    if (!array_key_exists('src', $attrs)) {
+                        $stub = '';
+                        foreach ($this->wpc_plan_rules->inlineStubs((int) $mark[1]) as $name) {
+                            $stub .= 'window.' . $name . '=window.' . $name . '||[];';
+                        }
+                        $out = str_replace(' type="text/placeholder"', '', $out);
+                        $out = str_replace('</script>', $stub . '</script>', $out);
+                        $out = self::wpc_nonce_stamp($out, $this->wpc_nonce_take());
+                    } elseif ($mine !== []) {
+                        $stub = '';
+                        foreach (wps_ic_plan_verb_when::stubsAt((int) $mark[1]) as $name) {
+                            $stub .= 'window.' . $name . '=window.' . $name . '||[];';
+                        }
+                        if ($stub !== '') { $out = self::wpc_nonce_stamp('<script>' . $stub . '</script>', $this->wpc_nonce_take()) . $out; }
+                    }
                     return $out;
                 }
             }
@@ -2481,7 +2637,7 @@ JS;
         return $out;
     }
 
-    /** The queue decisions made during this render, absent outside its cohort. */
+    
     public function wpc_script_queue_digest()
     {
         return $this->wpc_queue_receipts;
@@ -2502,7 +2658,7 @@ JS;
             $this->wpc_keep_trace_note($matches[0], 'rootvar-early');
             return $matches[0];
         }
-        // Keyless Maps (key= empty/absent) can never initialize — 365KB of dead bytes.
+        
         if (isset($matches[0]) && stripos($matches[0], 'maps.googleapis.com') !== false
             && apply_filters('wpc_kill_keyless_maps', true)) {
             $wpc_km = $this->parse_script_attributes($matches[0]);
@@ -2512,12 +2668,12 @@ JS;
                 return '';
             }
         }
-        // Vendor dedupe (recaptcha ×6 class): an identical EXTERNAL src with no inline
-        // body and no data- attrs is a pure duplicate — one tag serves every consumer.
-        // Scoped to KNOWN vendor-family srcs only (io families + lane patterns): an
-        // unrestricted first-seen-wins would let an inert/commented earlier copy of an
-        // arbitrary script suppress the live one. Runs BEFORE capture so duplicates
-        // never reach the registry or the io stamp.
+        
+        
+        
+        
+        
+        
         if (isset($matches[0]) && apply_filters('wpc_delay_dedupe_vendor', true)
             && (!isset($matches[1]) || trim((string) $matches[1]) === '')
             && stripos($matches[0], 'data-') === false) {
@@ -2531,8 +2687,8 @@ JS;
                 $dedupe_families = array_merge($dedupe_families, $this->wpc_src_force_delay);
             }
             $dedupe_attrs = !empty($dedupe_families) ? $this->parse_script_attributes($matches[0]) : [];
-            // Consent-blocked copies (type="text/plain" etc.) are the consent manager's
-            // to activate — they neither seed the seen-map nor get dropped.
+            
+            
             if (!empty($dedupe_attrs['type']) && stripos((string) $dedupe_attrs['type'], 'javascript') === false) {
                 $dedupe_attrs = [];
             }
@@ -2588,9 +2744,9 @@ JS;
         }
 
 
-        // io cohort stamp: captcha families (manifest intent, unchanged) + vendor match[]
-        // patterns. A2 guard is uniform: a jQuery-referencing src never demotes to the
-        // io injection path (plain async tags bypass the ordered S()/C() replay).
+        
+        
+        
         $io_families = [];
         if ($this->wpc_captcha_intent) {
             $io_families = ['recaptcha/api.js', 'gstatic.com/recaptcha', 'hcaptcha.com', 'turnstile', 'challenges.cloudflare.com'];
@@ -2613,12 +2769,12 @@ JS;
                 }
                 foreach ($io_families as $wpc_fam) {
                     if (stripos($wpc_src, $wpc_fam) !== false) {
-                        // io injection is plain-async (outside ordered replay): only
-                        // EXTERNAL-host leaf scripts may demote — a same-host src can
-                        // have delayed dependents; it stays in the ordered registry.
+                        
+                        
+                        
                         $io_host = strtolower((string) parse_url($wpc_src, PHP_URL_HOST));
-                        // our hosts (origin, wpc edge, OR the configured CDN zone) serve
-                        // rewritten locals — never io-demotable
+                        
+                        
                         $is_external = $io_host !== '' && !$this->wpc_is_own_host($io_host);
                         if ($is_external && !self::wpc_src_needs_jquery($wpc_src)) {
                             $this->script_registry[$wpc_i]['io'] = 1;
@@ -2656,18 +2812,18 @@ JS;
             $type  = isset($attrs['type']) ? strtolower(trim((string) $attrs['type'])) : '';
             $script_id = isset($attrs['id']) ? strtolower(trim((string) $attrs['id'])) : '';
             if (!empty($attrs['id']) && isset($this->wpc_v7_widget_ids[(string) $attrs['id']])) {
-                // One deferred document-order lane, including inline companions. Keeping an
-                // inline call at parse while its provider defers would invert the closure.
+                
+                
                 $tag = self::wpc_v7_widget_tag($attrs, $matches[1]);
                 if ($tag !== null) {
                     return $tag;
                 }
             }
-            // v7.10.512 — .497 ANDed this with a filter defaulting FALSE, so the .494
-            // disqualification was always false and every paired external was deferred again
-            // while its inline -after companion ran at parse. The hazard .497 actually named
-            // was un-deferring only SOME keeps; wpc_nodefer_all512 answers that by un-deferring
-            // ALL of them whenever any pair exists, so the keep set never carries mixed order.
+            
+            
+            
+            
+            
             if ($script_id !== '' && !empty($this->wpc_inline_wait_ids[$script_id]) && !empty($attrs['src']) && !isset($attrs['defer'])
                 && !isset($attrs['async']) && !wpc_script_opted_out($attrs)) {
                 return preg_replace('/<script\b/i', '<script data-nodefer="1"', $out, 1);
@@ -2682,17 +2838,17 @@ JS;
                 && !wpc_script_opted_out($attrs)
                 && !$paired && empty($this->wpc_nodefer_all_keeps)
                 && ($type === '' || strpos($type, 'javascript') !== false)) {
-                // Excluded-from-delay srcs run deferred: parse never blocks and document
-                // order preserves the jquery -> theme chain (defer executes in order).
-                // data-wpc-defer marks OURS so the split pass can strip without touching
-                // author-supplied defer.
+                
+                
+                
+                
                 return preg_replace('/<script\b/i', '<script defer data-wpc-defer="1"', $out, 1);
             }
         }
         return $out;
     }
 
-    /** The delay manifest's keep entries sorted by shape: rc (render-critical basenames), inline (16-char hashes), paths (URL paths) and names (flat basenames or ids). */
+    
     public static function wpc_manifest_keep_index($manifest)
     {
         $index = ['rc' => [], 'inline' => [], 'paths' => [], 'names' => []];
@@ -2718,7 +2874,7 @@ JS;
         return $index;
     }
 
-    /** The first-screen script names the page's delay manifest lists (names, paths and render-critical basenames), or [] while the manifest is off, missing or unreadable. */
+    
     public static function wpc_manifest_first_screen_names()
     {
         $offAt = (int) get_option('wpc_delay_v3_manifest_off', 0);
@@ -2735,16 +2891,16 @@ JS;
         return array_merge(array_keys($index['names']), array_keys($index['paths']), array_keys($index['rc']));
     }
 
-    // The kept set's wp_scripts dependency closure: ids (handle + '-js') that are ON the page,
-    // NOT yet kept, and reachable from any kept handle's dependency graph. Pure computation —
-    // the caller stamps the three keep sets. Cap-bounded, kill wpc_keep_dep_closure.
-    /**
-     * The measured manifest's keep entries, as [list, entry] pairs: render_critical and
-     * atf_mutators, top level and per device (the v1 envelope), every entry of each list, an
-     * {key} object unwrapped to its string, anything shorter than 4 characters skipped.
-     * The one reading of those two lists: process_html builds its keep sets from it, and
-     * keeps_script_at_load() asks wpc_manifest_names_script().
-     */
+    
+    
+    
+    
+
+
+
+
+
+
     public static function wpc_manifest_keep_entries($manifest)
     {
         $entries = [];
@@ -2776,11 +2932,11 @@ JS;
         return $entries;
     }
 
-    /**
-     * True when this page's measured manifest keeps a script with this src (by path, or by the
-     * v1 basename), so the delay will run it at load rather than hold it. An unreadable manifest
-     * answers true: the caller holds something only when it knows the script is delayed.
-     */
+    
+
+
+
+
     public static function wpc_manifest_names_script($src)
     {
         $manifestFile = self::wpc_delay_manifest_file();
@@ -2809,10 +2965,10 @@ JS;
         return false;
     }
 
-    /**
-     * The name a Delay JS error report says is missing: ['kind' => 'fn'|'global', 'name' => NAME] for
-     * "X is not a function", "X is not defined" and Safari's "Can't find variable: X", else null.
-     */
+    
+
+
+
     public static function wpc_missing_symbol($message)
     {
         $message = (string) $message;
@@ -2826,13 +2982,13 @@ JS;
         return null;
     }
 
-    /**
-     * The Delay JS exclude patterns for the same-site scripts the render saw delayed that define a
-     * missing name (wpc_missing_symbol): a jQuery plugin of that name for "is not a function", a
-     * window global of that name for either kind. The pattern is the file's path from the content or
-     * includes directory (wpc_script_exclude_pattern), which no other script's URL contains. Only
-     * files still on disk, and never the file that threw ($thrower_url).
-     */
+    
+
+
+
+
+
+
     public static function wpc_provider_patterns($symbol, $thrower_url = '')
     {
         $index = get_option('wpc_delay_v3_providers', []);
@@ -2854,13 +3010,13 @@ JS;
         return array_keys($patterns);
     }
 
-    /**
-     * The Delay JS exclude pattern that keeps one script: its path from the site's own content or
-     * includes directory (content_url(), includes_url(): /wp-content/, a renamed /app/, a
-     * subdirectory install's /blog/wp-content/, /wp/wp-includes/), which no other file's URL
-     * contains, or its basename for a path under neither. A basename matches every script whose
-     * URL contains it (data.min.js is inside core-data.min.js, view.min.js inside preview.min.js).
-     */
+    
+
+
+
+
+
+
     public static function wpc_script_exclude_pattern($path)
     {
         $path = (string) $path;
@@ -2882,20 +3038,20 @@ JS;
         return basename($path);
     }
 
-    /** wpc_script_exclude_pattern() of a script URL as the site served it (a zone URL carrying the origin after /a: gives that origin). */
+    
     public static function wpc_script_exclude_pattern_for_url($src)
     {
         return self::wpc_script_exclude_pattern((string) parse_url(self::wpc_script_origin_url($src), PHP_URL_PATH));
     }
 
-    /**
-     * What the Delay JS tuner keeps for a missing-name error (wpc_missing_symbol): ['as' => 'provider',
-     * 'patterns' => wpc_provider_patterns()] when a script on record other than the thrower defines
-     * the name; ['as' => 'thrower', 'patterns' => [the thrower's path pattern]] when no script on disk
-     * on record defines it (an inline or a foreign global) and no pattern of the site's Delay JS
-     * exclude list already keeps the thrower; otherwise ['as' => 'none', 'patterns' => []] (the
-     * thrower is the only definer on record, or it already runs at load).
-     */
+    
+
+
+
+
+
+
+
     public static function wpc_missing_symbol_keep($symbol, $thrower_url)
     {
         $providers = self::wpc_provider_patterns($symbol, $thrower_url);
@@ -2909,11 +3065,11 @@ JS;
         return ['as' => 'thrower', 'patterns' => [$thrower]];
     }
 
-    /**
-     * True when a pattern of the site's Delay JS exclude list (delay_js_v3, read through
-     * wpc_delay_excludes_fold) is in the script URL, compared without case as the engine compares
-     * it: the script runs at load on every page.
-     */
+    
+
+
+
+
     public static function wpc_delay_exclude_matches($src)
     {
         $excludes = function_exists('get_option') ? get_option('wpc-excludes', []) : [];
@@ -2933,10 +3089,10 @@ JS;
         return false;
     }
 
-    /**
-     * The promotion kill switch is on: the site-wide promoted list and every page's record of what
-     * it promoted are dropped, because nothing is promoted until the switch clears.
-     */
+    
+
+
+
     public static function wpc_promotion_clear()
     {
         if (get_option('wpc_delay_v3_promoted', false) !== false) {
@@ -2956,13 +3112,13 @@ JS;
         }
     }
 
-    /**
-     * Record what this render did with the measured manifest's promotions, in the option
-     * wpc_delay_v3_promotion_log: for a page (url key) the basenames applied and, per basename,
-     * why one was skipped (cap, shared-basename); for the whole site the reason no
-     * page could promote anything (*manifest_off, *no-delay-json), refreshed hourly. Written only
-     * when it changes; rows older than 14 days go; 40 rows at most.
-     */
+    
+
+
+
+
+
+
     public static function wpc_promotion_note($key, array $applied, array $skipped, $site_reason = '')
     {
         $key = (string) $key;
@@ -3011,41 +3167,41 @@ JS;
         }
     }
 
-    /**
-     * The builder runtime keeps (Bricks' swapper and its libs, Divi 5's script library) added to
-     * this render's keep list. One place, asked by process_html and by keeps_script_at_load().
-     * Idempotent: the list is merged uniquely.
-     */
+    
+
+
+
+
     protected function wpc_apply_builder_runtime_keeps($html, $noteReceipts = true)
     {
-        // v7.21.56 — A LANE MUST CARRY ITS OWN REMOVER, theme edition: Bricks' native image
-        // lazy-load ships every img as a transparent SVG placeholder (src=data:image/svg+xml
-        // + data-src + .bricks-lazy-hidden) and ONLY bricks.min.js swaps the real image in.
-        // On unmeasured renders (post-save purge window, fresh installs) the delay lane
-        // captured that swapper into the gesture/timer registry — every image on the page
-        // stayed a blank placeholder until first touch (ridgeway receipt: cached render kept
-        // it `defer data-wpc-defer`, cache-bypassed render had it base64'd in the registry).
-        // Presence-guarded on the marker class Bricks' own JS removes; the keep lands in the
-        // excluded-src defer lane, matching the measured pages' shape exactly.
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (strpos($html, 'bricks-lazy-hidden') !== false
             && apply_filters('wpc_bricks_swapper_keep', true)) {
             $this->excludes = array_values(array_unique(array_merge((array) $this->excludes, [
                 'bricks.min.js',
             ])));
             $this->wpc_delay_keep_rules['bricks-swapper'] = ['bricks.min.js'];
-            // A builder runtime the delay would hold is kept eager because delaying it broke a
-            // page (keep lists, one per builder). Sampled: the page's scripts repeat every render.
+            
+            
             if (strpos($html, 'bricks.min.js') !== false && $noteReceipts && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('delay-keep-rules', ['bricks_swapper' => 1], true);
             }
         }
-        // v7.22.35 — A KEPT RUNTIME KEEPS ITS OWN LIBS. bricks.min.js initialises every element
-        // in ONE DOMContentLoaded listener; a lib it needs (splide, swiper, photoswipe, leaflet
-        // — Bricks enqueues each only when the element is on the page) that is still in the
-        // delay registry is checked once by functionCanRun() and never again: the slider
-        // element on that page stays dead after the replay. Now that kept scripts' DCL
-        // listeners flush at the gesture (loader .35) the libs must be there by then: they
-        // ride with the runtime, same lane, same order.
+        
+        
+        
+        
+        
+        
+        
         if (in_array('bricks.min.js', (array) $this->excludes, true)
             && apply_filters('wpc_bricks_libs_keep', true)) {
             $this->excludes = array_values(array_unique(array_merge((array) $this->excludes, [
@@ -3057,21 +3213,21 @@ JS;
             }
         }
 
-        // v7.21.92 — A BUILDER'S RUNTIME IS NEVER DELAY CARGO (WP-3 F-2, Divi leg; Bricks
-        // shipped .56). Divi 5's script library ARRANGES the page — menu, animation,
-        // multi-view (responsive content swapping), frontend-scripts: delayed to ~4s they
-        // made falknerei "then it's fine" only after the loader fired (waterfall receipt:
-        // every script-library-* initiated by delay-v3-loader). They join the excluded-src
-        // defer lane: same order, parse-adjacent execution. Kill wpc_divi_runtime_keep.
+        
+        
+        
+        
+        
+        
         if ((strpos($html, '/themes/Divi/') !== false || strpos($html, 'et_pb_') !== false)
             && apply_filters('wpc_divi_runtime_keep', true)) {
-            // Name stems, not file names: SiteGround Optimizer serves every one of these renamed
-            // to divi-<name>.min.js, which the old 'name.js' entries never matched, so the whole
-            // runtime stayed delay cargo. theme-scripts-library-menu sets #page-container's top
-            // padding to the header height; delayed, the 80px CSS default holds until a gesture
-            // and the mobile hero sits 21px low under a white strip (bgqld.com.au, 2026-10-07).
-            // theme-scripts-library itself stays exact so the stem does not take in every
-            // theme-scripts-library-* file.
+            
+            
+            
+            
+            
+            
+            
             $diviRuntime = [
                 'theme-scripts-library-base',
                 'theme-scripts-library-scroll-to-top',
@@ -3151,13 +3307,13 @@ JS;
         return array_values(array_unique(array_map('strval', (array) apply_filters('wpc_delay_host_rule_keeps', $keeps))));
     }
 
-    /**
-     * Whether this render keeps a script at load rather than holding it in the delay registry,
-     * answered from the delay's own keep inputs: its keep list (defaults and the builder runtime
-     * keeps), the site's Delay JS exclusions, and the page's measured manifest. The facade asks
-     * it before it holds a builder video's source for the replay (Divi 4 on webdesign4u.com.au):
-     * a script this answers true for runs at load, and the source must stay.
-     */
+    
+
+
+
+
+
+
     const WPC_BREAKDANCE_SLIDER_ID = 'bde-(?:advancedslider|basicslider|gallery)-[0-9]+(?:-[0-9]+)*';
     const WPC_SR7_RUNTIME_SRC = '#/revslider/public/js/(?:sr7\.js|libs/tptools\.js)(?:\?|$)#i';
     const WPC_BREAKDANCE_SWIPER_SRC = '#/breakdance-elements/dependencies-files/(?:swiper@\d+/swiper-bundle(?:\.min)?\.js|breakdance-swiper/breakdance-swiper\.js)#i';
@@ -3178,7 +3334,7 @@ JS;
             'marker' => '/class="[^"]*\bwp-block-woocommerce-/'],
     ];
 
-    /** True when a script URL contains one of the family's source patterns. */
+    
     public static function wpc_safe_delay_src_in(array $family, $src)
     {
         $src = strtolower(html_entity_decode((string) $src));
@@ -3193,7 +3349,7 @@ JS;
         return false;
     }
 
-    /** Body markup without script, style, template and noscript bodies: the order the first-screen share is measured on. */
+    
     public static function wpc_safe_delay_visible_body($html)
     {
         $html = (string) $html;
@@ -3204,7 +3360,7 @@ JS;
         return (string) preg_replace('~<(script|style|template|noscript)\b[^>]*>.*?</\1\s*>~is', '', substr($html, $body, 3145728));
     }
 
-    /** A field slider entry speaks for a widget only when its selector is not html, body or a body class and its height is at most 2500 px. */
+    
     public static function wpc_safe_delay_entry_usable(array $entry, array $bodyClasses)
     {
         $sel = trim((string) ($entry['sel'] ?? ''));
@@ -3217,13 +3373,13 @@ JS;
         return (isset($entry['height']) ? (float) $entry['height'] : 0.0) <= 2500.0;
     }
 
-    /** Kill: policy cohort off_slider_entry_usable, filter wpc_slider_entry_usable. */
+    
     public static function wpc_slider_entry_usable_on()
     {
         return (!function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_slider_entry_usable') !== 1) && apply_filters('wpc_slider_entry_usable', true) !== false;
     }
 
-    /** The classes of the served page's body tag. */
+    
     public static function wpc_body_classes($html)
     {
         if (preg_match('/<body\b[^>]*\bclass\s*=\s*(["\'])(.*?)\1/is', (string) $html, $bc)) {
@@ -3232,19 +3388,19 @@ JS;
         return [];
     }
 
-    /** True when a measured slider entry speaks for a slider widget: it names one by wpc_safe_delay_entry_usable, or the cohort off_slider_entry_usable is on. */
+    
     public static function wpc_slider_entry_speaks(array $entry, array $bodyClasses)
     {
         return !self::wpc_slider_entry_usable_on() || self::wpc_safe_delay_entry_usable($entry, $bodyClasses);
     }
 
-    /** True when a Slider Revolution 7 or Breakdance slider script is this address: the files the first-screen keeps hold eager. */
+    
     public static function wpc_slider_builder_runtime_src($src)
     {
         return self::wpc_is_breakdance_swiper_src($src) || preg_match(self::WPC_SR7_RUNTIME_SRC, (string) $src) === 1;
     }
 
-    /** True when a measured leg carries a slider entry that names no slider widget. */
+    
     public static function wpc_first_screen_slider_refused($html)
     {
         if (!class_exists('wps_ic_atf_observation')) {
@@ -3265,10 +3421,10 @@ JS;
         return false;
     }
 
-    /**
-     * Which widget families stay eager on this page: [family => field|manifest|page].
-     * $entries is the measured slider list for this device (null when unmeasured), $atfNames the service's named first-screen files.
-     */
+    
+
+
+
     public static function wpc_safe_delay_pick($html, $entries, array $atfNames)
     {
         $html = (string) $html;
@@ -3346,7 +3502,7 @@ JS;
         return $out;
     }
 
-    /** The active family a src URL or an inline body belongs to, or '' when none. */
+    
     public static function wpc_safe_delay_owns(array $active, $src, $content)
     {
         foreach (array_keys($active) as $key) {
@@ -3369,7 +3525,7 @@ JS;
         return '';
     }
 
-    /** The widget families cohort safe_delay_families keeps eager on this render, [family => field|manifest|page]: the one answer the script delay and the stylesheet parking both ask. */
+    
     public static function wpc_kept_families($html)
     {
         if (!function_exists('wpc_safe_delay_on') || !wpc_safe_delay_on('families')) {
@@ -3378,7 +3534,7 @@ JS;
         return self::wpc_safe_delay_pick((string) $html, self::wpc_first_screen_slider_entries(), self::wpc_manifest_first_screen_names());
     }
 
-    /** The kept family a stylesheet href belongs to by the family's source stems, or ''. */
+    
     public static function wpc_safe_delay_owns_sheet(array $active, $href)
     {
         foreach (array_keys($active) as $key) {
@@ -3389,13 +3545,13 @@ JS;
         return '';
     }
 
-    /**
-     * The slider entries of the service's measurement of this page's first screen for the request's device
-     * (lcp.json atf_interactive, read by wps_ic_atf_observation::interactive): a list, empty when the
-     * measurement found no slider. Null when the measurement does not speak for this page's sliders: no
-     * field, a leg the service did not measure, a field it could not read, or the home page's answer
-     * standing in for a page that has no lcp.json of its own.
-     */
+    
+
+
+
+
+
+
     public static function wpc_first_screen_slider_entries()
     {
         if (!class_exists('wps_ic_atf_observation')) {
@@ -3414,11 +3570,11 @@ JS;
         return $sliders;
     }
 
-    /**
-     * Ids of the Breakdance sliders the service's slider entries name, as far as the page carries them: an id
-     * in an entry's selector, or, for an entry whose selector names none but whose binders include Breakdance's
-     * swiper library or runtime, every Breakdance slider id on the page.
-     */
+    
+
+
+
+
     public static function wpc_breakdance_measured_sliders($html, array $sliders)
     {
         $html = (string) $html;
@@ -3455,11 +3611,11 @@ JS;
         return $ids;
     }
 
-    /**
-     * Ids of the Breakdance sliders (advanced slider, basic slider, gallery) on the page's first screen:
-     * the ones the service's measurement names (wpc_first_screen_slider_entries), none when it names none;
-     * without a measurement, the ones whose markup sits in the page's first two <section> blocks after <body>.
-     */
+    
+
+
+
+
     public static function wpc_breakdance_first_screen_sliders($html)
     {
         if (!is_string($html) || strpos($html, 'BreakdanceSwiper') === false) {
@@ -3487,18 +3643,18 @@ JS;
         return array_keys($ids);
     }
 
-    /**
-     * True when a Slider Revolution 7 module (<sr7-module>) sits on the first screen: between
-     * <body and the third <section after it, or anywhere in the body on a page with fewer than
-     * three sections (the window wpc_breakdance_first_screen_sliders uses). Such a module needs
-     * the SR7 engine at load; see should_exclude_script. A section is a real <section> tag and a
-     * module is a real <sr7-module> tag or its key; text inside script, style, template or a
-     * comment counts for neither.
-     *
-     * Inside a render the module is not in the buffer when the delay pass runs: the
-     * slider_module_stash stage (cdn-rewrite.php) has parked it under a ___WPCSR7_MODULE_N___
-     * key at the same spot until slider_module_restore, so the key counts as the module.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     public static function wpc_sr7_first_screen_module($html)
     {
         if (!is_string($html) || (stripos($html, 'sr7-module') === false && strpos($html, '___WPCSR7_MODULE_') === false)) {
@@ -3587,7 +3743,7 @@ JS;
         ],
     ];
 
-    /** Kill: policy cohort off_slider_keep_lcp_only, filter wpc_slider_keep_lcp_only. */
+    
     public static function wpc_slider_keep_lcp_only_on()
     {
         if (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_slider_keep_lcp_only') === 1) {
@@ -3596,22 +3752,22 @@ JS;
         return !function_exists('apply_filters') || apply_filters('wpc_slider_keep_lcp_only', true) !== false;
     }
 
-    /** Kill: policy cohort off_first_screen_slider_keep. */
+    
     public static function wpc_first_screen_slider_keep_on()
     {
         return !(function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_first_screen_slider_keep') === 1);
     }
 
-    /**
-     * The sliders on the page's first screen, as ['by', 'kinds', 'urls', 'ids'] or [] when there is none.
-     * A page the service measured (lcp.json atf_interactive, either leg, never the home page's answer) is
-     * read from its slider entries: their selectors and the scripts bound to them. Without a measurement the
-     * markup test of wpc_first_screen_markup_has applies with every top-level layout block counted (before the
-     * third block; a page with no readable block is read by position: inside the first three top-level children and the first 8 KB of body).
-     * A measured slider entry whose selector and binders name no kind takes its kind from the markup inside the measured element
-     * (its root classes and the selectors the page's init calls pass), unless its top is at or below the viewport height.
-     * Both legs are read, so every visitor gets the same bytes.
-     */
+    
+
+
+
+
+
+
+
+
+
     public static function wpc_first_screen_slider_scope($html)
     {
         $bodyClasses = self::wpc_body_classes($html);
@@ -3704,7 +3860,7 @@ JS;
         return $this->wpc_slider_file_cache[$file] !== '' && self::wpc_slider_init_in_text($this->wpc_slider_file_cache[$file], $kinds);
     }
 
-    /** The names a data-only inline script declares (var X = / window.X =). */
+    
     protected static function wpc_slider_assigned_names($content)
     {
         $names = [];
@@ -3714,10 +3870,10 @@ JS;
         return $names;
     }
 
-    /**
-     * Names of the data-only inline scripts the page's slider init scripts read: the config a kept init needs
-     * at load (theme `var slider_autoplay = true;` and its kind).
-     */
+    
+
+
+
     protected function wpc_slider_config_names($html, array $kinds)
     {
         $config = [];
@@ -3758,11 +3914,11 @@ JS;
         return $config;
     }
 
-    /**
-     * False only when every leg the service measured for this page's sliders also measured the page's LCP element and no measured
-     * slider entry of that leg holds it: a slider that is on the first screen but does not paint the LCP. True otherwise (a leg
-     * with no measured LCP, or a slider entry that holds it), so the slider's set is kept at parse as before.
-     */
+    
+
+
+
+
     public static function wpc_first_screen_slider_holds_lcp($html)
     {
         if (!class_exists('wps_ic_atf_observation')) {
@@ -3789,7 +3945,7 @@ JS;
         return $legs === 0;
     }
 
-    /** True when the measured LCP element sits inside the measured slider entry: its selector runs through the entry's, or the entry's markup carries the LCP's file or its own id or class. */
+    
     private static function wpc_slider_entry_holds(array $entry, array $lcp, $html)
     {
         $entrySel = trim((string) ($entry['sel'] ?? ''));
@@ -3825,7 +3981,7 @@ JS;
         return false;
     }
 
-    /** Why a script is part of the first-screen slider's set (library, bound script, init script, config), or ''. */
+    
     protected function wpc_first_screen_slider_reason(array $attributes, $content, $scope = null)
     {
         $scope = $scope === null ? $this->wpc_first_screen_slider : $scope;
@@ -3862,7 +4018,7 @@ JS;
 
     const WPC_LAYOUT_BLOCK = '/<section(?![\w:.-])|<[a-z][\w:-]*\b[^>]*\bclass=(["\'])(?:(?![^"\']*(?<![\w-])e-child(?![\w-]))[^"\']*(?<![\w-])e-con(?![\w-])|[^"\']*(?<![\w-])(?:e-parent|elementor-top-section|et_pb_section|fl-row|brxe-section|bde-section|wp-block-group|wp-block-cover)(?![\w-]))/i';
 
-    /** True when the first match of $pattern outside inert markup lies between the page's <body and its third real <section (the whole body when it has fewer than three). With $layoutBlocks every top-level layout block counts (WPC_LAYOUT_BLOCK) and a page with none is read by position (wpc_first_screen_early_root). */
+    
     public static function wpc_first_screen_markup_has($html, $pattern, $layoutBlocks = false)
     {
         $html = (string) $html;
@@ -3885,7 +4041,7 @@ JS;
         return $hits[0] < $end;
     }
 
-    /** True when the element opening at $offset sits inside one of the first three rendered top-level children of <body and starts within the first 8 KB of the body markup. */
+    
     private static function wpc_first_screen_early_root($html, $body, $offset)
     {
         if ($offset - $body >= 8192 || !preg_match('/<body\b[^>]*>/i', $html, $open, PREG_OFFSET_CAPTURE, $body)) {
@@ -3924,14 +4080,14 @@ JS;
         return $count >= 1 && $count <= 3;
     }
 
-    /** True when a measured entry's recorded top is at or below the device's recorded viewport height (900 without one). */
+    
     private static function wpc_slider_entry_below_fold(array $entry, $device)
     {
         $height = class_exists('wps_ic_atf_observation') ? (float) wps_ic_atf_observation::viewportHeight($device) : 0;
         return isset($entry['top']) && is_numeric($entry['top']) && (float) $entry['top'] >= ($height > 0 ? $height : 900);
     }
 
-    /** The markup of the element a measured selector names (its last #id or .class compound, outside inert markup), opening tag to its balanced closing tag, or '' when the selector or the element is not found. */
+    
     private static function wpc_slider_entry_markup($html, $selector)
     {
         $body = self::wpc_real_body_offset($html);
@@ -3957,7 +4113,7 @@ JS;
         return substr($html, $hits[0], $at - $hits[0]);
     }
 
-    /** Per slider kind, the pattern for the elements an init call on the page names: the id and class selectors in $('sel').slick(, jQuery("sel").owlCarousel(, new Swiper('sel' and the other WPC_SLIDER_KINDS calls, read from the inline scripts and the local script files (wp-includes and files over 150 KB left out). */
+    
     protected static function wpc_slider_init_roots($html)
     {
         static $texts = [];
@@ -4019,7 +4175,7 @@ JS;
         return $roots;
     }
 
-    /** Where the inert markup that opens at $start ends: a comment at its closer, script, style and textarea at their first closing tag, a template at the closing tag that balances its own opener. */
+    
     private static function wpc_inert_stop($html, $start, $open)
     {
         $length = strlen($html);
@@ -4048,7 +4204,7 @@ JS;
         return $length;
     }
 
-    /** The offset of the page's own <body> tag: the first one that is not text inside a script, style, template, textarea or comment; false when there is none. */
+    
     public static function wpc_real_body_offset($html)
     {
         $html = (string) $html;
@@ -4128,8 +4284,8 @@ JS;
             || (bool) preg_match('#/wp-includes/js/dist/(?:a11y|i18n|hooks|dom-ready)(?:\.min)?\.js$#', $path);
     }
 
-    /** The addresses of the embeds the loader holds until they are near the screen: one list for the loader
-     *  config (heavyEmbeds) and for the render pass that parks an <embed> or <object> on it. */
+    
+
     public static function wpc_heavy_embeds()
     {
         $embeds = [
@@ -4179,14 +4335,14 @@ JS;
             . 'create.wpcEmbedCreateBase=base;document.createElement=create}catch(e){}}();';
     }
 
-    /**
-     * Every script a kept script needs, by id: its declared wp_scripts dependencies, and the
-     * same-site delayed scripts that define a jQuery plugin or a window global a kept script
-     * calls (a provider joins its consumer's lane). Providers are walked for their own
-     * dependencies and their own providers, up to the page cap (wpc_keep_plugin_provider_cap). $globals false
-     * leaves out the providers of bare globals (the closure of an early-run set, wpc_menu_early_set).
-     */
-    protected function wpc_keep_dependency_closure($wpc_excluded_ids, $wpc_seen_src_ids, $html = '', $note = true, $globals = true, $inline_consumers = true)
+    
+
+
+
+
+
+
+    protected function wpc_keep_dependency_closure($wpc_excluded_ids, $wpc_seen_src_ids, $html = '', $note = true, $globals = true, $inline_consumers = true, &$inline_plan = null)
     {
         $closure_ids = [];
         if (!apply_filters('wpc_keep_dep_closure', true)) {
@@ -4207,6 +4363,7 @@ JS;
             $this->wpc_inline_wait_ids = [];
         }
         $pulled = [];
+        $this->wpc_closure_pulled = [];
         $provider_cap = (int) apply_filters('wpc_keep_plugin_provider_cap', 8);
         $round = 0;
         do {
@@ -4225,8 +4382,8 @@ JS;
                         continue;
                     }
                     $dep_id = $dep . '-js';
-                    // Aliases (jquery -> jquery-core/jquery-migrate) have no tag of their own;
-                    // re-entering the stack walks through them to the real carriers.
+                    
+                    
                     $stack[] = $dep_id;
                     if (isset($wpc_seen_src_ids[$dep_id]) && !isset($wpc_excluded_ids[$dep_id])
                         && !isset($closure_ids[$dep_id])) {
@@ -4267,6 +4424,13 @@ JS;
             }
             $round++;
         } while (!empty($added));
+        $this->wpc_closure_pulled = $pulled;
+        if ($inline_plan !== null && apply_filters('wpc_keep_inline_providers', false)) {
+            if ($delayed === null) {
+                $delayed = $this->wpc_delayed_local_scans($wpc_excluded_ids + $closure_ids, $wpc_seen_src_ids);
+            }
+            $inline_plan = $this->wpc_inline_provider_plan($html, array_keys($wpc_excluded_ids + $closure_ids), (array) $wpc_seen_src_ids, (array) $delayed, array_keys($closure_ids));
+        }
         if ($note && !empty($pulled) && function_exists('wpc_render_belt_note')) {
             $pairs = [];
             foreach (array_slice($pulled, 0, 6, true) as $provider_id => $why) {
@@ -4277,28 +4441,28 @@ JS;
         return array_keys($closure_ids);
     }
 
-    /**
-     * Which delayed scripts bind the sliders and menu toggles the service measured on this page's first
-     * screen (`atf_interactive`, lever menu_early), for the loader to run once the first paint has cleared
-     * instead of at the first input.
-     *
-     * Each binder the service names is matched to the page's own scripts in this order: its <script id>,
-     * then its path (host and query dropped, so a zone host, a CDN rewrite and a version string do not
-     * matter), then its basename when exactly one path on the page carries it (the guard the measured
-     * manifest reader uses, wpc_script_basename_paths). Nothing matched, or a match that is not one script,
-     * leaves the element to the first tap. Returns [element => state] in the order the service gave them;
-     * `regs` of an early element are the registry positions its binders matched, and `matched` counts the
-     * elements that will run early.
-     *
-     * $registry is the delay registry as the engine built it, $pageScripts every `<script src>` tag of the
-     * page as [id, src], $bytesCap the sum of binder bytes above which an element is left to the tap. A binder
-     * whose bytes are 0 or absent has an unknown weight, not none: its element is left to the tap too.
-     *
-     * An element nobody could attribute to a script that has an address (attrib none, no binders, or binders
-     * that name no script of the page) is matched to a delayed inline script instead (wpc_menu_early_inline_match):
-     * the one inline script that names the element's class or id in a string and binds an event, or the one the
-     * service's content hash (a binder's `hash`) names. Its `by` is ['inline'] and its element carries inline true.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function wpc_menu_early_match(array $registry, array $entries, array $pageScripts, $bytesCap, $familyCap = 0)
     {
         $rows = [];
@@ -4559,7 +4723,7 @@ JS;
         return $html;
     }
 
-    /** True when every binder is a file of the Elementor or Elementor Pro plugin (jQuery UI core, the webpack runtimes, frontend, handlers, sticky): the family a popup action link or a sticky section is bound by. */
+    
     public static function wpc_menu_early_family_binders(array $binders)
     {
         if ($binders === []) {
@@ -4574,13 +4738,13 @@ JS;
         return true;
     }
 
-    /** The byte cap of an early element's binders and closure: lever menu_early_bytes, 61440 to 1048576, default 61440. */
+    
     public static function wpc_menu_early_bytes()
     {
         return self::wpc_knob('menu_early_bytes', 61440, 61440, 1048576);
     }
 
-    /** The byte cap an Elementor-family element is held to while cohort menu_early_el_family is on (filter wpc_menu_early_el_family off, wpc_menu_early_el_family_cap to tune, clamped to 64 KB..1 MB); 0 otherwise. */
+    
     public static function wpc_menu_early_family_cap()
     {
         if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('menu_early_el_family') !== 1 || apply_filters('wpc_menu_early_el_family', true) === false) {
@@ -4589,18 +4753,18 @@ JS;
         return max(61440, min(1048576, (int) apply_filters('wpc_menu_early_el_family_cap', 524288)));
     }
 
-    /**
-     * The delayed inline script that binds one element the service measured but could not attribute to a script
-     * with an address. Candidates are the registry's classic inline entries only. With a content hash on a binder
-     * (`hash`: hex md5, sha1 or sha256 of the script text, as served or trimmed) the script is the one whose text
-     * hashes to it, and none when no script does. Without one, and only for a menu toggle (a slider is bound by a
-     * hash alone: its container's class is named in too many scripts that do not bind it), the script is the one
-     * that binds a class or id of the element's last compound selector: the word is the selector of a delegated
-     * handler (.on('click', 'SEL', f), .delegate('SEL', 'click', f)) or the argument of $('SEL'), find, closest,
-     * querySelector, querySelectorAll or getElementById that the same expression binds an event on
-     * (wpc_menu_early_binds_selector). Two scripts, or a bundle past $bytesCap, name no script: the state says why
-     * ('inline-ambiguous', 'heavy', 'io'). 'none' when nothing matched, which leaves the element's own state.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     protected static function wpc_menu_early_inline_match(array $registry, array $entry, $bytesCap, array &$srcCache = [])
     {
         $hashes = [];
@@ -4651,7 +4815,7 @@ JS;
         return $fromFile ? ['state' => 'early', 'reg' => $position, 'src' => true] : ['state' => 'early', 'reg' => $position];
     }
 
-    /** Whether any of $tokens stands in $code as bytes: the cheap test before the binding regexes run. */
+    
     protected static function wpc_menu_early_has_token($code, array $tokens)
     {
         foreach ($tokens as $token) {
@@ -4662,7 +4826,7 @@ JS;
         return false;
     }
 
-    /** A same-site script file's first 400 KB, or '' for a script whose file cannot be read. */
+    
     protected static function wpc_menu_early_src_code(array $entry)
     {
         $src = !empty($entry['encoded']) ? (string) base64_decode((string) $entry['src'], true) : (string) $entry['src'];
@@ -4670,7 +4834,7 @@ JS;
         return $file === '' ? '' : (string) @file_get_contents($file, false, null, 0, 409600);
     }
 
-    /** The size on disk of a same-site script file, 0 when it cannot be found. */
+    
     protected static function wpc_menu_early_src_size(array $entry)
     {
         $src = !empty($entry['encoded']) ? (string) base64_decode((string) $entry['src'], true) : (string) $entry['src'];
@@ -4678,7 +4842,7 @@ JS;
         return $file === '' ? 0 : (int) @filesize($file);
     }
 
-    /** A registry row's file text from the cache of one matching pass: each file is read once, and at most 2 MB of them in all. */
+    
     protected static function wpc_menu_early_src_cached(array &$cache, $position, array $row)
     {
         if (!array_key_exists($position, $cache)) {
@@ -4690,7 +4854,7 @@ JS;
         return (string) $cache[$position];
     }
 
-    /** The classes and ids (at least three characters, at most four) of a selector's last compound, without the dot or the hash. */
+    
     public static function wpc_menu_early_selector_tokens($selector)
     {
         $last = '';
@@ -4709,21 +4873,21 @@ JS;
         })), 0, 4);
     }
 
-    /**
-     * Whether an inline script binds an event on a selector that holds one of $tokens as a whole word: the selector of a
-     * delegated handler (.on('click', 'SEL', f), .one, .delegate('SEL', 'click', f)), or the string argument of $('SEL'), jQuery,
-     * .find, .closest, .querySelector, .querySelectorAll or .getElementById that the same expression goes on to bind
-     * (.on .one .bind .click .dblclick .hover .live .touchstart .touchend .mousedown .addEventListener, .onclick =, or .each and
-     * .forEach whose callback binds an event on its element, wpc_menu_early_loop_binds). A word that is only held in a string, or is the
-     * selector of a call that binds nothing (addClass, css, is) or of a loop whose callback binds nothing on its element, or sits in a
-     * variable the binding names, is not it.
-     */
+    
+
+
+
+
+
+
+
+
     public static function wpc_menu_early_binds_selector($code, array $tokens)
     {
         return self::wpc_menu_early_bound_tokens($code, $tokens, true) !== [];
     }
 
-    /** The members of $tokens that wpc_menu_early_binds_selector finds bound in $code, from one pass over it ($first: stop at the first). */
+    
     public static function wpc_menu_early_bound_tokens($code, array $tokens, $first = false)
     {
         $code = (string) $code;
@@ -4780,7 +4944,7 @@ JS;
         return $bound;
     }
 
-    /** Per device, the toggles the page's scripts bind that the page's own lcp.json menu_toggle entries do not name: the rows a crit push carries as menu_toggle_candidates (4 a device, 4096 bytes encoded). Names nothing the plugin acts on. */
+    
     public static function wpc_menu_push_candidates($urlKey, $html, $mobile = '')
     {
         $named = ['desktop' => [], 'mobile' => []];
@@ -4806,7 +4970,7 @@ JS;
         return $out;
     }
 
-    /** The toggles of one page html that its scripts bind and $named does not name, each with a selector that matches one element of that html: [{sel, wrapper_sel, device, evidence, bound_by}], at most $cap. */
+    
     public static function wpc_menu_candidate_rows($html, $device, array $named, $cap = 4)
     {
         $html = (string) $html;
@@ -4878,7 +5042,7 @@ JS;
         return $rows;
     }
 
-    /** For each token, how many elements of the page's body carry it as a class word and as an id, and whether one of them carries aria-controls or aria-expanded. */
+    
     protected static function wpc_menu_candidate_html_facts($html, array $tokens)
     {
         $facts = [];
@@ -4912,7 +5076,7 @@ JS;
         return $facts;
     }
 
-    /** The scripts of a saved page that can bind a toggle: the delay registry's rows, the page's own script tags with an address, and its inline scripts. Each: id, src ('' inline), code (null for a file), by (what a candidate names as its binder). */
+    
     protected static function wpc_menu_candidate_sources($html)
     {
         $consent = array_map('strtolower', (array) self::wpc_consent_family_tokens());
@@ -4969,7 +5133,7 @@ JS;
         return $out;
     }
 
-    /** The tokens of $present that $code binds, each with the facts that say how: jq-on-click, event-listener, elementor-handler-selectors, selector-bound. */
+    
     protected static function wpc_menu_candidate_bound($code, array $present)
     {
         $string = '"(?:[^"\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\n]|\\\\.)*\'|`(?:[^`\\\\]|\\\\.)*`';
@@ -5026,7 +5190,7 @@ JS;
         return $out;
     }
 
-    /** The text between the parenthesis of a call that opens at $open and the one that closes it (strings skipped), or null when it never closes. */
+    
     protected static function wpc_menu_early_call_args($text, $open)
     {
         $depth = 0;
@@ -5050,11 +5214,11 @@ JS;
         return null;
     }
 
-    /**
-     * Whether the callback of an .each or .forEach binds an event on the element it is called for: `this`, `$(this)` or the
-     * element parameter (the second of .each, the first of .forEach), or a variable the callback sets to one of them, takes
-     * .on, .one, .bind, .delegate, .live, .click, .hover or .addEventListener, or has .onclick assigned.
-     */
+    
+
+
+
+
     protected static function wpc_menu_early_loop_binds($args, $method)
     {
         $name = '[A-Za-z_$][\w$]*';
@@ -5082,7 +5246,7 @@ JS;
         return preg_match('/(?:' . $wrapped . '|' . $quote($refs) . ')\s*\.\s*(?:(?:on|one|bind|delegate|live|click|hover|addEventListener)\s*\(|onclick\s*=(?!=))/', (string) $args) === 1;
     }
 
-    /** The offset of the brace that closes the block $from sits in (the text length when it never closes). */
+    
     protected static function wpc_menu_early_block_end($text, $from)
     {
         $depth = 0;
@@ -5104,12 +5268,12 @@ JS;
         return $length;
     }
 
-    /**
-     * The quoted selectors a handler class binds through elements it stored: a selectors object (or a constant string) names a selector, the
-     * class keeps this.$element.find(name) under a key, and the key is bound as this.elements.$key.on(...), through a local alias assigned from
-     * it inside the same block (also .each whose callback binds its element), or as .find(name).on(...). $method is the binder pattern of
-     * wpc_menu_early_bound_tokens.
-     */
+    
+
+
+
+
+
     protected static function wpc_menu_early_stored_binders($bare, $string, $method)
     {
         $name = '[A-Za-z_$][\w$]*';
@@ -5186,7 +5350,7 @@ JS;
         return $found;
     }
 
-    /** Whether a binder of the element reads the elementorModules global when it runs. */
+    
     protected function wpc_menu_early_reads_global(array $binders)
     {
         foreach ($binders as $binder) {
@@ -5197,7 +5361,7 @@ JS;
         return false;
     }
 
-    /** Whether the early set, or a script the page loads natively (not through the delay registry), defines elementorModules. */
+    
     protected function wpc_menu_early_global_defined(array $set, array $pageScripts)
     {
         $defines = '~(?<![\w$])elementorModules\s*=(?!=)~';
@@ -5227,7 +5391,7 @@ JS;
         return false;
     }
 
-    /** Whether the md5, sha1 or sha256 (by the hash's length) of the script text, as it stands or trimmed, is one of $hashes. */
+    
     public static function wpc_menu_early_code_hashed($code, array $hashes)
     {
         foreach ($hashes as $hash) {
@@ -5244,7 +5408,7 @@ JS;
         return false;
     }
 
-    /** An inline registry entry's script text; '' for one with an address. */
+    
     protected static function wpc_menu_early_inline_code(array $entry)
     {
         if (!empty($entry['src'])) {
@@ -5254,21 +5418,21 @@ JS;
         return !empty($entry['encoded']) ? (string) base64_decode($body, true) : $body;
     }
 
-    /**
-     * The registry positions an early element runs: its binders, the scripts they depend on (the page's
-     * wp_scripts edges and the same-site providers of the plugins they call, as for any kept script), and
-     * each of those handles' inline companions (-js-before, -js-extra, -js-after, -js-translations), in
-     * document order, plus the delayed inline scripts without a handle that stand before the last binder
-     * (wpc_menu_early_inline_gap). A string instead of the set when the element must be left whole to the
-     * first tap: 'io' (a script it needs is held for the first interaction), 'inline' (a delayed inline script
-     * before a binder may define something the binder reads and cannot be shown not to), 'closure' (what comes
-     * with the binders weighs more than the cap, or a script of it cannot be weighed). For a binder matched by
-     * its selector ($inline: an inline script no address names) the binder itself is read (wpc_menu_early_inline_reads):
-     * one that reads a name another script could define is 'inline-reads'; one that does not needs no inline script
-     * before it, and brings jQuery's files when it uses jQuery. With $closed (the idle lane) a delayed inline script before
-     * the last binder that cannot be analysed stays behind when it writes no name a later script could read
-     * (wpc_idle_release_closed), where otherwise it leaves the element whole to the first tap.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     protected function wpc_menu_early_set(array $regs, $seenSrcIds, $html, $inline = false, $closed = false, $familyCap = 0, $sticky = false)
     {
         $byId = [];
@@ -5361,6 +5525,11 @@ JS;
         foreach ($this->wpc_keep_dependency_closure($kept, $seenSrcIds, $html, false, $sticky, false) as $dependency) {
             $ids[$dependency] = true;
         }
+        foreach (array_keys($this->wpc_closure_pulled) as $pulled_id) {
+            if (!isset($byId[$pulled_id]) && !isset($this->parse_time_src_ids[$pulled_id])) {
+                return 'closure';
+            }
+        }
         $set = array_fill_keys($regs, true);
         foreach (array_keys($ids) as $id) {
             $handle = preg_replace('/-js$/', '', (string) $id);
@@ -5386,25 +5555,25 @@ JS;
         return $set;
     }
 
-    /**
-     * A script's text for the readers above: an inline entry's body, a same-site file's first 400 KB, or ''
-     * for a script that cannot be read.
-     */
+    
+
+
+
     protected function wpc_menu_early_source(array $entry)
     {
         return empty($entry['src']) ? self::wpc_menu_early_inline_code($entry) : self::wpc_menu_early_src_code($entry);
     }
 
-    /**
-     * What stands between the registry's start and the last binder that the set does not carry: the delayed
-     * inline scripts that belong to no handle. One that only assigns literals comes with the set (it can need
-     * nothing). One that does more is left out only when it can be shown to define nothing the set's scripts
-     * mention (the names it declares or assigns against every word of their sources, none of them dynamic);
-     * otherwise the element is left to the first tap ('inline'). One that touches the document and loads no
-     * code (wpc_menu_early_dom_names) is left out when none of its words stands in the sources of the set,
-     * and comes with the set, in document order, when one does and it needs nothing a script before it
-     * defines; its own words then count for the scripts before it. Returns the positions to add, or the reason.
-     */
+    
+
+
+
+
+
+
+
+
+
     protected function wpc_menu_early_inline_gap(array $set, array $regs, $seenSrcIds, $closed = false, array $coreFiles = [])
     {
         $last = max($regs);
@@ -5489,7 +5658,7 @@ JS;
         return $add;
     }
 
-    /** Whether a registry entry is one of jQuery's own files or WordPress's hooks/i18n (or their companions): never counted, never read for the names a set mentions. */
+    
     protected function wpc_menu_early_is_core(array $entry)
     {
         $id = (isset($entry['attributes']['id']) && is_string($entry['attributes']['id'])) ? $entry['attributes']['id'] : '';
@@ -5501,7 +5670,7 @@ JS;
         return in_array(preg_replace('/-js(?:-(?:extra|before|after|translations))?$/', '', $id), ['jquery', 'jquery-core', 'jquery-migrate', 'wp-hooks', 'wp-i18n'], true);
     }
 
-    /** The bytes the set carries besides its binders and jQuery's own files, or null when one of them cannot be weighed. */
+    
     protected function wpc_menu_early_weight(array $set, array $regs)
     {
         $sum = 0;
@@ -5527,16 +5696,16 @@ JS;
         return $sum;
     }
 
-    /** The names an inline binder may read without another script having defined them: jQuery, the document and the language's own. */
+    
     const MENU_EARLY_SAFE_NAMES = ['jQuery', '$', 'document', 'window', 'Math', 'Date', 'JSON', 'console', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval',
         'requestAnimationFrame', 'cancelAnimationFrame', 'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent', 'decodeURIComponent', 'Object', 'Array', 'String',
         'Number', 'Boolean', 'RegExp', 'Error', 'Event', 'CustomEvent', 'MouseEvent', 'location', 'navigator', 'screen', 'history', 'localStorage', 'sessionStorage', 'innerWidth', 'innerHeight',
         'scrollX', 'scrollY', 'pageXOffset', 'pageYOffset', 'devicePixelRatio', 'undefined', 'NaN', 'Infinity', 'arguments', 'this'];
 
-    /** A script's string, template and regex literals and its comments in one pass: group 1 a quoted string, group 3 a regex literal after the operator in group 2. */
+    
     const MENU_EARLY_LITERALS = '~("(?:[^"\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\n]|\\\\.)*\'|`(?:[^`\\\\]|\\\\.)*`)|/\*.*?\*/|//[^\n]*|((?:^|[(,=:;!&|?{}\[]|\breturn)\s*)(/(?![/*])(?:[^/\\\\\n\[]|\\\\.|\[(?:[^\]\\\\\n]|\\\\.)*\])+/[a-z]*)~ms';
 
-    /** The methods an inline binder may call: jQuery's own, the DOM's and the language's, so no plugin another script defines. */
+    
     const MENU_EARLY_SAFE_CALLS = ['ready', 'on', 'off', 'one', 'click', 'dblclick', 'trigger', 'triggerHandler', 'bind', 'unbind', 'delegate', 'undelegate', 'hover', 'focus', 'blur',
         'change', 'keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'mouseenter', 'mouseleave', 'mouseover', 'mouseout', 'touchstart', 'touchend', 'resize', 'scroll', 'toggleClass',
         'addClass', 'removeClass', 'hasClass', 'attr', 'removeAttr', 'prop', 'removeProp', 'css', 'show', 'hide', 'toggle', 'slideDown', 'slideUp', 'slideToggle', 'fadeIn', 'fadeOut',
@@ -5548,13 +5717,13 @@ JS;
         'createTextNode', 'appendChild', 'insertBefore', 'removeChild', 'cloneNode', 'getBoundingClientRect', 'matchMedia', 'forEach', 'indexOf', 'slice', 'split', 'join', 'push', 'pop',
         'replace', 'trim', 'test', 'match', 'toLowerCase', 'toUpperCase', 'toString', 'call', 'apply', 'now', 'floor', 'ceil', 'round', 'max', 'min', 'abs', 'getTime', 'isArray'];
 
-    /**
-     * Whether an inline script can run before the scripts that stand ahead of it: it reads no name but jQuery, the
-     * document and the language's own (or one it declares, or takes as a parameter), calls only jQuery's, the
-     * DOM's and the language's methods, and builds no code (eval, Function, import, a template string, a name made
-     * of strings). The same text can then not depend on anything a script before it defines. null when it cannot
-     * be shown; else ['jquery' => whether it uses jQuery or $].
-     */
+    
+
+
+
+
+
+
     public static function wpc_menu_early_inline_reads($code)
     {
         $code = (string) $code;
@@ -5627,10 +5796,10 @@ JS;
         return ['jquery' => isset($words['jQuery']) || (isset($words['$']) && !isset($declared['$']))];
     }
 
-    /**
-     * Whether an inline script only assigns literals (var/let/const NAME = {...}; window.NAME = [...];): no
-     * call, no function, no word that is not a literal or an object key, so it needs nothing to have run before it.
-     */
+    
+
+
+
     public static function wpc_menu_early_inline_is_data($code)
     {
         $code = trim((string) $code);
@@ -5660,14 +5829,14 @@ JS;
         return $statements > 0;
     }
 
-    /**
-     * The names an inline script declares or writes: var/let/const/function/class names (every name of a
-     * declaration list), window.NAME and bare NAME assignments, and every name along the chain of any other
-     * assignment, increment or delete (Theme.settings.x = 1 writes Theme and settings). null when the script
-     * cannot be shown to touch nothing else: it builds names or code at run time, touches the document, loads
-     * or defines things through a call (a call is allowed only to a function the script declares or to a
-     * language built-in), assigns through brackets or a call result, or destructures.
-     */
+    
+
+
+
+
+
+
+
     public static function wpc_menu_early_inline_names($code)
     {
         $code = (string) $code;
@@ -5757,13 +5926,13 @@ JS;
         'mouseup', 'mousemove', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'keydown', 'keyup', 'keypress', 'focusin', 'focusout', 'contextmenu', 'max-width', 'min-width', 'max-height',
         'min-height'];
 
-    /**
-     * What a delayed inline script that touches the document leaves behind, or null when that cannot be shown. null: it is over 64 KB, builds or loads code (eval, Function, import, a string timer,
-     * a src, srcset or srcdoc, innerHTML or document.write), writes through a bracket, a call result or an alias of window, destructures, or calls anything but the DOM's and the language's own
-     * methods and functions (or one it declares); a call that names a class, attribute or property (add, remove, toggle, setAttribute, removeAttribute) takes a string for its name.
-     * Else ['names' => the words it can write: every word of its string literals (class names, ids, data attributes, event names that are not the browser's own), the properties it assigns, the
-     * names it declares or assigns outside any function, 'free' => whether every name it reads is its own, the document's or the language's, so it can run before the scripts that stand ahead of it].
-     */
+    
+
+
+
+
+
+
     public static function wpc_menu_early_dom_names($code)
     {
         $code = (string) $code;
@@ -5943,10 +6112,10 @@ JS;
         return ['names' => array_keys($tokens), 'free' => $free];
     }
 
-    /**
-     * The free identifiers of an inline script (two characters or more, not a language or document name, not a property or an object key,
-     * window.X and this.X read as X), or null when it cannot be told: dynamic global access, a template with an expression, text the literal pass cannot balance.
-     */
+    
+
+
+
     public static function wpc_menu_early_free_ids($code)
     {
         $code = (string) $code;
@@ -5991,10 +6160,10 @@ JS;
         return $ids;
     }
 
-    /**
-     * Whether an inline script the menu gap cannot read is unrelated to the scripts that run ahead of it: none of its free identifiers is a word
-     * of theirs, and none of the class or id tokens in their string literals stands in it. Any doubt (nothing to compare, an unreadable text) is related.
-     */
+    
+
+
+
     public static function wpc_menu_early_inline_unrelated($code, array $texts)
     {
         $mine = self::wpc_menu_early_free_ids($code);
@@ -6028,7 +6197,7 @@ JS;
         return true;
     }
 
-    /** Whether any of $texts holds $name as a whole word (a class name or event name may carry hyphens, dots and colons: these are not word boundaries). */
+    
     public static function wpc_menu_early_text_has(array $texts, $name)
     {
         $pattern = '/(?<![\w$-])' . preg_quote((string) $name, '/') . '(?![\w$-])/';
@@ -6042,12 +6211,12 @@ JS;
 
     const CLOSED_DOC_WRITE = '/^document\s*\.\s*(?:documentElement|body)\s*\.\s*(?:className|style(?:\s*\.\s*[A-Za-z_$][\w$]*)?)$/D';
 
-    /**
-     * Whether an inline script writes no name another script could read: no declaration and no assignment outside a
-     * function body, no member of window, self, top, parent or this assigned, no variable assigned that the script
-     * has not declared, no code or name built at run time, no call into a global it did not declare (the browser's
-     * own and jQuery excepted: a call into a script's object may change what a later script reads).
-     */
+    
+
+
+
+
+
     public static function wpc_idle_release_closed($code)
     {
         $code = (string) $code;
@@ -6142,7 +6311,7 @@ JS;
         return true;
     }
 
-    /** Every document-rooted chain (dotted or bracketed, at any depth, with or without a window prefix) that an assignment operator follows, with the brackets kept. */
+    
     private static function wpc_closed_doc_lvalues($bare, $operator)
     {
         $found = [];
@@ -6179,7 +6348,7 @@ JS;
         return $found;
     }
 
-    /** The names of one var/let/const declaration list that starts at $from: those at its own depth, up to the semicolon that ends it. */
+    
     protected static function wpc_menu_early_declaration_names($bare, $from)
     {
         $names = [];
@@ -6211,19 +6380,19 @@ JS;
 
     private static $wpc_menu_derived = ['paths' => [], 'ids' => [], 'bind' => []];
 
-    /** The scripts the derived menu toggles of this render name as binders: ['paths' => lowercase url paths, 'ids' => lowercase ids]; the late chain never moves them. */
+    
     public static function wpc_menu_derived_guards()
     {
         return self::$wpc_menu_derived;
     }
 
-    /**
-     * The menu toggles a page's own markup shows, as the classes and ids (selector => token) a click on one could be bound to: an opening
-     * tag in the body that is not inside a form or a real link, not a form control, submit button, tab or option, and that is a button,
-     * has aria-expanded, aria-controls or aria-haspopup, is role=button or carries a toggle-shaped class, and has a class or id of its
-     * own that names a menu, a nav, a toggle or a drawer (or an aria-controls naming a nav or list). Elementor's own toggles are left to
-     * their lane. At most 6 tokens per element and 32 in all.
-     */
+    
+
+
+
+
+
+
     public static function wpc_menu_page_toggle_tokens($html)
     {
         $html = (string) $html;
@@ -6326,7 +6495,7 @@ JS;
         return $out;
     }
 
-    /** Whether a class or id word belongs to a family the scan never derives: Elementor, consent, and accordion, tab or toggle-box widgets. */
+    
     protected static function wpc_menu_page_toggle_foreign($word, array $consent)
     {
         $lower = strtolower((string) $word);
@@ -6341,12 +6510,12 @@ JS;
         return false;
     }
 
-    /**
-     * What the element opening at $from (its tag $name) is to the toggles it holds before its own close: false when it holds none, true when
-     * it is a wrapper that is not the toggle (it holds another control: a button, link, input, role=button, aria-expanded, aria-controls or
-     * aria-haspopup, or, when it is no control itself, two or more toggle-shaped elements), or the class word of the one toggle-shaped
-     * element it holds (a wrapper that delegates its click to that element).
-     */
+    
+
+
+
+
+
     protected static function wpc_menu_page_toggle_wraps($body, $from, $name, $control, $shape, $self = false, &$end = 0)
     {
         if (!preg_match_all('~<(/?)' . preg_quote($name, '~') . '\b[^>]*>~i', substr($body, $from, 60000), $marks, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
@@ -6392,12 +6561,12 @@ JS;
         return count($toggles) === 1 ? $toggles[0] : count($toggles) > 1;
     }
 
-    /**
-     * The measured-shaped entries for the menu toggles of this page (wpc_menu_page_toggle_tokens), each carrying as binders the own-site script
-     * files, delayed or kept, whose text binds a click-type handler on its class or id (wpc_menu_early_bound_tokens, one pass per file for all
-     * tokens, only on a file that holds a token as bytes, at most 2 MB in all). A token no file binds stays as an entry with no binders when a
-     * delayed inline script holds it, which the matcher tries by its text. At most 8 entries.
-     */
+    
+
+
+
+
+
     protected function wpc_menu_early_page_toggles($pageHtml, array $pageScripts)
     {
         $selectors = self::wpc_menu_page_toggle_tokens($pageHtml);
@@ -6479,12 +6648,12 @@ JS;
         return array_slice($entries, 0, 8);
     }
 
-    /**
-     * The early lane's plan for this render, or null while lever menu_early is off or the service has not
-     * measured this page's first screen (the plugin's own list of menu scripts applies then, defines.php
-     * wpc_menu_early_patterns). ['ids' => registry ids in document order, 'matched', 'entries', 'elements', 'sel' => selector => ['k' => kind,
-     * 'i' => the registry ids of the set of the elements early under that selector], which the loader config carries as menuEarlySel].
-     */
+    
+
+
+
+
+
     protected static function wpc_menu_tap_native_on()
     {
         return function_exists('wpc_policy_cohort') && (wpc_policy_cohort('tap_first') === 1 || (function_exists('wpc_menu_native_hold_on') && wpc_menu_native_hold_on()));
@@ -6672,9 +6841,9 @@ JS;
         return $plan;
     }
 
-    /**
-     * Cohort menu_toggle_live: whether a menu element's set needs jQuery (or cannot be read to say it does not), which keeps it on the lane.
-     */
+    
+
+
     protected function wpc_menu_live_needs_jquery(array $set)
     {
         foreach (array_keys($set) as $position) {
@@ -6698,9 +6867,9 @@ JS;
         return false;
     }
 
-    /**
-     * Cohort menu_toggle_live: whether every script the delay parks has an address, so that no parked inline script can be the handler of a toggle the service measured but the page's scripts do not name.
-     */
+    
+
+
     protected function wpc_menu_live_externals_only()
     {
         foreach ((array) $this->script_registry as $entry) {
@@ -6711,9 +6880,9 @@ JS;
         return true;
     }
 
-    /**
-     * Cohort menu_toggle_live: the tag a restored set member is printed as, a deferred script at the place it stood, or null for an entry that cannot be one.
-     */
+    
+
+
     protected function wpc_menu_live_tag(array $entry, $html = '')
     {
         $attributes = '';
@@ -6750,10 +6919,10 @@ JS;
         return '<script' . $attributes . $carrier . ' defer src="data:text/javascript;charset=utf-8;base64,' . $encoded . '" data-wpc-menu="1"></script>';
     }
 
-    /**
-     * Cohort menu_toggle_live: the document without the script and link tags the cohort gave a priority hint of its own (the scripts it restores, the preloads of those and of the registry
-     * sidecar, a binder it raised from no hint at all), so a reader of "the page carries a priority hint" reads what the page carried without the cohort.
-     */
+    
+
+
+
     public static function wpc_without_menu_live_priority($html)
     {
         if (!is_string($html) || (stripos($html, 'data-wpc-menu') === false && stripos($html, 'data-wpc-fp') === false)) {
@@ -6764,15 +6933,29 @@ JS;
         return is_string($bare) ? $bare : $html;
     }
 
-    /**
-     * Cohort menu_toggle_live: the page script that takes a tap on a first-screen menu toggle the page's own handler has not met yet and gives it back exactly once.
-     * It watches the document from the first pointerdown or touchstart on a measured toggle (the click, for a keyboard activation) until the tap is given back. A tap the page answered is
-     * left alone: any attribute or child of the document changed while the click was dispatched, or, at any time since the gesture began, a class (other than the plugin's own wpc- ones),
-     * hidden or aria-* attribute of the toggle, of its panel (aria-controls, else the next sibling) or of an element around it, except once a click listener has been added to the toggle or to an element around it
-     * (what a binder does as it starts up is not an answer). Otherwise the tap is given back once, when the handler is there: 60 ms after the last script load or click listener added to the toggle or
-     * to an element around it, 250 ms after the last of them when it was added to the body, the document or the window (or the window load event came after the tap), and at the latest 3 s after the tap
-     * (after DOMContentLoaded, for a tap that came before it). What the page did is only ever read to stop, never to click again. $selectors are the toggles the service measured.
-     */
+    public static function wpc_without_loader_priority($html)
+    {
+        if (strpos($html, 'wpc-delay-v3-loader') === false && strpos($html, 'data-wpc-wf') === false) {
+            return $html;
+        }
+        $bare = preg_replace('~<link\b(?=[^>]*\sas="script")(?=[^>]*\sdata-wpc-wf(?:=|\s|>|/))[^>]*>~i', '', $html);
+        if (!is_string($bare)) {
+            return $html;
+        }
+        $html = $bare;
+        $bare = preg_replace('~<script\b(?=[^>]*\sid="wpc-delay-v3-loader")(?=[^>]*\sfetchpriority="low")[^>]*>|<script id="wpc-delay-v3-lfb"[^>]*>[^<]*</script>~i', '', $html);
+        return is_string($bare) ? $bare : $html;
+    }
+
+    
+
+
+
+
+
+
+
+
     public static function wpc_menu_live_arm_tag(array $selectors)
     {
         $json = json_encode(array_values($selectors), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES);
@@ -6812,15 +6995,15 @@ JS;
             . 'w.wpcMenuLiveSel=S;w.wpcMenuLiveChk=function(){if(rec&&rec.iq)chk()};w.addEventListener("pointerdown",st,{capture:!0,passive:!0});w.addEventListener("touchstart",st,{capture:!0,passive:!0});w.addEventListener("click",on,{capture:!0,passive:!0})})();</script>';
     }
 
-    /**
-     * Cohort menu_toggle_live: a first-screen menu toggle's handler is live at the first paint of the page, as on the page without the plugin.
-     * For each measured menu toggle whose binders the lane would run (state early) and whose set needs no jQuery, the set stands in the
-     * document as the deferred scripts it was (in place of their placeholders, out of the registry and the loader config) with its address
-     * preloaded, so a tap does not wait for a loader, an idle callback or the chain. A script of the set's handles (-js-extra, -js-before,
-     * -js-after, -js-translations) is marked data-wpc-menu so the LCP chain leaves it where it stands. A toggle whose handler is native
-     * (state native) or restored is given to a page script that takes a tap before the handler is there and gives it back once
-     * (wpc_menu_live_arm_tag). A set that needs jQuery stays on the lane. Returns the document.
-     */
+    
+
+
+
+
+
+
+
+
     protected function wpc_menu_live_apply($html, array $plan, $pageHtml, $seenSrcIds, array &$cfg)
     {
         if (strpos($html, 'id="wpc-menu-live"') !== false || !preg_match('/<head\b[^>]*>/i', $html)) {
@@ -6879,7 +7062,7 @@ JS;
                 if (!empty($entry['src'])) {
                     $src = !empty($entry['encoded']) ? (string) base64_decode((string) $entry['src'], true) : (string) $entry['src'];
                     $cross = isset($entry['attributes']['crossorigin']) ? ($entry['attributes']['crossorigin'] === true ? ' crossorigin' : ' crossorigin="' . str_replace('"', '&quot;', (string) $entry['attributes']['crossorigin']) . '"') : '';
-                    $preloads .= '<link rel="preload" as="script" href="' . htmlspecialchars($src, ENT_QUOTES, 'UTF-8', false) . '"' . $cross . '>';
+                    $preloads .= '<link rel="preload" as="script" href="' . htmlspecialchars($src, ENT_QUOTES, 'UTF-8', false) . '"' . $cross . self::wpc_nonce_attr($this->wpc_nonce) . '>';
                 }
                 unset($this->script_registry[$position]);
             }
@@ -6951,7 +7134,7 @@ JS;
                     }
                     $module = preg_match('/\btype=["\']?module/i', $tag[1]) === 1;
                     $cross = preg_match('/\bcrossorigin(?:=("[^"]*"|\'[^\']*\'|[^\s>]+))?/i', $tag[1], $found) ? ' ' . $found[0] : '';
-                    $preloads .= '<link rel="' . ($module ? 'modulepreload' : 'preload') . '"' . ($module ? '' : ' as="script"') . ' href="' . $tag[2] . '" fetchpriority="high" data-wpc-fp="1"' . $cross . '>';
+                    $preloads .= '<link rel="' . ($module ? 'modulepreload' : 'preload') . '"' . ($module ? '' : ' as="script"') . ' href="' . $tag[2] . '" fetchpriority="high" data-wpc-fp="1"' . $cross . self::wpc_nonce_attr($this->wpc_nonce) . '>';
                     $linked[$path] = true;
                 }
             }
@@ -6966,14 +7149,14 @@ JS;
         $cfg['menuLive'] = 1;
         $cfg['menuToggles'] = $selectors;
         $at = $head[0][1] + strlen($head[0][0]);
-        return substr($html, 0, $at) . $preloads . $arm . substr($html, $at);
+        return substr($html, 0, $at) . $preloads . self::wpc_nonce_stamp($arm, $this->wpc_nonce) . substr($html, $at);
     }
 
-    /**
-     * The stylesheets the loader lets in before the first input, as the links of the page name them: the rest sheet
-     * (data-wpc-rest), the late sheets, and the parked and combined ones while cohort css_release_idle lets them in.
-     * Each as the address the page gives, once.
-     */
+    
+
+
+
+
     protected function wpc_idle_release_sheets($pageHtml, array $cfg)
     {
         $hrefs = [];
@@ -6996,12 +7179,12 @@ JS;
         return array_keys($hrefs);
     }
 
-    /**
-     * The hide-until-script pairs (wps_rewriteLogic::wpc_css_hide_until_js_pairs) of the sheets the loader lets in before the
-     * first input, kept when the page holds an element with every class of the hidden selector's last compound ('tokens').
-     * $why says what stopped the reading: 'sheet-missing' (a sheet of this site that is not on disk), 'sheet-large'.
-     * A sheet on another host is not read.
-     */
+    
+
+
+
+
+
     protected function wpc_idle_release_pairs($pageHtml, array $cfg, &$why)
     {
         static $memo = [];
@@ -7053,12 +7236,12 @@ JS;
         return $kept;
     }
 
-    /**
-     * The registry positions that bind the pairs: a library script (its text names an init class a pair is shown under) and the
-     * scripts that start it (their text names a class of the hidden element, or calls a jQuery plugin a library script defines
-     * and does not define it itself). Sorted. [] with $why: 'no-library', 'no-init', 'binders-many', 'heavy', 'pattern'. Scripts
-     * held for the first input on purpose (io, force-delayed, analytics, consent) and modules are not read.
-     */
+    
+
+
+
+
+
     protected function wpc_idle_release_binders(array $pairs, &$why)
     {
         $why = '';
@@ -7194,7 +7377,7 @@ JS;
         return true;
     }
 
-    /** The part an entry plays in an ad stack: 'consent' (a consent manager or an inline that sets consent), 'lib' (a script on an ad host, or an inline that only injects one), 'slot' (an inline that uses an ad library's queue) or ''. */
+    
     private function wpc_ad_entry_kind(array $entry, array $hosts, array $tokens)
     {
         $src = html_entity_decode(self::wpc_ad_entry_text($entry, 'src'));
@@ -7258,7 +7441,7 @@ JS;
         return $id === 'jquery-core-js' || preg_match('#/jquery(?:\.min)?\.js(?:[?\#]|$)#i', html_entity_decode(self::wpc_ad_entry_text($entry, 'src'), ENT_QUOTES)) === 1;
     }
 
-    /** True when an entry of the slice cannot run ahead of the scripts outside it: its type, a lane or the owner's delay list holds it, or the jQuery library is delayed outside the slice and the entry uses it (an inline's text, a local file's text) or cannot be read at all (a script that is no part of the ad stack, has no registered handle and is not a local file). */
+    
     private function wpc_ad_entry_stays(array $entry, array $taken, $jqueryOutside, $known)
     {
         $type = isset($entry['type']) ? $entry['type'] : '';
@@ -7281,16 +7464,16 @@ JS;
         return self::wpc_src_needs_jquery($src) || !$known && ($at === false || !@is_readable(trailingslashit(ABSPATH) . preg_replace('/[?#].*$/', '', substr($src, $at))));
     }
 
-    /**
-     * Cohort ads_after_lcp: the registry ids, in document order, of the one slice of the registry the loader runs as a group once the
-     * window has loaded and the LCP is final. The slice runs from the first consent or ad entry (a consent script or an inline that sets
-     * consent ahead of an ad library, a library on the ad hosts of wpc_ad_hosts, an inline that uses a library's queue) to the last ad
-     * entry, and every registry entry between them is in it. The delayed inlines directly ahead of the first entry join it, and so does
-     * the script a joined inline belongs to. The slice leaves whole or not at all: null while the cohort is off, no library is delayed,
-     * or one entry of the slice has to stay (wpc_ad_entry_stays, a registered dependency on, of, or a handle shared with an entry outside).
-     * Returns ['ids' => the slice, 'once' => the ids in it that are consent or ad entries]: the loader never runs one of those a second
-     * time, and puts any other entry of the slice that throws back for the ordinary replay.
-     */
+    
+
+
+
+
+
+
+
+
+
     protected function wpc_ad_release_plan(array $taken)
     {
         if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('ads_after_lcp') !== 1
@@ -7385,7 +7568,7 @@ JS;
     const WPC_LAZY_LOADER_PLUGIN_PATH = '#/plugins/(?:a3-lazy-load|rocket-lazy-load)/assets/js/[^/]+\.js$#i';
     const WPC_LAZY_LOADER_CONFIG = '/\b(?:lazySizesConfig|lazyLoadOptions|eio_lazy_vars|a3_lazyload_params|a3_lazyload_extend_params|rocket_lazyload_options)\b/';
 
-    /** True when a script file is a page lazy-image loader, by its file name or plugin path (lazysizes and its ls.* plugins, lozad, vanilla-lazyload, a3, Rocket, Jetpack, Smush, Perfmatters, theme copies); our own files and a name that only contains "lazy" are not. */
+    
     public static function wpc_is_page_lazy_loader($src)
     {
         $path = strtolower((string) parse_url(html_entity_decode((string) $src, ENT_QUOTES), PHP_URL_PATH));
@@ -7395,7 +7578,7 @@ JS;
         return preg_match(self::WPC_LAZY_LOADER_SRC, $path) === 1 || preg_match(self::WPC_LAZY_LOADER_PLUGIN_PATH, $path) === 1;
     }
 
-    /** True when an inline script is a lazy loader's own configuration (lazySizesConfig, lazyLoadOptions, the EWWW and a3 variable blocks). */
+    
     public static function wpc_is_page_lazy_config($content)
     {
         return is_string($content) && $content !== '' && strlen($content) <= 8000 && preg_match(self::WPC_LAZY_LOADER_CONFIG, $content) === 1;
@@ -7416,7 +7599,7 @@ JS;
 
     const WPC_WC_FLEXSLIDER_OFF = '/["\']flexslider_enabled["\']\\s*:\\s*(?:false|null|0(?![\\d.])|["\']0?["\'])/i';
 
-    /** True when the page's wc_single_product_params (inline in the html or in a delayed inline entry) says the gallery slider is off (the woocommerce_single_product_flexslider_enabled filter); false when the object is missing. */
+    
     protected function wpc_wc_flexslider_off($html)
     {
         $texts = [(string) $html];
@@ -7433,7 +7616,7 @@ JS;
         return false;
     }
 
-    /** True when a delayed script is WooCommerce's flexslider (the gallery slider the wc lane's reserve stands in for), by handle id or core file path. */
+    
     public static function wpc_is_wc_flexslider_script($src, $id)
     {
         if (in_array((string) $id, ['flexslider-js', 'wc-flexslider-js'], true)) {
@@ -7443,7 +7626,7 @@ JS;
         return $path !== '' && preg_match(self::WPC_WC_FLEXSLIDER_SRC, $path) === 1;
     }
 
-    /** True when a delayed script is one of WooCommerce's single-product gallery init scripts (wc-single-product, flexslider, zoom, photoswipe and its UI), by handle id or core file path. */
+    
     public static function wpc_is_wc_gallery_script($src, $id)
     {
         if (in_array((string) $id, self::WPC_WC_GALLERY_IDS, true)) {
@@ -7458,13 +7641,13 @@ JS;
         return !function_exists('wpc_policy_cohort') || (int) wpc_policy_cohort('off_wc_gallery_after_lcp') !== 1;
     }
 
-    /**
-     * The registry ids, in document order, of the page's lazy-image loaders with what they need: their inline configuration, their
-     * registered dependencies and handle companions (wpc_menu_early_set), which the loader runs once the LCP entry has painted or at the
-     * first idle after the load (cfg.lazyAfterLcp). On a page that serves WooCommerce's opacity:0 .woocommerce-product-gallery wrapper the
-     * gallery init scripts are a second set judged whole by the same rules, returned as 'wc' for its own lane (cfg.wcAfterLcp). A measured first-screen slider that does not hold the LCP (wpc_slider_lane) adds its set to the ids. null when the lane is off or the page has
-     * neither set in the registry; ['ids' => [], 'why' => reason] when every set must stay whole to the first gesture.
-     */
+    
+
+
+
+
+
+
     protected function wpc_lazy_loader_release_plan($seenSrcIds, $html, array $taken)
     {
         if (!self::wpc_lazy_loader_after_lcp_on() || !is_array($this->script_registry) || $this->script_registry === []) {
@@ -7560,13 +7743,13 @@ JS;
         return ['ids' => array_values($ids), 'wc' => isset($wcLane) ? $wcLane : [], 'wcFlex' => isset($wcIds) && $wcIds !== [] && (array_intersect_key($wcIds, $wcFlex) !== [] || self::wpc_wc_flexslider_enqueued()) && !$this->wpc_wc_flexslider_off($html), 'why' => $why];
     }
 
-    /** True when WooCommerce enqueued its gallery slider on this request: the handle flexslider (wc-flexslider on older builds), delayed or kept eager. */
+    
     protected static function wpc_wc_flexslider_enqueued()
     {
         return function_exists('wp_script_is') && (wp_script_is('flexslider', 'enqueued') || wp_script_is('wc-flexslider', 'enqueued'));
     }
 
-    /** One set for the after-LCP lane: [position => id] of the regs with their closure (wpc_menu_early_set) and the reason, empty when any member is io, ao, external, taken or not a classic script. */
+    
     protected function wpc_lazy_loader_release_set(array $regs, $seenSrcIds, $html, array $taken)
     {
         $set = $this->wpc_menu_early_set($regs, $seenSrcIds, $html, false, true);
@@ -7585,14 +7768,14 @@ JS;
         return [$ids, ''];
     }
 
-    /**
-     * Cohort hidden_until_js_idle: the registry ids of the delayed scripts the loader runs at the idle point where the rest of
-     * the page's CSS lands (loader config idleRelease), because that CSS hides an element of the page until a slider library has
-     * run on it. The binders (wpc_idle_release_binders) with their closure and inline companions, in document order, as
-     * the menu early lane builds a set (wpc_menu_early_set). null while the cohort is off or no sheet of the page hides an
-     * element of the page until a script ran; else ['ids', 'pairs', 'why'], ids empty with the reason the closure or the
-     * binders were refused, which the belt note (delay-keep-rules) carries as idle_release_why.
-     */
+    
+
+
+
+
+
+
+
     protected function wpc_idle_release_plan($pageHtml, $seenSrcIds, array $cfg)
     {
         if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('hidden_until_js_idle') !== 1
@@ -7630,10 +7813,10 @@ JS;
         return ['ids' => $ids, 'pairs' => count($pairs), 'why' => $ids === [] ? $why : ''];
     }
 
-    /**
-     * The file on disk behind a same-site script URL (the site's host, or our zone with the
-     * site's path embedded), or '' for a foreign host, a non-.js path or a missing file.
-     */
+    
+
+
+
     public static function wpc_local_script_file($src)
     {
         $url = self::wpc_script_origin_url($src);
@@ -7644,10 +7827,10 @@ JS;
         return self::wpc_script_path_file((string) parse_url($url, PHP_URL_PATH));
     }
 
-    /**
-     * The file on disk behind a stylesheet URL on the site's host or our zone, '' for one that is not on disk,
-     * null for a foreign host: the same reading of the address as for a script (wpc_local_script_file).
-     */
+    
+
+
+
     public static function wpc_local_sheet_file($href)
     {
         $url = self::wpc_script_origin_url($href);
@@ -7658,7 +7841,7 @@ JS;
         return self::wpc_script_path_file((string) parse_url($url, PHP_URL_PATH), '.css');
     }
 
-    /** A script URL as the site served it: a zone URL carrying the origin after /a: gives that origin. */
+    
     protected static function wpc_script_origin_url($src)
     {
         $src = html_entity_decode((string) $src);
@@ -7666,7 +7849,7 @@ JS;
         return $origin !== null ? $origin : $src;
     }
 
-    /** What follows the last "/a:" before the URL's query or fragment, or null when the URL carries none. */
+    
     protected static function wpc_script_embedded_origin($src)
     {
         $src = (string) $src;
@@ -7674,12 +7857,12 @@ JS;
         return $embedded !== false ? (string) substr($src, $embedded + 3) : null;
     }
 
-    /**
-     * The path of a script URL (entities already decoded) as the site serves the file: the origin a zone URL
-     * embeds after /a: when it carries one, the host and the query dropped. '' when the URL has no path. The
-     * one reading of a script's address for every reader that matches scripts by path (the measured
-     * manifest, the menu_early binders).
-     */
+    
+
+
+
+
+
     protected static function wpc_script_url_path($src)
     {
         $src = (string) $src;
@@ -7699,10 +7882,10 @@ JS;
         return is_string($path) ? $path : '';
     }
 
-    /**
-     * lower-cased basename => [path => true] over the given `<script src>` tags: how many different files on
-     * the page share a basename. A basename that names more than one path names none of them.
-     */
+    
+
+
+
     protected function wpc_script_basename_paths(array $tags)
     {
         $basename_paths = [];
@@ -7724,7 +7907,7 @@ JS;
         return $basename_paths;
     }
 
-    /** The readable file ending in $ext (.js, or .css for a stylesheet) at a URL path under the content dir or wp-includes, or ''. */
+    
     public static function wpc_script_path_file($path, $ext = '.js')
     {
         $path = '/' . ltrim((string) $path, '/');
@@ -7744,14 +7927,14 @@ JS;
         return $real !== '' && @is_file($real) && @is_readable($real) ? $real : '';
     }
 
-    /**
-     * What a script file defines and calls: 'fn' the jQuery plugin names it assigns
-     * (.fn.NAME=), 'glob' the window globals it assigns, 'top' the names it declares in the
-     * global scope of a classic script (var, let, const, function at the top level, and
-     * NAME = NAME || {} namespaces), 'call' the method names it calls (only when $with_calls). Keyed by path + mtime + size: answered from this request's memo,
-     * then from the scan store (wpc_script_scan_stored), and read from the file only when
-     * neither holds the answer. A file over wpc_provider_scan_bytes answers null.
-     */
+    
+
+
+
+
+
+
+
     protected static function wpc_script_scan($file, $with_calls = false)
     {
         static $memo = [];
@@ -7773,13 +7956,19 @@ JS;
         if (!is_string($body) || $body === '') {
             return null;
         }
-        $scan = ['fn' => [], 'glob' => [], 'top' => []];
+        $scan = ['fn' => [], 'glob' => [], 'top' => [], 'stat' => [], 'ease' => []];
         if (preg_match_all('/\.fn\.([A-Za-z_$][\w$]{2,})\s*=(?!=)/', $body, $found)) {
             $scan['fn'] = array_flip($found[1]);
         }
         if (preg_match_all('/\b(?:window|self|globalThis)\)?\.([A-Za-z_$][\w$]{2,})\s*=(?!=)/', $body, $found)) {
             $scan['glob'] = array_slice(array_flip($found[1]), 0, 40, true);
         }
+        $stat_owner = self::wpc_script_jquery_owner($body);
+        if (preg_match_all('/(?<![\w$.])' . $stat_owner . '\.([A-Za-z_$][\w$]{3,})\s*=(?!=)/', $body, $found)) {
+            $scan['stat'] = array_slice(array_flip($found[1]), 0, 40, true);
+        }
+        $scan['glob'] += self::wpc_script_umd_names($body);
+        $scan['ease'] = self::wpc_script_easing_names($body);
         $scan['top'] = self::wpc_script_top_names($body);
         if ($with_calls || isset($memo[$key]['call'])) {
             $scan['call'] = preg_match_all('/\.([A-Za-z_$][\w$]{3,})\s*\(/', $body, $found) ? array_flip($found[1]) : [];
@@ -7789,12 +7978,44 @@ JS;
         return $scan;
     }
 
-    /**
-     * The names a classic script leaves in the global scope besides its window.NAME assignments: top-level
-     * var, let, const and function declarations, and NAME = NAME || {} (or []) namespaces, four characters or more,
-     * at most 40. Comments, strings and regular expression literals are skipped and brackets are counted, so
-     * a declaration inside a function, a wrapper or a block is not a global.
-     */
+    
+    protected static function wpc_script_umd_names($body)
+    {
+        $head = substr((string) $body, 0, 2500);
+        if (!preg_match('/typeof\s+(?:module|exports|define)\b/', $head)
+            || !preg_match_all('/(?<![\w$.])[A-Za-z_$][\w$]{0,2}\.([A-Za-z_$][\w$]{3,})\s*=\s*[A-Za-z_$][\w$]*\s*\(\s*\)/', $head, $found)) {
+            return [];
+        }
+        return array_slice(array_flip($found[1]), 0, 8, true);
+    }
+
+    
+    protected static function wpc_script_easing_names($body)
+    {
+        if (!preg_match('/(?<![\w$.])(?:jQuery|\$|[A-Za-z_$][\w$]?)\s*\.\s*easing\b/', (string) $body)) {
+            return [];
+        }
+        $names = [];
+        if (preg_match('/\.extend\(\s*[A-Za-z_$][\w$]*\s*\.\s*easing\s*,\s*\{/', (string) $body, $open, PREG_OFFSET_CAPTURE)
+            && preg_match_all('/[{,]\s*([A-Za-z_$][\w$]{3,})\s*:\s*function\s*\(/', substr((string) $body, $open[0][1] + strlen($open[0][0]) - 1), $keys)) {
+            $names += array_flip($keys[1]);
+        }
+        foreach (['/\.easing\.([A-Za-z_$][\w$]{3,})\s*=(?!=)/', '/\.easing\[\s*["\']([A-Za-z_$][\w$]{3,})["\']\s*\]\s*=(?!=)/',
+            '/(?<![\w$.])([A-Za-z_$][\w$]{3,})\s*:\s*function\s*\(\s*[A-Za-z_$][\w$]*(?:\s*,\s*[A-Za-z_$][\w$]*){4}\s*\)/'] as $pattern) {
+            if (preg_match_all($pattern, (string) $body, $found)) {
+                $names += array_flip($found[1]);
+            }
+        }
+        unset($names['swing'], $names['linear'], $names['jswing']);
+        return array_slice($names, 0, 60, true);
+    }
+
+    
+
+
+
+
+
     protected static function wpc_script_top_names($body)
     {
         $names = [];
@@ -7852,12 +8073,12 @@ JS;
         return $top;
     }
 
-    /**
-     * The scan store: wpc-assets/delay/scan/ under uploads (the delay artifacts' directory, which
-     * a purge leaves alone), one JSON file per path + mtime + size + plugin version holding only a
-     * scan's name lists. False when uploads is unusable or not a local path, or the
-     * wpc_script_scan_store filter answers false; the scan then reads the file on every request.
-     */
+    
+
+
+
+
+
     public static function wpc_script_scan_dir()
     {
         static $dir = null;
@@ -7875,13 +8096,13 @@ JS;
         return $dir;
     }
 
-    /** The store's file for a scan key. */
+    
     protected static function wpc_script_scan_file($dir, $key)
     {
         return $dir . 's-' . md5($key . '|' . (defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '')) . '.json';
     }
 
-    /** A stored scan for $key: ['fn', 'glob', 'top'] and 'call' when it was kept with calls, or null. */
+    
     protected static function wpc_script_scan_stored($key)
     {
         $dir = self::wpc_script_scan_dir();
@@ -7893,18 +8114,18 @@ JS;
             return null;
         }
         $scan = json_decode($json, true);
-        if (!is_array($scan) || !isset($scan['fn'], $scan['glob'], $scan['top']) || !is_array($scan['fn']) || !is_array($scan['glob']) || !is_array($scan['top'])
-            || (isset($scan['call']) && !is_array($scan['call']))) {
+        if (!is_array($scan) || !isset($scan['fn'], $scan['glob'], $scan['top'], $scan['stat'], $scan['ease']) || !is_array($scan['fn']) || !is_array($scan['glob']) || !is_array($scan['top'])
+            || !is_array($scan['stat']) || !is_array($scan['ease']) || (isset($scan['call']) && !is_array($scan['call']))) {
             return null;
         }
         return $scan;
     }
 
-    /**
-     * Writes a scan to the store (temporary file, then rename). The first write of a request that
-     * finds the store at wpc_script_scan_store_cap files or more first drops the oldest down to
-     * three quarters of it. A failed write ends the store's writes for the request.
-     */
+    
+
+
+
+
     protected static function wpc_script_scan_keep($key, array $scan)
     {
         static $count = null;
@@ -7939,10 +8160,10 @@ JS;
         $count++;
     }
 
-    /**
-     * Drops stored scans older than $max_age seconds (0: no age limit), then the oldest until at
-     * most $keep remain. Returns how many files it removed.
-     */
+    
+
+
+
     public static function wpc_script_scan_evict($dir, $keep, $max_age)
     {
         $files = [];
@@ -7972,7 +8193,7 @@ JS;
         return $removed;
     }
 
-    /** True for a script that is analytics, ads or consent: never pulled into the eager lane for a plugin call. */
+    
     protected function wpc_provider_refused($id, $src)
     {
         $haystack = strtolower($id . ' ' . $src);
@@ -7985,11 +8206,11 @@ JS;
             || (!empty($this->userForceDelay) && $this->checkKeyword($src, $this->userForceDelay));
     }
 
-    /**
-     * The same-site scripts of this page that are not kept, with what each defines:
-     * id => ['src' => url, 'fn' => names, 'glob' => names, 'top' => names]. At most 60 files; jQuery's own
-     * carriers and refused scripts are left out.
-     */
+    
+
+
+
+
     protected function wpc_delayed_local_scans($kept_ids, $seen_src_ids)
     {
         $delayed = [];
@@ -8004,17 +8225,17 @@ JS;
             }
             $file = $this->wpc_local_script_file($src);
             $scan = $file !== '' ? self::wpc_script_scan($file) : null;
-            if ($scan !== null && ($scan['fn'] !== [] || $scan['glob'] !== [] || $scan['top'] !== [])) {
-                $delayed[$id] = ['src' => (string) $src, 'fn' => $scan['fn'], 'glob' => $scan['glob'], 'top' => $scan['top']];
+            if ($scan !== null && ($scan['fn'] !== [] || $scan['glob'] !== [] || $scan['top'] !== [] || $scan['stat'] !== [] || $scan['ease'] !== [])) {
+                $delayed[$id] = ['src' => (string) $src, 'fn' => $scan['fn'], 'glob' => $scan['glob'], 'top' => $scan['top'], 'stat' => $scan['stat'], 'ease' => $scan['ease']];
             }
         }
         return $delayed;
     }
 
-    /**
-     * Global names a script cannot be told apart from by name: the language's and the browser's own, and the words every
-     * script uses for its own variables. A script that defines one is not pulled for a reference to it.
-     */
+    
+
+
+
     protected static function wpc_provider_global_deny()
     {
         return array_flip((array) apply_filters('wpc_provider_global_deny', ['Array', 'Object', 'String', 'Number', 'Boolean', 'Symbol', 'BigInt', 'Promise',
@@ -8028,12 +8249,116 @@ JS;
             'values', 'result', 'results', 'count', 'timer', 'timeout', 'that', 'events', 'callback', 'handler', 'wpcDelayV3Cfg', 'wpcScriptRegistry']));
     }
 
-    /** The names of $names that a script file names as a bare identifier or as window.NAME, read once per file, set of names and minimum name length. */
-    protected static function wpc_script_global_refs($file, array $names, $min = 4)
+    
+    protected static function wpc_provider_read_bytes()
+    {
+        return max(524288, (int) apply_filters('wpc_provider_read_bytes', 2097152));
+    }
+
+    
+    protected static function wpc_script_calls_large($file)
     {
         static $memo = [];
         $size = (int) @filesize($file);
-        if ($size <= 0 || $size > (int) apply_filters('wpc_provider_scan_bytes', 524288)) {
+        if ($size <= 0 || $size > self::wpc_provider_read_bytes()) {
+            return [];
+        }
+        $key = $file . '|' . (int) @filemtime($file) . '|' . $size;
+        if (!isset($memo[$key])) {
+            $body = @file_get_contents($file);
+            $memo[$key] = is_string($body) && preg_match_all('/\.([A-Za-z_$][\w$]{3,})\s*\(/', $body, $found) ? array_flip($found[1]) : [];
+        }
+        return $memo[$key];
+    }
+
+    
+    protected static function wpc_script_easing_refs($file, array $names, array $own = [])
+    {
+        static $memo = [];
+        $size = (int) @filesize($file);
+        if ($size <= 0 || $size > self::wpc_provider_read_bytes()) {
+            return [];
+        }
+        $key = md5($file . '|' . (int) @filemtime($file) . '|' . $size . '|' . implode(',', array_keys($own)) . '|' . implode(',', array_keys($names)));
+        if (!isset($memo[$key])) {
+            $memo[$key] = [];
+            $body = @file_get_contents($file);
+            if (is_string($body) && $body !== '') {
+                foreach (array_keys($names) as $name) {
+                    $name = (string) $name;
+                    if (!isset($own[$name]) && strpos($body, $name) !== false && preg_match('/["\']' . preg_quote($name, '/') . '["\']/', $body)) {
+                        $memo[$key][$name] = count($memo[$key]);
+                    }
+                }
+            }
+        }
+        return $memo[$key];
+    }
+
+    
+    protected static function wpc_script_jquery_owner($body)
+    {
+        $names = ['jQuery' => true, '$' => true];
+        $body = (string) $body;
+        if (preg_match_all('/\)\(\s*([^()]*)\)/', $body, $calls)) {
+            foreach ($calls[1] as $args) {
+                $args = array_map('trim', explode(',', (string) $args));
+                foreach ($args as $position => $arg) {
+                    if ($arg !== 'jQuery' && $arg !== 'window.jQuery') {
+                        continue;
+                    }
+                    if (preg_match_all('/\bfunction\s*\(([^()]*)\)/', $body, $fns)) {
+                        foreach ($fns[1] as $list) {
+                            $params = array_map('trim', explode(',', (string) $list));
+                            if (count($params) === count($args) && preg_match('/^[A-Za-z_$][\w$]*$/', $params[$position])) {
+                                $names[$params[$position]] = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (preg_match_all('/(?:jQuery|\$)\(\s*(?:document\s*\)\s*\.ready\(\s*)?function\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/', $body, $ready)) {
+            foreach ($ready[1] as $alias) {
+                $names[$alias] = true;
+            }
+        }
+        return '(?:' . implode('|', array_map(function ($name) {
+            return preg_quote($name, '/');
+        }, array_keys($names))) . ')';
+    }
+
+    protected static function wpc_script_static_refs($file, array $names)
+    {
+        static $memo = [];
+        $size = (int) @filesize($file);
+        if ($size <= 0 || $size > self::wpc_provider_read_bytes()) {
+            return [];
+        }
+        $key = md5($file . '|' . (int) @filemtime($file) . '|' . $size . '|' . implode(',', array_keys($names)));
+        if (!isset($memo[$key])) {
+            $memo[$key] = [];
+            $body = @file_get_contents($file);
+            if (is_string($body) && $body !== '') {
+                $owner = self::wpc_script_jquery_owner($body);
+                foreach (array_keys($names) as $name) {
+                    $name = (string) $name;
+                    if ($name !== '' && $name[0] !== '_' && strpos($body, $name) !== false && preg_match('/(?<![\w$.])' . $owner . '\.' . preg_quote($name, '/') . '\s*\(/', $body)) {
+                        $memo[$key][$name] = count($memo[$key]);
+                    }
+                }
+            }
+        }
+        return $memo[$key];
+    }
+
+    
+    protected static function wpc_script_global_refs($file, array $names, $min = 4, $cap = 0)
+    {
+        static $memo = [];
+        $size = (int) @filesize($file);
+        if ($size <= 0 || $size > ($cap > 0 ? (int) $cap : (int) apply_filters('wpc_provider_scan_bytes', 524288))) {
             return [];
         }
         $key = md5($file . '|' . (int) @filemtime($file) . '|' . $size . '|' . max(1, (int) $min) . '|' . implode(',', array_keys($names)));
@@ -8044,7 +8369,7 @@ JS;
         return $memo[$key];
     }
 
-    /** The script's code with comments, string contents and regular expression literals blanked; the expressions inside a template literal stay. */
+    
     protected static function wpc_script_code_only($body)
     {
         $code = @preg_replace_callback('~//[^\n]*|/\*.*?\*/|([(,=:\[!&|?{};])(\s*)/(?![/*])(?:[^/\\\\\n\[]|\\\\.|\[(?:[^\]\\\\\n]|\\\\.)*\])+/[a-z]*|"(?:[^"\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\n]|\\\\.)*\'|`(?:[^`\\\\]|\\\\.)*`~s', function ($m) {
@@ -8063,12 +8388,12 @@ JS;
         return is_string($code) ? $code : (string) $body;
     }
 
-    /**
-     * The keys of $names that $body names as a bare identifier or as window.NAME, self.NAME, globalThis.NAME. Not references: text in a
-     * comment, a string or a regular expression, a property of something else (after a dot, also across a line break), and an
-     * object key or label (NAME followed by a colon after {, a comma, a semicolon, } or the start); the middle branch of a
-     * ternary, the value of a key and a case expression are references.
-     */
+    
+
+
+
+
+
     protected static function wpc_global_refs_in($body, array $names, $min = 4)
     {
         $refs = [];
@@ -8123,7 +8448,7 @@ JS;
         return self::wpc_jquery_family_tag($attributes);
     }
 
-    /** The jQuery file shapes WordPress, a CDN zone and the minifier print: core, versioned, slim, hashed or renamed, behind a query or a zone prefix; migrate. '' when the src is neither. */
+    
     public static function wpc_jquery_src_kind($src)
     {
         $src = rawurldecode(html_entity_decode((string) $src, ENT_QUOTES));
@@ -8149,7 +8474,7 @@ JS;
         return apply_filters('wpc_jq_order', true) && !(function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_jq_order') === 1);
     }
 
-    /** With force-delay-jquery off and a kept inline script that calls jQuery at parse: a jQuery file no keep rule matches is held native (stand-down), a kept one is held blocking (every jQuery-family tag, migrate included, whatever deferred it). */
+    
     private function wpc_hold_jquery_for_consumer($html)
     {
         if (!self::wpc_jq_order_on()) {
@@ -8192,7 +8517,7 @@ JS;
         return '';
     }
 
-    /** False, or the parse-time jQuery use of an inline classic script (wps_ic_jquery_dependency::parse_time_use): not ours, not a WordPress extra, translations or jQuery before companion. With the switch off it is the mention test. */
+    
     private static function wpc_inline_jquery_consumer(array $attrs, $body, $graph, $events = false)
     {
         if (isset($attrs['src']) || trim($body) === '' || wps_ic_script_graph::kind($attrs['type'] ?? '') !== 'classic' || isset($attrs['nomodule'])) {
@@ -8212,11 +8537,11 @@ JS;
         return wps_ic_jquery_dependency::parse_time_use($body, $events);
     }
 
-    /**
-     * Method names a plugin call can never be told apart from: jQuery's own instance API and the
-     * names media and window objects share with it. A script that defines one of these
-     * (a jQuery bundle, an animate or pause override) is not pulled for a call to it.
-     */
+    
+
+
+
+
     protected static function wpc_provider_name_deny()
     {
         return array_flip((array) apply_filters('wpc_provider_name_deny', ['add', 'addBack', 'addClass', 'after', 'animate', 'append', 'appendTo',
@@ -8234,19 +8559,21 @@ JS;
             'pause', 'resume', 'play', 'close', 'open', 'reset', 'start', 'abort', 'cancel', 'clear', 'reload', 'replace']));
     }
 
-    /**
-     * The delayed same-site scripts a kept script calls into: for each kept consumer (its file and
-     * its inline companions), a delayed provider whose .fn.NAME it calls as .NAME(, and a delayed
-     * provider of a global NAME (window.NAME=, a top-level declaration, NAME = NAME || {}) that it
-     * names as a bare identifier or as window.NAME and does not define itself; a provider that is an
-     * Elementor runtime script is never pulled for a global. Answers provider id => ['by' => consumer id,
-     * 'name' => NAME], at most $room of them.
-     */
+    
+
+
+
+
+
+
+
     protected function wpc_plugin_provider_ids($kept_ids, $seen_src_ids, $delayed, $taken, $html, &$inline, $room, $globals = true, $inline_scan = false, &$inline_calls = null, $inline_wait = false, &$inline_refs = null)
     {
         $found = [];
         $by_name = [];
+        $by_stat = [];
         $by_global = [];
+        $by_ease = [];
         $deny = self::wpc_provider_name_deny();
         $global_deny = self::wpc_provider_global_deny();
         foreach ($delayed as $provider_id => $facts) {
@@ -8257,6 +8584,14 @@ JS;
                 if (strlen($name) >= 4 && !isset($deny[$name])) {
                     $by_name[$name][$provider_id] = true;
                 }
+            }
+            foreach (isset($facts['stat']) ? array_diff_key($facts['stat'], $facts['fn']) : [] as $name => $unused) {
+                if (strlen($name) >= 4 && !isset($deny[$name])) {
+                    $by_stat[$name][$provider_id] = true;
+                }
+            }
+            foreach (isset($facts['ease']) ? $facts['ease'] : [] as $name => $unused) {
+                $by_ease[(string) $name][$provider_id] = true;
             }
             if (!$globals || self::wpc_is_builder_mutator_script($facts['src'])) {
                 continue;
@@ -8270,7 +8605,7 @@ JS;
                 }
             }
         }
-        if ($room <= 0 || (empty($by_name) && empty($by_global))) {
+        if ($room <= 0 || (empty($by_name) && empty($by_stat) && empty($by_global) && empty($by_ease))) {
             return $found;
         }
         if ($inline === null) {
@@ -8293,15 +8628,26 @@ JS;
             $own = [];
             $referenced = [];
             $own_globals = [];
+            $eased = [];
+            $own_ease = [];
             $file = isset($seen_src_ids[$kept_id]) && $seen_src_ids[$kept_id] !== '' ? $this->wpc_local_script_file($seen_src_ids[$kept_id]) : '';
             $scan = $file !== '' ? self::wpc_script_scan($file, true) : null;
             if ($scan !== null) {
                 $called = $scan['call'];
-                $own = $scan['fn'];
+                $own = $scan['fn'] + $scan['stat'];
                 $own_globals = $scan['glob'] + $scan['top'];
+                $own_ease = $scan['ease'];
                 if ($by_global) {
                     $referenced = self::wpc_script_global_refs($file, $by_global);
                 }
+            } elseif ($file !== '') {
+                $called = self::wpc_script_calls_large($file);
+                if ($by_global) {
+                    $referenced = self::wpc_script_global_refs($file, $by_global, 4, self::wpc_provider_read_bytes());
+                }
+            }
+            if ($by_ease && $file !== '') {
+                $eased = self::wpc_script_easing_refs($file, $by_ease, $own_ease);
             }
             $handle = preg_replace('/-js$/', '', $kept_id);
             foreach (['-js-before', '-js-after', '-js-extra'] as $suffix) {
@@ -8315,7 +8661,7 @@ JS;
                     $referenced += self::wpc_global_refs_in($inline[$handle . $suffix], $by_global);
                 }
             }
-            if ($called === [] && $referenced === []) {
+            if ($called === [] && $referenced === [] && $eased === []) {
                 continue;
             }
             foreach ($by_global as $name => $providers) {
@@ -8334,6 +8680,35 @@ JS;
             }
             foreach ($by_name as $name => $providers) {
                 if (!isset($called[$name]) || isset($own[$name])) {
+                    continue;
+                }
+                foreach (array_keys($providers) as $provider_id) {
+                    if (isset($found[$provider_id])) {
+                        continue;
+                    }
+                    $found[$provider_id] = ['by' => $kept_id, 'name' => $name];
+                    if (count($found) >= $room) {
+                        return $found;
+                    }
+                }
+            }
+            $static_called = ($by_stat && $file !== '') ? self::wpc_script_static_refs($file, $by_stat) : [];
+            foreach ($by_stat as $name => $providers) {
+                if (!isset($static_called[$name]) || isset($own[$name])) {
+                    continue;
+                }
+                foreach (array_keys($providers) as $provider_id) {
+                    if (isset($found[$provider_id])) {
+                        continue;
+                    }
+                    $found[$provider_id] = ['by' => $kept_id, 'name' => $name];
+                    if (count($found) >= $room) {
+                        return $found;
+                    }
+                }
+            }
+            foreach ($by_ease as $name => $providers) {
+                if (!isset($eased[$name])) {
                     continue;
                 }
                 foreach (array_keys($providers) as $provider_id) {
@@ -8461,7 +8836,7 @@ JS;
         return $refs;
     }
 
-    /** Name => offset of the first script tag that runs synchronously (no defer, async or module) and is not delayed, whose local file defines the name. */
+    
     protected function wpc_sync_src_definers($html, $delayed, $seen_src_ids, array $names, $kept_ids = [])
     {
         $defs = [];
@@ -8495,7 +8870,155 @@ JS;
         return ($type === '' || strpos($type, 'javascript') !== false) && (($id !== '' && isset($kept[$id])) || $this->should_exclude_script($attrs, ''));
     }
 
-    /** Name => true for the globals that the local files of the kept scripts define. */
+    
+    protected static function wpc_inline_defined_names($body)
+    {
+        $code = self::wpc_script_code_only($body);
+        $names = [];
+        if (preg_match_all('/(?<![\w$.])(?:var|let|const|function)\s+([A-Za-z_$][\w$]*)|(?<![\w$])(?:window|self|globalThis)\s*\.\s*([A-Za-z_$][\w$]*)\s*=(?!=)|(?<![\w$.])([A-Za-z_$][\w$]*)\s*=(?![=>])/', $code, $hits, PREG_SET_ORDER)) {
+            foreach ($hits as $hit) {
+                foreach ([1, 2, 3] as $slot) {
+                    if (isset($hit[$slot]) && $hit[$slot] !== '' && strlen($hit[$slot]) >= 3 && count($names) < 60) {
+                        $names[$hit[$slot]] = true;
+                    }
+                }
+            }
+        }
+        return $names;
+    }
+
+    
+    protected static function wpc_inline_provider_pure($body)
+    {
+        $code = self::wpc_script_code_only($body);
+        return !preg_match('/\bdocument\b|\baddEventListener\b|\bjQuery\b|(?<![\w$])\$\s*\(|\bsetTimeout\b|\bsetInterval\b|\brequestAnimationFrame\b|\bfetch\s*\(|\bXMLHttpRequest\b|\bimport\s*\(|\.ready\s*\(|\.write\s*\(|\bquerySelector|\bgetElementBy|\beval\s*\(|\bnew\s+Function\b/', $code);
+    }
+
+    
+
+
+
+    protected function wpc_inline_provider_plan($html, array $kept_ids, array $seen_src_ids, array $delayed, array $closure_ids = [])
+    {
+        $plan = ['keep' => [], 'demote' => []];
+        if (!is_string($html) || $html === '' || $kept_ids === [] || strpos($html, '<script') === false) {
+            return $plan;
+        }
+        $kept = array_flip($kept_ids);
+        $inlines = [];
+        $consumers = [];
+        foreach (wps_ic_script_graph::scripts($html) as $tag) {
+            $open = substr($tag[0][0], 0, $tag[2][1] - $tag[0][1]);
+            $at = (int) $tag[0][1];
+            $attrs = $this->parse_script_attributes($open);
+            $id = isset($attrs['id']) ? (string) $attrs['id'] : '';
+            if (empty($attrs['src'])) {
+                $type = isset($attrs['type']) ? strtolower(trim((string) $attrs['type'])) : '';
+                $body = (string) $tag[2][0];
+                if (($type !== '' && strpos($type, 'javascript') === false) || trim($body) === '' || strlen($body) > 65536
+                    || ($id !== '' && preg_match('/-js-(?:before|after|extra)$/', $id))) {
+                    continue;
+                }
+                $inlines[] = ['at' => $at, 'body' => $body, 'attrs' => $attrs];
+                continue;
+            }
+            if ($id === '') {
+                $handle = $this->wpc_handle_from_src(html_entity_decode((string) $attrs['src']));
+                $id = $handle !== '' ? $handle . '-js' : '';
+            }
+            if ($id !== '' && isset($kept[$id]) && !empty($seen_src_ids[$id]) && !self::wpc_is_jquery_script_id($id)) {
+                $consumers[$id] = $at;
+            }
+        }
+        if ($inlines === [] || $consumers === []) {
+            return $plan;
+        }
+        $deny = self::wpc_provider_global_deny() + array_flip(['dataLayer', 'gtag', 'fbq', 'wpcDelayV3Cfg', 'wpcScriptRegistry']);
+        $defined = [];
+        $by_name = [];
+        $open_inlines = [];
+        foreach ($inlines as $index => $inline) {
+            if ($this->should_exclude_script($inline['attrs'], $inline['body'])) {
+                continue;
+            }
+            $open_inlines[$index] = true;
+            foreach (self::wpc_inline_defined_names($inline['body']) as $name => $unused) {
+                if (!isset($deny[$name])) {
+                    $defined[$index][$name] = true;
+                    $by_name[$name][$index] = true;
+                }
+            }
+        }
+        if ($by_name === []) {
+            return $plan;
+        }
+        $needed = [];
+        foreach ($consumers as $consumer_id => $consumer_at) {
+            $file = $this->wpc_local_script_file($seen_src_ids[$consumer_id]);
+            if ($file === '') {
+                continue;
+            }
+            foreach (self::wpc_script_global_refs($file, $by_name, 3, self::wpc_provider_read_bytes()) as $name => $unused) {
+                foreach (array_keys($by_name[$name]) as $index) {
+                    if ($inlines[$index]['at'] < $consumer_at && !isset($needed[$index])) {
+                        $needed[$index] = $consumer_id;
+                    }
+                }
+            }
+        }
+        for ($round = 0; $round < 3 && $needed !== []; $round++) {
+            $grown = false;
+            foreach ($inlines as $index => $inline) {
+                if (isset($needed[$index]) || !isset($open_inlines[$index])) {
+                    continue;
+                }
+                foreach ($needed as $other => $consumer_id) {
+                    if (!empty($defined[$other]) && $inline['at'] > $inlines[$other]['at'] && $inline['at'] < $consumers[$consumer_id]
+                        && self::wpc_global_refs_in($inline['body'], $defined[$other], 3)) {
+                        $needed[$index] = $consumer_id;
+                        $grown = true;
+                        break;
+                    }
+                }
+            }
+            if (!$grown) {
+                break;
+            }
+        }
+        $delayed_names = [];
+        foreach ($delayed as $facts) {
+            foreach (['glob', 'top'] as $set) {
+                foreach (isset($facts[$set]) ? $facts[$set] : [] as $name => $unused) {
+                    if (strlen((string) $name) >= 4 && !isset($deny[$name])) {
+                        $delayed_names[(string) $name] = 0;
+                    }
+                }
+            }
+        }
+        $blocked = [];
+        $cap = (int) apply_filters('wpc_keep_inline_provider_cap', 8);
+        foreach ($needed as $index => $consumer_id) {
+            $body = $inlines[$index]['body'];
+            if (count($plan['keep']) >= $cap || !self::wpc_inline_provider_pure($body)
+                || ($delayed_names !== [] && self::wpc_inline_parse_reads($body, array_diff_key($delayed_names, isset($defined[$index]) ? $defined[$index] : [])) !== [])) {
+                $blocked[$consumer_id] = true;
+                continue;
+            }
+            $plan['keep'][self::wpc_inline_hash($body)] = true;
+        }
+        if ($blocked !== [] && apply_filters('wpc_provider_demote', false)) {
+            $user_keep = $this->wpc_user_exclude_keep_handles();
+            foreach (array_keys($blocked) as $consumer_id) {
+                $handle = strtolower(preg_replace('/-js$/', '', (string) $consumer_id));
+                if (isset($this->promoted_src_ids[$consumer_id]) && !isset($this->wpc_kept_apart_ids[$consumer_id]) && !isset($user_keep[$handle]) && !in_array($consumer_id, $closure_ids, true)) {
+                    $plan['demote'][$consumer_id] = true;
+                }
+            }
+        }
+        return $plan;
+    }
+
+    
     protected function wpc_kept_global_defs($kept_ids, $seen_src_ids)
     {
         $defs = [];
@@ -8512,7 +9035,7 @@ JS;
         return $defs;
     }
 
-    /** Provider id => ['by' => 'inline-global', 'name' => $name] for every script that must move, in document order, so that the global $name and everything the movers read at load is defined where the consumer at $consumer_at runs; [] when a mover cannot stand synchronously before the consumer. */
+    
     protected function wpc_inline_wait_plan($html, $delayed, array $by_global, array $kept_defs, $name, $consumer_at, $room)
     {
         $queue = array_keys($by_global[$name] ?? []);
@@ -8570,7 +9093,7 @@ JS;
             && strtolower(trim((string) ($attrs['type'] ?? ''))) !== 'module' ? $tag[0][1] : -1;
     }
 
-    /** The keys of $names that the inline body defines as a global while it runs: a declaration, an assignment to the bare name or to window.NAME, window["NAME"] or defineProperty, outside any function that is not called where it stands. */
+    
     protected static function wpc_inline_parse_defs($body, array $names)
     {
         $code = self::wpc_script_code_only($body);
@@ -8589,7 +9112,7 @@ JS;
         return $defs;
     }
 
-    /** The keys of $names that the inline body reads as a bare identifier while it is parsed and run, with no guard and no definition of its own. */
+    
     protected static function wpc_inline_parse_reads($body, array $names)
     {
         $code = self::wpc_script_code_only($body);
@@ -8608,7 +9131,7 @@ JS;
         return $live === [] ? [] : self::wpc_global_refs_in(self::wpc_mask_deferred_code($code, array_keys($live)), $live);
     }
 
-    /** The code with the bodies that do not run while the script is parsed blanked: functions that are not called where they stand, methods, arrow bodies and try blocks that have a catch; a called function keeps its body, minus any parameter named in $names. */
+    
     protected static function wpc_mask_deferred_code($code, array $names)
     {
         $out = (string) $code;
@@ -8930,12 +9453,12 @@ JS;
         return $calls;
     }
 
-    /**
-     * Persist which same-site delayed script defines which jQuery plugin or window global
-     * (option wpc_delay_v3_providers, 'fn:NAME' / 'g:NAME' => URL paths), written only when it
-     * changes, 200 names at most, 3 paths a name. The Delay JS report handler reads it to name the script a
-     * "NAME is not a function / not defined" error needs.
-     */
+    
+
+
+
+
+
     protected static function wpc_provider_index_note($delayed)
     {
         if (empty($delayed) || !function_exists('get_option') || !function_exists('update_option')) {
@@ -8968,15 +9491,15 @@ JS;
         }
     }
 
-    // v7.23.15 — ONE LOADER TAG BUILDER. The uploads copy + retro-heal, the .159 self-probe,
-    // the zone swap under the suppression umbrella, the .155 onerror fallback and the inline
-    // branch all live here, not in the delay engine: Critical CSS needs the same loader file
-    // (it is the only restorer of parked sheets and the only armer of wpc-bgl255) on renders
-    // where the engine is off — see wpc_css_only_loader. Every caller gets the identical tag.
-    /**
-     * Where the delay registry sidecars live: the uploads dir and the root-relative URL of
-     * wpc-assets/delay/, or false when uploads is unusable on this install.
-     */
+    
+    
+    
+    
+    
+    
+
+
+
     public static function wpc_registry_sidecar_paths()
     {
         if (!function_exists('wp_upload_dir')) {
@@ -8993,13 +9516,35 @@ JS;
         ];
     }
 
-    /**
-     * What names a parked inline body across two renders of a page: 2 when the script's tag has an id
-     * attribute (the WordPress handle, such as gform_gravityforms_theme-js-extra, which a render's
-     * nonces and its order never change; the entry already carries it in attributes.id), else the
-     * short hash of the body (its registry content, base64) for a script with no id. The registry
-     * skeleton's ext and, for a hashed body, the inline form's h.
-     */
+    private static function wpc_zone_registry_entry($entry, $encodedSrc)
+    {
+        if (!is_array($entry) || empty($entry['src']) || !is_string($entry['src'])) {
+            return null;
+        }
+        if (strtolower((string) (isset($entry['type']) ? $entry['type'] : '')) === 'module'
+            || !empty($entry['attributes']['integrity'])) {
+            return null;
+        }
+        $encoded = $encodedSrc || !empty($entry['encoded']);
+        $src = $encoded ? base64_decode($entry['src'], true) : $entry['src'];
+        if (!is_string($src) || $src === '') {
+            return null;
+        }
+        $zoned = wps_rewriteLogic::wpc_zone_delayed_js_url($src);
+        if (!is_string($zoned) || $zoned === '' || $zoned === $src) {
+            return null;
+        }
+        $entry['src'] = $encoded ? base64_encode($zoned) : $zoned;
+        return $entry;
+    }
+
+    
+
+
+
+
+
+
     public static function wpc_registry_body_name(array $entry)
     {
         if (isset($entry['attributes']['id']) && is_string($entry['attributes']['id']) && $entry['attributes']['id'] !== '') {
@@ -9008,20 +9553,20 @@ JS;
         return substr(md5(isset($entry['content']) ? (string) $entry['content'] : ''), 0, 8);
     }
 
-    /**
-     * Moves the parked inline script bodies out of the registry into one content-addressed JSON
-     * file under $dir and marks each moved entry ext with its body's name (wpc_registry_body_name).
-     * The document then carries the registry skeleton (ids, srcs, attributes, order) and the
-     * loader fetches the bodies after load, so a page never ships bytes it will not execute
-     * before a gesture. A loader that cannot read the file asks the page's inline form for the
-     * bodies and takes, for each entry, the body its name picks out: the one whose tag has the same
-     * id attribute, or the one with the same hash.
-     *
-     * Returns ['url', 'file', 'n', 'bytes'] or null when the bodies stay inline: under $min bytes
-     * to move, no usable dir, or the file could not be written. Idempotent: the same bodies always
-     * name the same file, and an existing file is never rewritten; reusing one whose time is more
-     * than a day old sets its time to now, so the trim sees it in use.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function wpc_registry_sidecar(array &$registry, $dir, $url, $min = 2048)
     {
         $wpc_bodies = [];
@@ -9070,20 +9615,20 @@ JS;
         return ['url' => $url . $wpc_name, 'file' => $wpc_name, 'n' => count($wpc_bodies), 'bytes' => $wpc_bytes];
     }
 
-    /**
-     * Daily: drops the registry sidecars nothing can still name. A sidecar stays while it is
-     * younger than fourteen days (two once the directory holds more than 5000 files; a render that
-     * reuses one refreshes its time once a day) and while a stored page copy names it: the `s:`
-     * token of the copy's links record (wpc_copy_links_scan, read through wpc_copy_page_records).
-     * The records are read by a walk of the page cache in slices of wpc_delay_sidecar_trim_budget
-     * seconds (5), resumed a minute later from the folder it stopped at (option
-     * wpc_delay_sidecar_trim_walk, at most a day old); nothing is deleted before a walk has read
-     * every record, and a sidecar whose time moved during the walk stays. One walk judges at most
-     * the wpc_delay_sidecar_trim_batch (2000) oldest candidates. Where the page cache's records
-     * cannot be read (no page cache constant, no record reader) no sidecar is deleted. Stored
-     * script scans older than fourteen days go too, and the oldest beyond
-     * wpc_script_scan_store_cap. Returns how many sidecars it removed.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function wpc_registry_sidecar_trim()
     {
         $wpc_p = self::wpc_registry_sidecar_paths();
@@ -9147,15 +9692,15 @@ JS;
         return $wpc_n;
     }
 
-    /**
-     * One slice of the trim's walk of the page cache: the page folders after $walk['after'], in
-     * name order, each read through wpc_copy_page_records; every sidecar in $walk['left'] that a
-     * record names leaves it ($walk['named'] counts them, $walk['read'] counts the records read).
-     * True when the walk reached the end having read at least one record, or nothing is left to
-     * look for; false when it stopped at the time budget ($walk['after'] holds the last folder
-     * read); null when this process cannot read the records, there is no page cache, or the walk
-     * read none (copies held only by another cache or an edge cannot be seen, so nothing goes).
-     */
+    
+
+
+
+
+
+
+
+
     protected static function wpc_registry_sidecar_walk(array &$walk, $budget)
     {
         if (!defined('WPS_IC_CACHE') || !function_exists('wpc_copy_page_records') || !function_exists('wpc_copy_page_folders')) {
@@ -9205,22 +9750,22 @@ JS;
         return true;
     }
 
-    /**
-     * Bring the uploads copy of the delay loader in line with the plugin's own file.
-     *
-     * The copy is named by the version and by the first 8 hex characters of the md5 of the loader's bytes
-     * (delay-v3-loader-<version>-<hash>.min.js, and ?v=<version>.<hash> on the plugin URL), so the bytes of a
-     * name never change under the zone and a browser that keeps a file for a year: a build of the same version
-     * with another loader is another URL. Stale by content, not by size (v7.23.17): a same-size edit of the min
-     * never reached a copy that kept its name, and the page kept serving the old loader from uploads for a year
-     * (immutable). Older copies do not stack (v7.23.17, staging: 4 MB of loaders, ~45 versions): the current one
-     * plus the three newest others are kept, ranked by the version in the filename and, within one version, by the
-     * time each was made (a heal keeps it); cached HTML that names a deleted copy falls through the onerror
-     * fallback to the plugin-dir file. A name this rule does not make is never touched. Retro-heal (v7.22.09):
-     * cached HTML pins old filenames, so every surviving copy named without a hash gets the current bytes and cached
-     * pages heal on their next cold fetch; a copy named by its bytes is never rewritten. The filename keeps the version: the cache-dress checks and the doctor read it as the
-     * "rendered by an older plugin" signal (wpc_loader_in_html).
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     private static function wpc_loader_copy_refresh($dir, $name, $source, $wpc_heal = true)
     {
         if (!@file_exists($source)) {
@@ -9263,7 +9808,7 @@ JS;
         }
         @copy($source, $dir . $name);
         $healed = 0;
-        // The retro-heal rewrites the legacy hashless copies with the current bytes. A refresh for the v6 loader must not: those copies stay the stock loader.
+        
         foreach ($wpc_heal ? (array) @glob($dir . 'delay-v3-loader-*.min.js') : [] as $copy) {
             if (basename($copy) !== $name && preg_match('/^delay-v3-loader-[0-9][0-9.]*\.min\.js$/', basename($copy)) && @md5_file($copy) !== $sourceHash) {
                 $made = (int) @filemtime($copy);
@@ -9282,17 +9827,24 @@ JS;
         }
     }
 
-    /** The first 8 hex characters of the md5 of the loader file's bytes; '' when it cannot be read. */
+    
     private static function wpc_loader_content_hash($file)
     {
         $md5 = @md5_file($file);
         return is_string($md5) ? substr($md5, 0, 8) : '';
     }
 
-    /**
-     * The loader a page names, by either of its two URLs (the uploads copy delay-v3-loader-<version>[-<hash>].min.js, the plugin
-     * file delay-v3-loader.min.js?v=<version>[.<hash>]): ['ver' => the plugin version, 'hash' => the 8 hex characters or ''], or null.
-     */
+    private static function wpc_loader_variant_hash($file)
+    {
+        static $hashes = [];
+        $key = $file . '|' . (int) @filemtime($file) . '|' . (int) @filesize($file);
+        return $hashes[$key] ?? ($hashes[$key] = self::wpc_loader_content_hash($file));
+    }
+
+    
+
+
+
     public static function wpc_loader_in_html($html)
     {
         $html = (string) $html;
@@ -9305,28 +9857,27 @@ JS;
         return null;
     }
 
-    public static function wpc_loader_script_tag($wpc_v6_loader = false, $wpc_v7_loader = false, $planLoader = false)
+    public static function wpc_loader_script_tag($wpc_v6_loader = false, $wpc_v7_loader = false, $planLoader = false, $nonce = '', $fontLoader = false)
     {
         $wpc_loader_base = defined('WPS_IC_URI') ? WPS_IC_URI : plugins_url('/', dirname(__FILE__));
-        $wpc_loader_dir = $planLoader ? 'assets/js/plan/' : ($wpc_v7_loader ? 'assets/js/v7/' : self::wpc_v6_loader_dir($wpc_v6_loader));
-        $wpc_variant = $planLoader || $wpc_v6_loader || $wpc_v7_loader;
+        $wpc_loader_dir = $planLoader ? (class_exists('wps_ic_plan_verb_when') && wps_ic_plan_verb_when::overrides() ? 'assets/js/plan-ov/' : 'assets/js/plan/') : ($wpc_v7_loader ? 'assets/js/v7/' : self::wpc_v6_loader_dir($wpc_v6_loader));
+        $fontDir = 'assets/js/font/' . substr($wpc_loader_dir, strlen('assets/js/'));
+        if ($fontLoader && defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . $fontDir . 'delay-v3-loader.min.js')) {
+            $wpc_loader_dir = $fontDir;
+        }
+        $wpc_variant = $planLoader || $wpc_v6_loader || $wpc_v7_loader || $wpc_loader_dir === $fontDir;
         $wpc_loader_file = (defined('WPS_IC_DIR') && @file_exists(WPS_IC_DIR . $wpc_loader_dir . 'delay-v3-loader.min.js'))
             ? $wpc_loader_dir . 'delay-v3-loader.min.js' : $wpc_loader_dir . 'delay-v3-loader.js';
         $pluginVersion = defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '1';
         $sourceFile = defined('WPS_IC_DIR') ? WPS_IC_DIR . $wpc_loader_dir . 'delay-v3-loader.min.js' : '';
-        // The loader's hash is made once per change of its version, mtime or size (the key below) and kept beside the key as
-        // "<hash>@<key>", so a render reads two options and does no md5, and a hash that was made for another key is not trusted.
+        
+        
         $wpc_loader_key = $pluginVersion . '|' . (int) @filemtime($sourceFile) . '|' . (int) @filesize($sourceFile);
         $loaderChanged = false;
         $loaderHash = '';
-        // Armed loaders use their content hash directly; the stock option cache stays stock.
+        
         if ($wpc_variant) {
-            static $variantHashes = [];
-            $variantHashKey = $sourceFile . '|' . $wpc_loader_key;
-            if (!isset($variantHashes[$variantHashKey])) {
-                $variantHashes[$variantHashKey] = self::wpc_loader_content_hash($sourceFile);
-            }
-            $loaderHash = $variantHashes[$variantHashKey];
+            $loaderHash = self::wpc_loader_variant_hash($sourceFile);
         }
         if (!$wpc_variant) {
         if ($sourceFile !== '' && function_exists('get_option')) {
@@ -9351,10 +9902,10 @@ JS;
                     $copyName = 'delay-v3-loader-' . $pluginVersion . ($loaderHash !== '' ? '-' . $loaderHash : '') . '.min.js';
 
 
-                    // The copy is rebuilt only when the plugin's loader changed (its version, mtime
-                    // or size) or the copy is gone; a render does one stat and one file_exists. The
-                    // content compare, the retro-heal of older copies and the GC run inside the
-                    // rebuild, once per change, instead of two md5_file() over ~88 KB per render.
+                    
+                    
+                    
+                    
                     if ($loaderChanged || !@file_exists($assetsDir . $copyName)) {
                         self::wpc_loader_copy_refresh($assetsDir, $copyName, $sourceFile, !$wpc_variant);
                         $loaderCopied = @file_exists($assetsDir . $copyName);
@@ -9364,10 +9915,10 @@ JS;
                             update_option('wpc_loader_copy_key', $wpc_loader_key, true);
                         }
                         }
-                        // The uploads copy is named by version while its bytes change without one,
-                        // so it is rebuilt when the plugin's loader changed or the copy vanished.
-                        // A failed copy retries on every render and the tag falls back to the
-                        // plugin URL: that line is sampled; a rebuild is written each time.
+                        
+                        
+                        
+                        
                         if (function_exists('wpc_render_belt_note')) {
                             if ($loaderCopied) {
                                 wpc_render_belt_note('loader-copy-refreshed', ['why' => $loaderChanged ? 'loader-changed' : 'copy-missing']);
@@ -9376,14 +9927,14 @@ JS;
                             }
                         }
                     }
-                    // v7.21.159 — SELF-PROBE: on hosts that refuse .js under uploads (WAF rule,
-                    // cleaner), the file exists for PHP yet 404s over HTTP; every cold load then
-                    // pays a dead request before the .155 onerror belt heals it (rosariospadaro).
-                    // One HEAD per plugin version, after output on shutdown, settles it: a 4xx
-                    // verdict stands the emitter down to the plugin-dir URL permanently for that
-                    // version. 5xx/timeouts are inconclusive (never a verdict — lock expiry
-                    // retries); version bump or Refresh Auto Mode re-probes. Fail-open: no
-                    // verdict = today's behavior, belt still rides every uploads tag.
+                    
+                    
+                    
+                    
+                    
+                    
+                    
+                    
                     $copyUrl = rtrim($uploadDir['baseurl'], '/') . '/wpc-assets/' . $copyName;
                     if (@file_exists($assetsDir . $copyName) && @filesize($assetsDir . $copyName) > 0
                         && function_exists('get_option') && function_exists('get_transient')) {
@@ -9394,7 +9945,7 @@ JS;
                             && !get_transient('wpc_loader_probe_lock159')) {
                             set_transient('wpc_loader_probe_lock159', 1, 300);
                             add_action('shutdown', function () use ($copyUrl, $pluginVersion) {
-                                $probeResponse = wp_remote_head($copyUrl, array('timeout' => 5, 'redirection' => 2, 'sslverify' => false));
+                                $probeResponse = wpc_tls_loopback_request('wp_remote_head', $copyUrl, array('timeout' => 5, 'redirection' => 2));
                                 if (is_wp_error($probeResponse)) {
                                     return;
                                 }
@@ -9415,31 +9966,31 @@ JS;
                     }
                     if ($copyUrl !== '') {
                         $wpc_loader_src = $copyUrl;
-                        // Zone-serve for a real edge TTL (same host-swap the image lanes use);
-                        // origin URL stands whenever the zone isn't live
+                        
+                        
                         $settings = get_option(WPS_IC_SETTINGS);
-                        // v7.21.14 — the loader swap must obey the SAME kill every image lane obeys.
-                        // Reading the raw option here made the loader the ONE emitter outside the
-                        // suppression umbrella: on a CF site held in cfwait (cname never verified),
-                        // images stayed origin while the loader alone rode the zone — and when the
-                        // zone's origin pulls are challenged, that lone request fails and every
-                        // delayed script on the page stays dead for visitors (abasingbakes).
+                        
+                        
+                        
+                        
+                        
+                        
                         $zoneSuppressed = (function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed());
                         if (!$zoneSuppressed && class_exists('wps_cdn_rewrite') && isset(wps_cdn_rewrite::$cdnEnabled)
                             && (string) wps_cdn_rewrite::$cdnEnabled !== '1') {
                             $zoneSuppressed = true;
                         }
-                        // Scripts ride the page origin (v7.10.719); the loader moves to the CDN host
-                        // only when a site turns that off through wpc_scripts_same_origin.
+                        
+                        
                         if (!$zoneSuppressed && apply_filters('wpc_scripts_same_origin', true)) {
                             $zoneSuppressed = true;
                         }
                         if (!$zoneSuppressed && is_array($settings) && !empty($settings['live-cdn']) && (string) $settings['live-cdn'] === '1') {
-                            // v7.10.600 — resolve through the ONE helper. This site read only
-                            // ic_custom_cname then the zone, missing the Cloudflare-provisioned
-                            // cname that the three combine/enqueue resolvers check first — so on a
-                            // CF-connected site the loader alone landed on the raw zone host and
-                            // paid a second DNS+TCP+TLS (409ms measured) that no other node pays.
+                            
+                            
+                            
+                            
+                            
                             $cdnHost = function_exists('wpc_cdn_host')
                                 ? (string) wpc_cdn_host()
                                 : trim((string) get_option('ic_custom_cname'));
@@ -9464,33 +10015,40 @@ JS;
             if (@is_readable($loaderPath) && (int) @filesize($loaderPath) > 0 && (int) @filesize($loaderPath) <= 28672) {
                 $loaderSource = (string) @file_get_contents($loaderPath);
                 if ($loaderSource !== '' && stripos($loaderSource, '</script') === false) {
-                    $inlineTag = '<script id="wpc-delay-v3-loader">' . $loaderSource . '</script>';
+                    $inlineTag = '<script id="wpc-delay-v3-loader"' . self::wpc_nonce_attr((string) $nonce) . '>' . $loaderSource . '</script>';
                 }
             }
         }
-        // v7.21.155 — ROSARIOSPADARO: the published/CDN loader URL 404'd (uploads copy present
-        // at mint, gone at serve — sweeper/WAF class) and 35 placeholdered scripts sat dead:
-        // 2 of 13 portfolio images rendered. Disk-at-mint is not HTTP-at-serve; any external
-        // loader carries an onerror fallback to the plugin-dir copy, which ships in the zip
-        // and cannot be missing. One 404 must never hold a page's whole JS hostage.
+        
+        
+        
+        
+        
         $fallbackSrc = $wpc_loader_base . $wpc_loader_file . '?v=' . $wpc_loader_ver;
         $fallbackAttrs = '';
-        if ($wpc_loader_src !== $fallbackSrc) {
+        $fallbackListener = '';
+        if ($wpc_loader_src !== $fallbackSrc && (string) $nonce !== '') {
+            $fallbackAttrs = ' data-wpc-lfb="' . esc_url($fallbackSrc) . '"';
+            $fallbackListener = '<script id="wpc-delay-v3-lfb"' . self::wpc_nonce_attr((string) $nonce) . '>window.addEventListener("error",function(e){var t=e.target,s;'
+                . 'if(!t||t.tagName!=="SCRIPT"||t.id!=="wpc-delay-v3-loader"||!t.getAttribute("data-wpc-lfb")||t.getAttribute("data-wpc-lfb-done"))return;'
+                . 't.setAttribute("data-wpc-lfb-done","1");s=document.createElement("script");s.setAttribute("fetchpriority","low");s.src=t.getAttribute("data-wpc-lfb");s.async=true;s.nonce=t.nonce;'
+                . 's.id="wpc-delay-v3-loader";document.head.appendChild(s)},true);</script>';
+        } elseif ($wpc_loader_src !== $fallbackSrc) {
             $fallbackAttrs = ' data-wpc-lfb="' . esc_url($fallbackSrc) . '"'
-                . ' onerror="if(!this.dataset.wpcLfbDone){this.dataset.wpcLfbDone=1;var s=document.createElement(\'script\');s.src=this.dataset.wpcLfb;s.async=true;s.id=\'wpc-delay-v3-loader\';document.head.appendChild(s);}"';
+                . ' onerror="if(!this.dataset.wpcLfbDone){this.dataset.wpcLfbDone=1;var s=document.createElement(\'script\');s.setAttribute(\'fetchpriority\',\'low\');s.src=this.dataset.wpcLfb;s.async=true;s.id=\'wpc-delay-v3-loader\';document.head.appendChild(s);}"';
         }
         return ($inlineTag !== '')
             ? $inlineTag
-            : '<script id="wpc-delay-v3-loader" src="' . esc_url($wpc_loader_src) . '" async' . $fallbackAttrs . '></script>';
+            : $fallbackListener . '<script id="wpc-delay-v3-loader" src="' . esc_url($wpc_loader_src) . '" async fetchpriority="low"' . $fallbackAttrs . self::wpc_nonce_attr((string) $nonce) . '></script>';
     }
 
-    /** Whether this rendered page has one registry owner for its jQuery tail. */
+    
     public static function wpc_script_queue_in_html($html)
     {
         return strpos((string) $html, 'id="wpc-delay-v3-registry" data-wpc-script-queue="1"') !== false;
     }
 
-    /** Whether the document carries an admitted ordered queue or registry release. */
+    
     public static function wpc_queue_release_in_html($html)
     {
         if (self::wpc_script_queue_in_html($html)) {
@@ -9523,7 +10081,7 @@ JS;
         return $id === 'jquery-core-js' || (!empty($attrs['src']) && self::wpc_jquery_src_kind($attrs['src']) === 'core');
     }
 
-    /** Plan the default-off document queue before any script changes ownership. */
+    
     private function wpc_script_queue_prepare($html)
     {
         $this->wpc_script_queue = false;
@@ -9573,7 +10131,7 @@ JS;
         $this->wpc_script_queue_reason = 'load-idle';
     }
 
-    /** Drop advisory script fetches for addresses whose execution now belongs to this registry. */
+    
     private function wpc_script_queue_drop_hints($html)
     {
         $urls = [];
@@ -9622,26 +10180,81 @@ JS;
         $this->wpc_fdj_consumer = $consumer;
     }
 
+    private static function wpc_served_inline_body($body)
+    {
+        if (class_exists('wps_cdn_rewrite') && wps_cdn_rewrite::gate_minify_html(null) === true) {
+            $body = substr(wps_cdn_rewrite::$minifyHtml->minify('<script>' . $body . '</script>'), 8, -9);
+        }
+        return $body;
+    }
+
+    private static function wpc_inline_hash($text)
+    {
+        return substr(sha1((string) $text), 0, 16);
+    }
+
+    private static function wpc_inline_keys($body, array $mask = [])
+    {
+        $served = self::wpc_served_inline_body($body);
+        $masked = $mask === [] ? $served : wps_ic_plan_mask::apply($served, $mask);
+        $over = $mask !== [] && wps_ic_plan_mask::lastExceeded();
+        return ['raw' => self::wpc_inline_hash($body), 'served' => self::wpc_inline_hash($served),
+            'masked' => $over ? null : self::wpc_inline_hash($masked), 'mask_over' => $over];
+    }
+
+    private static function wpc_plan_device()
+    {
+        return class_exists('wps_rewriteLogic') && !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop';
+    }
+
+    private static function wpc_plan_merge(array $base, array $more)
+    {
+        foreach ($more as $at => $verbs) {
+            foreach ($verbs as $verb => $legs) { $base[$at][$verb] = ($base[$at][$verb] ?? []) + $legs; }
+        }
+        ksort($base);
+        return $base;
+    }
+
     private function wpc_plan_script_tags($html, $manifest)
     {
         $rules = $this->wpc_plan_rules;
+        $when = $rules instanceof wps_ic_plan_when_rules;
         $elementKeeps = function_exists('wpc_element_list') ? wpc_element_list('keep_eager_ids') : [];
-        if (($rules === null || !$rules->active(self::PLAN_SCRIPT_VERBS)) && $elementKeeps === []) { return $html; }
+        if (!$when && ($rules === null || !$rules->active(self::PLAN_SCRIPT_VERBS)) && $elementKeeps === []) { return $html; }
         if ($rules === null) { $rules = new wps_ic_plan_rules([]); }
         $timed = ['after_lcp', 'on_interaction'];
-        $canRelease = defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . 'assets/js/plan/delay-v3-loader.min.js')
+        $served = function_exists('wpc_response_header_lines') ? wpc_response_header_lines() : [];
+        $served = is_array($served) && $served !== [] ? $served : null;
+        $cspBlocks = class_exists('wps_cdn_rewrite') && wps_cdn_rewrite::wpc_csp_blocks_inline_scripts($html, $served);
+        $nonce = $when && $cspBlocks ? wps_cdn_rewrite::wpc_csp_script_nonce($html, $served) : '';
+        $planFile = $when && wps_ic_plan_verb_when::overrides() ? 'assets/js/plan-ov/delay-v3-loader.min.js' : 'assets/js/plan/delay-v3-loader.min.js';
+        $canRelease = defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . $planFile)
             && stripos($html, '</head>') !== false && (stripos($html, '</body>') !== false
                 || strpos($html, '<script type="wpc-delay-placeholder"></script>') !== false)
-            && (!class_exists('wps_cdn_rewrite') || !wps_cdn_rewrite::wpc_csp_blocks_inline_scripts($html));
+            && (!$cspBlocks || $nonce !== '');
         if (!$canRelease) { $rules->unavailable($timed, 'no_loader'); }
         $rules->setDocumentBase($html);
         $tags = wps_ic_plan_rules::tags($html, 'script');
+        $mask = $when ? wps_ic_plan_mask::fromPlan() : [];
+        foreach ($tags as &$tag) {
+            if (!array_key_exists('src', $tag['attrs']) && ($when || self::wpc_queue_classic($tag['attrs']))) {
+                $body = preg_replace('~</script\s*>$~i', '', substr($tag['tag'], strlen($tag['open'])), 1);
+                $keys = self::wpc_inline_keys($body, $mask);
+                if (self::wpc_queue_classic($tag['attrs'])) { $tag['inline'] = $keys['served']; $tag['inline_raw'] = $keys['raw']; }
+                if ($when) {
+                    if ($keys['masked'] !== null) { $tag['inline16'] = $keys['masked']; }
+                    if (!empty($keys['mask_over'])) { $tag['mask_over'] = true; }
+                }
+            }
+        }
+        unset($tag);
         $targets = [];
         foreach ($canRelease ? self::PLAN_SCRIPT_VERBS : ['keep_early'] as $verb) {
             if (!$rules->active([$verb])) { continue; }
             foreach ($rules->targets($verb, $tags, 'src') as $at => $legs) { $targets[$at][$verb] = $legs; }
         }
-        if ($targets === [] && $elementKeeps === []) { return $html; }
+        if ($targets === [] && $elementKeeps === [] && !$when) { return $html; }
         $ids = $sources = $handles = $jquery = [];
         foreach ($tags as $at => &$tag) {
             $attrs = $tag['attrs'];
@@ -9659,7 +10272,7 @@ JS;
             $tag['script_id'] = $id;
         }
         unset($tag);
-        if ($manifest === null && $rules->active($timed)) {
+        if ($manifest === null && ($when || $rules->active($timed))) {
             $file = self::wpc_delay_manifest_file();
             if ($file !== '') {
                 $bytes = @file_get_contents($file, false, null, 0, 1048577);
@@ -9673,7 +10286,7 @@ JS;
             if (isset($edits[$at]) || array_key_exists('nomodule', $tag['attrs']) || array_key_exists('data-wpc-plan-script', $tag['attrs'])
                 || strpos(substr($tag['open'], 0, -1), '>') !== false) { continue; }
             if (!array_key_exists('src', $tag['attrs']) && self::wpc_queue_classic($tag['attrs'])
-                && in_array('inline:' . substr(sha1(preg_replace('~</script\s*>$~i', '', substr($tag['tag'], strlen($tag['open'])), 1)), 0, 16), $elementKeeps, true)) {
+                && (in_array('inline:' . $tag['inline'], $elementKeeps, true) || in_array('inline:' . $tag['inline_raw'], $elementKeeps, true))) {
                 $edits[$at] = [strlen($tag['open']), self::wpc_plan_keep_open($tag['open'], false)];
                 continue;
             }
@@ -9683,96 +10296,291 @@ JS;
                 $edits[$member] = [strlen($tags[$member]['open']), self::wpc_plan_keep_open($tags[$member]['open'], false)];
             }
         }
-        ksort($targets);
-        foreach ($targets as $at => $verbs) {
-            $keeps = $verbs['keep_early'] ?? [];
-            $tag = $tags[$at];
-            $attrs = $tag['attrs'];
-            if (!empty($this->userForceDelay) && $this->checkKeyword(html_entity_decode((string) ($attrs['src'] ?? ''), ENT_QUOTES), $this->userForceDelay)) {
-                foreach (['keep_early', 'after_lcp'] as $forcedVerb) {
-                    if (isset($verbs[$forcedVerb])) {
-                        $rules->record($forcedVerb, $verbs[$forcedVerb], 'forced_delay', $at);
-                        unset($verbs[$forcedVerb]);
-                    }
+        $ladder = function (array $targets, $rules) use (&$edits, $tags, $ids, $sources, $handles, $jquery, &$manifest, $critical, $html, $when) {
+            ksort($targets);
+            foreach ($targets as $at => $verbs) {
+                $keeps = $verbs['keep_early'] ?? [];
+                $tag = $tags[$at];
+                $attrs = $tag['attrs'];
+                $override = $when && wps_ic_plan_verb_when::overrides();
+                if ($override && $this->wpc_plan_page_owns($attrs, substr($tag['tag'], strlen($tag['open']), -9))) {
+                    foreach ($verbs as $verb => $legs) { $rules->record($verb, $legs, 'page_owns', $at); }
+                    continue;
                 }
-                $keeps = [];
-            }
-            $module = strcasecmp((string) ($attrs['type'] ?? ''), 'module') === 0;
-            $unsupported = array_key_exists('nomodule', $attrs) || array_key_exists('data-wpc-plan-script', $attrs)
-                || strpos(substr($tag['open'], 0, -1), '>') !== false;
-            if ($keeps !== []) {
-                unset($verbs['keep_early']);
-                $why = 'unsupported';
-                $group = $unsupported || (!self::wpc_queue_classic($attrs) && !$module)
-                    ? [] : $this->wpc_plan_keep_group($at, $tags, $ids, $sources, $jquery, $edits, $html, $why);
-                if ($group === []) {
-                    $rules->record('keep_early', $keeps, $why, $at);
-                } else {
-                    foreach ($group as $member) {
-                        if (isset($this->wpc_plan_scripts[$member])) {
-                            $hold = $this->wpc_plan_scripts[$member];
-                            $rules->record($hold['verb'], $hold['legs'], 'kept', $member);
-                            unset($this->wpc_plan_scripts[$member]);
+                $waive = function ($code) use ($when, $rules, $verbs) {
+                    if (!$when) { return false; }
+                    $all = [];
+                    foreach ($verbs as $legs) { $all += $legs; }
+                    return $rules->waive($code, $all);
+                };
+                if (!empty($this->userForceDelay) && $this->checkKeyword(html_entity_decode((string) ($attrs['src'] ?? ''), ENT_QUOTES), $this->userForceDelay)) {
+                    foreach (['keep_early', 'after_lcp'] as $forcedVerb) {
+                        if (isset($verbs[$forcedVerb])) {
+                            $rules->record($forcedVerb, $verbs[$forcedVerb], 'forced_delay', $at);
+                            unset($verbs[$forcedVerb]);
                         }
-                        $edits[$member] = [strlen($tags[$member]['open']), self::wpc_plan_keep_open($tags[$member]['open'])];
                     }
-                    $rules->record('keep_early', $keeps, '', $at);
+                    $keeps = [];
+                }
+                $module = strcasecmp((string) ($attrs['type'] ?? ''), 'module') === 0;
+                $unsupported = (!$override && array_key_exists('nomodule', $attrs)) || array_key_exists('data-wpc-plan-script', $attrs)
+                    || strpos(substr($tag['open'], 0, -1), '>') !== false;
+                if ($keeps !== []) {
+                    unset($verbs['keep_early']);
+                    $why = 'unsupported';
+                    $group = $unsupported || (!self::wpc_queue_classic($attrs) && !$module)
+                        ? [] : $this->wpc_plan_keep_group($at, $tags, $ids, $sources, $jquery, $edits, $html, $why);
+                    if ($group === []) {
+                        $rules->record('keep_early', $keeps, $why, $at);
+                    } else {
+                        $mine = $when ? wps_ic_plan_verb_when::ids($keeps) : [];
+                        foreach ($group as $member) {
+                            if (isset($this->wpc_plan_scripts[$member])) {
+                                $hold = $this->wpc_plan_scripts[$member];
+                                self::wpc_plan_record_keep($rules, $hold['verb'], $hold['legs'], 'keep_group', $member);
+                                unset($this->wpc_plan_scripts[$member]);
+                            }
+                            $open = self::wpc_plan_keep_open($tags[$member]['open']);
+                            $edits[$member] = [strlen($tags[$member]['open']), $mine === [] ? $open : wps_ic_plan_rules::markTag($open, $mine)];
+                        }
+                        $rules->record('keep_early', $keeps, '', $at);
+                    }
+                }
+                if ($verbs === []) { continue; }
+                $adKind = $this->wpc_ad_entry_kind(['src' => $attrs['src'] ?? '', 'attributes' => ['id' => (string) ($attrs['id'] ?? '')]], $this->wpc_ad_hosts(), array_map('strtolower', self::wpc_consent_family_tokens()));
+                $consent = $adKind === 'consent' || $this->checkKeyword(strtolower(html_entity_decode($attrs['src'] ?? '', ENT_QUOTES) . ' ' . html_entity_decode((string) ($attrs['id'] ?? ''), ENT_QUOTES)), self::wpc_consent_family_tokens());
+                $consentEarlier = $consent && ($adKind === '' || ($adKind === 'consent' && $this->wpc_ad_entry_kind(['src' => $attrs['src'] ?? '', 'attributes' => []], $this->wpc_ad_hosts(), []) !== 'lib')) && $when && count($verbs) === 1 && isset($verbs['after_lcp'])
+                    && !$this->should_exclude_script($attrs, substr($tag['tag'], strlen($tag['open']), -9));
+                if ($consent && !$consentEarlier && !$waive('consent')) {
+                    foreach ($verbs as $verb => $legs) { $rules->record($verb, $legs, 'consent', $at); }
+                    continue;
+                }
+                if ($adKind !== '' && $adKind !== 'consent' && !$waive('ads')) {
+                    foreach ($verbs as $verb => $legs) { $rules->record($verb, $legs, 'ads', $at); }
+                    continue;
+                }
+                if (isset($edits[$at])) {
+                    foreach ($verbs as $verb => $legs) { self::wpc_plan_record_keep($rules, $verb, $legs, 'already_kept', $at); }
+                    continue;
+                }
+                if (count($verbs) > 1 || $keeps !== []) {
+                    foreach ($verbs as $verb => $legs) { $rules->record($verb, $legs, 'conflict', $at); }
+                    continue;
+                }
+                $verb = key($verbs);
+                $legs = $verbs[$verb];
+                $src = $rules->elementSource($tag, $at, 'src');
+                if ($unsupported || (!self::wpc_queue_classic($attrs) && !($override && $module && $waive('module')))
+                    || strcasecmp(substr($tag['tag'], -9), '</script>') !== 0 || ($src === '' && !isset($tag['inline']) && !($override && $module && (isset($tag['inline16']) || !empty($tag['mask_over']))))) {
+                    $rules->record($verb, $legs, 'unsupported', $at);
+                } elseif ($manifest === false) {
+                    $rules->record($verb, $legs, 'invalid', $at);
+                } elseif (($manifestKeep = self::wpc_plan_manifest_keeps($critical, $attrs)) !== '' && !$waive('kept')) {
+                    self::wpc_plan_record_keep($rules, $verb, $legs, $manifestKeep, $at, $verb === 'on_interaction' ? 'render_critical' : 'kept');
+                } elseif ((wpc_script_opted_out($attrs) || self::wpc_queue_jquery_core($attrs) || self::wpc_is_jquery_script_id($tag['script_id'])) && !$waive('kept')) {
+                    self::wpc_plan_record_keep($rules, $verb, $legs, wpc_script_opted_out($attrs) ? 'opted_out' : 'jquery', $at);
+                } elseif ($this->wpc_plan_script_has_dependencies($tag['script_id'], $ids, $handles) && !$waive('dependency')) {
+                    $rules->record($verb, $legs, 'dependency', $at);
+                } else {
+                    $this->wpc_plan_scripts[$at] = ['verb' => $verb, 'legs' => $legs, 'id' => $tag['script_id'], 'src' => $src, 'tag' => $tag['tag'], 'attrs' => array_map(function ($value) {
+                        return $value === null ? true : $value;
+                    }, $attrs)];
+                    $edits[$at] = [strlen($tag['open']), substr_replace($tag['open'], ' data-wpc-plan-script="' . $at . '"', 7, 0)];
                 }
             }
-            if ($verbs === []) { continue; }
-            if ($this->checkKeyword(strtolower(html_entity_decode($attrs['src'], ENT_QUOTES) . ' ' . html_entity_decode((string) ($attrs['id'] ?? ''), ENT_QUOTES)), self::wpc_consent_family_tokens())) {
-                foreach ($verbs as $verb => $legs) { $rules->record($verb, $legs, 'consent', $at); }
-                continue;
-            }
-            if ($this->wpc_ad_entry_kind(['src' => $attrs['src'], 'attributes' => ['id' => (string) ($attrs['id'] ?? '')]], $this->wpc_ad_hosts(), array_map('strtolower', self::wpc_consent_family_tokens())) !== '') {
-                foreach ($verbs as $verb => $legs) { $rules->record($verb, $legs, 'ads', $at); }
-                continue;
-            }
-            if (isset($edits[$at])) {
-                foreach ($verbs as $verb => $legs) { $rules->record($verb, $legs, 'kept', $at); }
-                continue;
-            }
-            if (count($verbs) > 1 || $keeps !== []) {
-                foreach ($verbs as $verb => $legs) { $rules->record($verb, $legs, 'conflict', $at); }
-                continue;
-            }
-            $verb = key($verbs);
-            $legs = $verbs[$verb];
-            $src = $rules->elementSource($tag, $at, 'src');
-            if ($unsupported || !self::wpc_queue_classic($attrs)
-                || strcasecmp(substr($tag['tag'], -9), '</script>') !== 0 || $src === '') {
-                $rules->record($verb, $legs, 'unsupported', $at);
-            } elseif ($manifest === false) {
-                $rules->record($verb, $legs, 'invalid', $at);
-            } elseif (self::wpc_plan_manifest_keeps($critical, $attrs)) {
-                $rules->record($verb, $legs, $verb === 'on_interaction' ? 'render_critical' : 'kept', $at);
-            } elseif (wpc_script_opted_out($attrs) || self::wpc_queue_jquery_core($attrs) || self::wpc_is_jquery_script_id($tag['script_id'])) {
-                $rules->record($verb, $legs, 'kept', $at);
-            } elseif ($this->wpc_plan_script_has_dependencies($tag['script_id'], $ids, $handles)) {
-                $rules->record($verb, $legs, 'dependency', $at);
-            } else {
-                $this->wpc_plan_scripts[$at] = ['verb' => $verb, 'legs' => $legs, 'id' => $tag['script_id'], 'src' => $src, 'tag' => $tag['tag'], 'attrs' => array_map(function ($value) {
-                    return $value === null ? true : $value;
-                }, $attrs)];
-                $edits[$at] = [strlen($tag['open']), substr_replace($tag['open'], ' data-wpc-plan-script="' . $at . '"', 7, 0)];
-            }
+        };
+        if ($when) {
+            $found = wps_ic_plan_verb_when::targets($tags, [
+                'device' => self::wpc_plan_device(),
+                'can' => $canRelease,
+                'csp' => $cspBlocks && $nonce === '',
+                'html' => $html,
+                'closed' => function (array $members) use ($tags, $ids) { return $this->wpc_plan_dependency_closed($members, $tags, $ids); },
+                'body' => function ($raw) { return self::wpc_served_inline_body($raw); },
+                'copies' => function ($page = null) use ($html, $rules, $mask) { return $this->wpc_plan_copies($page === null ? $html : (string) $page, $rules, $mask); },
+                'trial' => function (array $trial, $deep = false) use ($targets, $ladder, $rules, &$edits, $html, $mask) {
+                    $scripts = $this->wpc_plan_scripts;
+                    $kept = $edits;
+                    $dry = $rules->dry();
+                    $ladder(self::wpc_plan_merge($targets, $trial), $dry);
+                    $shadow = null;
+                    if ($deep) {
+                        $twin = clone $this;
+                        $shadow = $twin->wpc_plan_shadow_pass(wps_ic_plan_rules::edit($html, $edits), $dry, $rules, $mask);
+                    }
+                    $this->wpc_plan_scripts = $scripts;
+                    $edits = $kept;
+                    return $shadow;
+                },
+            ]);
+            $targets = self::wpc_plan_merge($targets, $found);
         }
+        if ($targets === [] && $elementKeeps === []) { return $html; }
+        $ladder($targets, $rules);
+        $this->wpc_nonce_cand = $canRelease && $this->wpc_plan_scripts !== [] ? $nonce : '';
         return wps_ic_plan_rules::edit($html, $edits);
     }
 
-    private static function wpc_plan_manifest_keeps(array $critical, array $attrs)
+    private function wpc_plan_shadow_pass($html, $dry, $rules, array $mask)
     {
-        $path = self::wpc_script_url_path(html_entity_decode($attrs['src'], ENT_QUOTES));
-        $id = strtolower((string) ($attrs['id'] ?? ''));
-        foreach ($critical as [, $entry]) {
-            if (strpos($entry, 'inline:') === 0) { continue; }
-            if (strpos($entry, '/') !== false) {
-                if ($path !== '' && $path === self::wpc_script_url_path($entry)) { return true; }
-            } elseif (in_array(strtolower($entry), [strtolower(basename($path)), $id, preg_replace('/-js$/', '', $id)], true)) {
-                return true;
+        $notes = $GLOBALS['wpc_render_belt_notes'] ?? null;
+        $this->wpc_plan_rules = $dry;
+        $seen = [];
+        $page = '';
+        $out = $this->wpc_plan_engine_pass($html, $seen, $page, true);
+        if ($notes === null) { unset($GLOBALS['wpc_render_belt_notes']); } else { $GLOBALS['wpc_render_belt_notes'] = $notes; }
+        $registry = [];
+        foreach ($this->script_registry as $entry) {
+            $attrs = (array) ($entry['attributes'] ?? []);
+            $src = (string) base64_decode((string) ($entry['src'] ?? ''));
+            $registry[] = self::wpc_plan_copy_key($src === '' ? [] : ['src' => $src], isset($attrs['id']) ? (string) $attrs['id'] : null,
+                $src === '' ? (string) base64_decode((string) ($entry['content'] ?? '')) : '', $rules, $mask, 0, false);
+        }
+        return ['html' => $out, 'registry' => $registry];
+    }
+
+    private function wpc_plan_copies($html, $rules, array $mask)
+    {
+        $out = [];
+        foreach (self::script_tags($html) as $tag) {
+            list($whole, $at) = $tag[0];
+            $body = (string) $tag[1][0];
+            $open = substr($whole, 0, strlen($whole) - strlen($body) - 9);
+            $attrs = [];
+            foreach (wps_rewriteLogic::tagAttributes($open) as $attr) {
+                $name = strtolower($attr['name']);
+                if (!array_key_exists($name, $attrs)) { $attrs[$name] = $attr['raw']; }
+            }
+            $out[$at] = self::wpc_plan_copy_key($attrs, array_key_exists('id', $attrs) ? html_entity_decode((string) $attrs['id'], ENT_QUOTES) : null, $body, $rules, $mask, $at, true);
+        }
+        return $out;
+    }
+
+    private static function wpc_plan_copy_key(array $attrs, $id, $body, $rules, array $mask, $at, $served)
+    {
+        $key = [];
+        if (array_key_exists('src', $attrs)) {
+            $raw = html_entity_decode((string) $attrs['src'], ENT_QUOTES);
+            $url = $served ? $rules->elementSource(['attrs' => $attrs], $at, 'src') : $raw;
+            $parts = parse_url($url !== '' ? $url : $raw);
+            $query = [];
+            foreach (explode('&', is_array($parts) ? (string) ($parts['query'] ?? '') : '') as $pair) {
+                if ($pair !== '' && !in_array(strtolower((string) strstr($pair . '=', '=', true)), ['ver', 'v', 'icv'], true)) { $query[] = $pair; }
+            }
+            $path = (is_array($parts) ? (string) ($parts['path'] ?? '/') : $raw) . ($query === [] ? '' : '?' . implode('&', $query));
+            $key['u'] = is_array($parts) && isset($parts['host']) ? strtolower($parts['host']) . (isset($parts['port']) ? ':' . $parts['port'] : '') . $path : 'raw:' . $raw;
+            $key['p'] = $path;
+        }
+        if ($id !== null && $id !== '') { $key['i'] = (string) $id; }
+        if (!array_key_exists('src', $attrs)) {
+            $text = $served ? self::wpc_served_inline_body($body) : (string) $body;
+            $over = false;
+            if ($mask !== []) {
+                $text = wps_ic_plan_mask::apply($text, $mask);
+                $over = wps_ic_plan_mask::lastExceeded();
+            }
+            if ($over) {
+                $key['mo'] = true;
+            } else {
+                $collapsed = preg_replace('/\s+/', ' ', $text);
+                $text = trim(is_string($collapsed) ? $collapsed : $text);
+                if ($text !== '') { $key['w'] = substr(sha1($text), 0, 16); }
             }
         }
-        return false;
+        return $key;
+    }
+
+    
+    private static function wpc_plan_manifest_keeps(array $critical, array $attrs)
+    {
+        $path = self::wpc_script_url_path(html_entity_decode($attrs['src'] ?? '', ENT_QUOTES));
+        $id = strtolower((string) ($attrs['id'] ?? ''));
+        foreach ($critical as [$list, $entry]) {
+            if (strpos($entry, 'inline:') === 0) { continue; }
+            if (strpos($entry, '/') !== false) {
+                if ($path !== '' && $path === self::wpc_script_url_path($entry)) { return $list; }
+            } elseif (in_array(strtolower($entry), [strtolower(basename($path)), $id, preg_replace('/-js$/', '', $id)], true)) {
+                return $list;
+            }
+        }
+        return '';
+    }
+
+    private static function wpc_plan_record_keep($rules, $verb, array $legs, $why, $at, $legacy = 'kept')
+    {
+        if ($rules instanceof wps_ic_plan_when_rules) { $rules->record($verb, $legs, $why, $at, $legacy); }
+        else { $rules->record($verb, $legs, $legacy, $at); }
+    }
+
+    
+    private function wpc_plan_keep_why(array $attrs, $body, $lift)
+    {
+        $held = [$this->wpc_keep_trace_capture, $this->wpc_keep_trace_reason, $this->wpc_delay_receipt_reason];
+        $this->wpc_keep_trace_capture = true;
+        $this->wpc_keep_trace_reason = '';
+        $kept = $this->should_exclude_script($attrs, $body, $lift);
+        $why = $kept ? wps_ic_plan_envelope::keepReason($this->wpc_keep_trace_reason) : '';
+        list($this->wpc_keep_trace_capture, $this->wpc_keep_trace_reason, $this->wpc_delay_receipt_reason) = $held;
+        return $kept ? ($why !== '' ? $why : 'kept') : '';
+    }
+
+    private function wpc_plan_page_owns(array $attrs, $body)
+    {
+        $src = html_entity_decode((string) ($attrs['src'] ?? ''), ENT_QUOTES);
+        return wpc_script_opted_out($attrs) || self::wpc_delay_exclude_matches($src) || self::wpc_delay_exclude_matches($body)
+            || $this->wpc_user_delay_excluded($src) || $this->wpc_user_delay_excluded($body)
+            || (!empty($this->userForceDelay) && (($src !== '' && $this->checkKeyword($src, $this->userForceDelay))
+                || ($body !== '' && $this->checkKeyword($body, $this->userForceDelay))));
+    }
+
+    private static function wpc_plan_companion_positions($id, array $ids)
+    {
+        $positions = [];
+        foreach (['-before', '-extra', '-after', '-translations'] as $suffix) {
+            foreach ($ids[$id . $suffix] ?? [] as $position) { $positions[] = $position; }
+        }
+        return $positions;
+    }
+
+    private function wpc_plan_dependency_closed(array $members, array $tags, array $ids)
+    {
+        if ($members === [] || count(array_unique(array_values($members))) !== 1) { return false; }
+        $registered = (array) ($GLOBALS['wp_scripts']->registered ?? []);
+        foreach ($members as $at => $mode) {
+            $id = $tags[$at]['script_id'];
+            if ($id === '') { continue; }
+            foreach (array_merge($ids[$id] ?? [], self::wpc_plan_companion_positions($id, $ids)) as $position) {
+                if (!isset($members[$position])) { return false; }
+            }
+            $handle = preg_replace('/-js$/', '', $id);
+            $stack = (array) ($registered[$handle]->deps ?? []);
+            $seen = [];
+            while ($stack !== []) {
+                if (count($seen) >= 400) { return false; }
+                $dep = (string) array_pop($stack);
+                if (isset($seen[$dep])) { continue; }
+                $seen[$dep] = true;
+                $positions = $ids[$dep . '-js'] ?? [];
+                if ($positions === [] && (!isset($registered[$dep]) || !empty($registered[$dep]->src))) { return false; }
+                foreach ($positions as $position) { if (!isset($members[$position]) || $position > $at) { return false; } }
+                foreach ((array) ($registered[$dep]->deps ?? []) as $next) { $stack[] = $next; }
+            }
+            foreach ($tags as $position => $tag) {
+                if (isset($members[$position]) || $tag['script_id'] === '') { continue; }
+                $other = preg_replace('/-js$/', '', $tag['script_id']);
+                $seen = [];
+                $stack = (array) ($registered[$other]->deps ?? []);
+                while ($stack !== []) {
+                    if (count($seen) >= 400) { return false; }
+                    $dep = (string) array_pop($stack);
+                    if ($dep === $handle) { return false; }
+                    if (isset($seen[$dep])) { continue; }
+                    $seen[$dep] = true;
+                    foreach ((array) ($registered[$dep]->deps ?? []) as $next) { $stack[] = $next; }
+                }
+            }
+        }
+        return true;
     }
 
     private function wpc_plan_script_has_dependencies($id, array $ids, array $handles)
@@ -9843,6 +10651,15 @@ JS;
                     || strpos(substr($tags[$position]['open'], 0, -1), '>') !== false) { return []; }
                 $members[] = $position;
             }
+            foreach ($members as $owner) {
+                foreach (self::wpc_plan_companion_positions($tags[$owner]['script_id'], $ids) as $position) {
+                    $attrs = $tags[$position]['attrs'];
+                    if (count($ids[$tags[$position]['script_id']]) !== 1 || array_key_exists('src', $attrs) || !self::wpc_queue_classic($attrs)
+                        || array_key_exists('defer', $attrs) || array_key_exists('async', $attrs) || array_key_exists('nomodule', $attrs)
+                        || strpos(substr($tags[$position]['open'], 0, -1), '>') !== false) { return []; }
+                    if (!in_array($position, $members, true)) { $members[] = $position; }
+                }
+            }
         }
         foreach ($members as $member) {
             if ($module && $member === $at) { continue; }
@@ -9858,8 +10675,9 @@ JS;
         return $members;
     }
 
-    public function process_html($html, $critDir = '', $planRules = null)
+    public function process_html($html, $critDir = '', $planRules = null, $fontFaces = null)
     {
+        $wpc_own_document = $html;
         $this->wpc_delay_receipt = null;
         $this->wpc_delay_keep_rules = [];
         $this->wpc_fdj_off = false;
@@ -9875,7 +10693,29 @@ JS;
             }
         }
         $this->wpc_plan_rules = $planRules;
+        if ($planRules !== null && class_exists('wps_ic_plan_dispatch')) {
+            wps_ic_plan_verb_when::begin();
+            if (wps_ic_plan_dispatch::live('when', self::wpc_plan_device()) !== []) { $this->wpc_plan_rules = new wps_ic_plan_when_rules($planRules); }
+        }
         $this->wpc_plan_scripts = $this->wpc_plan_releases = [];
+        $this->wpc_nonce = $this->wpc_nonce_cand = '';
+        self::$wpc_nonce_landed = false;
+        $this->wpc_no_eval = false;
+        $wpc_served = function_exists('wpc_response_header_lines') ? wpc_response_header_lines() : [];
+        $wpc_served = is_array($wpc_served) && $wpc_served !== [] ? $wpc_served : null;
+        $wpc_csp_nonce = class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_csp_inline_nonce') ? wps_cdn_rewrite::wpc_csp_inline_nonce($html, $wpc_served) : null;
+        if ($wpc_csp_nonce === '') {
+            $this->wpc_script_queue_prepare($html);
+            if ($planRules !== null) {
+                $planRules->unavailable(self::PLAN_SCRIPT_VERBS, 'no_loader');
+                if (class_exists('wps_ic_plan_dispatch')) { wps_ic_plan_verb_when::standDown('csp'); }
+            }
+            return $html;
+        }
+        if ($wpc_csp_nonce !== null) {
+            $this->wpc_nonce = (string) $wpc_csp_nonce;
+            $this->wpc_no_eval = wps_cdn_rewrite::wpc_csp_refuses_eval($html, $wpc_served);
+        }
         $this->wpc_mod_vendors = self::wpc_module_vendors($html);
         $this->wpc_mod_core = empty($this->wpc_mod_vendors) ? [] : self::wpc_module_core($html);
         $this->wpc_script_queue_prepare($html);
@@ -9917,41 +10757,54 @@ JS;
         }
         $this->wpc_fdj_stand_down($html);
 
-        // v7.21.74 — A PARSE-TIME ROOT-VARIABLE SETTER IS A STYLESHEET IN SCRIPT'S CLOTHING.
-        // Hozjan/falknerei: the theme's custom.js computes --fluid from the viewport and
-        // writes it on <html> at parse; every fluid font-size is calc(min + range*var(--fluid))
-        // with @property initial-value 0. Delayed, the whole page renders at MINIMUM type
-        // scale until first gesture (h1 measured 35px vs 55.77px plugin-off). Any same-site
-        // theme/child script whose body writes a custom property at parse is render-path:
-        // it stays natural (excluded-src defer lane), and the .56 closure pulls its deps.
-        // Bodies are fetched once per src+ver and the verdict cached; fail-open on every edge.
-        // Kill wpc_rootvar_keep.
+        
+        
+        
+        
+        
+        
+        
+        
+        
         if (apply_filters('wpc_rootvar_keep', true)
             && preg_match_all('/<script\b[^>]*\bsrc=["\']([^"\']*\/themes\/[^"\']+\.js[^"\']*)["\'][^>]*>/i', $html, $theme_script_matches)) {
             $rootvar_verdicts = get_option('wpc_rootvar_setters74');
             $rootvar_verdicts = is_array($rootvar_verdicts) ? $rootvar_verdicts : [];
             $rootvar_snippets = get_option('wpc_rootvar_snips94');
             $rootvar_snippets = is_array($rootvar_snippets) ? $rootvar_snippets : [];
+            $rootvar_misses = null;
+            $misses_changed = false;
             $snippets_changed = false;
             $hoist_snippets = [];
             $verdicts_changed = false;
             $bodies_fetched = 0;
             foreach (array_slice(array_unique((array) $theme_script_matches[1]), 0, 12) as $theme_src) {
+                if (wpc_asset_fetch_url(html_entity_decode((string) $theme_src)) === '') { continue; }
                 $src_hash = md5((string) $theme_src);
                 $script_body = '';
                 if (!array_key_exists($src_hash, $rootvar_verdicts)) {
+                    if ($rootvar_misses === null) {
+                        $rootvar_misses = self::wpc_rootvar_misses();
+                    }
+                    if (isset($rootvar_misses[$src_hash]) || count($rootvar_misses) >= 48) {
+                        continue;
+                    }
                     if ($bodies_fetched >= 2) {
-                        continue; // at most two body fetches per render; the rest classify next request
+                        continue; 
                     }
                     $bodies_fetched++;
                     $is_setter = 0;
                     if (count($rootvar_verdicts) < 48 && function_exists('wp_remote_get')) {
-                        $fetch_response = wp_remote_get(html_entity_decode((string) $theme_src), ['timeout' => 3, 'sslverify' => false]);
+                        $fetch_response = self::wpc_rootvar_fetch($theme_src);
                         if (function_exists('wpc_net_defer_on_render_guard') && wpc_net_defer_on_render_guard($fetch_response, 'rv74:' . $src_hash, function () use ($theme_src) { wps_ic_js_delay_v3::wpc_classify_root_var_setter($theme_src); })) {
                             continue;
                         }
-                        $fetched_body = (!is_wp_error($fetch_response) && (int) wp_remote_retrieve_response_code($fetch_response) === 200)
-                            ? substr((string) wp_remote_retrieve_body($fetch_response), 0, 65536) : '';
+                        if (is_wp_error($fetch_response) || (int) wp_remote_retrieve_response_code($fetch_response) !== 200) {
+                            $rootvar_misses[$src_hash] = time() + DAY_IN_SECONDS;
+                            $misses_changed = true;
+                            continue;
+                        }
+                        $fetched_body = substr((string) wp_remote_retrieve_body($fetch_response), 0, 65536);
                         if ($fetched_body !== '' && preg_match('/\.style\.setProperty\(\s*["\']--/', $fetched_body)) {
                             $is_setter = 1;
                             $script_body = $fetched_body;
@@ -9968,8 +10821,8 @@ JS;
                         if (function_exists('wpc_render_belt_note')) {
                             wpc_render_belt_note('delay-keep-rules', ['rootvar' => 1], true);
                         }
-                        // v7.21.90 — the first frame WAITS on a root-var setter: it must never
-                        // ride fetchpriority=low (falknerei 3G: 35px h1 for 6.5s ON vs 0.6s OFF).
+                        
+                        
                         $setter_names = (array) get_option('wpc_rootvar_names74', []);
                         if (!in_array($setter_basename, $setter_names, true) && count($setter_names) < 24) {
                             $setter_names[] = $setter_basename;
@@ -9979,23 +10832,29 @@ JS;
                             set_transient('wpc_rv74_log', 1, 3600);
                             wpc_cache_first_log('rootvar-keep', $setter_basename, '', []);
                         }
-                        // v7.21.94 — FIRST-FRAME STATE NEVER WAITS ON A NETWORK SCRIPT. The
-                        // .74 keep puts the setter in the defer lane, but defer still executes
-                        // after the document arrives — on 3G falknerei painted at 1.8s and
-                        // custom.js set --fluid at 6.0s: 4.2s of minimum-scale type that
-                        // plugin-off never shows only because blocking CSS holds paint past
-                        // the setter. The setter's own self-contained IIFE is hoisted inline
-                        // at parse; the deferred original re-runs it idempotently.
-                        // Kill wpc_rootvar_early.
+                        
+                        
+                        
+                        
+                        
+                        
+                        
+                        
                         if (!array_key_exists($src_hash, $rootvar_snippets)) {
-                            if ($script_body === '' && $bodies_fetched < 2 && function_exists('wp_remote_get')) {
+                            if ($script_body === '' && $rootvar_misses === null) {
+                                $rootvar_misses = self::wpc_rootvar_misses();
+                            }
+                            if ($script_body === '' && $bodies_fetched < 2 && !isset($rootvar_misses[$src_hash]) && function_exists('wp_remote_get')) {
                                 $bodies_fetched++;
-                                $snippet_response = wp_remote_get(html_entity_decode((string) $theme_src), ['timeout' => 3, 'sslverify' => false]);
+                                $snippet_response = self::wpc_rootvar_fetch($theme_src);
                                 if (function_exists('wpc_net_defer_on_render_guard')) {
                                     wpc_net_defer_on_render_guard($snippet_response, 'rv74:' . $src_hash, function () use ($theme_src) { wps_ic_js_delay_v3::wpc_classify_root_var_setter($theme_src); });
                                 }
                                 if (!is_wp_error($snippet_response) && (int) wp_remote_retrieve_response_code($snippet_response) === 200) {
                                     $script_body = substr((string) wp_remote_retrieve_body($snippet_response), 0, 65536);
+                                } elseif (!is_wp_error($snippet_response) || !in_array($snippet_response->get_error_code(), ['wpc_render_guard', 'wpc_net_breaker'], true)) {
+                                    $rootvar_misses[$src_hash] = time() + DAY_IN_SECONDS;
+                                    $misses_changed = true;
                                 }
                             }
                             if ($script_body !== '' && count($rootvar_snippets) < 24) {
@@ -10012,12 +10871,15 @@ JS;
             if ($verdicts_changed) {
                 update_option('wpc_rootvar_setters74', $rootvar_verdicts, false);
             }
+            if ($misses_changed) {
+                self::wpc_rootvar_misses($rootvar_misses);
+            }
             if ($snippets_changed) {
                 update_option('wpc_rootvar_snips94', $rootvar_snippets, false);
             }
             if (!empty($hoist_snippets) && apply_filters('wpc_rootvar_early', true)
                 && strpos($html, 'wpc-rootvar-early') === false) {
-                $early_tag = '<script id="wpc-rootvar-early">try{' . implode("\n", array_slice($hoist_snippets, 0, 2)) . '}catch(wpcE94){}</script>';
+                $early_tag = self::wpc_nonce_stamp('<script id="wpc-rootvar-early">try{' . implode("\n", array_slice($hoist_snippets, 0, 2)) . '}catch(wpcE94){}</script>', $this->wpc_nonce);
                 if (preg_match('/<head(\s[^>]*)?>/i', $html, $head_match, PREG_OFFSET_CAPTURE)) {
                     $head_end = (int) $head_match[0][1] + strlen($head_match[0][0]);
                     $html = substr($html, 0, $head_end) . $early_tag . substr($html, $head_end);
@@ -10025,61 +10887,56 @@ JS;
             }
         }
 
-        // v7.10.494 — INLINE COMPANIONS DISQUALIFY DEFER. An inline script cannot be deferred, so
-        // deferring the external it depends on inverts their order: wp-i18n-js deferred while
-        // wp-i18n-js-after runs at parse threw "wp is not defined" and killed Real Cookie Banner.
-        // v7.10.564 — ONLY -after companions disqualify, which is WP core's actual rule in
-        // filter_eligible_strategies: an -after companion CALLS its parent's API at parse, so the
-        // parent must not defer; a -before companion is a config setter that runs at parse and is
-        // read at DCL — order preserved by construction. Matching -before too stranded
-        // elementor-frontend-js in the blocking lane while its whole dependency chain deferred
-        // around it (staging receipt: webpack runtime deferred, frontend blocking = inversion).
-        $this->wpc_inline_pair_ids = [];
-        if (preg_match_all('/<script\b(?![^>]*\bsrc=)[^>]*\bid=["\']([^"\']+?)-after["\']/i', $html, $after_companions)) {
-            foreach ((array) $after_companions[1] as $parent_id) {
-                $this->wpc_inline_pair_ids[strtolower($parent_id)] = 1;
-            }
-        }
-        // v7.21.09 — WP attaches inline companions to the ALIAS handle: the companion renders
-        // as jquery-js-after while the src tag is jquery-core-js, so the id-keyed map above
-        // missed every alias pairing and jquery-core deferred under a parse-time -after of our
-        // own making (wpc_check_cart_script rides the 'jquery' handle; its body never calls
-        // jQuery, so the .803 body-sniff stayed silent too) — every first view logged
-        // "jQuery is not defined". A src-less registered handle whose companion is paired
-        // marks each of its deps' tags paired.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        $this->wpc_inline_pair_ids = array_fill_keys(array_keys(self::wpc_legacy_after_parents($html)), 1);
+        
+        
+        
+        
+        
+        
+        
         $this->wpc_inline_pair_ids = self::wpc_expand_alias_pairs($this->wpc_inline_pair_ids);
-        // v7.10.803 — AN -after COMPANION NEEDS ITS LIBRARIES, NOT JUST ITS PARENT. The pairing
-        // above protects the companion's OWN external from deferring, which is WP core's rule.
-        // But the companion body also calls jQuery at parse, and jQuery carries no -after
-        // companion of its own, so nothing above disqualifies it: eloorac deferred
-        // jquery-core-js while jquery-ui-datepicker-js-after ran during parse and threw
-        // "jQuery is not defined". Read the companion BODIES and, only when one actually
-        // references jQuery, hold the jQuery tags in the eager lane. Narrow by construction —
-        // a page whose companions never touch jQuery still defers it, so this cannot become
-        // the .512 blanket that .564 retired for costing 310 ms.
+        
+        
+        
+        
+        
+        
+        
+        
+        
         $this->wpc_jquery_parse_needed = false;
-        if (apply_filters('wpc_jquery_parse_companion_guard', true)
-            && preg_match_all('/<script\b(?![^>]*\bsrc=)[^>]*\bid=["\'][^"\']+?-after["\'][^>]*>(.*?)<\/script>/is', $html, $companion_bodies)) {
-            foreach ((array) $companion_bodies[1] as $companion_body) {
-                if (preg_match('/(?:^|[^A-Za-z0-9_$])(?:jQuery|\$)\s*[\(\.]/', (string) $companion_body)) {
+        if (apply_filters('wpc_jquery_parse_companion_guard', true)) {
+            foreach (wps_ic_script_graph::scripts($html) as $companion_tag) {
+                if (preg_match('/^<script\b(?![^>]*\bsrc=)[^>]*\bid=["\'][^"\']+?-after["\']/i', substr($companion_tag[0][0], 0, $companion_tag[2][1] - $companion_tag[0][1]))
+                    && preg_match('/(?:^|[^A-Za-z0-9_$])(?:jQuery|\$)\s*[\(\.]/', (string) $companion_tag[2][0])) {
                     $this->wpc_jquery_parse_needed = true;
                     break;
                 }
             }
         }
-        // v7.10.564 — the .512 blanket and its .526 narrowing are both retired: the blanket
-        // handed back 310 ms of render-blocking jQuery on every paired page, and .526's
-        // narrowing missed the third state (a paired external that IS a keep, left blocking
-        // amid deferred dependencies). The document-position split pass at the end of this
-        // method now enforces the same invariant exactly, with the blanket as its worst case.
-        // Support hatch only: force the full blanket per-site without a build.
+        
+        
+        
+        
+        
+        
         $this->wpc_nodefer_all_keeps = (bool) apply_filters('wpc_nodefer_all_keeps', false)
             && apply_filters('wpc_keep_defer_pair_safe', true);
 
 
-        // manifest_off (promoted-script ReferenceError kill-switch) no longer
-        // freezes the measured read when a NEWER measured gen is on disk — the
-        // aggressive path is governed by its own boot-watchdog, not this switch.
+        
+        
+        
         $manifest_off_at = (int) get_option('wpc_delay_v3_manifest_off', 0);
         $wpc_promo_site = self::wpc_manifest_off_stands($manifest_off_at) ? 'manifest_off' : '';
         $wpc_manifest_on = $wpc_promo_site === '' && apply_filters('wpc_delay_v3_manifest', true);
@@ -10097,9 +10954,9 @@ JS;
                     if (is_array($wpc_m)) {
                         $wpc_v7_manifest = $wpc_m;
                         $wpc_promo_site = '';
-                        // Measured gate: schema_epoch>=N (authoritative) OR ceiling{}
-                        // presence (legacy proxy), AND a render_critical KEY (the ATF
-                        // keep list; empty array counts = "no script is ATF-critical").
+                        
+                        
+                        
                         $this->wpc_measured = self::wpc_delay_measured_shape($wpc_m);
 
 
@@ -10121,14 +10978,14 @@ JS;
                         }
 
 
-                        // AUTO-100 §2: per-key third_parties[] — match[] verbatim (A1: host
-                        // is informational), delay-interaction-only lane only. Option lanes
-                        // load first (constructor); the manifest fills gaps — same io field,
-                        // idempotent. keep-eager NEVER auto-wires here (dm dependency law).
+                        
+                        
+                        
+                        
                         if (!empty($wpc_m['third_parties']) && is_array($wpc_m['third_parties'])
                             && apply_filters('wpc_manifest_third_parties', true)) {
-                            // v7.10.388 — measured has_form:false = no visible form to protect;
-                            // form-vendor bans yield to measured delay-io (captcha-release twin).
+                            
+                            
                             $forms_safe = array_key_exists('has_form', $wpc_m) && $wpc_m['has_form'] === false;
                             foreach (array_slice($wpc_m['third_parties'], 0, 12) as $third_party) {
                                 if (!is_array($third_party)
@@ -10136,21 +10993,21 @@ JS;
                                     continue;
                                 }
                                 foreach (array_slice((array) ($third_party['match'] ?? []), 0, 6) as $match_pattern) {
-                                    // v7.10.386 — bare chat-vendor patterns expand to their
-                                    // chat-scoped hosts (the only form the validator accepts).
+                                    
+                                    
                                     foreach (self::wpc_io_pattern_expand($match_pattern) as $expanded_pattern) {
                                         if (!self::wpc_io_pattern_ok($expanded_pattern, $forms_safe)) {
                                             continue;
                                         }
                                         $this->wpc_io_patterns[] = strtolower((string) $expanded_pattern);
-                                        $this->wpc_src_force_delay[] = strtolower((string) $expanded_pattern); // capture door, SRC-only
+                                        $this->wpc_src_force_delay[] = strtolower((string) $expanded_pattern); 
                                     }
                                 }
                             }
                             $this->wpc_io_patterns = array_slice(array_values(array_unique($this->wpc_io_patterns)), 0, 24);
                             $this->wpc_src_force_delay = array_slice(array_values(array_unique($this->wpc_src_force_delay)), 0, 32);
-                            // A form vendor the service just measured as delay-interaction-only
-                            // releases its built-in keep so it can actually be delayed + io-stamped.
+                            
+                            
                             $this->wpc_release_io_form_keeps();
                         }
                         $wpc_index = self::wpc_manifest_keep_index($wpc_m);
@@ -10170,6 +11027,7 @@ JS;
         $this->wpc_foreign_html = self::wpc_keep_fn_inline_on() ? (string) $html : '';
         $this->wpc_foreign_state = [];
         $this->promoted_src_ids = [];
+        $this->wpc_kept_apart_ids = [];
         $wpc_cand_base = [];
         if ((!empty($this->manifest_paths) || !empty($this->manifest_names))
             && preg_match_all('/<script\b[^>]*\bsrc=[^>]*>/i', $html, $wpc_ptags)) {
@@ -10302,9 +11160,9 @@ JS;
                     if ($wpc_deps === null) {
                         continue;
                     }
-                    // v7.22.59 — consent delayed => its satellites go with it. Burst (Really Simple's
-                    // analytics, consent-gated by the same CMP) was a manifest keep: 566ms long task,
-                    // the whole TBT on welliathome, while the banner it waits on was off the wire.
+                    
+                    
+                    
                     if ($this->wpc_consent_delayed && $this->checkKeyword(strtolower((isset($wpc_page_srcs[$wpc_cid]) ? (string) $wpc_page_srcs[$wpc_cid] : '') . ' ' . $wpc_cid), self::wpc_consent_satellites())) {
                         if (function_exists('wpc_cache_first_log') && function_exists('get_transient') && !get_transient('wpc_cs59_' . md5($wpc_cid))) {
                             set_transient('wpc_cs59_' . md5($wpc_cid), 1, 3600);
@@ -10336,7 +11194,7 @@ JS;
                             $wpc_missing[] = $wpc_did;
                         }
                     }
-                    // A promoted script that references jQuery pulls the core (+migrate) to parse with it.
+                    
                     if ($wpc_ok && isset($wpc_page_ids['jquery-core-js'])
                         && !isset($wpc_parse_ids['jquery-core-js']) && !isset($this->promoted_src_ids['jquery-core-js'])
                         && !in_array('jquery-core-js', $wpc_missing, true)
@@ -10366,7 +11224,7 @@ JS;
                 }
             }
         }
-        // Persist promoted basenames (bounded, only-on-change) — the telemetry self-tuner matches
+        
 
 
         if (!empty($this->promoted_src_ids)) {
@@ -10399,9 +11257,9 @@ JS;
         }
 
 
-        // AUTO-100 §4 lane-pin (A2 chain law): resolve stored pin intents against this
-        // page's registered scripts. jQuery anywhere in the chain — or a chain we cannot
-        // walk — DEGRADES to report-customer; never silently re-eager the biggest script.
+        
+        
+        
         $lane_pins = get_option('wpc_presc_pins');
         if (is_array($lane_pins) && !empty($lane_pins) && apply_filters('wpc_presc_lane_pin', true)) {
             try {
@@ -10423,8 +11281,8 @@ JS;
                     if (!is_array($pin)) {
                         continue;
                     }
-                    // Resolved pins RE-APPLY on every render (promoted_src_ids resets per
-                    // document) — the stored handle-id list makes that a read-only pass.
+                    
+                    
                     if (($pin['state'] ?? '') === 'resolved') {
                         if ($jq_self_degrade && array_intersect((array) ($pin['ids'] ?? []), $jq_self_ids)) {
                             $lane_pins[$pin_id]['state'] = 'degraded';
@@ -10459,7 +11317,7 @@ JS;
                         }
                     }
                     if ($target_id === '') {
-                        continue; // revealer not on this template — intent stays pending
+                        continue; 
                     }
                     $target_handle = substr($target_id, 0, -3);
                     $dep_chain = null;
@@ -10483,9 +11341,9 @@ JS;
                             }
                         }
                     }
-                    // A2 in full: jQuery anywhere in the chain (target src OR any chain
-                    // member's src), an unwalkable chain, or a chain heavier than the win
-                    // — all DEGRADE to report-customer.
+                    
+                    
+                    
                     $degrade = $dep_chain === null
                         || in_array('jquery', $dep_chain, true) || in_array('jquery-core', $dep_chain, true)
                         || self::wpc_src_needs_jquery((string) ($src_by_id[$target_id] ?? ''));
@@ -10532,7 +11390,7 @@ JS;
                     } else {
                         $promotion_cap = (int) apply_filters('wpc_delay_v3_promotion_cap', 24);
                         if ((count($this->promoted_src_ids) + 1 + count($dep_chain)) > $promotion_cap) {
-                            continue; // cap-full — intent stays pending for a later render
+                            continue; 
                         }
                         $pinned_ids = [$target_id];
                         $this->promoted_src_ids[$target_id] = true;
@@ -10559,232 +11417,13 @@ JS;
         }
 
         $html = $this->wpc_plan_script_tags($html, $wpc_v7_manifest);
-        $this->companion_ids = [];
-        $this->wpc_family_keep_ids = [];
-        $this->wpc_google_tag_loader_kept = false;
-        $wpc_excluded_ids = [];
-        $wpc_runtime_tags = [];
-        $seen_src_ids = [];
-        if (preg_match_all('/<script\b[^>]*\bsrc=[^>]*>/i', $html, $wpc_srctags)) {
-            foreach ($wpc_srctags[0] as $wpc_t) {
-                $wpc_a = $this->parse_script_attributes($wpc_t);
-                // v7.21.95 — AN ID-LESS PARENT ORPHANS ITS COMPANIONS. This scan is the only
-                // thing that pins a kept script's -js-before/-extra/-after inlines into the same
-                // eager lane, and it keyed entirely on the tag's id — so a plugin that replaces
-                // its own tag in script_loader_tag and drops the id gets its parent kept and its
-                // companions left delayable. Amelia is exactly that shape: it prints
-                // "<script type='module' crossorigin src='.../v3/public/assets/public.js'>" with
-                // no id at all, the type rule in should_exclude_script keeps the module eager
-                // (correctly — a module cannot be replayed in classic order), and modules are
-                // spec-DEFERRED, so it executes before DOMContentLoaded while
-                // amelia_booking_script_index-js-extra sits in the delay registry waiting for a
-                // gesture: the Vue app boots with wpAmeliaSettings undefined and the booking
-                // container stays empty forever. wp_scripts still holds the handle->src map at
-                // this point, so resolve the handle off the src PATH and carry on with a
-                // synthetic id. Kill wpc_srcless_id_resolve.
-                if (empty($wpc_a['id']) && !empty($wpc_a['src'])) {
-                    $resolved_handle = $this->wpc_handle_from_src((string) $wpc_a['src']);
-                    if ($resolved_handle !== '') {
-                        $wpc_a['id'] = $resolved_handle . '-js';
-                    }
-                }
-                // The Google tag is installed as two tags: the async loader and an id-less inline
-                // block that defines gtag()/dataLayer and pushes the start event and any consent
-                // defaults. Google's GTM install code (2026) carries the start event only in that
-                // block, and it no longer names gtm.js, so a Delay JS exclude on the loader kept
-                // gtm.js eager and left the block delayed: the container ran without its start
-                // event until the first gesture (ticket 12297). A kept loader keeps its block.
-                if (self::wpc_is_google_tag_loader($wpc_a) && apply_filters('wpc_google_tag_pair', true)
-                    && $this->should_exclude_script($wpc_a, '')) {
-                    $this->wpc_google_tag_loader_kept = true;
-                }
-                if (empty($wpc_a['id'])) {
-                    continue;
-                }
-                $seen_src_ids[(string) $wpc_a['id']] = isset($wpc_a['src']) ? html_entity_decode((string) $wpc_a['src']) : '';
-                if (preg_match('/^(.+)-webpack(?:-pro)?-runtime-js$/', (string) $wpc_a['id'], $wpc_fm)) {
-                    $wpc_runtime_tags[(string) $wpc_a['id']] = $wpc_fm[1];
-                }
-                if ($this->should_exclude_script($wpc_a, '')) {
-                    $wpc_excluded_ids[(string) $wpc_a['id']] = true;
-                    $wpc_h = preg_replace('/-js$/', '', (string) $wpc_a['id']);
-                    foreach (['-js-before', '-js-after', '-js-extra'] as $wpc_suf) {
-                        $this->companion_ids[$wpc_h . $wpc_suf] = true;
-                    }
-                }
-            }
-        }
+        $html = $this->wpc_plan_engine_pass($html, $seen_src_ids, $wpc_page_html);
 
-        // A KEPT INLINE COMPANION PINS ITS OWN LIBRARY. The map above runs one way only — parent
-        // kept, therefore companions kept — but the reverse is just as fatal and it is what
-        // eloorac hit the moment .805 stopped deferring jQuery: jquery-ui-datepicker-js-after was
-        // kept and ran inside jQuery's ready, while jquery-ui-datepicker-js itself was delayed, so
-        // jQuery.datepicker was undefined ("Cannot read properties of undefined (reading
-        // 'setDefaults')"). An -after companion calls its parent's API by definition, so a companion
-        // and its library must share a lane. Decided by the real should_exclude_script over the
-        // companion's own attributes and body, not by a name pattern.
-        if (apply_filters('wpc_companion_pins_library', true)
-            && preg_match_all('/<script\b(?![^>]*\bsrc=)([^>]*\bid=["\']([^"\']+?)-after["\'][^>]*)>(.*?)<\/script>/is', $html, $kept_companions, PREG_SET_ORDER)) {
-            foreach ($kept_companions as $companion_match) {
-                $companion_parent_id = (string) $companion_match[2];
-                if ($companion_parent_id === '' || isset($wpc_excluded_ids[$companion_parent_id])
-                    || !isset($seen_src_ids[$companion_parent_id])) {
-                    continue;
-                }
-                $companion_attrs = $this->parse_script_attributes('<script ' . $companion_match[1] . '>');
-                if (!$this->should_exclude_script($companion_attrs, (string) $companion_match[3])) {
-                    continue;
-                }
-                $this->companion_ids[$companion_parent_id]     = true;
-                $this->wpc_family_keep_ids[$companion_parent_id] = true;
-                $wpc_excluded_ids[$companion_parent_id]        = true;
-            }
-        }
-
-        // elementor-frontend-js is the DOCUMENT SCANNER: at its init it instantiates every
-        // elementor document on the page with whatever document classes are registered AT THAT
-        // MOMENT. elementor-pro-frontend-js is the class REGISTRAR (popup among them). Scanner
-        // kept + registrar delayed = every popup instantiated as a base document with no
-        // getModal, permanently — the registrar arriving later re-instantiates nothing. So the
-        // pro family rides the scanner's lane; the runtime loop below then carries
-        // elementor-pro-webpack-runtime-js with it.
-        // v7.22.28 — WIDGET RUNTIME DEPS RIDE WITH THE SCANNER. Elementor widgets declare
-        // `imagesloaded`/`masonry` per WIDGET (get_script_depends), not on the frontend handle,
-        // so the dep closure never carries them: Pro's Loop masonry (`initMasonry`) ran at
-        // element_ready with `imagesloaded.min.js` still in the delayed lane — `imagesLoaded is
-        // not defined` on columbus (audit check 7), masonry never laid out. Both are ~5KB
-        // WP-core libs; they stay in the kept lane whenever elementor-frontend-js does.
-        if (isset($wpc_excluded_ids['elementor-frontend-js'])
-            && apply_filters('wpc_delay_elementor_family_lane', true)) {
-            foreach (['elementor-pro-frontend-js', 'pro-elements-handlers-js', 'imagesloaded-js', 'masonry-js', 'swiper-js'] as $family_id) {
-                if (!isset($seen_src_ids[$family_id]) || isset($wpc_excluded_ids[$family_id])) {
-                    continue;
-                }
-                $this->companion_ids[$family_id]     = true;
-                $this->wpc_family_keep_ids[$family_id] = true;
-                $wpc_excluded_ids[$family_id]        = true;
-                $family_handle = preg_replace('/-js$/', '', $family_id);
-                foreach (['-js-before', '-js-after', '-js-extra'] as $wpc_suf) {
-                    $this->companion_ids[$family_handle . $wpc_suf] = true;
-                }
-            }
-        }
-        // The other half of the same law: never keep a CONSUMER while delaying its DEPENDENCY.
-        // pro-elements-handlers calls $menu.smartmenus() and .sticky() at widget init (DCL);
-        // with the libs delayed, every RELOAD (cached = fast init) throws "smartmenus is not a
-        // function" before the gesture releases them — staging receipt, reload-only, homepage.
-        if (isset($wpc_excluded_ids['pro-elements-handlers-js'])
-            && apply_filters('wpc_delay_elementor_family_lane', true)) {
-            foreach (['smartmenus-js', 'e-sticky-js'] as $library_id) {
-                if (!isset($seen_src_ids[$library_id]) || isset($wpc_excluded_ids[$library_id])) {
-                    continue;
-                }
-                $this->companion_ids[$library_id]      = true;
-                $this->wpc_family_keep_ids[$library_id] = true;
-                $wpc_excluded_ids[$library_id]         = true;
-            }
-        }
-
-
-        foreach ($wpc_runtime_tags as $wpc_rid => $wpc_fam) {
-            foreach (array_keys($wpc_excluded_ids) as $wpc_eid) {
-                if (strpos($wpc_eid, $wpc_fam . '-') === 0 && $wpc_eid !== $wpc_rid) {
-                    $this->companion_ids[$wpc_rid]     = true;
-                    $this->wpc_family_keep_ids[$wpc_rid] = true;
-                    $wpc_excluded_ids[$wpc_rid]        = true;
-                    $wpc_rh = preg_replace('/-js$/', '', $wpc_rid);
-                    foreach (['-js-before', '-js-after', '-js-extra'] as $wpc_suf) {
-                        $this->companion_ids[$wpc_rh . $wpc_suf] = true;
-                    }
-                    break;
-                }
-            }
-        }
-
-
-        // v7.21.56 — NEVER KEEP A CONSUMER WHILE DELAYING ITS DEPENDENCY, generalized from the
-        // .747/.753 hardcoded families to the whole keep set: every kept handle pulls its
-        // recursive wp_scripts dependency closure into the keep. columbuschiropractors:
-        // uael-nav-menu-js (the mega-menu initializer) was kept by the measured manifest while
-        // jquery sat in the delay registry — "jQuery is not defined" at parse, the nav module
-        // never registered, and the open submenu rendered as overlapping text FOREVER (replayed
-        // jQuery re-runs nothing). WordPress already knows the dependency edge (uael-nav-menu
-        // depends on jquery); the walk resolves alias handles (jquery -> jquery-core) because
-        // every dep re-enters the stack whether or not its own tag is on the page.
-        foreach ($this->wpc_keep_dependency_closure($wpc_excluded_ids, $seen_src_ids, $html) as $closure_dep_id) {
-            $this->companion_ids[$closure_dep_id]      = true;
-            $this->wpc_family_keep_ids[$closure_dep_id] = true;
-            $wpc_excluded_ids[$closure_dep_id]         = true;
-            $closure_dep_handle = preg_replace('/-js$/', '', $closure_dep_id);
-            foreach (['-js-before', '-js-after', '-js-extra'] as $closure_suffix) {
-                $this->companion_ids[$closure_dep_handle . $closure_suffix] = true;
-            }
-        }
-
-        // v7.22.14 — A KEEP CARRIES ITS PLUGIN'S PROVIDERS, handle-prefix edition. The .56
-        // closure follows wp_scripts deps; a plugin that registers its provider as a SIBLING
-        // handle (italianliquors: vidbgpro-js kept by the manifest, vidbgpro-vimeo-js =
-        // player.vimeo.com/api/player.js delayed, no dep edge between them) throws
-        // "Vimeo is not defined" from the kept script's jQuery-ready companion, the manifest
-        // self-heal reverts the lane, and the page flips between measured and unmeasured on
-        // every load. WordPress handle naming IS the family edge: every kept handle H also
-        // keeps the page's H-<segment> handles. Core/library prefixes are excluded so a kept
-        // jquery or elementor never sweeps their whole families. Over-keeping costs an eager
-        // request; under-keeping costs a broken page. Cap-bounded, filter-killable.
-        if (apply_filters('wpc_keep_prefix_family', true)) {
-            $prefix_deny = ['jquery', 'jquery-core', 'jquery-migrate', 'jquery-ui', 'wp', 'wp-util', 'wp-i18n', 'wp-hooks',
-                'underscore', 'backbone', 'lodash', 'react', 'react-dom', 'elementor', 'elementor-pro', 'wc', 'woocommerce',
-                'google', 'gtm', 'gtag', 'swiper', 'bootstrap', 'font', 'fonts'];
-            $prefix_kept_count = 0; $prefix_log = [];
-            foreach (array_keys((array) $wpc_excluded_ids) as $kept_id) {
-                $kept_handle = preg_replace('/-js$/', '', (string) $kept_id);
-                if ($kept_handle === '' || strlen($kept_handle) < 4 || in_array($kept_handle, $prefix_deny, true)) {
-                    continue;
-                }
-                foreach (array_keys((array) $seen_src_ids) as $sibling_id) {
-                    $sibling_handle = preg_replace('/-js$/', '', (string) $sibling_id);
-                    if (isset($wpc_excluded_ids[$sibling_id]) || strpos($sibling_handle, $kept_handle . '-') !== 0) {
-                        continue;
-                    }
-                    if ($prefix_kept_count++ >= 20) { break 2; }
-                    $this->companion_ids[$sibling_id]      = true;
-                    $this->wpc_family_keep_ids[$sibling_id] = true;
-                    $wpc_excluded_ids[$sibling_id]         = true;
-                    foreach (['-js-before', '-js-after', '-js-extra'] as $sibling_suffix) {
-                        $this->companion_ids[$sibling_handle . $sibling_suffix] = true;
-                    }
-                    if (count($prefix_log) < 6) { $prefix_log[] = $kept_handle . '>' . $sibling_handle; }
-                }
-            }
-            if ($prefix_kept_count && function_exists('wpc_cache_first_log')) {
-                wpc_cache_first_log('keep-prefix-family', '', '', ['n' => $prefix_kept_count, 'pairs' => implode(',', $prefix_log)]);
-            }
-        }
-
-        $this->parse_time_src_ids = $wpc_excluded_ids;
-
-        $this->script_registry = array();
-        $this->script_id = 0;
-        $this->wpc_seen_ext_srcs = [];
-
-        $wpc_page_html = $this->wpc_witness_document($html);
-        $restoredQueue = 0;
-        $this->wpc_fdj_stand_down($html);
-        $html = $this->rewrite_script_tags($html, $restoredQueue);
-        if ($restoredQueue && $this->wpc_queue_receipts !== null) {
-            $this->wpc_queue_receipts['queued'] -= $restoredQueue;
-            $this->wpc_queue_receipts['kept']['inline_dep'] = ($this->wpc_queue_receipts['kept']['inline_dep'] ?? 0) + $restoredQueue;
-        }
-        foreach ($this->wpc_plan_scripts as $at => $script) {
-            $this->wpc_plan_rules->record($script['verb'], $script['legs'], 'unsupported', $at);
-        }
-        $this->wpc_plan_scripts = [];
-
-        // Integrations (Elementor entrance animations — same as v2)
+        
         $html = $this->elementor_integration($html);
 
-        // Loader config: timeout 0 = interaction-only (default); report = telemetry endpoint
-        // (bounded + deduped server-side; disable per-site via the filter).
+        
+        
 
 
         $wpc_to = isset(self::$settings['delay-js-v3-timeout']) ? (int) self::$settings['delay-js-v3-timeout'] : 60;
@@ -10801,13 +11440,13 @@ JS;
             && apply_filters('wpc_maximum_mobile', wps_rewriteLogic::wpc_maximum_mobile_on())) {
             $wpc_to = 0;
         }
-        // Aggressive default: a MEASURED page (current-schema gen, keep list
-        // authoritative) goes interaction-only — the trace runs ~zero JS, humans
-        // get warmed/gesture boot. The boot watchdog demotes the site here
-        // (wpc_delay_aggr_off) when boots break; a no-crit page self-clamps to
-        // 4s client-side; wpc_delay_v3_timeout still has the last word. Gated
-        // on the telemetry channel being alive — aggressive without its
-        // rollback belt is not a trade we make on the owner's behalf.
+        
+        
+        
+        
+        
+        
+        
         $aggressive = 0;
         if ($wpc_to > 0 && $this->wpc_measured && $wpc_to_lever === null
             && !get_option('wpc_delay_aggr_off')
@@ -10818,46 +11457,46 @@ JS;
         }
         $wpc_cfg = [
             'timeout' => (int) apply_filters('wpc_delay_v3_timeout', $wpc_to),
-            // v7.22.02 — one-shot owner + dispatch door (the .364 machinery). elementorHeal=0
-            // reverts the loader to inert heals fleet-wide without a re-ship: the belts
-            // then skip both diff-fire and door dispatches entirely (never the old
-            // blanket re-fires — those are gone for good).
+            
+            
+            
+            
             'elementorHeal' => apply_filters('wpc_delay_v3_ef364', true) ? 1 : 0,
-            // Marks the AGGRESSIVE-DEFAULT flip specifically (not maximum-mobile,
-            // not user io): the boot watchdog arms ONLY on aggr pages, so demote
-            // strikes always come from pages the demote actually fixes.
+            
+            
+            
             'aggr' => $aggressive,
 
 
             'report'  => apply_filters('wpc_delay_v3_telemetry', true) && function_exists('admin_url')
                 && !(function_exists('wpc_lever_test_active') && wpc_lever_test_active()) ? admin_url('admin-ajax.php') : '',
-            // This page's report stamp: the report handler refuses a report that does not carry the
-            // stamp minted for its path, because the Origin header it trusted before is set by any
-            // client (a forged one switched site-wide levers). See wpc_delay_report_stamp().
+            
+            
+            
             'rs' => function_exists('wpc_delay_report_stamp') ? wpc_delay_report_stamp(wpc_delay_report_page_path()) : '',
 
 
-            // Google Maps iframe swapped at the 3s tick, then executed 445KB/286ms main-thread from
-            // INSIDE that iframe — invisible to script-registry capture since it's a separate
+            
+            
 
 
-            // HEAVY = restored only at boot (post-gesture under io) via frames(true)
-            // — the correct direction for consent-delayed too (a .360-.362 bug
-            // ZEROED this list under consent-delayed, which demoted embeds to the
-            // NON-heavy immediate tick restore — backwards; fixed). Funnel/player
-            // iframes (GHL widgets ~3MB of reCAPTCHA+forms JS per frame, receipted
-            // on busyprosai) join Maps: separate documents that script delay can't
-            // touch — the facade + this list is their only lever. The IO restore
-            // in the loader still loads any frame a real visitor scrolls toward.
+            
+            
+            
+            
+            
+            
+            
+            
             'heavyEmbeds' => self::wpc_heavy_embeds(),
             'embedGate' => (int) apply_filters('wpc_delay_embed_gate', 1),
 
 
-            // v7.10.504 — REACHABILITY FIX. .497 defaulted the atomic cascade OFF, but the flag was
-            // only ever READ in the loader and never written into this config, so there was no way to
-            // turn it back on. wpcompress.com measured TBT 0ms with it active and TBT 5,900ms with it
-            // off (one 6,184ms task; Script Evaluation only 207ms against Other 7,130ms — style
-            // recalculation, which is exactly what restoring ~44 sheets one at a time produces).
+            
+            
+            
+            
+            
         ] + self::wpc_css_cfg($critDir);
         $wpc_rn = function_exists('wpc_delay_report_nonce') ? wpc_delay_report_nonce() : '';
         if ($wpc_rn !== '') {
@@ -10877,13 +11516,13 @@ JS;
             $wpc_cfg['startOnLoad'] = 1;
         }
         if (empty($wpc_cfg['startOnLoad']) && self::wpc_carousel_start_on()) {
-            $wpc_cfg['carouselStart'] = 1; // armed; the inline sets 2 when it starts the replay
+            $wpc_cfg['carouselStart'] = 1; 
         }
         if (self::wpc_jq_late_load_on()) {
-            $wpc_cfg['jqLateLoad'] = 1; // the inline sets 2 when it ran a late handler
+            $wpc_cfg['jqLateLoad'] = 1; 
         }
         if (empty($wpc_cfg['startOnLoad']) && self::wpc_widget_start_on()) {
-            $wpc_cfg['widgetStart'] = 1; // armed; the inline sets 2 when it starts the replay
+            $wpc_cfg['widgetStart'] = 1; 
         }
         if (!empty($this->script_registry) && function_exists('wpc_policy_cohort') && wpc_policy_cohort('page_hidden_start') === 1
             && (empty($wpc_cfg['startOnLoad']) || $this->wpc_script_queue || wpc_policy_cohort('delay_release_after_queue') === 1)
@@ -10916,7 +11555,7 @@ JS;
             $html = $this->wpc_menu_live_apply($html, $wpc_early, $wpc_page_html, $seen_src_ids, $wpc_cfg);
         }
         $wpc_fast = self::wpc_widget_fast_on() ? $this->wpc_widget_fast_plan($wpc_page_html) : null;
-        // m6: a first-screen SR7 module's video API passes the embed gate (no lane change; widget_start untouched)
+        
         $wpc_fast_api = !empty($wpc_cfg['embedGate']) && self::wpc_widget_fast_on() ? self::wpc_widget_fast_api($wpc_page_html) : [];
         if (!is_array($wpc_fast) && $wpc_fast_api !== []) {
             $wpc_cfg['widgetFast'] = ['ids' => [], 'dirs' => [], 'api' => $wpc_fast_api];
@@ -10925,8 +11564,8 @@ JS;
             }
         }
         if (is_array($wpc_fast)) {
-            // widgets class, fast path: the widget's own chain joins the early lane (at the first LCP entry when the
-            // lane is only ours; a page's menu lane keeps its own delay), and widget_start does not start the lane
+            
+            
             $wpc_had_early = !empty($wpc_cfg['menuEarly']);
             $wpc_cfg['menuEarly'] = array_values(array_unique(array_merge($wpc_had_early ? (array) $wpc_cfg['menuEarly'] : [], $wpc_fast['ids'])));
             if (!$wpc_had_early && !isset($wpc_cfg['menuEarlyLcp'])) {
@@ -11023,33 +11662,33 @@ JS;
         $this->wpc_provider_order_stamp();
         $this->wpc_defer_family_order_stamp();
 
-        // Delayed lane rides the CDN (post-interaction — never in the render chain). The render-lane
-        // standdown (wpc_scripts_same_origin) does not govern here; the loader carries origin
-        // failover for every zoned src, so a dead zone costs one retry, never a lost chain.
+        
+        
+        
+        if ($planRules !== null && method_exists($planRules, 'ownRegistry')) {
+            $this->script_registry = $planRules->ownRegistry($this->script_registry, $wpc_own_document);
+            foreach ($this->wpc_plan_releases as $verb => $entries) {
+                $this->wpc_plan_releases[$verb] = $planRules->ownRegistry($entries, $wpc_own_document, true);
+            }
+        }
         $any_zoned = false;
-        if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_zone_delayed_js_url')
-            && is_array($this->script_registry)) {
-            foreach ($this->script_registry as $registry_index => $registry_entry) {
-                if (empty($registry_entry['src']) || !is_string($registry_entry['src'])) {
-                    continue;
+        if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_zone_delayed_js_url')) {
+            if (is_array($this->script_registry)) {
+                foreach ($this->script_registry as $registry_index => $registry_entry) {
+                    $zoned_entry = self::wpc_zone_registry_entry($registry_entry, false);
+                    if ($zoned_entry !== null) {
+                        $this->script_registry[$registry_index] = $zoned_entry;
+                        $any_zoned = true;
+                    }
                 }
-                // Modules and SRI-pinned tags stay on the origin: a cross-origin module needs CORS
-                // headers, and a cross-origin integrity check needs crossorigin — either one fails
-                // the load, and a failed load here would flip the whole session origin-first for a
-                // reason that is not a zone outage.
-                if (strtolower((string) (isset($registry_entry['type']) ? $registry_entry['type'] : '')) === 'module'
-                    || !empty($registry_entry['attributes']['integrity'])) {
-                    continue;
-                }
-                $src_encoded = !empty($registry_entry['encoded']);
-                $delayed_src = $src_encoded ? base64_decode($registry_entry['src'], true) : $registry_entry['src'];
-                if (!is_string($delayed_src) || $delayed_src === '') {
-                    continue;
-                }
-                $zoned_src = wps_rewriteLogic::wpc_zone_delayed_js_url($delayed_src);
-                if (is_string($zoned_src) && $zoned_src !== '' && $zoned_src !== $delayed_src) {
-                    $this->script_registry[$registry_index]['src'] = $src_encoded ? base64_encode($zoned_src) : $zoned_src;
-                    $any_zoned = true;
+            }
+            foreach ($this->wpc_plan_releases as $release_verb => $release_entries) {
+                foreach ($release_entries as $release_index => $release_entry) {
+                    $zoned_entry = self::wpc_zone_registry_entry($release_entry, true);
+                    if ($zoned_entry !== null) {
+                        $this->wpc_plan_releases[$release_verb][$release_index] = $zoned_entry;
+                        $any_zoned = true;
+                    }
                 }
             }
         }
@@ -11058,16 +11697,16 @@ JS;
             $wpc_cfg['cdnHost'] = wps_rewriteLogic::$zoneName;
         }
 
-        // Registry keeps the v2 name (wpcScriptRegistry) — the adopted loader and its debug tooling
-        // (window.ScriptDelayDebug) consume it; v2 and v3 are mutually exclusive on a page.
+        
+        
         $delay_script = '';
         if (!empty(get_option('wps_ic_delay_v2_debug'))) {
             $delay_script .= '<script>var DEBUG = true;</script>';
         }
-        // The bodies of parked inline scripts ride a sidecar file, not the document: the page
-        // carries the registry skeleton and wpcDelayV3Cfg.registryUrl, and the loader merges the
-        // bodies in after load. ?wpc_registry_inline=1 is the loader's own fallback request and
-        // always gets them inline.
+        
+        
+        
+        
         $wpc_registry = $this->script_registry;
         $wpc_side = null;
         if (!empty($_GET['wpc_registry_inline'])) {
@@ -11113,18 +11752,27 @@ JS;
         }
         $afterLcp = $this->wpc_plan_releases['after_lcp'] ?? [];
         $onInteraction = $this->wpc_plan_releases['on_interaction'] ?? [];
+        $afterLoad = $this->wpc_plan_releases['after_load'] ?? [];
+        $planRelease = $afterLcp !== [] || $onInteraction !== [] || $afterLoad !== [];
+        if ($planRelease && class_exists('wps_ic_plan_verb_when') && wps_ic_plan_verb_when::overrides()) { $wpc_cfg['planScriptVetoOverrides'] = 1; }
         if ($afterLcp !== []) { $wpc_cfg['planAfterLcp'] = $afterLcp; }
+        if ($afterLoad !== []) { $wpc_cfg['planAfterLoad'] = $afterLoad; }
+        if ($afterLcp !== [] && class_exists('wps_ic_plan_envelope')) {
+            $planHero = wps_ic_plan_envelope::planHero(self::wpc_plan_device());
+            if ($planHero !== '') { $wpc_cfg['planHero'] = $planHero; }
+        }
         if ($onInteraction !== []) { $wpc_cfg['planInteraction'] = $onInteraction; }
         if (is_array($wpc_fast)) {
             foreach ($wpc_registry as $wpc_e) {
                 if (is_array($wpc_e) && isset($wpc_e['id']) && in_array((string) $wpc_e['id'], $wpc_fast['ids'], true) && !empty($wpc_e['src'])) {
                     $wpc_fs = !empty($wpc_e['encoded']) ? base64_decode((string) $wpc_e['src'], true) : (string) $wpc_e['src'];
                     if (is_string($wpc_fs) && $wpc_fs !== '') {
-                        $delay_script .= '<link rel="preload" as="script" fetchpriority="low" href="' . htmlspecialchars($wpc_fs, ENT_QUOTES, 'UTF-8', false) . '" data-wpc-wf="1">';
+                        $delay_script .= '<link rel="preload" as="script" fetchpriority="low" href="' . htmlspecialchars($wpc_fs, ENT_QUOTES, 'UTF-8', false) . '" data-wpc-wf="1"' . self::wpc_nonce_attr($this->wpc_nonce) . '>';
                     }
                 }
             }
         }
+        if ($this->wpc_no_eval) { $wpc_cfg['noEval'] = 1; }
         $delay_script .= '<script id="wpc-delay-v3-registry"' . ($this->wpc_script_queue ? ' data-wpc-script-queue="1"' : '') . '>var wpcScriptRegistry=' . json_encode($wpc_registry)
             . ';var wpcDelayV3Cfg=' . json_encode($wpc_cfg) . ';'
             . (($this->wpc_script_queue || !empty($wpc_cfg['releaseAfterQueue'])) ? 'document.addEventListener("DOMContentLoaded",function(){wpcDelayV3Cfg.scriptQueueDcl=1},{once:true});' : '')
@@ -11136,7 +11784,7 @@ JS;
             $delay_script .= '<script id="wpc-carousel-start">' . self::wpc_carousel_start_js() . '</script>';
         }
         if (!empty($wpc_cfg['widgetFast'])) {
-            // before jq-late-load: its native load listener must run first, so jq-late-load's record misses what it ran
+            
             $delay_script .= '<script id="wpc-widget-fast">' . self::wpc_widget_fast_js() . '</script>';
         }
         if (!empty($wpc_cfg['jqLateLoad'])) {
@@ -11155,13 +11803,25 @@ JS;
 
         $delay_script .= self::wpc_v6_bootstrap_tag(isset($wpc_cfg['v6']) ? $wpc_cfg['v6'] : []);
         $delay_script .= self::wpc_v7_bootstrap_tag(isset($wpc_cfg['v7']) ? $wpc_cfg['v7'] : []);
-        $wpc_loader = self::wpc_loader_script_tag($wpc_loader_v6, $wpc_loader_v7, $afterLcp !== [] || $onInteraction !== []);
+        $wpc_loader = self::wpc_loader_script_tag($wpc_loader_v6, $wpc_loader_v7, $planRelease, $this->wpc_nonce, self::wpc_font_loader_needed($html, $wpc_cfg, $fontFaces));
         $delay_script .= $this->wpc_script_queue ? $wpc_loader : self::wpc_loader_after_lcp_tag($wpc_loader, $html, $afterLcp !== []);
 
-        // Same anchor the v2 engine uses (printed by enqueues.class.php when delay is on); fall
-        // back to </body> so the registry can never be emitted without its loader.
+        $delay_script = self::wpc_nonce_stamp($delay_script, $this->wpc_nonce);
+        
+        
+        $wpc_slots = [];
         if (strpos($html, '<script type="wpc-delay-placeholder"></script>') !== false) {
-            $html = str_replace('<script type="wpc-delay-placeholder"></script>', $delay_script, $html);
+            $wpc_tags = wps_ic_script_graph::scripts($html);
+            foreach ($wpc_tags as $tag) {
+                if ($tag[0][0] === '<script type="wpc-delay-placeholder"></script>') {
+                    $wpc_slots[$tag[0][1]] = $delay_script;
+                }
+            }
+        }
+        if ($wpc_slots !== []) {
+            $html = wps_ic_script_graph::replace_tags($html, $wpc_tags, $wpc_slots);
+        } elseif (($wpc_at = wps_ic_script_graph::body_insert_offset($html)) !== null) {
+            $html = substr($html, 0, $wpc_at) . $delay_script . substr($html, $wpc_at);
         } else {
             $html = wpc_inject_before_body_close($html, $delay_script);
         }
@@ -11174,7 +11834,7 @@ JS;
                 }
             }
             if ($wpc_lane_body && !(function_exists('wpc_policy_cohort') && wpc_policy_cohort('own_scripts_after_load') === 1)) {
-                $html = (string) preg_replace('/<head\b[^>]*>/i', '$0<link rel="preload" as="script" href="' . htmlspecialchars((string) $wpc_cfg['registryUrl'], ENT_QUOTES, 'UTF-8', false) . '" fetchpriority="low" data-wpc-fp="1">', $html, 1);
+                $html = (string) preg_replace('/<head\b[^>]*>/i', '$0<link rel="preload" as="script" href="' . htmlspecialchars((string) $wpc_cfg['registryUrl'], ENT_QUOTES, 'UTF-8', false) . '" fetchpriority="low" data-wpc-fp="1"' . self::wpc_nonce_attr($this->wpc_nonce) . '>', $html, 1);
             }
         }
 
@@ -11196,24 +11856,304 @@ JS;
             $html = wps_rewriteLogic::wpc_early_gesture_arm_queue($html);
         }
         if ($onInteraction !== []) {
-            $html = wps_rewriteLogic::wpc_early_gesture_arm_plan($html, $this->wpc_script_queue || !empty($wpc_cfg['releaseAfterQueue']));
+            $html = wps_rewriteLogic::wpc_early_gesture_arm_plan($html, $this->wpc_script_queue || !empty($wpc_cfg['releaseAfterQueue']), $this->wpc_nonce);
         }
         if ($this->wpc_script_queue) {
-            // The queue owns the delayed scripts, not the kept ones: a kept script with an inline
-            // -after companion still runs at parse, so the defer we gave its kept dependencies must
-            // come off here too. Skipping the split on queue pages left wp-hooks deferred under a
-            // parse-time wp-i18n ("wp is not defined" on every load, ticket 12295 noktal).
-            return $this->wpc_script_queue_drop_hints(self::wpc_hold_jquery_for_parse_consumers(self::wpc_jquery_own_copy_pass(self::wpc_enforce_defer_split_point($html))));
+            
+            
+            
+            
+            $html = $this->wpc_script_queue_drop_hints(self::wpc_hold_jquery_for_parse_consumers(self::wpc_jquery_own_copy_pass(self::wpc_enforce_defer_split_point($html))));
+            if ($planRelease) { $html = self::wpc_plan_oneshot_tag($html, $this->wpc_nonce); }
+            return $html;
         }
         $html = $this->wpc_defer_remaining_blocking_scripts($html);
         $html = self::wpc_enforce_defer_split_point($html);
         $html = $this->wpc_module_hoist($html);
         $html = self::wpc_hold_jquery_for_parse_consumers(self::wpc_jquery_own_copy_pass($html));
         $html = $this->wpc_lazy_load_consent_css($html);
-        $html = self::wpc_embed_load_recorder($html);
-        $html = self::wpc_click_record_tag($html);
+        $html = self::wpc_embed_load_recorder($html, $this->wpc_nonce);
+        $html = self::wpc_click_record_tag($html, $this->wpc_nonce);
+        if ($planRelease) { $html = self::wpc_plan_oneshot_tag($html, $this->wpc_nonce); }
         $html = $this->wpc_analytics_keep_src_apply($html);
 
+        return $html;
+    }
+
+    private function wpc_plan_engine_pass($html, &$seen_src_ids, &$wpc_page_html, $shadow = false)
+    {
+        $this->companion_ids = [];
+        $this->wpc_family_keep_ids = [];
+        $this->wpc_provider_inline_keep = [];
+        $this->wpc_provider_demoted = [];
+        $this->wpc_google_tag_loader_kept = false;
+        $wpc_excluded_ids = [];
+        $wpc_runtime_tags = [];
+        $seen_src_ids = [];
+        $wpc_live = wps_ic_script_graph::scripts($html);
+        if ($wpc_live !== []) {
+            foreach ($wpc_live as $wpc_tag) {
+                $wpc_t = substr($wpc_tag[0][0], 0, $wpc_tag[2][1] - $wpc_tag[0][1]);
+                $wpc_found = preg_match('/^<script\b[^>]*\bsrc=/i', $wpc_t);
+                if ($wpc_found === false) {
+                    return $this->wpc_plan_engine_close($html);
+                }
+                if (!$wpc_found) {
+                    if (!$this->wpc_google_tag_loader_kept && !$this->wpc_consent_delayed
+                        && (string) (self::$settings['gtag-lazy'] ?? '') === '0'
+                        && $this->wpc_is_inline_google_tag_loader($wpc_tag[2][0])) {
+                        $wpc_a = $this->parse_script_attributes($wpc_t);
+                        if (empty($wpc_a['src']) && apply_filters('wpc_google_tag_pair', true)
+                            && $this->should_exclude_script($wpc_a, $wpc_tag[2][0])) {
+                            $this->wpc_google_tag_loader_kept = true;
+                        }
+                    }
+                    continue;
+                }
+                $wpc_a = $this->parse_script_attributes($wpc_t);
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                
+                if (empty($wpc_a['id']) && !empty($wpc_a['src'])) {
+                    $resolved_handle = $this->wpc_handle_from_src((string) $wpc_a['src']);
+                    if ($resolved_handle !== '') {
+                        $wpc_a['id'] = $resolved_handle . '-js';
+                    }
+                }
+                
+                
+                
+                
+                
+                
+                if (self::wpc_is_google_tag_loader($wpc_a) && apply_filters('wpc_google_tag_pair', true)
+                    && $this->should_exclude_script($wpc_a, '')) {
+                    $this->wpc_google_tag_loader_kept = true;
+                }
+                if (empty($wpc_a['id'])) {
+                    continue;
+                }
+                $seen_src_ids[(string) $wpc_a['id']] = isset($wpc_a['src']) ? html_entity_decode((string) $wpc_a['src']) : '';
+                if (preg_match('/^(.+)-webpack(?:-pro)?-runtime-js$/', (string) $wpc_a['id'], $wpc_fm)) {
+                    $wpc_runtime_tags[(string) $wpc_a['id']] = $wpc_fm[1];
+                }
+                if (isset($this->promoted_src_ids[(string) $wpc_a['id']])) {
+                    $wpc_promoted_mask = $this->promoted_src_ids;
+                    unset($this->promoted_src_ids[(string) $wpc_a['id']]);
+                    $wpc_kept_apart = $this->should_exclude_script($wpc_a, '');
+                    $this->promoted_src_ids = $wpc_promoted_mask;
+                    if ($wpc_kept_apart) {
+                        $this->wpc_kept_apart_ids[(string) $wpc_a['id']] = true;
+                    }
+                }
+                if ($this->should_exclude_script($wpc_a, '')) {
+                    $wpc_excluded_ids[(string) $wpc_a['id']] = true;
+                    $wpc_h = preg_replace('/-js$/', '', (string) $wpc_a['id']);
+                    foreach (['-js-before', '-js-after', '-js-extra'] as $wpc_suf) {
+                        $this->companion_ids[$wpc_h . $wpc_suf] = true;
+                    }
+                }
+            }
+        }
+
+        
+        
+        
+        
+        
+        
+        
+        
+        if (apply_filters('wpc_companion_pins_library', true)) {
+            foreach ($wpc_live as $companion_tag) {
+                $companion_open = substr($companion_tag[0][0], 0, $companion_tag[2][1] - $companion_tag[0][1]);
+                $kept_scan = preg_match('/^<script\b(?![^>]*\bsrc=)[^>]*\bid=["\']([^"\']+?)-after["\']/i', $companion_open, $companion_match);
+                if ($kept_scan === false) {
+                    return $this->wpc_plan_engine_close($html);
+                }
+                $companion_parent_id = $kept_scan ? (string) $companion_match[1] : '';
+                if ($companion_parent_id === '' || isset($wpc_excluded_ids[$companion_parent_id])
+                    || !isset($seen_src_ids[$companion_parent_id])) {
+                    continue;
+                }
+                $companion_attrs = $this->parse_script_attributes($companion_open);
+                if (!$this->should_exclude_script($companion_attrs, (string) $companion_tag[2][0])) {
+                    continue;
+                }
+                $this->companion_ids[$companion_parent_id]     = true;
+                $this->wpc_family_keep_ids[$companion_parent_id] = true;
+                $wpc_excluded_ids[$companion_parent_id]        = true;
+            }
+        }
+
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        if (isset($wpc_excluded_ids['elementor-frontend-js'])
+            && apply_filters('wpc_delay_elementor_family_lane', true)) {
+            foreach (['elementor-pro-frontend-js', 'pro-elements-handlers-js', 'imagesloaded-js', 'masonry-js', 'swiper-js'] as $family_id) {
+                if (!isset($seen_src_ids[$family_id]) || isset($wpc_excluded_ids[$family_id])) {
+                    continue;
+                }
+                $this->companion_ids[$family_id]     = true;
+                $this->wpc_family_keep_ids[$family_id] = true;
+                $wpc_excluded_ids[$family_id]        = true;
+                $family_handle = preg_replace('/-js$/', '', $family_id);
+                foreach (['-js-before', '-js-after', '-js-extra'] as $wpc_suf) {
+                    $this->companion_ids[$family_handle . $wpc_suf] = true;
+                }
+            }
+        }
+        
+        
+        
+        
+        if (isset($wpc_excluded_ids['pro-elements-handlers-js'])
+            && apply_filters('wpc_delay_elementor_family_lane', true)) {
+            foreach (['smartmenus-js', 'e-sticky-js'] as $library_id) {
+                if (!isset($seen_src_ids[$library_id]) || isset($wpc_excluded_ids[$library_id])) {
+                    continue;
+                }
+                $this->companion_ids[$library_id]      = true;
+                $this->wpc_family_keep_ids[$library_id] = true;
+                $wpc_excluded_ids[$library_id]         = true;
+            }
+        }
+
+
+        foreach ($wpc_runtime_tags as $wpc_rid => $wpc_fam) {
+            foreach (array_keys($wpc_excluded_ids) as $wpc_eid) {
+                if (strpos($wpc_eid, $wpc_fam . '-') === 0 && $wpc_eid !== $wpc_rid) {
+                    $this->companion_ids[$wpc_rid]     = true;
+                    $this->wpc_family_keep_ids[$wpc_rid] = true;
+                    $wpc_excluded_ids[$wpc_rid]        = true;
+                    $wpc_rh = preg_replace('/-js$/', '', $wpc_rid);
+                    foreach (['-js-before', '-js-after', '-js-extra'] as $wpc_suf) {
+                        $this->companion_ids[$wpc_rh . $wpc_suf] = true;
+                    }
+                    break;
+                }
+            }
+        }
+
+
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        $inline_plan = [];
+        foreach ($this->wpc_keep_dependency_closure($wpc_excluded_ids, $seen_src_ids, $html, !$shadow, true, true, $inline_plan) as $closure_dep_id) {
+            $this->companion_ids[$closure_dep_id]      = true;
+            $this->wpc_family_keep_ids[$closure_dep_id] = true;
+            $wpc_excluded_ids[$closure_dep_id]         = true;
+            $closure_dep_handle = preg_replace('/-js$/', '', $closure_dep_id);
+            foreach (['-js-before', '-js-after', '-js-extra'] as $closure_suffix) {
+                $this->companion_ids[$closure_dep_handle . $closure_suffix] = true;
+            }
+        }
+        $this->wpc_provider_inline_keep = isset($inline_plan['keep']) ? (array) $inline_plan['keep'] : [];
+        foreach (isset($inline_plan['demote']) ? array_keys((array) $inline_plan['demote']) : [] as $demoted_id) {
+            $this->wpc_provider_demoted[$demoted_id] = true;
+            unset($wpc_excluded_ids[$demoted_id], $this->companion_ids[$demoted_id], $this->wpc_family_keep_ids[$demoted_id]);
+            $demoted_handle = preg_replace('/-js$/', '', (string) $demoted_id);
+            foreach (['-js-before', '-js-after', '-js-extra'] as $demoted_suffix) {
+                unset($this->companion_ids[$demoted_handle . $demoted_suffix]);
+            }
+        }
+
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        if (apply_filters('wpc_keep_prefix_family', true)) {
+            $prefix_deny = ['jquery', 'jquery-core', 'jquery-migrate', 'jquery-ui', 'wp', 'wp-util', 'wp-i18n', 'wp-hooks',
+                'underscore', 'backbone', 'lodash', 'react', 'react-dom', 'elementor', 'elementor-pro', 'wc', 'woocommerce',
+                'google', 'gtm', 'gtag', 'swiper', 'bootstrap', 'font', 'fonts'];
+            $prefix_kept_count = 0; $prefix_log = [];
+            foreach (array_keys((array) $wpc_excluded_ids) as $kept_id) {
+                $kept_handle = preg_replace('/-js$/', '', (string) $kept_id);
+                if ($kept_handle === '' || strlen($kept_handle) < 4 || in_array($kept_handle, $prefix_deny, true)) {
+                    continue;
+                }
+                foreach (array_keys((array) $seen_src_ids) as $sibling_id) {
+                    $sibling_handle = preg_replace('/-js$/', '', (string) $sibling_id);
+                    if (isset($wpc_excluded_ids[$sibling_id]) || strpos($sibling_handle, $kept_handle . '-') !== 0) {
+                        continue;
+                    }
+                    if ($prefix_kept_count++ >= 20) { break 2; }
+                    $this->companion_ids[$sibling_id]      = true;
+                    $this->wpc_family_keep_ids[$sibling_id] = true;
+                    $wpc_excluded_ids[$sibling_id]         = true;
+                    foreach (['-js-before', '-js-after', '-js-extra'] as $sibling_suffix) {
+                        $this->companion_ids[$sibling_handle . $sibling_suffix] = true;
+                    }
+                    if (count($prefix_log) < 6) { $prefix_log[] = $kept_handle . '>' . $sibling_handle; }
+                }
+            }
+            if ($prefix_kept_count && !$shadow && function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('keep-prefix-family', '', '', ['n' => $prefix_kept_count, 'pairs' => implode(',', $prefix_log)]);
+            }
+        }
+
+        $this->parse_time_src_ids = $wpc_excluded_ids;
+
+        $this->script_registry = array();
+        $this->script_id = 0;
+        $this->wpc_seen_ext_srcs = [];
+
+        $wpc_page_html = $shadow ? $html : $this->wpc_witness_document($html);
+        $restoredQueue = 0;
+        $this->wpc_fdj_stand_down($html);
+        $html = $this->rewrite_script_tags($html, $restoredQueue);
+        if ($restoredQueue && $this->wpc_queue_receipts !== null) {
+            $this->wpc_queue_receipts['queued'] -= $restoredQueue;
+            $this->wpc_queue_receipts['kept']['inline_dep'] = ($this->wpc_queue_receipts['kept']['inline_dep'] ?? 0) + $restoredQueue;
+        }
+        return $this->wpc_plan_engine_close($html);
+    }
+
+    private function wpc_plan_engine_close($html)
+    {
+        foreach ($this->wpc_plan_scripts as $at => $script) {
+            $this->wpc_plan_rules->record($script['verb'], $script['legs'], 'unsupported', $at);
+        }
+        if (strpos($html, 'data-wpc-plan-script') !== false) {
+            $unmarked = preg_replace('/(<script)\sdata-wpc-plan-script="[0-9]+"/i', '$1', $html);
+            $html = is_string($unmarked) ? $unmarked : $html;
+        }
+        $this->wpc_plan_scripts = [];
         return $html;
     }
 
@@ -11221,6 +12161,7 @@ JS;
     {
         $levers = [
             'LOADER_AFTER_LCP_CAP_MS' => ['loader_after_lcp_cap_ms', 1000, 16000],
+            'LOADER_AFTER_LCP_SETTLE_MS' => ['loader_after_lcp_settle_ms', 0, 2000],
             'AFTER_HERO_CAP_MS'       => ['after_hero_cap_ms', 625, 10000],
             'AFTER_HERO_PAINT_MS'     => ['after_hero_paint_ms', 100, 1600],
             'IMG_AFTER_HERO_CAP_MS'   => ['img_after_hero_cap_ms', 1500, 24000],
@@ -11239,6 +12180,30 @@ JS;
     private static function wpc_knob($lever, $default, $min, $max)
     {
         return function_exists('wpc_lever_num') ? wpc_lever_num($lever, $default, $min, $max) : $default;
+    }
+
+    public static function wpc_loader_budget_cfg()
+    {
+        $out = [];
+        $budget = function_exists('apply_filters') ? apply_filters('wpc_loader_budget', []) : [];
+        if (!is_array($budget)) {
+            return $out;
+        }
+        if (isset($budget['task_ms']) && is_numeric($budget['task_ms'])) {
+            $out['taskMs'] = (int) max(8, min(50, round((float) $budget['task_ms'])));
+        }
+        if (isset($budget['off']) && is_array($budget['off'])) {
+            $steps = [];
+            foreach ($budget['off'] as $step) {
+                if (is_string($step) && in_array($step, ['font_scan', 'grid_probe', 'swap_late'], true) && !in_array($step, $steps, true)) {
+                    $steps[] = $step;
+                }
+            }
+            if ($steps !== []) {
+                $out['offSteps'] = array_values(array_unique($steps));
+            }
+        }
+        return $out;
     }
 
     public static function wpc_lever_cfg()
@@ -11266,10 +12231,23 @@ JS;
     }
 
 
-    /** How long after its starter ran the delay loader is requested when neither a largest-contentful-paint entry nor the window load event has come, in ms. */
+    
     const LOADER_AFTER_LCP_CAP_MS = 4000;
 
-    /** The delay loader is requested after the first largest-contentful-paint entry unless WPC_LOADER_AFTER_LCP_OFF, cohort off_loader_after_lcp or the wpc_loader_after_lcp filter turns it off, or a cohort that already times the loader (after_hero, deferred_after_lcp) is on. */
+    
+    const LOADER_AFTER_LCP_SETTLE_MS = 300;
+
+    
+    const LATE_ADDRESS_ATTRS = 'src|data-wpc-late-src';
+
+    
+    public static function wpc_body_chain_owns_loader()
+    {
+        return function_exists('wpc_policy_cohort') && wpc_policy_cohort('body_js_after_hero') === 1 && wpc_policy_cohort('own_scripts_after_load') !== 1
+            && ((function_exists('wpc_after_hero_on') && wpc_after_hero_on()) || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on()));
+    }
+
+    
     public static function wpc_loader_after_lcp_on()
     {
         if (defined('WPC_LOADER_AFTER_LCP_OFF') && WPC_LOADER_AFTER_LCP_OFF) {
@@ -11278,16 +12256,16 @@ JS;
         if (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_loader_after_lcp') === 1) {
             return false;
         }
-        if ((function_exists('wpc_after_hero_on') && wpc_after_hero_on()) || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on())) {
+        if (self::wpc_body_chain_owns_loader() || (function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on())) {
             return false;
         }
         return !function_exists('apply_filters') || apply_filters('wpc_loader_after_lcp', true) !== false;
     }
 
-    /**
-     * The loader's tag as $loaderTag with its request moved after the page's first largest-contentful-paint entry: the tag becomes the inert tag cohort after_hero also leaves (type wpc-late-script, its address in data-wpc-late-src)
-     * and a starter beside it swaps it for the real one at the first entry, at the window load event, at a visitor's first gesture or LOADER_AFTER_LCP_CAP_MS after it ran. A tag with no address, a page whose CSP blocks inline scripts and a page with the switch off keep the tag as it was.
-     */
+    
+
+
+
     public static function wpc_loader_after_lcp_tag($loaderTag, $html = '', $eagerLoader = false)
     {
         if (!is_string($loaderTag) || !self::wpc_loader_after_lcp_on()
@@ -11302,7 +12280,7 @@ JS;
             . '" id="wpc-delay-v3-loader"' . $m[2] . '></script>') . self::wpc_loader_after_lcp_starter();
     }
 
-    /** The chain starters (lever scripts_late, cohort after_hero) end the chain, and so open the deferred-jQuery gate, when their inert tags are already gone at starter time, unless WPC_LATE_CHAIN_GATE_OFF, cohort off_late_chain_gate or the wpc_late_chain_gate filter turns it off. */
+    
     public static function wpc_late_chain_gate_on()
     {
         if (defined('WPC_LATE_CHAIN_GATE_OFF') && WPC_LATE_CHAIN_GATE_OFF) {
@@ -11314,11 +12292,11 @@ JS;
         return !function_exists('apply_filters') || apply_filters('wpc_late_chain_gate', true) !== false;
     }
 
-    /**
-     * The starter wpc_loader_after_lcp_tag prints. It stands for the loader until the browser reports the first largest-contentful-paint entry (a browser without that entry type: two frames after the first paint, or at once without a paint entry either),
-     * the window load event or LOADER_AFTER_LCP_CAP_MS, and at once for a visitor who has already acted. A press before it opens is recorded for the loader as cohort after_hero's starter records it (window.wpcPreBootClick).
-     * With starter_hero_painted and known heroes, the shared after_hero starter supplies the signal and its caps.
-     */
+    
+
+
+
+
     public static function wpc_loader_after_lcp_starter(array $heroes = [])
     {
         if ($heroes !== [] && function_exists('wpc_policy_cohort') && wpc_policy_cohort('starter_hero_painted') === 1) {
@@ -11331,7 +12309,7 @@ JS;
         $events = $trusted ? '["pointerdown","keydown","touchstart","wheel","click"]' : '["pointerdown","keydown","touchstart","wheel","scroll","mousemove","click"]';
 
         return '<script id="wpc-loader-after-lcp" data-nodefer="1">(function(){var d=document,w=window,h=d.documentElement,'
-            . 'E=' . $events . ',f=0,tm=0,po=0;'
+            . 'E=' . $events . ',f=0,tm=0,po=0,st=0,ld=0,lo=0;'
             . 'var sn=function(t){var s=(t.getAttribute("aria-expanded")||"")+"|"+(t.getAttribute("class")||"");try{var c=t.getAttribute("aria-controls"),p=c?d.getElementById(c):t.nextElementSibling;if(p&&p.nodeType===1)s+="|"+(p.getAttribute("class")||"")+"|"+(p.getAttribute("style")||"")+"|"+(p.getAttribute("aria-hidden")||"")+(p.hidden?"H":"")}catch(x){}return s},'
             . 'sc=function(t){var r=[];try{for(var i=0;t&&t.nodeType===1&&i<5;i++,t=t.parentNode){r.push(t,sn(t))}}catch(x){}return r};'
             . 'var sw=function(){[].slice.call(d.querySelectorAll(\'script[type="wpc-late-script"][data-wpc-late-first]\')).forEach(function(o){if(!o.parentNode)return;var s=d.createElement("script");for(var i=0;i<o.attributes.length;i++){var a=o.attributes[i];if(a.name!=="type"&&a.name!=="data-wpc-late-src"&&a.name!=="data-wpc-late-first")s.setAttribute(a.name,a.value)}s.src=o.getAttribute("data-wpc-late-src");o.parentNode.replaceChild(s,o)})};'
@@ -11339,20 +12317,20 @@ JS;
             . 'sw();if(d.readyState==="loading")d.addEventListener("DOMContentLoaded",sw,{once:!0})};'
             . 'var on=function(e){if(e&&e.isTrusted===!1)return;if(e&&e.type==="scroll"){var q=e.target;if(q&&q!==d&&q!==w&&q!==h&&q!==d.scrollingElement)return}if(w.wpcStartDelayed){try{w.removeEventListener("click",on,!0)}catch(x){}return}'
             . 'if(e&&e.type==="click")w.wpcPreBootClick={ev:e,t:performance.now(),y:w.pageYOffset||0,m:sc(e.target)};open(' . ($needs ? '/^(?:pointerdown|touchstart)$/.test(e.type)?1:0' : '1') . ')};'
-            . 'var go=function(){setTimeout(function(){open(0)},0)};'
+            . 'var go=function(){setTimeout(function(){open(0)},0)},ar=function(){clearTimeout(st);st=setTimeout(function(){open(0)},' . self::num('LOADER_AFTER_LCP_SETTLE_MS') . ')},lh=function(){ld=1;if(!lo){go();return}if(!st)ar()};'
             . 'try{if(' . $seen . ($trusted || $needs ? '){open(1);return}if((w.pageYOffset||0)>0){open(0);return}' : '||(w.pageYOffset||0)>0){open(1);return}')
             . 'E.forEach(function(e){w.addEventListener(e,on,{passive:!0,capture:!0})});'
-            . 'try{if((w.PerformanceObserver.supportedEntryTypes||[]).indexOf("largest-contentful-paint")<0)throw 0;po=new PerformanceObserver(function(l){if(l.getEntries().length)go()});po.observe({type:"largest-contentful-paint",buffered:!0})}'
+            . 'try{if((w.PerformanceObserver.supportedEntryTypes||[]).indexOf("largest-contentful-paint")<0)throw 0;po=new PerformanceObserver(function(l){var a=l.getEntries(),e=a[a.length-1];if(!e)return;if(!e.url&&!ld){clearTimeout(st);st=0;return}ar()});po.observe({type:"largest-contentful-paint",buffered:!0});lo=1}'
             . 'catch(x){var fr=function(){var q=w.requestAnimationFrame;if(q){q(function(){q(go)})}else{go()}};try{if((w.PerformanceObserver.supportedEntryTypes||["paint"]).indexOf("paint")<0)throw 0;po=new PerformanceObserver(function(l){var a=l.getEntries();for(var i=0;i<a.length;i++){if(a[i].name==="first-contentful-paint"){try{po.disconnect()}catch(z){}return fr()}}});po.observe({type:"paint",buffered:!0})}catch(y){fr()}}'
-            . 'if(d.readyState==="complete"){go()}else{w.addEventListener("load",go,{once:!0})}'
+            . 'if(d.readyState==="complete"){lh()}else{w.addEventListener("load",lh,{once:!0})}'
             . 'tm=setTimeout(function(){open(0)},' . self::num('LOADER_AFTER_LCP_CAP_MS') . ')}catch(x){open(0)}})();</script>';
     }
 
-    /**
-     * $html with the plugin's body file (the tag with id wpc-body-js) made an inert tag that wpc_loader_after_lcp_starter swaps in beside the loader, so the file is requested after the page's first largest-contentful-paint entry
-     * and not at parse. Only a page that carries that starter and a plain tag of the file is changed (a page with cohort after_hero or deferred_after_lcp, a CSP that blocks inline scripts, or the switch off carries no starter). The font runtime's
-     * inline script is the one part that stays at parse: a page whose body file serves it gets it back as its own inline script in the place of its config block, so the observer is in place before the loader replays any script that adds a font link.
-     */
+    
+
+
+
+
     public static function wpc_body_js_after_lcp($html)
     {
         if (!is_string($html) || strpos($html, 'id="wpc-body-js"') === false || strpos($html, 'id="wpc-loader-after-lcp"') === false || !self::wpc_loader_after_lcp_on()) {
@@ -11382,29 +12360,29 @@ JS;
         return $out;
     }
 
-    /** How long after DOMContentLoaded a hero that has not loaded stops holding the delay loader back, in ms. */
+    
     const AFTER_HERO_CAP_MS = 2500;
 
-    /** How long after a hero has loaded the loader waits for the browser to report that hero painted, in ms. */
+    
     const AFTER_HERO_PAINT_MS = 400;
 
-    /** How long after the starter of cohort img_after_hero ran a hero that has neither loaded nor failed stops holding the images below it, in ms. */
+    
     const IMG_AFTER_HERO_CAP_MS = 6000;
 
-    /** How long the hero-painted owner (cohort release_on_lcp_entry, img_hold_first_screen, faces_after_lcp) waits for the browser's largest-contentful-paint entry that names the hero, in ms. */
+    
     const HERO_PAINTED_TIMEOUT_MS = 3000;
 
-    /** How long after DOMContentLoaded the chain starter's cap holds the loader back while the owner waits for the hero's entry, in ms: past the owner's own timeout. */
+    
     const AFTER_HERO_ENTRY_CAP_MS = 3500;
 
-    /** How long after the after-hero chain starts the jQuery ready gate waits for a chain script that neither loads nor fails, in ms. */
+    
     const LATE_CHAIN_BOUND_MS = 30000;
 
-    /**
-     * The part of the chain starter both starters share: it reads T (the inert tags) and defines go() and the ready-gate event.
-     * With $keepErrors a tag's own error handler stays (the load and the error each end its wait through a listener, not through
-     * the property that would replace the handler the page printed).
-     */
+    
+
+
+
+
     public static function wpc_late_chain_js($keepErrors = false, $afterChain = false, $own = false, $templates = false, $boundMs = 0)
     {
         $v7 = self::wpc_v7_runtime_flags();
@@ -11412,7 +12390,7 @@ JS;
         $bound = $boundMs > 0 && !$afterChain;
         $listeners = $keepErrors ? 's.async=false;s.addEventListener("load",fin);s.addEventListener("error",fin);' : 's.async=false;s.onload=s.onerror=fin;';
         if ($heavy || $afterChain) {
-            // Held embeds finish this chain exactly once; actual load/error may arrive later.
+            
             $listeners = 's.async=false;var v7done=0,v7fin=function(){if(!v7done){v7done=1;fin()}};'
                 . ($afterChain ? 'S.push(s);var v7rs=0,v7set=function(){if(!v7rs){v7rs=1;if(++nr===last&&dn)back()}};lpend.push(v7fin);var v7nat=function(){v7set();if(!v7done){v7fin();if(n<last)larm()}};' : '')
                 . ($keepErrors ? 's.addEventListener("load",' . ($afterChain ? 'v7nat' : 'v7fin') . ');s.addEventListener("error",' . ($afterChain ? 'v7nat' : 'v7fin') . ');' : 's.onload=s.onerror=' . ($afterChain ? 'v7nat' : 'v7fin') . ';');
@@ -11472,28 +12450,28 @@ JS;
         return 'var pm=function(e){try{for(var j=0;j<hs.length;j++){if(hs[j].p&&e&&e.currentSrc&&e.currentSrc.indexOf("data:")!==0&&e.naturalWidth>0&&e.matches&&e.matches(hs[j].p))return 1}}catch(x){}return 0};';
     }
 
-    /**
-     * The JS the three hero-gated starters share for a placeholder hero (a hero entry carrying `q`): qm(element) answers 1 when the element matches the `q` of an entry of $list.
-     */
+    
+
+
     private static function wpc_hero_q_matcher_js($list)
     {
         return 'var qm=function(e){try{for(var j=0;j<' . $list . '.length;j++){if(' . $list . '[j].q&&e&&e.matches&&e.matches(' . $list . '[j].q))return 1}}catch(x){}return 0};';
     }
 
-    /** The ms the after-hero starter waits for the hero before it opens regardless: the entry cap when cohort release_on_lcp_entry is on, else the plain cap. */
+    
     public static function wpc_after_hero_cap($entry)
     {
         return $entry ? self::num('AFTER_HERO_ENTRY_CAP_MS') : self::num('AFTER_HERO_CAP_MS');
     }
 
-    /**
-     * The starter tag cohort after_hero prints before the body closes: $heroes as wpc_after_hero_heroes() answers, $hasChain when the deferred chain is among the inert tags it swaps. An empty string when the config cannot be encoded.
-     * With $lcp (cohort deferred_after_lcp) the window load event also opens it, and a viewport with no measured hero waits for the first image the browser reports as the LCP that
-     * covers a fifth of the viewport (a logo does not) instead of opening at once.
-     * With $entry (cohort release_on_lcp_entry) a hero for this viewport is waited for through window.wpcHeroPainted (wpc_hero_painted_tag) and nothing else opens it
-     * but a gesture or the cap (AFTER_HERO_ENTRY_CAP_MS after DOMContentLoaded): not the load of the hero, not the window load event; a page without the owner is opened as it was.
-     * With $bodyFile the chain also owns wpc-body-script tags, which the load-time chain does not collect.
-     */
+    
+
+
+
+
+
+
+
     public static function wpc_after_hero_starter(array $heroes, $hasChain, $lcp = false, $menuLive = false, $entry = false, $bodyFile = false, $afterParse = false, $bound = false)
     {
         $config = json_encode(['c' => self::wpc_after_hero_cap($entry), 'p' => self::num('AFTER_HERO_PAINT_MS'), 'h' => $heroes] + ($lcp ? ['l' => 1] : []) + ($entry ? ['e' => 1] : []), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
@@ -11525,7 +12503,7 @@ JS;
             . 'sc=function(t){var r=[];try{for(var i=0;t&&t.nodeType===1&&i<5;i++,t=t.parentNode){r.push(t,sn(t))}}catch(x){}return r};'
             . ($lcp ? 'var sd=0,cg=function(){if(sd)return;sd=1;go()};' : '')
             . 'var open=function(g){' . ($trusted ? 'if(g)w.wpcHardSeen=1;' : '') . ($lcp ? 'if(g)w.wpcAfterHeroGesture=1;' : '') . 'if(f)return;f=1;clearTimeout(tm);E.forEach(function(e){if(e!=="click")try{w.removeEventListener(e,on,!0)}catch(x){}});w.wpcAfterHero=1;if(g)w.wpcAfterHeroGesture=1;'
-            . ($lcp ? 'try{var pl=function(o,p){var u=o.getAttribute("data-wpc-late-src");if(!u||u.indexOf("data:")===0)return;var l=d.createElement("link");l.rel="preload";l.as="script";l.href=u;if(p)l.setAttribute("fetchpriority",p);var x=o.getAttribute("crossorigin");if(x!==null)l.setAttribute("crossorigin",x);var g=o.getAttribute("integrity");if(g)l.setAttribute("integrity",g);(d.head||d.documentElement).appendChild(l)};G.forEach(function(o){pl(o,"")});T.forEach(function(o){pl(o,"low")})}catch(x){}' : '')
+            . ($lcp ? 'try{var pl=function(o,p){var u=o.getAttribute("data-wpc-late-src");if(!u||u.indexOf("data:")===0)return;var l=d.createElement("link");l.rel="preload";l.as="script";l.href=u;if(p)l.setAttribute("fetchpriority",p);var x=o.getAttribute("crossorigin");if(x!==null)l.setAttribute("crossorigin",x);var g=o.getAttribute("integrity");if(g)l.setAttribute("integrity",g);(d.head||d.documentElement).appendChild(l)};G.forEach(function(o){if(o.id!=="wpc-delay-v3-loader")pl(o,"")});T.forEach(function(o){pl(o,"low")})}catch(x){}' : '')
             . 'try{G.forEach(function(o){if(!o.parentNode)return;var s=d.createElement("script");for(var i=0;i<o.attributes.length;i++){var a=o.attributes[i];if(a.name!=="type"&&a.name!=="data-wpc-late-src"&&a.name!=="data-wpc-late-first")s.setAttribute(a.name,a.value)}' . ($lcp ? 's.addEventListener("load",cg);s.addEventListener("error",cg);' : '') . 's.src=o.getAttribute("data-wpc-late-src");o.parentNode.replaceChild(s,o)});' . ($chainOpens ? '{' : 'if(T.length){') . ($lcp ? 'if(G.length){setTimeout(cg,1500)}else{cg()}' : 'go()') . '}}catch(x){}};'
             . ($menuLive ? 'var hd=0,mn=function(e){var S=w.wpcMenuLiveSel,t=e&&e.target;if(!S||w.wpcMenuLiveDone||!t||!t.closest)return 0;try{if(t.closest(".elementor-menu-toggle"))return 0;for(var j=0;j<S.length;j++){if(t.closest(S[j])){if(!hd){hd=1;setTimeout(function(){open(1)},1500);w.addEventListener("wpc-menu-live-done",function(){open(1)},{once:!0})}return 1}}}catch(x){}return 0};' : '')
             . 'var on=function(e){if(e&&e.isTrusted===!1)return;if(e&&e.type==="scroll"){var q=e.target;if(q&&q!==d&&q!==w&&q!==h&&q!==d.scrollingElement)return}if(w.wpcStartDelayed){try{w.removeEventListener("click",on,!0)}catch(x){}return}'
@@ -11547,15 +12525,15 @@ JS;
             . 'var cap=function(){if(!f)tm=setTimeout(function(){open(0)},C.c)};if(d.readyState==="loading"){d.addEventListener("DOMContentLoaded",cap,{once:!0})}else{cap()}}catch(x){open(0)}})();</script>';
     }
 
-    /**
-     * The starter cohort img_after_hero prints after the quiet-wire restore script: the images that script holds are asked for (the lane's own
-     * first-gesture step, window.wpcQwRelease: the ones near the viewport now, the rest as they near it) once the page's measured hero has loaded
-     * or failed to, at window load, or at once when no hero of $heroes (as wpc_after_hero_heroes() answers) is for this viewport. The visitor's
-     * first gesture is the lane's own. A hero that neither loads nor fails releases them $capMs ms (IMG_AFTER_HERO_CAP_MS when 0) after the starter ran.
-     * An empty string when the config cannot be encoded.
-     * With $entry (cohorts release_on_lcp_entry, img_hold_first_screen) the images are asked for when window.wpcHeroPainted answers, or at the cap; a page without the owner releases as it did.
-     * With $text (cohort img_hold_text_lcp, $heroes empty) the page's LCP is not an image: they are asked for on the first largest-contentful-paint entry (the frame after it), at window load, or at the cap; a browser without the entry type releases at once.
-     */
+    
+
+
+
+
+
+
+
+
     public static function wpc_img_after_hero_starter(array $heroes, $capMs = 0, $entry = false, $text = false)
     {
         $config = json_encode(['h' => $heroes, 'c' => (int) $capMs > 0 ? (int) $capMs : self::num('IMG_AFTER_HERO_CAP_MS')] + ($entry ? ['e' => 1] : []) + ($text ? ['t' => 1] : []), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
@@ -11833,7 +12811,7 @@ JS;
             . 'if(!ok){if(d.readyState==="complete"){fire("load")}else{w.addEventListener("load",function(){fire("load")},{once:!0})}}}catch(x){fire("error")}})();</script>';
     }
 
-    /** Declare the adaptive swap release cap as document data. */
+    
     public static function wpc_adaptive_after_hero_tag()
     {
         if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('adaptive_after_hero') !== 1) {
@@ -11843,24 +12821,24 @@ JS;
             . self::num('AFTER_HERO_CAP_MS') . '">';
     }
 
-    /** How long after DOMContentLoaded the inline hero placeholder's swap starts its fetch when the window load event has not fired (under cohort hero_lqip_early: how long after a read that found no background, or an armed rest sheet, it reads the box again), and how long it waits for that fetch to settle, in ms. */
+    
     const HERO_LQIP_LOAD_CAP_MS = 8000;
 
-    /**
-     * The script tag that takes the inline hero placeholder (`<style id="wpc-hero-lqip">`) off the page once the real hero is in the browser's
-     * hands. $selector is the box that paints the hero, $sig the record's signature, $media the media query the placeholder's rule is wrapped in.
-     * A browser where the query does not match (or cannot be asked) has the placeholder removed at once, window.wpcHeroLqip is "media", nothing is
-     * stored and nothing is fetched. A visitor whose localStorage `wpcLqip` already holds the
-     * signature has the file in the HTTP cache: the placeholder is removed before the first paint and window.wpcHeroLqip is "warm". Otherwise the
-     * placeholder's style element, printed with media "not all", is switched on (media "all") before the first paint, and at
-     * the window load event (HERO_LQIP_LOAD_CAP_MS after DOMContentLoaded when it has not fired), the page's own cascade is asked for the box's
-     * background-image with the placeholder's sheet disabled and the box's transitions held off (the sheet enabled, the box's style read again and its own inline
-     * transition-property put back in the same task, its other transition declarations untouched, so a box with a background transition is read at its new value and starts no transition), and the one file it names is fetched and
-     * decoded; a value that is an image-set is fetched through a hidden <picture> of the same entries, so the browser makes the choice it makes
-     * for the CSS. With $early (cohort hero_lqip_early, read once by the render stage) the fetch starts at DOMContentLoaded (at once when the document is past loading) instead of the load event, with the same paint waits; a box whose computed background names no url() at that read, or any read while a used-css rest sheet already has its href (it can still restyle the box), while the document is not yet complete, is read once more at the load event (registered through window.wpcNativeAddEventListener when the delay loader has exported it) or HERO_LQIP_LOAD_CAP_MS later, and a second read with no url() drops the placeholder as ever. Under the cohort the swap, and with it the hero-painted release "swap" (wpc_hero_painted_tag), can therefore arrive before the window load event. The placeholder goes when the file has decoded and the placeholder has been painted (the hero element's largest-contentful-paint entry, or 1500 ms and two frames, or two frames where the browser reports no such entries) or failed, or HERO_LQIP_LOAD_CAP_MS after the fetch began, and the signature
-     * is stored only for a file that decoded; window.wpcHeroLqip is then "swapped" or "dropped". No box, no image layer or more than one, or a data: address: the placeholder goes at once and the
-     * page loads what its own CSS names. An empty string when the config cannot be encoded.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     public static function wpc_hero_lqip_swap_tag($selector, $sig, $media, $early = false)
     {
         $config = json_encode(['q' => (string) $selector, 'g' => (string) $sig, 'm' => (string) $media, 'c' => self::num('HERO_LQIP_LOAD_CAP_MS')], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
@@ -11963,14 +12941,14 @@ JS;
         return !function_exists('apply_filters') || apply_filters('wpc_hero_lqip_after_paint', true) !== false;
     }
 
-    /**
-     * The first script of the head: it records the elements a click listener is bound to from the first
-     * script on, so the loader's held-click replay (wpcClickServiced) also sees a listener a kept script bound
-     * before the loader booted. It only adds the element to a WeakSet and calls the native method; the loader
-     * takes the set over at boot and puts the native method back in its own patch. Once per page. Only for a site
-     * the service has put on cohort click_record (absent or 0: no tag, the page as it was).
-     */
-    public static function wpc_click_record_tag($html)
+    
+
+
+
+
+
+
+    public static function wpc_click_record_tag($html, $nonce = '')
     {
         if (!is_string($html) || $html === '' || strpos($html, 'id="wpc-click-record"') !== false
             || !function_exists('wpc_policy_cohort') || wpc_policy_cohort('click_record') !== 1
@@ -11982,11 +12960,151 @@ JS;
             . 'if(a.__wpcCR||typeof WeakSet!=="function")return;var s=window.wpcClickBoundEls=new WeakSet,'
             . 'w=function(t,l){if(t==="click"&&this&&this.nodeType===1){try{s.add(this)}catch(e){}}return a.apply(this,arguments)};'
             . 'w.__wpcCR=a;P.addEventListener=w}catch(x){}})();</script>';
+        $wpc_tag = self::wpc_nonce_stamp($wpc_tag, $nonce);
         $wpc_at = $wpc_m[0][1] + strlen($wpc_m[0][0]);
         return substr($html, 0, $wpc_at) . $wpc_tag . substr($html, $wpc_at);
     }
 
-    public static function wpc_embed_load_recorder($html)
+    private static function wpc_plan_oneshot_positions($html)
+    {
+        $positions = ['head' => false, 'first' => false, 'tag' => false];
+        $at = 0;
+        $depth = 0;
+        $length = strlen($html);
+        $tail = '(?:[^>"\']|"[^"]*"|\'[^\']*\')*';
+        while ($at < $length && preg_match('~<!--|<![^>]*>|<\?[^>]*>|<(/?)([a-z][a-z0-9:-]*)(?=[\s/>])(' . $tail . ')>~is', $html, $open, PREG_OFFSET_CAPTURE, $at)) {
+            $start = $open[0][1];
+            $at = $start + strlen($open[0][0]);
+            if ($open[0][0] === '<!--') {
+                $at = preg_match('~--!?>~', $html, $close, PREG_OFFSET_CAPTURE, $at)
+                    ? $close[0][1] + strlen($close[0][0]) : $length;
+                continue;
+            }
+            if (!isset($open[2])) {
+                continue;
+            }
+            $name = strtolower($open[2][0]);
+            if ($open[1][0] === '/') {
+                if ($name === 'template' && $depth > 0) {
+                    $depth--;
+                }
+                continue;
+            }
+            if ($name === 'template') {
+                $depth++;
+                continue;
+            }
+            if ($depth === 0 && $name === 'head' && $positions['head'] === false) {
+                $positions['head'] = $at;
+            }
+            if (!in_array($name, ['script', 'style', 'noscript', 'textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'plaintext'], true)) {
+                continue;
+            }
+            $at = $name !== 'plaintext' && preg_match('~</' . $name . '(?=[\s/>])' . $tail . '>~is', $html, $close, PREG_OFFSET_CAPTURE, $at)
+                ? $close[0][1] + strlen($close[0][0]) : $length;
+            if ($depth !== 0 || $name !== 'script') {
+                continue;
+            }
+            $attrs = [];
+            preg_match_all('~([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+)))?~', $open[3][0], $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+            foreach ($matches as $match) {
+                $key = strtolower($match[1]);
+                if (!array_key_exists($key, $attrs)) {
+                    $attrs[$key] = html_entity_decode($match[2] ?? $match[3] ?? $match[4] ?? '', ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                }
+            }
+            $type = strtolower(trim($attrs['type'] ?? (empty($attrs['language']) ? '' : 'text/' . $attrs['language'])));
+            if ($type !== '' && !preg_match('~^(?:module|(?:text|application)/(?:x-)?(?:java|ecma)script|text/(?:javascript1\.[0-5]|jscript|livescript))$~', $type)) {
+                continue;
+            }
+            if ($positions['first'] === false) {
+                $positions['first'] = $start;
+            }
+            if (($attrs['id'] ?? '') === 'wpc-plan-oneshot' && $positions['tag'] === false) {
+                $positions['tag'] = [$start, $at - $start];
+            }
+        }
+        return $positions;
+    }
+
+    public static function wpc_plan_oneshot_tag($html, $nonce = '')
+    {
+        if (!is_string($html) || $html === '') {
+            return $html;
+        }
+        $served = function_exists('wpc_response_header_lines') ? wpc_response_header_lines() : [];
+        $served = is_array($served) && $served !== [] ? $served : null;
+        if (class_exists('wps_cdn_rewrite') && wps_cdn_rewrite::wpc_csp_blocks_inline_scripts($html, $served)
+            && ($nonce === '' || wps_cdn_rewrite::wpc_csp_script_nonce($html, $served) !== $nonce)) {
+            return $html;
+        }
+        $positions = self::wpc_plan_oneshot_positions($html);
+        if ($positions['tag'] !== false || $positions['head'] === false) {
+            return $html;
+        }
+        $wpc_tag = '<script data-nodefer="1" id="wpc-plan-oneshot">(function(){try{'
+            . 'if(window.wpcPlanOneShot||typeof WeakMap!=="function")return;'
+            . 'var P=EventTarget.prototype,A=P.addEventListener,R=P.removeEventListener,U=A.__wpcCR;'
+            . 'var S=new WeakMap,M=new WeakMap,G=typeof WeakSet==="function"?new WeakSet:0,I={};'
+            . 'var K=function(g,t,c){return(g===window?"w:":"d:")+t+":"+(c?1:0)};'
+            . 'var O=function(g,t){return t==="DOMContentLoaded"&&(g===document||g===window)||(t==="load"||t==="pageshow")&&g===window||t==="readystatechange"&&g===document};'
+            . 'var H=function(g,t,l,c){if(!l||typeof l!=="function"&&typeof l!=="object")return false;var b=S.get(l);return!!(b&&b[K(g,t,c)])};'
+            . 'var N=function(g,t,l,c){if(!l||typeof l!=="function"&&typeof l!=="object")return false;var b=S.get(l);if(!b){b=Object.create(null);S.set(l,b)}var k=K(g,t,c),v=b[k]||0;if(v&1)return false;b[k]=v|1;return!!(v&2)};'
+            . 'var C=function(g,t,l,c){if(!l||typeof l!=="function"&&typeof l!=="object")return true;var b=S.get(l);if(!b){b=Object.create(null);S.set(l,b)}var k=K(g,t,c),v=b[k]||0;if(v&2)return false;b[k]=v|2;return!(v&1)};'
+            . 'var J=function(q){if(!q||typeof q!=="function"&&typeof q!=="object")return;'
+            . 'if(!q.fn){var fd=Object.getOwnPropertyDescriptor(q,"fn");if(!fd||fd.configurable){var cf;Object.defineProperty(q,"fn",{configurable:true,enumerable:true,get:function(){return cf},set:function(v){cf=v;J(q)}})}return}'
+            . 'if(typeof q.fn.ready!=="function"||q.fn.__wpcPR)return;var n=q.fn.ready;q.fn.__wpcPR=1;'
+            . 'q.fn.ready=function(cb){if(typeof cb==="function"){var a=Array.prototype.slice.call(arguments);a[0]=function(){if(N(document,"ready",cb,false))return;return cb.apply(this,arguments)};return n.apply(this,a)}return n.apply(this,arguments)}};'
+            . 'var q=function(g,y,l){try{var j=window.jQuery,d=G&&j&&j._data&&j.event&&j.event.special&&j._data(g,"handle")===l&&j._data(g,"events");return d&&d[y]||0}catch(x){return 0}};'
+            . 'var T=function(g,y,l){var a=q(g,y,l);if(a)for(var i=0;i<a.length;i++)G.add(a[i])};'
+            . 'var Q=function(g,y,l,v){var a=q(g,y,l),n=[],types=[];if(!a)return;a.forEach(function(r){if(G.has(r)){var t=r.origType||y;if(types.indexOf(t)<0)types.push(t)}else{G.add(r);n.push(r)}});if(!n.length)return;'
+            . 'var s=window.jQuery.event.special,undo=[];try{types.forEach(function(t){'
+            . 'var m=!s[t],p=s[t]||(s[t]={}),h=Object.prototype.hasOwnProperty.call(p,"handle"),o=p.handle;'
+            . 'var w=function(z){var r=z&&z.handleObj;if(!r||this===g&&!z.isTrigger&&(z===v||z.originalEvent===v)&&n.indexOf(r)<0)return;return(o||r.handler).apply(this,arguments)};'
+            . 'p.handle=w;undo.push(function(){if(p.handle===w){if(h)p.handle=o;else delete p.handle}if(m&&s[t]===p&&!Object.keys(p).length)delete s[t]})});'
+            . 'return l.call(g,v)}finally{while(undo.length)undo.pop()()}};'
+            . 'var mk=function(fn){return function(t,l,o){var g=this||window,y=String(t);'
+            . 'if(!O(g,y)||!l||typeof l!=="function"&&typeof l!=="object")return fn.apply(this,arguments);'
+            . 'var c=typeof o==="boolean"?o:!!(o&&o.capture),k=K(g,y,c),b=M.get(l);'
+            . 'if(o&&o.signal&&o.signal.aborted)return;if(b&&b[k])return;'
+            . 'if(!b){b=Object.create(null);M.set(l,b)}'
+            . 'var e={a:1,s:o&&o.signal},u=!!(o&&o.once),'
+            . 'cl=e.cl=function(){e.a=0;if(b[k]===e)delete b[k];if(e.s&&e.ab&&typeof e.s.removeEventListener==="function")e.s.removeEventListener("abort",e.ab)},'
+            . 'w=e.w=function(v){if(!e.a)return;if(u)cl();if(y!=="readystatechange"||document.readyState==="complete"){'
+            . 'if(y==="pageshow")N(g,y,l,c);'
+            . 'else if("replay" in I){if(v&&(I.replay===v||v.__wpcCatchup)){if(!C(g,y,l,c))return Q(g,y,l,v)}else if(!(v&&(v.isTrusted===false||v.__wpcReplay))&&N(g,y,l,c))return}'
+            . 'else if(v&&(v.__wpcCatchup||y==="readystatechange"&&v.isTrusted!==true&&!v.__wpcReplay&&window.__wpcParkedSrcReleased&&window.wpcScriptsLoadedAt===undefined)){if(!C(g,y,l,c))return}'
+            . 'else if(!(v&&(v.isTrusted===false||v.__wpcReplay))&&N(g,y,l,c))return;'
+            . 'if(y==="readystatechange")T(g,y,l)}if(typeof l==="function")return l.call(g,v);if(typeof l.handleEvent==="function")return l.handleEvent(v)};'
+            . 'b[k]=e;if(e.s&&typeof e.s.addEventListener==="function"){e.ab=function(){cl();R.call(g,y,w,c)};e.s.addEventListener("abort",e.ab,{once:true})}'
+            . 'return fn.call(g,y,w,o)}};'
+            . 'var W=mk(A);if(U)W.__wpcCR=mk(U);'
+            . 'var X=function(t,l,o){var g=this||window,y=String(t);if(O(g,y)&&l&&(typeof l==="function"||typeof l==="object")){var c=typeof o==="boolean"?o:!!(o&&o.capture),k=K(g,y,c),b=M.get(l),e=b&&b[k];if(e){e.cl();R.call(g,y,e.w,c)}}return R.apply(this,arguments)};'
+            . 'P.addEventListener=W;P.removeEventListener=X;'
+            . 'I.has=H;I.mark=C;I.native=N;I.claim=C;I.wrapJq=J;I.useReplayMarkers=function(){if(!("replay" in I))I.replay=null};window.wpcPlanOneShot=I;'
+            . 'if(window.jQuery)J(window.jQuery);'
+            . 'var d=Object.getOwnPropertyDescriptor(window,"jQuery");'
+            . 'if(!d||d.configurable){var cur=window.jQuery;Object.defineProperty(window,"jQuery",{configurable:true,enumerable:true,get:function(){return cur},set:function(v){cur=v;J(v)}})}'
+            . '}catch(x){}})();</script>';
+        $wpc_tag = self::wpc_nonce_stamp($wpc_tag, $nonce);
+        $wpc_at = $positions['first'] === false ? $positions['head'] : min($positions['head'], $positions['first']);
+        return substr($html, 0, $wpc_at) . $wpc_tag . substr($html, $wpc_at);
+    }
+
+    public static function wpc_plan_oneshot_insert($html, $insert)
+    {
+        if (!is_string($html) || strpos($html, 'wpc-plan-oneshot') === false) {
+            return false;
+        }
+        $positions = self::wpc_plan_oneshot_positions($html);
+        if ($positions['tag'] === false) {
+            return false;
+        }
+        $at = $positions['tag'][0] + $positions['tag'][1];
+        return substr($html, 0, $at) . $insert . substr($html, $at);
+    }
+
+    public static function wpc_embed_load_recorder($html, $nonce = '')
     {
         if (!is_string($html) || $html === '' || strpos($html, 'id="wpc-embed-loads"') !== false
             || !apply_filters('wpc_embed_load_recorder', true)
@@ -11997,17 +13115,18 @@ JS;
             . 'b=window.wpcEmbedBefore=new WeakSet,l=document.querySelectorAll("iframe,frame,object,embed");for(var i=0;i<l.length;i++)b.add(l[i]);'
             . 'document.addEventListener("load",function(e){var t=e.target,n=t&&t.tagName;'
             . 'if(n==="IFRAME"||n==="FRAME"||n==="OBJECT"||n==="EMBED")s.set(t,t.src||t.data||"")},true)}catch(x){}})();</script>';
+        $wpc_tag = self::wpc_nonce_stamp($wpc_tag, $nonce);
         $wpc_at = $wpc_m[0][1] + strlen($wpc_m[0][0]);
         return substr($html, 0, $wpc_at) . $wpc_tag . substr($html, $wpc_at);
     }
 
-    /**
-     * Vendor families of the executable script modules on the page, keyed by the id
-     * prefix before '/' (or the id minus -js/-js-module); an id-less module is '*'.
-     * A script module is spec-deferred and cannot declare classic dependencies, so the
-     * classics it consumes (WP core dist, its own family) must never be delayed, and the
-     * module itself must run after them (wpc_module_hoist). Filter wpc_module_consumers.
-     */
+    
+
+
+
+
+
+
     public static function wpc_module_vendors($html)
     {
         $wpc_out = [];
@@ -12015,14 +13134,12 @@ JS;
             || (stripos($html, 'type="module"') === false && stripos($html, "type='module'") === false)) {
             return $wpc_out;
         }
-        if (!preg_match_all('/<script\b[^>]*\btype=["\']module["\'][^>]*>/i', $html, $wpc_m)) {
-            return $wpc_out;
-        }
-        foreach ($wpc_m[0] as $wpc_t) {
-            if (!preg_match('/\bsrc=["\']([^"\']+)["\']/i', $wpc_t, $wpc_s) || stripos($wpc_s[1], 'data:') === 0) {
+        foreach (wps_ic_script_graph::scripts($html) as $wpc_t) {
+            $wpc_a = wps_ic_jquery_dependency::attributes($wpc_t[1][0]);
+            if (strtolower($wpc_a['type'] ?? '') !== 'module' || (string) ($wpc_a['src'] ?? '') === '' || stripos($wpc_a['src'], 'data:') === 0) {
                 continue;
             }
-            $wpc_id = preg_match('/\bid=["\']([^"\']+)["\']/i', $wpc_t, $wpc_i) ? strtolower(trim($wpc_i[1])) : '';
+            $wpc_id = strtolower(trim((string) ($wpc_a['id'] ?? '')));
             $wpc_v = '';
             if ($wpc_id !== '') {
                 $wpc_v = strpos($wpc_id, '/') !== false ? substr($wpc_id, 0, strpos($wpc_id, '/'))
@@ -12033,14 +13150,15 @@ JS;
         return $wpc_out;
     }
 
-    /** Handles of the WP core dist scripts (/wp-includes/js/dist/, vendor/ included) on the page. */
+    
     public static function wpc_module_core($html)
     {
         $wpc_out = [];
-        if (is_string($html) && preg_match_all('/<script\b[^>]*\bsrc=["\'][^"\']*\/wp-includes\/js\/dist\/[^>]*>/i', $html, $wpc_m)) {
-            foreach ($wpc_m[0] as $wpc_t) {
-                if (preg_match('/\bid=["\']([^"\']+)-js["\']/i', $wpc_t, $wpc_i)
-                    && preg_match('/\bsrc=["\'][^"\']*\/wp-includes\/js\/dist\/(?:vendor\/)?[^\/?"\']+\.js(?:\?[^"\']*)?["\']/i', $wpc_t)) {
+        if (is_string($html) && stripos($html, '/wp-includes/js/dist/') !== false) {
+            foreach (wps_ic_script_graph::scripts($html) as $wpc_t) {
+                $wpc_a = wps_ic_jquery_dependency::attributes($wpc_t[1][0]);
+                if (preg_match('/^(.+)-js$/Di', (string) ($wpc_a['id'] ?? ''), $wpc_i)
+                    && preg_match('~/wp-includes/js/dist/(?:vendor/)?[^/?"\']+\.js(?:\?[^"\']*)?$~Di', (string) ($wpc_a['src'] ?? ''))) {
                     $wpc_out[strtolower(trim($wpc_i[1]))] = true;
                 }
             }
@@ -12048,11 +13166,11 @@ JS;
         return $wpc_out;
     }
 
-    /**
-     * True for a classic script a module on this page consumes: a WP core dist file, the
-     * -after/-before/-extra companion of a core handle, or a script whose id carries a
-     * module family prefix. These stay eager on module pages.
-     */
+    
+
+
+
+
     protected function wpc_module_consumer($attributes)
     {
         if (empty($this->wpc_mod_vendors) || !is_array($this->wpc_mod_vendors) || !is_array($attributes)) {
@@ -12079,44 +13197,48 @@ JS;
         return false;
     }
 
-    /**
-     * Moves the executable type="module" src tags to the end of <body>. Deferred classics
-     * and modules share one in-order execution list, so the module then runs after every
-     * classic it consumes, as it did with the plugin off; nothing is forced blocking.
-     * Journal module-hoist. Filter wpc_module_hoist.
-     */
+    
+
+
+
+
+
     private function wpc_module_hoist($html)
     {
         if (empty($this->wpc_mod_vendors) || !is_string($html) || $html === '' || !apply_filters('wpc_module_hoist', true)) {
             return $html;
         }
-        if (!preg_match_all('/<script\b(?:[^>]*\btype=["\']module["\'][^>]*\bsrc=|[^>]*\bsrc=[^>]*\btype=["\']module["\'])[^>]*>\s*<\/script>/i', $html, $wpc_m, PREG_OFFSET_CAPTURE)) {
-            return $html;
-        }
-        $wpc_end = strripos($html, '</body>');
-        if ($wpc_end === false) {
+        $wpc_end = wps_ic_script_graph::body_close_offset($html);
+        if ($wpc_end === null) {
             return $html;
         }
         $moves = [];
-        foreach ($wpc_m[0] as $tag) {
-            if ($tag[1] < $wpc_end) {
-                $moves[$tag[1]] = [null, $wpc_end];
+        $wpc_m = [];
+        $wpc_foreign = wps_ic_script_graph::foreign_offsets($html);
+        foreach (wps_ic_script_graph::scripts($html) as $tag) {
+            $wpc_a = wps_ic_jquery_dependency::attributes($tag[1][0]);
+            if ($tag[0][1] < $wpc_end && !isset($wpc_foreign[$tag[0][1]]) && strtolower($wpc_a['type'] ?? '') === 'module' && isset($wpc_a['src']) && trim($tag[2][0], " \t\n\r\f") === '') {
+                $moves[$tag[0][1]] = [null, $wpc_end];
+                $wpc_m[] = $tag[0];
             }
+        }
+        if ($moves === []) {
+            return $html;
         }
         $protected = wps_ic_script_graph::for_request()->protected_tags($html, $moves, [], true);
         $wpc_tags = [];
-        for ($wpc_i = count($wpc_m[0]) - 1; $wpc_i >= 0; $wpc_i--) {
-            list($tag, $offset) = $wpc_m[0][$wpc_i];
-            if (!isset($moves[$offset]) || isset($protected[$offset])) {
+        for ($wpc_i = count($wpc_m) - 1; $wpc_i >= 0; $wpc_i--) {
+            list($tag, $offset) = $wpc_m[$wpc_i];
+            if (isset($protected[$offset])) {
                 continue;
             }
             $wpc_tags[] = $tag;
             $html = substr_replace($html, '', $offset, strlen($tag));
+            $wpc_end -= strlen($tag);
         }
         if (empty($wpc_tags)) {
             return $html;
         }
-        $wpc_end = strripos($html, '</body>');
         $html = substr($html, 0, $wpc_end) . implode('', array_reverse($wpc_tags)) . substr($html, $wpc_end);
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('module-hoist', '', '', ['n' => count($wpc_tags), 'vendors' => implode(',', array_keys($this->wpc_mod_vendors))]);
@@ -12124,18 +13246,18 @@ JS;
         return $html;
     }
 
-    /**
-     * FINAL DEFER SWEEP (v7.10.527).
-     *
-     * A render-blocking external in the head stops paint until it is fetched AND executed —
-     * PSI measured jQuery at 1,200 ms duration on a page whose whole LCP delay was 2,060 ms.
-     * The per-tag defer injection above should already have handled it and demonstrably does
-     * not always, so this pass asserts the OUTCOME against the finished document rather than
-     * trusting the injection that produced it.
-     *
-     * It is self-guarding: it re-derives safety from the page rather than trusting engine
-     * state. A script is deferred only when nothing on the page can need it at parse.
-     */
+    
+
+
+
+
+
+
+
+
+
+
+
     private function wpc_defer_remaining_blocking_scripts($html)
     {
         if (!is_string($html) || $html === '' || !apply_filters('wpc_defer_sweep', true)) {
@@ -12143,10 +13265,13 @@ JS;
         }
         $pairedIds = self::wpc_legacy_after_parents($html);
         $needs = self::wpc_parse_time_needs($html);
-        preg_match_all('/<script\b[^>]*\bsrc=[^>]*>/i', $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $tags = wps_ic_script_graph::opening_tags($html);
         $edits = [];
         foreach ($tags as $match) {
             list($tag, $offset) = $match[0];
+            if (!preg_match('/\bsrc=/i', $tag)) {
+                continue;
+            }
             $bare = (string) preg_replace('/(["\'])(?:(?!\1).)*\1/s', ' ', $tag);
             preg_match('/\bid=["\']([^"\']+)["\']/i', $tag, $id);
             if (preg_match('/(?:^|\s)(?:defer|async)(?=[=\s\/>])/i', $bare) || wpc_script_opted_out($tag)
@@ -12167,8 +13292,13 @@ JS;
 
     private static function wpc_legacy_after_parents($html)
     {
-        preg_match_all('/<script\b(?![^>]*\bsrc=)[^>]*\bid=["\']([^"\']+?)-after["\']/i', $html, $matches);
-        return array_fill_keys(array_map('strtolower', $matches[1]), true);
+        $parents = [];
+        foreach (wps_ic_script_graph::opening_tags($html) as $tag) {
+            if (preg_match('/^<script\b(?![^>]*\bsrc=)[^>]*\bid=["\']([^"\']+?)-after["\']/i', $tag[0][0], $match)) {
+                $parents[strtolower($match[1])] = true;
+            }
+        }
+        return $parents;
     }
 
     private static function wpc_legacy_sweep_type($opening)
@@ -12176,21 +13306,21 @@ JS;
         return !preg_match('/type=["\']([^"\']+)["\']/i', $opening, $type) || stripos($type[1], 'javascript') !== false;
     }
 
-    /**
-     * ONE-LANE-PER-CHAIN ENFORCEMENT (v7.10.564).
-     *
-     * A keep with an -after companion cannot defer, so it executes at parse — and WP prints
-     * dependencies BEFORE dependents, so its whole dependency closure sits earlier in the
-     * document. Any of those we deferred would execute AFTER their dependent: inversion.
-     * Document position is a conservative superset of the dependency graph, so stripping our
-     * defers at-or-before the LAST forced-blocking keep is provably inversion-free with no
-     * registry knowledge. Marker-scoped: author-supplied defer is never touched. Degenerate
-     * worst case (forced-blocking keep is the last keep) equals the old .512 blanket exactly.
-     */
-    // Expand a companion-pair map ({tag-id-minus-after} => 1) through wp_scripts alias handles:
-    // a registered handle with no src renders no tag, so a companion attached to it belongs to
-    // the tags its dependencies render. Bounded to 3 passes for nested aliases; fail-open when
-    // wp_scripts is absent (static replay contexts) — the map is simply not widened.
+    
+
+
+
+
+
+
+
+
+
+
+    
+    
+    
+    
     protected static function wpc_expand_alias_pairs($pairs)
     {
         if (empty($pairs) || !apply_filters('wpc_defer_alias_pairs', true)
@@ -12225,10 +13355,8 @@ JS;
     private static function wpc_blocking_script_handles($html)
     {
         $handles = [];
-        if (!preg_match_all('/<script\b([^>]*)>/i', (string) $html, $tags)) {
-            return $handles;
-        }
-        foreach ($tags[1] as $attrs) {
+        foreach (wps_ic_script_graph::opening_tags((string) $html) as $tag) {
+            $attrs = $tag[1][0];
             $bare = (string) preg_replace('/(["\'])(?:(?!\1).)*\1/s', ' ', $attrs);
             if (!preg_match('/\bsrc\s*=/i', $attrs) || preg_match('/(?<![-\w=])(?:defer|async|nomodule)(?![-\w])/i', $bare)) {
                 continue;
@@ -12252,9 +13380,13 @@ JS;
         try {
             $parents = self::wpc_expand_alias_pairs(self::wpc_legacy_after_parents($html));
             $split = -1;
-            if ($parents !== [] && preg_match_all('/<script\b[^>]*\bsrc=[^>]*>/i', $html, $external, PREG_OFFSET_CAPTURE)) {
-                foreach ($external[0] as $opening) {
+            if ($parents !== []) {
+                foreach (wps_ic_script_graph::opening_tags($html) as $opening) {
+                    $opening = $opening[0];
                     $tag = $opening[0];
+                    if (!preg_match('/\bsrc=/i', $tag)) {
+                        continue;
+                    }
                     $bare = (string) preg_replace('/(["\'])(?:(?!\1).)*\1/s', ' ', $tag);
                     if (!preg_match('/(?<![-\w=])(?:defer|async)(?![-\w])/i', $bare) && self::wpc_legacy_sweep_type($tag)
                         && preg_match('/\bid=["\']([^"\']+)["\']/i', $tag, $id) && isset($parents[strtolower($id[1])])) {
@@ -12265,7 +13397,7 @@ JS;
             $graph = wps_ic_script_graph::for_request();
             $blocking = $split >= 0 ? self::wpc_blocking_script_handles($html) : [];
             $needed = $graph->legacy_split_dependencies($blocking);
-            preg_match_all('~<script(?=[\s/>])((?:[^>"\']++|"[^"]*"|\'[^\']*\')*)>~i', $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+            $tags = wps_ic_script_graph::opening_tags($html);
             $owned = [];
             $lowPriority = wps_ic_script_graph::low_priority_offsets($html);
             $edits = [];
@@ -12301,7 +13433,7 @@ JS;
         }
     }
 
-    /** Offsets of the external classic tags that must run before a parse-time jQuery consumer: the jQuery family, the plugin files whose methods an inline consumer calls (a file that cannot be read counts), and the registered dependencies of those plugins and of an opted-out external consumer. */
+    
     private static function wpc_parse_time_needs($html)
     {
         if (!self::wpc_jq_order_on()) {
@@ -12383,36 +13515,37 @@ JS;
         return $needs;
     }
 
-    /** Switch off: every external tag that names jquery stays blocking when any inline script mentions jQuery. */
+    
     private static function wpc_legacy_jquery_needs($html)
     {
         $inline = '';
-        if (preg_match_all('/<script\b(?![^>]*\bsrc=)([^>]*)>(.*?)<\/script>/is', $html, $inlineTags, PREG_SET_ORDER)) {
-            foreach ($inlineTags as $tag) {
-                if (self::wpc_legacy_sweep_type($tag[1])) {
-                    $inline .= "\n" . $tag[2];
-                }
-            }
-        }
+        $external = [];
         foreach (wps_ic_script_graph::scripts($html) as $tag) {
+            $opening = substr($tag[0][0], 0, $tag[2][1] - $tag[0][1]);
             $attrs = wps_ic_jquery_dependency::attributes($tag[1][0]);
+            if (preg_match('/^<script\b[^>]*\bsrc=/i', $opening)) {
+                $external[$tag[0][1]] = $opening;
+            } elseif (self::wpc_legacy_sweep_type($tag[1][0])) {
+                $inline .= "\n" . $tag[2][0];
+                continue;
+            }
             if (!isset($attrs['src']) && wps_ic_script_graph::parse_time($attrs) && !self::wpc_legacy_sweep_type($tag[1][0])) {
                 $inline .= "\n" . $tag[2][0];
             }
         }
         $inline = (string) preg_replace('/\btypeof\s+(?:window\s*\.\s*)?jQuery\b(?!\s*[.(\[])/', '', $inline);
         $needs = [];
-        if (preg_match('/\bjQuery\b|\$\(/', $inline) && preg_match_all('/<script\b[^>]*\bsrc=[^>]*>/i', $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
-            foreach ($tags as $match) {
-                if (stripos($match[0][0], 'jquery') !== false) {
-                    $needs[$match[0][1]] = true;
+        if (preg_match('/\bjQuery\b|\$\(/', $inline)) {
+            foreach ($external as $offset => $opening) {
+                if (stripos($opening, 'jquery') !== false) {
+                    $needs[$offset] = true;
                 }
             }
         }
         return $needs;
     }
 
-    /** A tag this pass deferred goes back to blocking when a parse-time jQuery consumer needs it (wpc_parse_time_needs): the consumer cannot defer, so it would run first. */
+    
     private static function wpc_hold_jquery_for_parse_consumers($html)
     {
         if (!is_string($html) || $html === '' || stripos($html, 'data-wpc-defer') === false || !self::wpc_jq_order_on()) {
@@ -12423,7 +13556,7 @@ JS;
             if ($needs === []) {
                 return $html;
             }
-            preg_match_all('~<script(?=[\s/>])((?:[^>"\']++|"[^"]*"|\'[^\']*\')*)>~i', $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+            $tags = wps_ic_script_graph::opening_tags($html);
             $lowPriority = wps_ic_script_graph::low_priority_offsets($html);
             $edits = [];
             foreach ($tags as $tag) {
@@ -12442,7 +13575,7 @@ JS;
         }
     }
 
-    /** The site's own jQuery core URL for a third-party jQuery file of the same version; '' when the versions differ, the file is the slim build, carries an integrity hash or already sits on the site. */
+    
     public static function wpc_jquery_own_copy_src($src, $ownSrc, $ownVersion, $integrity = false)
     {
         $src = html_entity_decode((string) $src, ENT_QUOTES);
@@ -12465,7 +13598,7 @@ JS;
         if (!preg_match('~jQuery(?: JavaScript Library)? v(\d+(?:\.\d+)+)~', $head, $version)) {
             return $html;
         }
-        preg_match_all('~<script(?=[\s/>])((?:[^>"\']++|"[^"]*"|\'[^\']*\')*)>~i', $html, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
+        $tags = wps_ic_script_graph::opening_tags($html);
         $edits = [];
         foreach ($tags as $tag) {
             $attrs = wps_ic_jquery_dependency::attributes($tag[1][0]);
@@ -12496,10 +13629,65 @@ JS;
         return $tag;
     }
 
-    // v7.21.94 — extract self-contained top-level setter IIFEs from a script body.
-    // Only blocks of the exact shape `(function ... { ... })(...)` that write a custom
-    // property and reference nothing external (no jQuery/$, no DOM writes, no network)
-    // qualify; anything else returns '' and the page simply keeps the .74 defer keep.
+    public static function wpc_rootvar_misses($write = null)
+    {
+        $now = time();
+        $misses = $write === null ? get_option('wpc_rootvar_miss74') : $write;
+        $live = [];
+        foreach (is_array($misses) ? $misses : [] as $hash => $until) {
+            if (is_string($hash) && is_numeric($until) && (int) $until > $now) {
+                $live[$hash] = min((int) $until, $now + DAY_IN_SECONDS);
+            }
+        }
+        if ($write === null) {
+            return $live;
+        }
+        arsort($live);
+        $live = array_slice($live, 0, 48, true);
+        if ($live === []) {
+            delete_option('wpc_rootvar_miss74');
+        } else {
+            update_option('wpc_rootvar_miss74', $live, false);
+        }
+        return $live;
+    }
+
+    public static function wpc_rootvar_fetch($src)
+    {
+        $url = html_entity_decode((string) $src);
+        $args = ['timeout' => 3, 'redirection' => 0, 'limit_response_size' => 65536];
+        $response = wpc_tls_loopback_request('wp_remote_get', $url, $args);
+        $code = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+        if ($code < 300 || $code > 399) {
+            return $response;
+        }
+        $location = wp_remote_retrieve_header($response, 'location');
+        $location = trim(is_array($location) ? (string) end($location) : (string) $location);
+        if ($location === '') {
+            return $response;
+        }
+        if (strncmp($location, '//', 2) === 0) {
+            $location = (string) parse_url($url, PHP_URL_SCHEME) . ':' . $location;
+        } elseif ($location[0] === '/') {
+            $parts = parse_url($url);
+            $location = ($parts['scheme'] ?? '') . '://' . ($parts['host'] ?? '') . (isset($parts['port']) ? ':' . $parts['port'] : '') . $location;
+        } elseif (!preg_match('~^[a-z][a-z0-9+.-]*:~i', $location)) {
+            if (!class_exists('WP_Http')) {
+                return $response;
+            }
+            $location = WP_Http::make_absolute_url($location, $url);
+        }
+        $next = wpc_asset_fetch_url($location);
+        if ($next === '') {
+            return $response;
+        }
+        return wpc_tls_loopback_request('wp_remote_get', $next, $args);
+    }
+
+    
+    
+    
+    
     public static function wpc_classify_root_var_setter($src)
     {
         try {
@@ -12507,8 +13695,17 @@ JS;
                 return;
             }
             $k = md5((string) $src);
-            $r = wp_remote_get(html_entity_decode((string) $src), ['timeout' => 3, 'sslverify' => false]);
+            if (wpc_asset_fetch_url(html_entity_decode((string) $src)) === '') {
+                return;
+            }
+            $r = self::wpc_rootvar_fetch($src);
+            if (is_wp_error($r) && in_array($r->get_error_code(), ['wpc_render_guard', 'wpc_net_breaker'], true)) {
+                return;
+            }
             if (is_wp_error($r) || (int) wp_remote_retrieve_response_code($r) !== 200) {
+                $misses = self::wpc_rootvar_misses();
+                $misses[$k] = time() + DAY_IN_SECONDS;
+                self::wpc_rootvar_misses($misses);
                 return;
             }
             $b = substr((string) wp_remote_retrieve_body($r), 0, 65536);
@@ -12585,17 +13782,17 @@ JS;
         }
     }
 
-    // v7.23.15 — the CSS lane's loader config, shared by process_html (delay on) and
-    // wpc_css_only_loader (delay off): cascade mode, engagement signals, ATF reveal, the
-    // late-CSS timers and the conceal classes. One definition, identical bytes on both lanes.
+    
+    
+    
     public static function wpc_css_cfg($critDir = '')
     {
         $cfg = [
             'atomicCascade' => (int) apply_filters('wpc_atomic_cascade', 1),
 
-            // v7.10.639 — renamed: the signals are engagement evidence (gesture, hover,
-            // referrer, prior completed visit), not humanity detection. Old filter still
-            // honored; the loader reads the old KEY too (cached pages emit it for a while).
+            
+            
+            
             'engagementSignals' => apply_filters('wpc_delay_engagement_signals', apply_filters('wpc_delay_human_signals', true)) ? 1 : 0,
 
 
@@ -12606,12 +13803,12 @@ JS;
 
             'lateCssBackstop' => (int) apply_filters('wpc_delay_latecss_backstop', self::wpc_knob('late_css_backstop', 30000, 7500, 120000)),
 
-            // v7.10.714 — the no-gesture late-CSS lane (loadEventEnd + this delay) must start
-            // its fetches well past the point where the page has finished painting: an edge-warm
-            // font completing near the LCP candidate window re-enters the simulated dependency
-            // chain even though it changes no pixels above the fold (data: subsets + metric
-            // fallbacks carry ATF text either way). 2500ms clears that window at any cache
-            // temperature; every gesture path is untouched and still flips immediately.
+            
+            
+            
+            
+            
+            
             'lateCssTimer' => (int) apply_filters('wpc_delay_latecss_timer', self::wpc_knob('late_css_timer', 2500, 625, 10000)),
             'lateCssLcp' => (int) apply_filters('wpc_delay_latecss_lcp', self::wpc_knob('late_css_lcp', 2000, 500, 8000)),
             'lateCssCap' => (int) apply_filters('wpc_delay_latecss_cap', self::wpc_knob('late_css_cap', 7000, 1750, 28000)),
@@ -12701,8 +13898,8 @@ JS;
             || apply_filters('wpc_el_heal_px', true) === false) {
             $cfg['elementorHealPxWidth'] = 0;
         }
-        // elPanelFix (menu links covered): opt-in. Cohort el_panel_fix = 1 (in flow unless the interim holds the sticky
-        // header); the filter may return 1, 2 (z-index on the pinned panel) or 3. WPC_EL_PANEL_FIX_OFF is the kill switch.
+        
+        
         $elPanelFix = (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('el_panel_fix') === 1) ? 1 : 0;
         $elPanelFix = function_exists('apply_filters') ? (int) apply_filters('wpc_el_panel_fix', $elPanelFix) : $elPanelFix;
         if ($elPanelFix >= 1 && $elPanelFix <= 3 && !(defined('WPC_EL_PANEL_FIX_OFF') && WPC_EL_PANEL_FIX_OFF)) {
@@ -12727,20 +13924,24 @@ JS;
             $cfg['gfHold'] = 1;
             $cfg['gfFirst'] = $gfFirst;
         }
-        if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_replay_keep_typed') !== 1
-            && (self::REPLAY_KEEP_TYPED_DEFAULT === 1 || wpc_policy_cohort('replay_keep_typed') === 1)) {
+        if (function_exists('wpc_policy_replay_keep_typed') && wpc_policy_replay_keep_typed()) {
             $cfg['replayKeepTyped'] = 1;
         }
         $cfg += self::wpc_lever_cfg();
+        $cfg += self::wpc_loader_budget_cfg();
+        if (class_exists('wps_ic_plan_envelope') && function_exists('wpc_delay_report_page_path')
+            && wps_ic_plan_envelope::loaderTimingOnFor(wpc_delay_report_page_path(), self::wpc_plan_device() === 'mobile')) {
+            $cfg['tkOn'] = 1;
+        }
         return $cfg;
     }
 
-    /**
-     * The first-screen family|weight|style census a Google/Bunny Fonts sheet is checked against before the loader
-     * holds it to the first gesture (wpcGfHeld in delay-v3-loader.js), read from the crit dir the render resolved:
-     * split crit = the requesting device's census, combined crit = the union of both and only when both have one.
-     * null = no hold (killed, no crit dir, or a census missing), so the sheet is released early.
-     */
+    
+
+
+
+
+
     private static function wpc_gf_hold_first($critDir)
     {
         if ((defined('WPC_GF_HOLD_OFF') && WPC_GF_HOLD_OFF)
@@ -12770,39 +13971,123 @@ JS;
         return $tuples === [] ? null : array_keys($tuples);
     }
 
-    /** The classes the loader's own sweep reveals on a first screen: the entrance-animation class and the conceal list wpc_css_cfg() prints. */
+    
     public static function wpc_reveal_classes()
     {
         $cfg = self::wpc_css_cfg();
         return array_values(array_unique(array_merge(['elementor-invisible'], (array) $cfg['conceal'])));
     }
 
-    // v7.23.15 — CRITICAL CSS OWNS ITS RESTORER. When a render carries a crit block AND parked
-    // forms but the v3 pass did not run (delay off, per-page JS off, v3 forced off), emit the
-    // same loader with an EMPTY registry and cssOnly=1. The loader's JS lane stands down on
-    // that flag (no traps, no replay, the site's own scripts run natively — the 7.22.53 rule);
-    // its CSS lane restores the parked sheets, keeps #wpc-critical-css until CSS is live and
-    // arms html.wpc-bgl255 on the first gesture, exactly as on a delay page. Same anchor as
-    // process_html (placeholder, else body-end). No report key: no beacons without a replay.
-    // Kill: wpc_css_only_loader.
-    public static function wpc_css_only_loader($html, $critDir = '')
+    
+    
+    
+    
+    
+    
+    
+    
+    private static function wpc_font_loader_needed($html, array $cfg, $fontFaces)
+    {
+        if (empty($cfg['lateFacesHandover']) && empty($cfg['lateFacesBelowFold'])) return false;
+        if (preg_match('~<link\b[^>]*\sdata-wpc-lf(?:-href)?\s*=|\bid=["\']wpc-(?:late-faces|below-faces)["\']~i', $html)) return true;
+        if ($fontFaces === null) return false;
+        $css = $fontFaces->css() . ($fontFaces->atfClaim()['css'] ?? '');
+        return (stripos($css, 'data:font/') !== false && !empty($cfg['lateFacesHandover']))
+            || wps_cdn_rewrite::has_shared_font_sources($css, wps_cdn_rewrite::font_document_base($html));
+    }
+
+    public static function wpc_font_loader_tag($html)
+    {
+        if (!defined('WPS_IC_DIR') || strpos($html, 'id="wpc-delay-v3-loader"') === false
+            || !preg_match('/"lateFaces(?:Handover|BelowFold)":1\b/', $html)) {
+            return $html;
+        }
+        $active = false;
+        foreach (wps_ic_script_graph::scripts($html, true) as $tag) {
+            $attrs = wps_ic_jquery_dependency::attributes($tag[1][0]);
+            if (($attrs['id'] ?? '') === 'wpc-delay-v3-registry'
+                && preg_match('/;var wpcDelayV3Cfg=(\{.*?\});/s', $tag[2][0], $config)) {
+                $cfg = json_decode($config[1], true);
+                $active = !empty($cfg['lateFacesHandover']) || !empty($cfg['lateFacesBelowFold']);
+            }
+            if (!$active || ($attrs['id'] ?? '') !== 'wpc-delay-v3-loader') continue;
+
+            $srcAttr = isset($attrs['src']) ? 'src' : 'data-wpc-late-src';
+            $src = html_entity_decode($attrs[$srcAttr] ?? '', ENT_QUOTES);
+            $fallback = html_entity_decode($attrs['data-wpc-lfb'] ?? '', ENT_QUOTES);
+            $pluginUrl = $fallback !== '' ? $fallback : $src;
+            if ($pluginUrl === '' && $tag[2][0] !== '') {
+                $body = $tag[2][0];
+                foreach (['', 'v6/', 'v7/', 'plan/', 'plan-ov/'] as $variant) {
+                    foreach (['delay-v3-loader.min.js', 'delay-v3-loader.js'] as $name) {
+                        $base = WPS_IC_DIR . 'assets/js/' . $variant . $name;
+                        if ((int) @filesize($base) === strlen($body) && @file_get_contents($base) === $body) {
+                            $font = @file_get_contents(WPS_IC_DIR . 'assets/js/font/' . $variant . 'delay-v3-loader.min.js');
+                            return is_string($font) && $font !== '' && stripos($font, '</script') === false
+                                ? substr_replace($html, $font, $tag[2][1], strlen($body)) : $html;
+                        }
+                    }
+                }
+                return $html;
+            }
+            if (!preg_match('~^(.*?/)?assets/js/((?:v6/|v7/|plan/|plan-ov/)?)(?:delay-v3-loader(?:\.min)?\.js)(?:\?[^#]*)?$~', $pluginUrl, $asset)) {
+                return $html;
+            }
+            $file = 'assets/js/font/' . $asset[2] . 'delay-v3-loader.min.js';
+            $hash = self::wpc_loader_variant_hash(WPS_IC_DIR . $file);
+            if ($hash === '') return $html;
+            $version = defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '1';
+            $fontUrl = $asset[1] . $file . '?v=' . $version . '.' . $hash;
+            $newSrc = $fontUrl;
+            if ($fallback !== '' && function_exists('wp_upload_dir')
+                && preg_match('~^(.*?/wpc-assets/)delay-v3-loader-[^/?#]+\.min\.js$~', $src, $copy)) {
+                try {
+                    $uploads = wp_upload_dir(null, false);
+                    if (empty($uploads['error']) && !empty($uploads['basedir'])) {
+                        $dir = rtrim($uploads['basedir'], '/') . '/wpc-assets/';
+                        $name = 'delay-v3-loader-' . $version . '-' . $hash . '.min.js';
+                        if (!is_file($dir . $name)) {
+                            self::wpc_loader_copy_refresh($dir, $name, WPS_IC_DIR . $file, false);
+                        }
+                        if ((int) @filesize($dir . $name) > 0) $newSrc = $copy[1] . $name;
+                    }
+                } catch (\Throwable $e) {
+                    $newSrc = $fontUrl;
+                }
+            }
+            $updated = preg_replace_callback('~\s(' . self::LATE_ADDRESS_ATTRS . '|data-wpc-lfb)="[^"]*"~', static function ($attr) use ($fontUrl, $newSrc) {
+                return ' ' . $attr[1] . '="' . esc_url($attr[1] === 'data-wpc-lfb' ? $fontUrl : $newSrc) . '"';
+            }, $tag[1][0]);
+            return is_string($updated) ? substr_replace($html, $updated, $tag[1][1], strlen($tag[1][0])) : $html;
+        }
+        return $html;
+    }
+
+    public static function wpc_css_only_loader($html, $critDir = '', $fontFaces = null)
     {
         try {
             if (!is_string($html) || $html === '' || !apply_filters('wpc_css_only_loader', true)) {
                 return $html;
             }
             if (strpos($html, 'wpc-delay-v3-loader') !== false) {
-                return $html; // the v3 pass emitted its own
+                return $html; 
             }
             if (!preg_match('/<style[^>]*id=["\']wpc-critical-css["\'][^>]*>\s*(?!<\/style)\S/i', $html)) {
-                return $html; // no crit on this render, so nothing of ours parked a sheet
+                return $html; 
             }
             if (!preg_match('/<(?:link|style)\b[^>]*\b(?:rel|type)=["\']wpc-(?:late-|mobile-)?stylesheet["\']/i', $html)) {
-                return $html; // crit present, nothing parked (drift / blind / passthrough / excludes)
+                return $html; 
+            }
+            $wpc_served = function_exists('wpc_response_header_lines') ? wpc_response_header_lines() : [];
+            $wpc_served = is_array($wpc_served) && $wpc_served !== [] ? $wpc_served : null;
+            $wpc_nonce = class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_csp_inline_nonce') ? wps_cdn_rewrite::wpc_csp_inline_nonce($html, $wpc_served) : null;
+            if ($wpc_nonce === '') {
+                return $html;
             }
             $wpc_cfg = ['cssOnly' => 1] + self::wpc_css_cfg($critDir);
-            $wpc_tag = '<script id="wpc-delay-v3-registry">var wpcScriptRegistry=[];var wpcDelayV3Cfg=' . json_encode($wpc_cfg) . ';</script>'
-                . self::wpc_loader_script_tag();
+            if ($wpc_nonce !== null && wps_cdn_rewrite::wpc_csp_refuses_eval($html, $wpc_served)) { $wpc_cfg['noEval'] = 1; }
+            $wpc_tag = self::wpc_nonce_stamp('<script id="wpc-delay-v3-registry">var wpcScriptRegistry=[];var wpcDelayV3Cfg=' . json_encode($wpc_cfg) . ';</script>', (string) $wpc_nonce)
+                . self::wpc_loader_script_tag(false, false, false, (string) $wpc_nonce, self::wpc_font_loader_needed($html, $wpc_cfg, $fontFaces));
             if (strpos($html, '<script type="wpc-delay-placeholder"></script>') !== false) {
                 return str_replace('<script type="wpc-delay-placeholder"></script>', $wpc_tag, $html);
             }

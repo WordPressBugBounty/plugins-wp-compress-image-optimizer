@@ -1,9 +1,17 @@
 <?php
-
-
 /**
- * Class - Options
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: classes/options.class.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.22
  */
+
+
+
+
+
+
 class wps_ic_options
 {
 
@@ -43,7 +51,7 @@ class wps_ic_options
 
 
             'fetchpriority-high' => ['html'],
-            'speculation-rules'  => ['html'], // tag rides cached HTML — flip must remint
+            'speculation-rules'  => ['html'], 
             'lazySkipCount'      => ['html'],
             'lazy-load'          => ['html'],
             'native-lazy'        => ['html'],
@@ -53,8 +61,8 @@ class wps_ic_options
             'avif-natural-source' => ['html'],
             'force-natural'      => ['html'],
             'static-serve'       => ['html'],
-            'fold-split'         => ['html'], // flipping it re-caches pages wrapped/unwrapped
-            'single-url-image-format' => ['html'], // Regime B: flipping it rewrites every single-URL image href
+            'fold-split'         => ['html'], 
+            'single-url-image-format' => ['html'], 
             'optimize-lcp'       => ['html'],
             'lazy-auto-sizes'    => ['html'],
             'adaptive'           => ['html'],
@@ -85,7 +93,7 @@ class wps_ic_options
 
 
             'avif-natural-source' => 1,
-            'single-url-image-format' => 'auto', // Regime B default
+            'single-url-image-format' => 'auto', 
             'lazy' => 1,
             'nativeLazy' => 1,
             'remove-srcset' => 0,
@@ -147,7 +155,7 @@ class wps_ic_options
             'htaccess-webp-replace' => '0',
             'disable-logged-in-opt' => '0',
             'eu-routing' => '0',
-            // Local optimization defaults (Smart Optimization preset)
+            
             'picture_avif' => 1,
             'backup' => 'local',
             'maxWidth' => '2560',
@@ -176,14 +184,14 @@ class wps_ic_options
 
 
             'avif-natural-source' => '0',
-            'single-url-image-format' => 'same-ext', // Safe forces the single-URL floor (consistent with avif-natural-source off)
+            'single-url-image-format' => 'same-ext', 
             'fetchpriority-high' => '0',
             'speculation-rules' => '0',
             'lazy' => '0',
             'remove-srcset' => '0',
             'background-sizing' => '0',
-            'optimize-lcp' => '0', // BETA: device-independent LCP srcset, available since 7.00.08
-            'modern_image_delivery' => '0', // BETA: native <picture> + srcset, JS-free, available since 7.01.0
+            'optimize-lcp' => '0', 
+            'modern_image_delivery' => '0', 
             'modern_delivery_prefer_local' => '0',
             'qualityLevel' => '1',
             'optimization' => 'lossless',
@@ -235,7 +243,7 @@ class wps_ic_options
             'htaccess-webp-replace' => '0',
             'disable-logged-in-opt' => '0',
             'eu-routing' => '0',
-            // Local optimization defaults (Smart Optimization preset)
+            
             'backup' => 'local',
             'maxWidth' => '2560',
             'local_qualityLevel' => '0',
@@ -261,13 +269,13 @@ class wps_ic_options
             'retina' => '0',
             'retina-in-srcset' => '0',
             'avif-natural-source' => 1,
-            'single-url-image-format' => 'auto', // Regime B default
+            'single-url-image-format' => 'auto', 
             'nativeLazy' => '1',
             'lazy' => '1',
             'remove-srcset' => '0',
             'background-sizing' => '0',
-            'optimize-lcp' => '0', // BETA: device-independent LCP srcset, available since 7.00.08
-            'modern_image_delivery' => '0', // BETA: native <picture> + srcset, JS-free, available since 7.01.0
+            'optimize-lcp' => '0', 
+            'modern_image_delivery' => '0', 
             'modern_delivery_prefer_local' => '0',
             'qualityLevel' => '1',
             'optimization' => 'lossless',
@@ -322,7 +330,7 @@ class wps_ic_options
             'htaccess-webp-replace' => '0',
             'disable-logged-in-opt' => '0',
             'eu-routing' => '0',
-            // Local optimization defaults (Smart Optimization preset)
+            
             'picture_avif' => 0,
             'backup' => 'local',
             'maxWidth' => '2560',
@@ -352,7 +360,7 @@ class wps_ic_options
             'retina' => 1,
             'retina-in-srcset' => 1,
             'avif-natural-source' => 1,
-            'single-url-image-format' => 'auto', // Regime B default
+            'single-url-image-format' => 'auto', 
             'lazy' => 1,
             'nativeLazy' => 1,
             'remove-srcset' => 0,
@@ -413,7 +421,7 @@ class wps_ic_options
             'htaccess-webp-replace' => '0',
             'disable-logged-in-opt' => '0',
             'eu-routing' => '0',
-            // Local optimization defaults (Smart Optimization preset)
+            
             'picture_avif' => 1,
             'backup' => 'local',
             'maxWidth' => '2560',
@@ -536,12 +544,12 @@ class wps_ic_options
     }
 
 
-    /**
-     * The settings whose change can change what the critical CSS should contain: the purgeList
-     * entries tagged 'critical', named the way a save's changed_keys names them (a nested key as
-     * 'parent,child'). The settings screen reads the purgeList itself; the batch save and the
-     * agency relay read this, so both sides mark crit stale for the same keys.
-     */
+    
+
+
+
+
+
     public function criticalPurgeKeys()
     {
         $keys = [];
@@ -569,16 +577,16 @@ class wps_ic_options
         foreach ($settings as $option_key => $option_value) {
             if (is_array($option_value)) {
                 foreach ($option_value as $sub_key => $sub_value) {
-                    // Check if the current setting exists and has changed
+                    
                     if (isset($currentSettings[$option_key][$sub_key]) && $currentSettings[$option_key][$sub_key] != $sub_value) {
-                        // Check if the change is relevant for purging
+                        
                         if (isset($this->purgeList[$option_key][$sub_key])) {
                             $whatToPurge = array_merge($whatToPurge, $this->purgeList[$option_key][$sub_key]);
                         }
                     }
                 }
             } else {
-                // For non-array options, check if the setting has changed and is relevant for purging
+                
                 if (isset($currentSettings[$option_key]) && $currentSettings[$option_key] != $option_value && isset($this->purgeList[$option_key])) {
                     $whatToPurge = array_merge($whatToPurge, $this->purgeList[$option_key]);
                 }
@@ -588,9 +596,9 @@ class wps_ic_options
     }
 
 
-    /**
-     * Save settings
-     */
+    
+
+
     public function save_settings()
     {
         if (!empty($_POST)) {
@@ -663,7 +671,7 @@ class wps_ic_options
                 }
             }
 
-            // Sanitize
+            
             foreach ($_POST['wp-ic-setting'] as $key => $value) {
                 $_POST['wp-ic-setting'][$key] = $value;
             }
@@ -673,10 +681,10 @@ class wps_ic_options
     }
 
 
-    /**
-     * Get compress stats (total images, total saved)
-     * @return mixed|void
-     */
+    
+
+
+
     public function get_stats()
     {
         global $wpdb;
@@ -688,9 +696,9 @@ class wps_ic_options
     }
 
 
-    /**
-     * Update stats
-     */
+    
+
+
     public function update_stats($attachment_ID = 1, $saved = '', $action = 'add')
     {
         global $wpdb;
@@ -702,15 +710,15 @@ class wps_ic_options
             $query = $wpdb->prepare("INSERT INTO " . $wpdb->prefix . "ic_compressed (created, attachment_ID, saved, count) VALUES (%s, %s, %s, %s) ON DUPLICATE KEY UPDATE created=%s, count=count+1, restored=0", current_time('mysql'), $attachment_ID, $saved, current_time('mysql'), '1');
             $wpdb->query($query);
         } else {
-            //
+            
         }
     }
 
 
-    /**
-     * Get various settings for WP Compress
-     * @return mixed|void
-     */
+    
+
+
+
     public function get_settings()
     {
         $settings = get_option(WPS_IC_SETTINGS);
@@ -724,9 +732,9 @@ class wps_ic_options
     }
 
 
-    /**
-     * Set recommended options
-     */
+    
+
+
     public function set_recommended_options()
     {
         $recommended = self::$recommendedSettings;
@@ -760,12 +768,12 @@ class wps_ic_options
     }
 
 
-    /**
-     * Set option with key and value
-     *
-     * @param $key
-     * @param $value
-     */
+    
+
+
+
+
+
     public function set_option($key, $value)
     {
         $options = get_option(WPS_IC_OPTIONS);
@@ -773,9 +781,9 @@ class wps_ic_options
         update_option(WPS_IC_OPTIONS, $options);
     }
 
-    /**
-     * Setup default settings
-     */
+    
+
+
     public function set_defaults()
     {
         $this->set_recommended_options();
