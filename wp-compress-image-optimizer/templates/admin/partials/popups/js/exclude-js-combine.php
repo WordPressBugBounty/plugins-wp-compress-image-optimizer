@@ -5,13 +5,13 @@
       <div class="wpc-popup-saving-logo-container">
         <div class="wpc-popup-saving-preparing-logo">
           <img src="<?php
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/popups/js/exclude-js-combine.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
  echo WPS_IC_URI; ?>assets/images/logo/blue-icon.svg" class="wpc-ic-popup-logo-saving"/>
           <div class="wpc-ic-popup-logo-saving-loader" aria-hidden="true"></div>
         </div>

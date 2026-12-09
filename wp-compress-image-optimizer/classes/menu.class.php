@@ -4,14 +4,8 @@
  * File: classes/menu.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
 class wps_ic_menu extends wps_ic
 {
 
@@ -19,7 +13,6 @@ class wps_ic_menu extends wps_ic
     public static $connected;
     public static $options;
     public $templates;
-
 
     public function __construct()
     {
@@ -33,7 +26,6 @@ class wps_ic_menu extends wps_ic
 
             $this->templates = new wps_ic_templates();
 
-            
             if (empty(self::$connected['api_key']) || empty(self::$connected['response_key'])) {
                 $option['hide_compress'] = '0';
                 update_option(WPS_IC_SETTINGS, $option);
@@ -57,7 +49,6 @@ class wps_ic_menu extends wps_ic
         }
     }
 
-
     public static function hide_compress_plugin_list()
     {
         global $wp_list_table;
@@ -69,7 +60,6 @@ class wps_ic_menu extends wps_ic
             }
         }
     }
-
 
     public function add_toolbar_items($admin_bar)
     {
@@ -110,10 +100,6 @@ class wps_ic_menu extends wps_ic
 
     }
 
-    
-    
-    
-    
     private function wpc_current_page_context($options)
     {
         $page_url = '';
@@ -241,7 +227,6 @@ class wps_ic_menu extends wps_ic
         }
     }
 
-
     public function plugin_list_link($links)
     {
         $options = get_option(WPS_IC_OPTIONS);
@@ -256,7 +241,6 @@ class wps_ic_menu extends wps_ic
         return $links;
     }
 
-
     public function hide_wpc_menu()
     {
         echo '<style type="text/css">';
@@ -265,24 +249,20 @@ class wps_ic_menu extends wps_ic
         echo '</style>';
     }
 
-
     public function mu_menu_init()
     {
         $menu_name = wpc_get_plugin_name();
         add_menu_page($menu_name, $menu_name, 'manage_wpc_settings', $this::$slug . '-mu', [$this, 'render_mu_admin_page']);
     }
 
-
     public function menu_init()
     {
-
 
         $plugin_options = get_option(WPS_IC_OPTIONS);
         if (!empty($plugin_options['status']['top_level_menu']) && $plugin_options['status']['top_level_menu'] == '1') {
             $menu_icon = 'data:image/svg+xml;base64,' . base64_encode(
                 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><path fill="#a7aaad" d="M349.4 44.6c5.9-13.7 1.5-29.7-10.6-38.5s-28.6-8-39.9 1.8l-256 224c-10 8.8-13.6 22.9-8.9 35.3S50.7 288 64 288H175.5L98.6 467.4c-5.9 13.7-1.5 29.7 10.6 38.5s28.6 8 39.9-1.8l256-224c10-8.8 13.6-22.9 8.9-35.3s-16.6-20.7-30-20.7H272.5L349.4 44.6z"/></svg>'
             );
-
 
             $menu_name = wpc_get_plugin_name();
             $hook = add_menu_page($menu_name, $menu_name, 'manage_wpc_settings', $this::$slug, [$this, 'render_admin_page_v4'], $menu_icon, 80);
@@ -291,7 +271,6 @@ class wps_ic_menu extends wps_ic
             $menu_name = wpc_get_plugin_name();
             $hook = add_submenu_page('options-general.php', $menu_name, $menu_name, 'manage_wpc_settings', $this::$slug, [$this, 'render_admin_page_v4']);
 
-            
             $plugin_slug = $this::$slug;
             add_action('admin_menu', function () use ($plugin_slug) {
                 global $submenu;
@@ -309,7 +288,6 @@ class wps_ic_menu extends wps_ic
             }, 9999);
         }
 
-
         add_action('admin_notices', ['wps_ic_plan', 'render_connect_confirmation']);
         if ($hook) {
             add_action('load-' . $hook, function () {
@@ -317,7 +295,6 @@ class wps_ic_menu extends wps_ic
             });
         }
     }
-
 
     public function top_menu_redirect_shim()
     {
@@ -343,7 +320,6 @@ class wps_ic_menu extends wps_ic
         wp_safe_redirect(add_query_arg($query_args, admin_url('admin.php')));
         exit;
     }
-
 
     public function suppress_foreign_notices()
     {
@@ -386,17 +362,13 @@ class wps_ic_menu extends wps_ic
         }
     }
 
-
-    
     public function addCustomMUMenuItem($wp_admin_bar)
     {
-        
+
         if (!is_user_logged_in() || !is_multisite() || !current_user_can('manage_network')) {
             return;
         }
 
-
-        
         $wp_admin_bar->add_menu(array(
             'parent' => 'network-admin',
             'id' => 'network-admin-child',
@@ -422,20 +394,13 @@ class wps_ic_menu extends wps_ic
         }
     }
 
-
     public function render_admin_page_v4()
     {
         global $wps_ic;
 
-        
-
-
         if (!empty($_GET['reset_debug_log']) && isset($wps_ic->log) && is_object($wps_ic->log) && method_exists($wps_ic->log, 'reset')) {
             $wps_ic->log->reset();
         }
-
-        
-
 
         if (!empty($_GET['view_debug_log']) && isset($wps_ic->log) && is_object($wps_ic->log) && method_exists($wps_ic->log, 'view')) {
             $wps_ic->log->view();
@@ -461,7 +426,6 @@ class wps_ic_menu extends wps_ic
             }
 
         } else {
-
 
             if (!empty($_GET['view'])) {
                 switch ($_GET['view']) {
@@ -494,6 +458,5 @@ class wps_ic_menu extends wps_ic
 
         }
     }
-
 
 }

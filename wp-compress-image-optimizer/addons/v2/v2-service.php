@@ -4,10 +4,8 @@
  * File: addons/v2/v2-service.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -20,10 +18,8 @@ if (!function_exists('wpc_v2_orchestrator_url')) {
             return rtrim((string) WPC_V2_ORCHESTRATOR_URL, '/');
         }
 
-        
         $override = function_exists('apply_filters') ? apply_filters('wpc_v2_orchestrator_url', '') : '';
         if ($override !== '') return rtrim((string) $override, '/');
-
 
         $valid_hosts = ['local-mc.zapwp.net'];
         if (function_exists('apply_filters')) {
@@ -32,33 +28,20 @@ if (!function_exists('wpc_v2_orchestrator_url')) {
         $geo = function_exists('get_option') ? get_option('wps_ic_geo_locate_v2') : false;
         if (is_array($geo) && !empty($geo['server'])) {
             $server = trim((string) $geo['server'], '/');
-            
+
             $host_only = preg_replace('#^https?://#i', '', $server);
             if (in_array($host_only, $valid_hosts, true)) {
                 if (preg_match('#^https?://#i', $server)) return $server;
                 return 'https://' . $server;
             }
 
-
         }
-
 
         return 'https://local-mc.zapwp.net';
     }
 }
 
 if (!function_exists('wpc_v2_service_sign')) {
-    
-
-
-
-
-
-
-
-
-
-
 
     function wpc_v2_service_sign($apikey, $message, $ts = null)
     {
@@ -71,10 +54,6 @@ if (!function_exists('wpc_v2_service_sign')) {
 }
 
 if (!function_exists('wpc_v2_service_image_id')) {
-    
-
-
-
 
     function wpc_v2_service_image_id($id)
     {
@@ -106,9 +85,6 @@ if (!function_exists('wpc_v2_failed_receipt_row')) {
 }
 
 if (!function_exists('wpc_v2_journal_guard')) {
-    
-
-
 
     function wpc_v2_journal_guard($dir)
     {
@@ -133,10 +109,6 @@ if (!function_exists('wpc_v2_journal_guard')) {
 }
 
 if (!function_exists('wpc_v2_journal_mkdir')) {
-    
-
-
-
 
     function wpc_v2_journal_mkdir($dir)
     {
@@ -148,10 +120,6 @@ if (!function_exists('wpc_v2_journal_mkdir')) {
 }
 
 if (!function_exists('wpc_v2_journal_fire_due')) {
-    
-
-
-
 
     function wpc_v2_journal_fire_due()
     {
@@ -347,11 +315,6 @@ if (!function_exists('wpc_v2_journal_has_room')) {
 }
 
 if (!function_exists('wpc_v2_journal_root')) {
-    
-
-
-
-
 
     function wpc_v2_journal_root($create = true)
     {

@@ -4,9 +4,8 @@
  * File: addons/cdn/csp-policy.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 trait WPC_Cdn_Csp_Policy
 {
     private static function wpc_csp_enforced_policies($html, $headers = null, $browser = false)
@@ -142,10 +141,6 @@ trait WPC_Cdn_Csp_Policy
         return $metas;
     }
 
-    
-
-
-
     private static function wpc_csp_effective_sources($policy, array $chain, $fold = true, $browser = false)
     {
         $named = [];
@@ -235,7 +230,6 @@ trait WPC_Cdn_Csp_Policy
         return '';
     }
 
-    
     public static function wpc_csp_engine_stands_down($html)
     {
         $served = function_exists('wpc_response_header_lines') ? wpc_response_header_lines() : [];
@@ -243,7 +237,6 @@ trait WPC_Cdn_Csp_Policy
         return self::wpc_csp_inline_nonce($html, is_array($served) && $served !== [] ? $served : null) === '';
     }
 
-    
     public static function wpc_csp_refuses_eval($html, $headers = null)
     {
         foreach (array_merge(...self::wpc_csp_script_policies($html, $headers)) as $policy) {
@@ -261,11 +254,6 @@ trait WPC_Cdn_Csp_Policy
         }
         return false;
     }
-
-    
-
-
-
 
     public static function wpc_csp_blocks_inline_styles($html, $headers = null)
     {

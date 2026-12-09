@@ -4,79 +4,23 @@
  * File: addons/cdn/atf-wire-clear.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!defined('ABSPATH')) { exit; }
 
 final class wps_ic_atf_wire_clear
 {
     const COHORT = 'atf_wire_clear';
     const NOTE = 'atf-wire-clear';
-    
 
     const ICON_MAX_PX = 64;
 
-    
     public static function on()
     {
         $on = function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort(self::COHORT) === 1;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_atf_wire_clear', $on) : $on;
     }
 
-    
     public static function gate($ctx)
     {
         if (!self::on()) {
@@ -88,11 +32,6 @@ final class wps_ic_atf_wire_clear
         return class_exists('wps_ic_lazy_verdict') ? true : 'no-verdict';
     }
 
-    
-
-
-
-
     public static function stage($html, $ctx)
     {
         if (!is_string($html) || $html === '' || !self::on() || !class_exists('wps_ic_lazy_verdict')) {
@@ -100,24 +39,21 @@ final class wps_ic_atf_wire_clear
         }
         $owner = (isset($ctx->lazyVerdict) && $ctx->lazyVerdict instanceof wps_ic_lazy_verdict) ? $ctx->lazyVerdict : wps_ic_lazy_verdict::forRequest();
         $identity = $owner->lcpIdentity(isset($ctx->pristine) ? $ctx->pristine : null);
-        
-        
+
         if (empty($identity['known'])) {
             self::note(['state' => 'skipped', 'why' => 'lcp-' . (string) $identity['type']]);
             return $html;
         }
         $counts = [];
-        
-        
+
         $out = self::pass($html, function ($tag) use ($owner) {
             return $owner->keepsHigh($tag);
         }, function ($tag) use ($owner) {
-            
+
             if (!$owner->lazyLoadingOn()) {
                 return false;
             }
-            
-            
+
             $verdict = $owner->forTag($tag, '', true);
             return $verdict['loading'] === 'lazy'
                 && ($verdict['why'] === 'fold-below' || ($verdict['why'] === 'below-fold' && $owner->foldVerdict($tag) === 'below'));
@@ -126,12 +62,6 @@ final class wps_ic_atf_wire_clear
         self::note(['state' => $changed > 0 ? 'applied' : 'none', 'type' => (string) $identity['type']] + $counts);
         return $out;
     }
-
-    
-
-
-
-
 
     public static function excluded($tag)
     {
@@ -145,12 +75,6 @@ final class wps_ic_atf_wire_clear
         return wps_cdn_rewrite::isExcludedFrom('lazy', $src) || wps_cdn_rewrite::isExcludedFrom('cdn', $src);
     }
 
-    
-
-
-
-
-
     public static function pass($html, $isHero, $belowFold, &$counts = null, $excluded = null)
     {
         $counts = ['low' => 0, 'lazy' => 0, 'high' => 0, 'hero' => 0, 'preloaded' => 0, 'icon' => 0, 'excluded' => 0];
@@ -159,8 +83,7 @@ final class wps_ic_atf_wire_clear
         }
         $masked = self::masked($html);
         $preloaded = self::preloadedKeys($html, $masked);
-        
-        
+
         $pictures = [];
         if (preg_match_all('#<picture\b[^>]*>.*?</picture\s*>#is', $html, $blocks, PREG_OFFSET_CAPTURE)) {
             foreach ($blocks[0] as $block) {
@@ -201,32 +124,30 @@ final class wps_ic_atf_wire_clear
         return $out . substr($html, $pos);
     }
 
-    
     private static function image($tag, array $sources, $isHero, $belowFold, array $preloaded, array &$counts, $excluded = null)
     {
-        
+
         if (!self::wellFormed($tag)) {
             return $tag;
         }
         $src = self::attr($tag, 'src');
         $srcset = self::attr($tag, 'srcset');
         $fetches = ($src !== null && trim($src) !== '' && stripos(ltrim($src), 'data:') !== 0) || ($srcset !== null && trim($srcset) !== '');
-        
-        
+
         if (!$fetches || wps_ic_lazy_verdict::dataSrcIsLazySlot($tag)) {
             return $tag;
         }
-        
+
         if (is_callable($excluded) && call_user_func($excluded, $tag)) {
             $counts['excluded']++;
             return $tag;
         }
         $loading = strtolower(trim((string) self::attr($tag, 'loading')));
-        
+
         if ($loading === 'lazy') {
             return $tag;
         }
-        
+
         if (call_user_func($isHero, $tag)) {
             $counts['hero']++;
             return $tag;
@@ -237,8 +158,7 @@ final class wps_ic_atf_wire_clear
                 return $tag;
             }
         }
-        
-        
+
         if ($preloaded !== []) {
             $names = self::candidates((string) $src, (string) $srcset);
             foreach ($sources as $source) {
@@ -251,15 +171,13 @@ final class wps_ic_atf_wire_clear
                 }
             }
         }
-        
+
         if (self::iconSized($tag, (string) $src)) {
             $counts['icon']++;
             return $tag;
         }
         $out = $tag;
-        
-        
-        
+
         $priority = strtolower(trim((string) self::attr($tag, 'fetchpriority')));
         if ($priority !== 'low') {
             $out = self::withAttr($out, 'fetchpriority', 'low');
@@ -268,8 +186,7 @@ final class wps_ic_atf_wire_clear
                 $counts['high']++;
             }
         }
-        
-        
+
         if ($loading === '' && self::attr($tag, 'loading') === null && call_user_func($belowFold, $tag)) {
             $out = self::withAttr($out, 'loading', 'lazy');
             $counts['lazy']++;
@@ -277,7 +194,6 @@ final class wps_ic_atf_wire_clear
         return $out;
     }
 
-    
     private static function preloadedKeys($html, array $masked)
     {
         $keys = [];
@@ -301,7 +217,6 @@ final class wps_ic_atf_wire_clear
         return $keys;
     }
 
-    
     private static function candidates($src, $srcset)
     {
         $out = [];
@@ -316,11 +231,6 @@ final class wps_ic_atf_wire_clear
         return $out;
     }
 
-    
-
-
-
-
     private static function key($url)
     {
         if (class_exists('wps_ic_image_preload_set')) {
@@ -330,7 +240,6 @@ final class wps_ic_atf_wire_clear
         return strtolower((string) preg_replace('/(?:-\d+x\d+|-\d+w|-scaled|-rotated)$/i', '', (string) preg_replace('/(?:\.[a-z0-9]{2,5})+$/i', '', basename($path))));
     }
 
-    
     private static function iconSized($tag, $src)
     {
         if (preg_match('/\.svg(?:[?#]|$)/i', trim($src))) {
@@ -345,7 +254,6 @@ final class wps_ic_atf_wire_clear
         return true;
     }
 
-    
     private static function attrs($tag)
     {
         $found = [];
@@ -366,7 +274,6 @@ final class wps_ic_atf_wire_clear
         return $found;
     }
 
-    
     private static function wellFormed($tag)
     {
         $attrs = self::attrs($tag);
@@ -377,7 +284,6 @@ final class wps_ic_atf_wire_clear
         return (bool) preg_match('/^[\s\/]*>$/', substr($tag, $at));
     }
 
-    
     private static function attr($tag, $name)
     {
         foreach (self::attrs($tag) as $attr) {
@@ -388,7 +294,6 @@ final class wps_ic_atf_wire_clear
         return null;
     }
 
-    
     private static function withAttr($tag, $name, $value)
     {
         $out = $tag;
@@ -401,7 +306,6 @@ final class wps_ic_atf_wire_clear
         return is_string($written) ? $written : $tag;
     }
 
-    
     private static function masked($html)
     {
         $masked = [];
@@ -413,7 +317,6 @@ final class wps_ic_atf_wire_clear
         return $masked;
     }
 
-    
     private static function inside($at, array $ranges)
     {
         foreach ($ranges as $range) {
@@ -424,7 +327,6 @@ final class wps_ic_atf_wire_clear
         return null;
     }
 
-    
     private static function note(array $fields)
     {
         if (function_exists('wpc_render_belt_note')) {

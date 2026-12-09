@@ -4,14 +4,10 @@
  * File: classes/connect.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 class wps_ic_connect extends wps_ic
 {
-
 
     public static $Requests;
     public static $options;
@@ -60,7 +56,6 @@ class wps_ic_connect extends wps_ic
         self::$options = new wps_ic_options();
     }
 
-
     public function connectLite($return = false)
     {
         if (!current_user_can('manage_wpc_settings')) {
@@ -71,14 +66,11 @@ class wps_ic_connect extends wps_ic
             }
         }
 
-        
         $siteurl = urlencode(site_url());
         delete_option('wpsShowAdvanced');
 
-        
         $uri = WPS_IC_KEYSURL . '?action=connectLite&domain=' . $siteurl . '&plugin_version=' . self::$version . '&hash=' . md5(time()) . '&time_hash=' . time();
 
-        
         $call = false;
         $proof = '';
         try {
@@ -113,7 +105,6 @@ class wps_ic_connect extends wps_ic
                     }
                 }
 
-
                 $default_Settings = self::$options->get_preset('lite');
                 if (function_exists('wpc_drop_preset_advanced_cache_if_foreign')) {
                     $default_Settings = wpc_drop_preset_advanced_cache_if_foreign($default_Settings);
@@ -125,8 +116,6 @@ class wps_ic_connect extends wps_ic
                 update_option('wpsShowAdvanced', 'true');
                 delete_option('wps_ic_allow_live');
 
-
-                
                 if (function_exists('wpc_apply_link_preset')) {
                     wpc_apply_link_preset('connect-lite');
                 }
@@ -142,7 +131,7 @@ class wps_ic_connect extends wps_ic
                 }
 
             } else {
-                
+
                 $refusal = self::refusal($call);
                 if ($refusal !== null && self::refusal_copy($refusal) !== '') {
                     if ($return) {
@@ -167,7 +156,6 @@ class wps_ic_connect extends wps_ic
 
     }
 
-
     public static function serveLiteProof()
     {
         wpc_send_header('Cache-Control: private, no-store, max-age=0');
@@ -180,13 +168,6 @@ class wps_ic_connect extends wps_ic
         wp_send_json(['proof' => $proof['value']]);
     }
 
-    
-
-
-
-
-
-
     public function connectWithKey($apikey)
     {
         if (!is_string($apikey) || trim($apikey) === '') {
@@ -194,15 +175,13 @@ class wps_ic_connect extends wps_ic
         }
 
         $siteurl = urlencode(site_url());
-        
+
         $wpc_prev = get_option(WPS_IC_OPTIONS);
         $wpc_lite_apikey = (is_array($wpc_prev) && !empty($wpc_prev['api_key']) && isset($wpc_prev['version']) && $wpc_prev['version'] === 'lite') ? (string) $wpc_prev['api_key'] : '';
         $wpc_prev_features = class_exists('wps_ic_plan') ? wps_ic_plan::settled_features() : null;
 
-        
         $uri = WPS_IC_KEYSURL . '?action=connectV6&apikey=' . $apikey . '&domain=' . $siteurl . '&plugin_version=' . self::$version . '&hash=' . md5(time()) . '&time_hash=' . time();
 
-        
         $call = self::$Requests->GET(WPS_IC_KEYSURL, ['action' => 'connectV6', 'apikey' => $apikey, 'lite_apikey' => $wpc_lite_apikey, 'domain' => $siteurl, 'plugin_version' => self::$version, 'hash' => md5(time()), 'time_hash' => time()], ['timeout' => 60]);
 
         if (empty($call)) {
@@ -211,7 +190,7 @@ class wps_ic_connect extends wps_ic
 
         if (!empty($call->data->code)) {
             if ($call->data->code == 'site-user-different' || $call->data->code == 'site-already-connected') {
-                
+
                 return ['success' => false, 'code' => 'site-already-connected', 'url' => $uri, 'data' => $call->data];
             } elseif ($call->data->code == 'apikey-in-use') {
                 return ['success' => false, 'code' => 'apikey-in-use', 'url' => $uri, 'data' => $call->data];
@@ -226,8 +205,7 @@ class wps_ic_connect extends wps_ic
         if (!empty($call->success)
             && is_string($call->data->apikey ?? null) && $call->data->apikey !== ''
             && is_string($call->data->response_key ?? null) && $call->data->response_key !== '') {
-            
-            
+
             wpc_v2_identity_clear();
 
             $options = new wps_ic_options();
@@ -238,13 +216,11 @@ class wps_ic_connect extends wps_ic
             update_option(WPS_IC_GUI, 'lite');
             update_option('wpsShowAdvanced', 'true');
 
-
             $zone_name = $call->data->zone_name ?? '';
 
             if (!empty($zone_name)) {
                 update_option('ic_cdn_zone_name', $zone_name);
             }
-
 
             if (isset($call->data->zone_id) && ctype_digit((string) $call->data->zone_id)) {
                 update_option('wpc_v2_zone_id', (string) $call->data->zone_id, false);
@@ -252,18 +228,6 @@ class wps_ic_connect extends wps_ic
 
             $settings = get_option(WPS_IC_SETTINGS);
 
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
             $settings = is_array($settings) ? $settings : [];
             $alreadyConfigured = isset($settings['live-cdn']) || isset($settings['serve']);
 
@@ -275,31 +239,22 @@ class wps_ic_connect extends wps_ic
                     }
                 }
 
-
                 $default_Settings = self::$options->get_preset('aggressive');
                 if (function_exists('wpc_drop_preset_advanced_cache_if_foreign')) {
                     $default_Settings = wpc_drop_preset_advanced_cache_if_foreign($default_Settings);
                 }
-                
-                
+
                 $settings = array_merge($default_Settings, $settings);
 
                 $settings['live-cdn'] = '1';
                 update_option(WPS_IC_SETTINGS, $settings);
 
-                
-                
-                
                 update_option(WPS_IC_PRESET, 'aggressive');
             }
 
-
-            
             if (function_exists('wpc_apply_link_preset')) {
                 wpc_apply_link_preset('connect');
             }
-
-            
 
             $cache = new wps_ic_cache_integrations();
             $cache::purgeAll();
@@ -321,7 +276,6 @@ class wps_ic_connect extends wps_ic
         return ['success' => false, 'code' => 'not-successful', 'url' => $uri, 'data' => isset($call->data) ? $call->data : null];
     }
 
-
     public function connect()
     {
         ini_set('max_execution_time', '120');
@@ -330,14 +284,11 @@ class wps_ic_connect extends wps_ic
             wp_send_json_error('Forbidden.');
         }
 
-        
         $apikey = sanitize_text_field($_POST['apikey']);
         $siteurl = urlencode(site_url());
 
-        
         $uri = WPS_IC_KEYSURL . '?action=connectV6&apikey=' . $apikey . '&domain=' . $siteurl . '&plugin_version=' . self::$version . '&hash=' . md5(time()) . '&time_hash=' . time();
 
-        
         if (!empty($apikey)) {
             if ($apikey == '1') {
                 wp_send_json_error(['msg' => 'api-issue', 'code' => 'call-empty', 'url' => $uri]);
@@ -366,6 +317,5 @@ class wps_ic_connect extends wps_ic
 
         wp_send_json_error(['msg' => 'api-issue', 'code' => $result['code'], 'url' => $result['url']]);
     }
-
 
 }

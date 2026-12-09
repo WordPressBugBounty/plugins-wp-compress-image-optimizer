@@ -1,11 +1,11 @@
 <?php
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/footer-links.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
  global $wps_ic; ?>
 <div class="wp-compress-settings-footer">
   <div class="wp-compress-separator"></div>

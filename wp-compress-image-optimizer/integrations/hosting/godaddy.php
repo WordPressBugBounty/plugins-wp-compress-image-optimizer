@@ -4,9 +4,8 @@
  * File: integrations/hosting/godaddy.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -25,11 +24,11 @@ class wps_ic_godaddy extends wps_ic_integrations {
     }
 
     public function do_checks() {
-        
+
     }
 
     public function fix_setting($setting) {
-        
+
     }
 
     public function add_admin_hooks() {
@@ -52,15 +51,12 @@ class wps_ic_godaddy extends wps_ic_integrations {
 
         $url = untrailingslashit(set_url_scheme(str_replace($host, $this->vip_url, $url), 'http'));
 
-        
         if (function_exists('wp_cache_flush')) {
             if (function_exists('wpc_object_cache_flush')) { wpc_object_cache_flush('godaddy'); } else { @wp_cache_flush(); }
         }
 
-        
         update_option('gd_system_last_cache_flush', time());
 
-        
         $verify = !empty($GLOBALS['wpc_settings_save_foreign_purge']);
         $response = wp_remote_request(
             esc_url_raw($url),

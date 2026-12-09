@@ -4,23 +4,11 @@
  * File: addons/cache/beacon.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit;
 }
-
-
-
-
-
-
-
-
-
-
-
 
 if (!function_exists('wpc_cohort_beacon_key')) {
     function wpc_cohort_beacon_key()
@@ -35,7 +23,6 @@ if (!function_exists('wpc_cohort_beacon_key')) {
 
     function wpc_cohort_beacon_on()
     {
-
 
         static $mem = null;
         if ($mem === false) {

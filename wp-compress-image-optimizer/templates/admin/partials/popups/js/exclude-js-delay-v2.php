@@ -5,13 +5,13 @@
             <div class="wpc-popup-saving-logo-container">
                 <div class="wpc-popup-saving-preparing-logo">
                     <img src="<?php
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/popups/js/exclude-js-delay-v2.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
  echo WPS_IC_URI; ?>assets/images/logo/blue-icon.svg" class="wpc-ic-popup-logo-saving"/>
                     <div class="wpc-ic-popup-logo-saving-loader" aria-hidden="true"></div>
                 </div>
@@ -31,7 +31,6 @@
                 </div>
             </div>
 
-            
             <div class="wpc-popup-tabs">
                 <a href="#" class="wpc-popup-tab active" data-tab-target="js-delay-excludes">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512" fill="currentColor"><path d="M368 256l192-192-544 0 192 192 0 120 160 160 0-280zM320 420.1l-64-64 0-120-14.1-14.1-110.1-110.1 312.2 0-110.1 110.1-14.1 14.1 0 184z"/></svg>
@@ -43,14 +42,13 @@
                 </a>
             </div>
 
-            
             <div class="wpc-popup-tab-content active" data-tab-id="js-delay-excludes">
                 <form method="post" class="wpc-save-popup-data" action="#">
                     <div class="cdn-popup-content-full">
                         <div class="cdn-popup-content-inner">
                             <?php
                             
-                            
+
                             ?>
                             <textarea name="wpc-excludes[delay_js_v3]" data-setting-name="wpc-excludes" data-setting-subset="delay_js_v3" class="exclude-list-textarea-value" placeholder="<?php echo esc_attr__("One pattern per line, e.g.\nanalytics.js\n/my-plugin/tracking.js\ngoogle-tag", WPS_IC_TEXTDOMAIN); ?>"></textarea>
 
@@ -75,7 +73,6 @@
                 <?php if (function_exists('wpc_report_effects_list')) { echo wpc_report_effects_list(); } ?>
             </div>
 
-            
             <div class="wpc-popup-tab-content" data-tab-id="js-delay-configure" style="display:none;">
                 <form method="post" class="wpc-save-popup-data" action="#">
                     <div class="cdn-popup-content-full">

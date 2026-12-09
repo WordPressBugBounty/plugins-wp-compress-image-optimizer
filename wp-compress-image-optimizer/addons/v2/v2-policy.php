@@ -4,9 +4,8 @@
  * File: addons/v2/v2-policy.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../cache/wpc-shim.php';
 
 if (!defined('ABSPATH')) {
@@ -44,6 +43,12 @@ if (!function_exists('wpc_policy_normalize')) {
         }
         if (isset($p['formats']) && in_array($p['formats'], ['webp', 'avif', 'off'], true)) {
             $out['formats'] = $p['formats'];
+        }
+        if (isset($p['pages']) && in_array($p['pages'], ['split', 'combined', 'auto'], true)) {
+            $out['pages'] = $p['pages'];
+            if (isset($p['pages_force']) && ($p['pages_force'] === true || $p['pages_force'] === 1 || $p['pages_force'] === '1')) {
+                $out['pages_force'] = true;
+            }
         }
         if (isset($p['budget']) && is_numeric($p['budget'])) {
             $out['budget'] = max(0, (int) $p['budget']);
@@ -89,6 +94,9 @@ if (!function_exists('wpc_policy_normalize')) {
                 ];
             }
         }
+        if (isset($p['pull_poll_s']) && is_numeric($p['pull_poll_s']) && (int) $p['pull_poll_s'] > 0) {
+            $out['pull_poll_s'] = min(3600, max(60, (int) $p['pull_poll_s']));
+        }
         if (array_key_exists('plan_kill', $p)) {
             $out['plan_kill'] = wpc_plan_kill_normalize($p['plan_kill']);
         }
@@ -105,7 +113,23 @@ if (!function_exists('wpc_policy_normalize')) {
 if (!function_exists('wpc_policy_reserved_keys')) {
     function wpc_policy_reserved_keys()
     {
-        return ['serve', 'land', 'scope', 'formats', 'budget', 'version', 'source', 'received_at', 'cohorts', 'wpc_levers', 'wpc_lists', 'wpc_trial', 'wins'];
+        return ['serve', 'land', 'scope', 'formats', 'budget', 'version', 'source', 'received_at', 'cohorts', 'wpc_levers', 'wpc_lists', 'wpc_trial', 'wins', 'pull_poll_s', 'pages', 'pages_force'];
+    }
+}
+
+if (!function_exists('wpc_policy_pull_poll_s')) {
+    function wpc_policy_pull_poll_s()
+    {
+        if (!function_exists('wpc_policy_get') || !apply_filters('wpc_pull_poll', true)) {
+            return 0;
+        }
+        $s = wpc_policy_get('pull_poll_s', 0);
+        return is_numeric($s) && (int) $s > 0 ? min(3600, max(60, (int) $s)) : 0;
+    }
+
+    function wpc_pull_poll_refresh()
+    {
+        return function_exists('wpc_pull_poll_sync') ? wpc_pull_poll_sync(wpc_policy_pull_poll_s()) : false;
     }
 }
 
@@ -130,7 +154,7 @@ if (!function_exists('wpc_policy_wins_normalize')) {
 }
 
 if (!function_exists('wpc_policy_lists_allowed')) {
-    
+
     function wpc_policy_lists_allowed()
     {
         return [
@@ -148,7 +172,7 @@ if (!function_exists('wpc_policy_lists_allowed')) {
 }
 
 if (!function_exists('wpc_policy_list_hosts')) {
-    
+
     function wpc_policy_list_hosts()
     {
         $home = function_exists('home_url') ? strtolower((string) wp_parse_url((string) home_url(), PHP_URL_HOST)) : '';
@@ -165,7 +189,7 @@ if (!function_exists('wpc_policy_list_hosts')) {
 }
 
 if (!function_exists('wpc_policy_host_entry_ok')) {
-    
+
     function wpc_policy_host_entry_ok($entry)
     {
         $refuse = static function ($why) use ($entry) {
@@ -202,7 +226,7 @@ if (!function_exists('wpc_policy_host_entry_ok')) {
 }
 
 if (!function_exists('wpc_policy_host_listed')) {
-    
+
     function wpc_policy_host_listed($url, array $hosts)
     {
         $url = trim((string) $url);
@@ -225,7 +249,7 @@ if (!function_exists('wpc_policy_host_listed')) {
 }
 
 if (!function_exists('wpc_policy_list_entry_ok')) {
-    
+
     function wpc_policy_list_entry_ok($key, $entry)
     {
         $allowed = wpc_policy_lists_allowed();
@@ -273,7 +297,7 @@ if (!function_exists('wpc_policy_list_entry_ok')) {
 }
 
 if (!function_exists('wpc_policy_list_clean')) {
-    
+
     function wpc_policy_list_clean($key, $entries)
     {
         $allowed = wpc_policy_lists_allowed();
@@ -307,7 +331,7 @@ if (!function_exists('wpc_policy_list_clean')) {
 }
 
 if (!function_exists('wpc_policy_lists_normalize')) {
-    
+
     function wpc_policy_lists_normalize($raw)
     {
         $out = [];
@@ -328,7 +352,7 @@ if (!function_exists('wpc_policy_lists_normalize')) {
 }
 
 if (!function_exists('wpc_policy_list')) {
-    
+
     function wpc_policy_list($key)
     {
         $lists = wpc_policy_get('wpc_lists', null);
@@ -341,7 +365,7 @@ if (!function_exists('wpc_policy_list')) {
 }
 
 if (!function_exists('wpc_element_list')) {
-    
+
     function wpc_element_list($key)
     {
         $allowed = wpc_policy_lists_allowed();
@@ -355,7 +379,7 @@ if (!function_exists('wpc_element_list')) {
 }
 
 if (!function_exists('wpc_element_rules_state')) {
-    
+
     function wpc_element_rules_state()
     {
         $out = ['kill_filter' => apply_filters('wpc_element_rules', true) === false ? 1 : 0];
@@ -394,7 +418,7 @@ if (!function_exists('wpc_image_extension_pattern')) {
 }
 
 if (!function_exists('wpc_policy_lists_counts')) {
-    
+
     function wpc_policy_lists_counts()
     {
         $counts = [];
@@ -409,7 +433,7 @@ if (!function_exists('wpc_policy_lists_counts')) {
 }
 
 if (!function_exists('wpc_policy_lever_scalar')) {
-    
+
     function wpc_policy_lever_scalar($value)
     {
         if (!is_scalar($value)) {
@@ -672,6 +696,94 @@ if (!function_exists('wpc_policy_accept')) {
         });
     }
 
+    function wpc_policy_pages_value()
+    {
+        $s = get_option(WPS_IC_SETTINGS, []);
+        $v = is_array($s) && isset($s['combined-crit']) ? (string) $s['combined-crit'] : '';
+        return $v === '1' ? 'combined' : ($v === '0' ? 'split' : 'auto');
+    }
+
+    function wpc_policy_pages_served()
+    {
+        if (!class_exists('wps_rewriteLogic') && defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . 'addons/cdn/rewriteLogic.php')) {
+            include_once WPS_IC_DIR . 'addons/cdn/rewriteLogic.php';
+        }
+        if (!class_exists('wps_rewriteLogic')) {
+            $v = wpc_policy_pages_value();
+            return ['mode' => $v === 'combined' ? 'combined' : 'split', 'floor' => ''];
+        }
+        $floor = '';
+        $s = get_option(WPS_IC_SETTINGS, []);
+        $on = wps_rewriteLogic::wpc_combined_crit_on(is_array($s) ? $s : [], $floor);
+        return ['mode' => $on ? 'combined' : 'split', 'floor' => (string) $floor];
+    }
+
+    function wpc_policy_pages_split_blocker()
+    {
+        $proof = function_exists('wpc_cf_devkey_proof') ? wpc_cf_devkey_proof() : ['ok' => false, 'why' => 'no-proof'];
+        if (!empty($proof['ok'])) {
+            return '';
+        }
+        $cf = get_option(defined('WPS_IC_CF') ? WPS_IC_CF : 'wps-ic-cf', []);
+        if (is_array($cf) && !empty($cf['token']) && !empty($cf['zone'])) {
+            return 'cf-html-cache:' . (string) $proof['why'];
+        }
+        if (function_exists('wpc_cf_fronted_html') && wpc_cf_fronted_html()) {
+            return 'cf-fronted:' . (string) $proof['why'];
+        }
+        if (function_exists('wpc_foreign_device_blind_cache') && wpc_foreign_device_blind_cache()) {
+            return 'foreign-blind';
+        }
+        return '';
+    }
+
+    function wpc_policy_pages_apply(array $new)
+    {
+        $map = ['split' => '0', 'combined' => '1', 'auto' => ''];
+        if (!isset($new['pages']) || !isset($map[$new['pages']])) {
+            return;
+        }
+        $want = (string) $new['pages'];
+        $s = get_option(WPS_IC_SETTINGS, []);
+        $s = is_array($s) ? $s : [];
+        $from = wpc_policy_pages_value();
+        $state = get_option('wpc_policy_pages', []);
+        $state = is_array($state) ? $state : [];
+        $why = '';
+        $forced = !empty($new['pages_force']);
+        $forceLive = $forced && ($state['forced'] ?? '') !== $want;
+        if ($from !== $want) {
+            if (isset($s['combined-crit']) && in_array((string) $s['combined-crit'], ['0', '1'], true)
+                && !$forceLive && function_exists('wpc_setting_chosen') && wpc_setting_chosen('combined-crit')) {
+                $why = 'owner-set';
+            }
+            if ($why === '' && $want === 'split') {
+                $why = wpc_policy_pages_split_blocker();
+            }
+        }
+        if ($why !== '') {
+            if ((($state['refused'] ?? '') !== $why || ($state['asked'] ?? '') !== $want) && function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('policy-pages-refused', '', '', ['from' => $from, 'to' => $want, 'why' => $why]);
+            }
+            update_option('wpc_policy_pages', ['asked' => $want, 'refused' => $why, 'forced' => $forced ? (string) ($state['forced'] ?? '') : '', 'at' => time()], false);
+            return;
+        }
+        if ($from !== $want) {
+            $s['combined-crit'] = $map[$want];
+            if (function_exists('wpc_settings_written_as')) {
+                wpc_settings_written_as('policy', function () use ($s) {
+                    update_option(WPS_IC_SETTINGS, $s);
+                });
+            } else {
+                update_option(WPS_IC_SETTINGS, $s);
+            }
+            if (function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('policy-pages-applied', '', '', ['from' => $from, 'to' => $want, 'why' => $forceLive ? 'forced' : 'policy']);
+            }
+        }
+        update_option('wpc_policy_pages', ['asked' => $want, 'refused' => '', 'forced' => $forced ? $want : '', 'at' => time()], false);
+    }
+
     function wpc_policy_accept_locked(array $new, $guard)
     {
         $old = wpc_policy_stored();
@@ -715,6 +827,8 @@ if (!function_exists('wpc_policy_accept')) {
         $was_written = wpc_policy_with_default_cohorts(wpc_policy_effective_cohorts($old, $builtin_was));
         update_option(WPC_POLICY_OPTION, $new, false);
         wpc_policy(true);
+        wpc_policy_pages_apply($new);
+        wpc_pull_poll_refresh();
         wpc_plan_kill_signal_prune();
         if ($builtin_was !== []) {
             $now_fx = isset($new['cohorts']) ? $new['cohorts'] : [];
@@ -886,7 +1000,7 @@ if (!function_exists('wpc_policy_drop_service_keys')) {
     function wpc_policy_drop_service_keys_locked($guard)
     {
         $stored = wpc_policy_stored();
-        if (!is_array($stored) || !array_intersect(['cohorts', 'wpc_levers', 'wpc_lists', 'wpc_trial', 'version'], array_keys($stored))) {
+        if (!is_array($stored) || !array_intersect(['cohorts', 'wpc_levers', 'wpc_lists', 'wpc_trial', 'version', 'pull_poll_s'], array_keys($stored))) {
             return null;
         }
         $was = isset($stored['cohorts']) ? $stored['cohorts'] : [];
@@ -894,9 +1008,10 @@ if (!function_exists('wpc_policy_drop_service_keys')) {
         $was_written = wpc_policy_with_default_cohorts($was_effective);
         $was_levers = isset($stored['wpc_levers']) ? $stored['wpc_levers'] : null;
         $was_lists = isset($stored['wpc_lists']) ? $stored['wpc_lists'] : null;
-        unset($stored['cohorts'], $stored['wpc_levers'], $stored['wpc_lists'], $stored['wpc_trial'], $stored['version']);
+        unset($stored['cohorts'], $stored['wpc_levers'], $stored['wpc_lists'], $stored['wpc_trial'], $stored['version'], $stored['pull_poll_s']);
         update_option(WPC_POLICY_OPTION, $stored, false);
         wpc_policy(true);
+        wpc_pull_poll_refresh();
         wpc_policy_cohort_effects($was, []);
         $now_effective = wpc_policy_effective_cohorts($stored, wpc_policy_builtin_cohorts());
         wpc_policy_render_flip($guard, $was_effective, $was_levers, $was_lists, $now_effective, null, null, $was_written);
@@ -925,7 +1040,7 @@ if (!function_exists('wpc_policy_forget_service_keys')) {
 }
 
 if (!function_exists('wpc_policy_cohort_source')) {
-    
+
     function wpc_policy_cohort_source()
     {
         $source = wpc_policy_get('source', '');
@@ -990,7 +1105,7 @@ if (!function_exists('wpc_policy_cohort_for_page')) {
 }
 
 if (!function_exists('wpc_policy_cohort_for_device')) {
-    
+
     function wpc_policy_cohort_for_device($name, $device, &$inputs = null)
     {
         $cohorts = wpc_policy_get('cohorts', [], $inputs);
@@ -1003,9 +1118,6 @@ if (!function_exists('wpc_policy_cohort_for_device')) {
 }
 
 if (!function_exists('wpc_policy_cohort_device_value')) {
-    
-
-
 
     function wpc_policy_cohort_device_value($name, &$inputs = null, $anyPage = false)
     {
@@ -1029,7 +1141,7 @@ if (!function_exists('wpc_policy_cohort_device_value')) {
 }
 
 if (!function_exists('wpc_policy_device_companion_of')) {
-    
+
     function wpc_policy_device_companion_of($name, $cohorts)
     {
         $cohorts = (array) $cohorts;
@@ -1038,7 +1150,7 @@ if (!function_exists('wpc_policy_device_companion_of')) {
 }
 
 if (!function_exists('wpc_policy_device_admits')) {
-    
+
     function wpc_policy_device_admits($value, $device = null)
     {
         if (!is_string($value)) {
@@ -1055,7 +1167,7 @@ if (!function_exists('wpc_policy_device_admits')) {
 }
 
 if (!function_exists('wpc_safe_delay_on')) {
-    
+
     function wpc_safe_delay_on($part = '')
     {
         $name = $part === 'families' ? 'safe_delay_families' : 'safe_delay';
@@ -1080,7 +1192,7 @@ if (!function_exists('wpc_lever_acting_names')) {
 }
 
 if (!function_exists('wpc_lever_nonrender_names')) {
-    
+
     function wpc_lever_nonrender_names()
     {
         return ['doc_tail', 'doc_tail_ttfb_ms'];
@@ -1088,10 +1200,6 @@ if (!function_exists('wpc_lever_nonrender_names')) {
 }
 
 if (!function_exists('wpc_doc_tail_lever_specs')) {
-    
-
-
-
 
     function wpc_doc_tail_lever_specs($levers, $base)
     {
@@ -1128,7 +1236,7 @@ if (!function_exists('wpc_doc_tail_lever_specs')) {
 }
 
 if (!function_exists('wpc_lever_cohorts')) {
-    
+
     function wpc_lever_cohorts()
     {
         return [
@@ -1148,7 +1256,7 @@ if (!function_exists('wpc_lever_cohorts')) {
 }
 
 if (!function_exists('wpc_lever_cohort_on')) {
-    
+
     function wpc_lever_cohort_on($name)
     {
         $map = wpc_lever_cohorts();
@@ -1166,10 +1274,6 @@ if (!function_exists('wpc_lever_cohort_on')) {
 }
 
 if (!function_exists('wpc_policy_nonrender_cohorts')) {
-    
-
-
-
 
     function wpc_policy_nonrender_cohorts()
     {
@@ -1190,17 +1294,17 @@ if (!function_exists('wpc_policy_nonrender_cohorts')) {
 }
 
 if (!function_exists('wpc_policy_render_cohorts')) {
-    
+
     function wpc_policy_render_cohorts()
     {
         return ['own_assets_after_hero', 'lcp_demote_all', 'preload_measured_only', 'nd_metaless_ladder', 'off_header_logo_pick', 'off_header_logo_preload', 'off_video_after_hero', 'video_defer_force', 'video_defer_interaction',
             'plain_paths', 'encode_on_view', 'off_attach_match', 'off_avif_url_match', 'off_avif_ask_first', 'off_avif_disk_only', 'off_zone_crit_urls', 'delay_trusted', 'menu_fix', 'css_order', 'body_js_ext', 'starter_hero_painted', 'body_js_after_hero', 'own_scripts_after_load', 'script_queue_after_load', 'delay_release_after_queue', 'replay_keep_typed', 'off_replay_keep_typed', 'deferred_needs_hero', 'adaptive_after_hero', 'element_keep_eager', 'element_no_picture_wrap', 'element_no_lazy',
-            'fetchpriority_hero', 'hero_fold', 'faces_range', 'atf_faces', 'asset_icv', 'crit_after_global', 'click_record', 'off_first_screen_swap', 'click_serviced', 'bg_hero_match', 'off_bg_preload_scan', 'off_painted_follow', 'native_assets', 'phone_hero', 'after_hero', 'img_after_hero', 'icon_font_preload_drop', 'late_faces_handover', 'late_faces_below_fold', 'release_no_transition', 'swap_no_transition', 'inline_data_pct', 'doc_trim', 'release_needs_gesture', 'css_release_idle', 'crit_retire', 'rest_swap_hold', 'embed_hold', 'menu_early', 'subset_face_swap', 'font_display_declared', 'faces_first_screen', 'hidden_until_js_idle', 'tap_first', 'form_submit_hold', 'bg_mobile_src', 'bg_mobile_edge_rung', 'hero_lqip', 'hero_lqip_early', 'img_lqip', 'img_lqip_combined', 'hero_one_url', 'slice_keyframes', 'slice_page_sheets', 'refused_face_first', 'icon_guard_release', 'ar_pin_exact', 'hero_decode_sync', 'lazy_margin_native', 'atf_complete_lazy', 'hero_same_origin', 'ar_pin_disk', 'deferred_after_lcp', 'faces_base64_trim', 'menu_toggle_live', 'release_on_lcp_entry', 'img_hold_first_screen', 'faces_after_lcp', 'first_party_typed', 'lever_delay_js', 'lever_scripts_late', 'lever_delay_onload', 'lever_menu_early', 'lever_hero_eager', 'lever_fonts_origin', 'lever_cv_below_fold', 'lever_font_preload_drop', 'off_retire_live_gate', 'phone_bg_derive', 'safe_delay', 'safe_delay_families', 'delay_host_rule', 'divi_live_css_off', 'off_first_n_trim', 'off_icon_preload_unseen', 'off_gf_hold', 'off_data_only_call_guard', 'off_cio_rebase_fix', 'off_lcp_entry_match', 'off_rescan_late_faces', 'off_first_n_measured_fold', 'off_hidden_slide_defer', 'off_loader_after_lcp', 'off_bg_rung_fit', 'off_bg_rung_pair', 'off_cf_bg_named', 'off_img_load_unhold', 'off_preload_before_crit', 'off_rest_at_crit', 'rest_at_crit', 'off_late_chain_gate', 'off_cv_transition_guard', 'off_rest_focus_guard', 'off_offscreen_video', 'off_lcp_kind_gate', 'off_slider_fold_lazy', 'off_hero_lqip_after_paint', 'off_hero_lqip_combined', 'off_lcp_copy_low', 'off_el_stretch_fit', 'off_el_pin_reach', 'off_lcp_size_floor', 'ucss_heal', 'off_el_heal_px', 'theme_bg_cdn', 'etcache_live_inline', 'lscwp_keep_inline', 'lcp_bg_path_exact', 'lcp_link_header', 'link_header_preconnects', 'cdn_directories', 'slider_lcp', 'ads_after_lcp', 'lcp_paint_exact', 'ar_pin_width_only', 'force_delay_jquery', 'atf_wire_clear', 'off_picture_inherit', 'off_picture_pct', 'off_source_px_sizes', 'off_write_proof', 'off_local_bg_rules', 'off_avif_mime_probe', 'off_measured_sizes', 'sizes_no_shrink', 'img_extra_ext', 'lcp_hint_preload', 'el_panel_fix', 'off_delay_v6', 'delay_v6_fold_form', 'delay_v6_preloader', 'delay_v6_fold_images', 'delay_v6_menu_outcome', 'off_delay_v7', 'delay_v7_atf_widgets', 'delay_v7_divi_menu_guard', 'delay_v7_heavy_chain', 'delay_v7_menu_resize_guard', 'delay_v7_error_not_live', 'carousel_start', 'carousel_paint', 'data_inline_strict', 'widget_start', 'page_hidden_start', 'divi_deps_keep', 'jq_late_load', 'widget_fast', 'pic_guard_struct', 'delay_after_first_paint', 'el_anim_css_live', 'font_url_same_origin', 'delay_async_order', 'keep_fn_inline', 'menu_early_el_family', 'analytics_keep_src', 'csp_carrier_safe', 'analytics_timed_boot', 'csp_violation_fallback', 'stem_strip_rung', 'off_consent_auto', 'images_master_readers', 'nextgen_ceiling_reader', 'delay_provider_order', 'scripts_late_standdown', 'off_census_fallback', 'menu_hold_width_release', 'menu_early_wide', 'consent_css_inline', 'local_bg_carriers', 'park_lazy_picture', 'bg_set_important', 'lazy_rule_backgrounds', 'hero_typed', 'off_preload_file_check', 'preload_origin_files', 'phone_only_corpus', 'off_font_file_check', 'hero_sheet_override', 'hero_record_exact', 'lcp_hint_painted_first', 'hero_need_px', 'listing_img_lazy', 'loading_fill_lazy', 'loading_fill_override_wp', 'slider_img_verbatim', 'off_rtl_sheet_src', 'off_sentinel_get', 'defer_family_order', 'data_inline_call_hold', 'icon_kit_after_hero', 'off_icon_faces_after_hero', 'off_imageset_typed_preload', 'off_bg_served_bound', 'off_phone_hero_twin', 'off_faces_after_lcp_all', 'off_img_hold_teasers', 'off_menu_binder_scan', 'off_menu_native_hold', 'off_sticky_early', 'off_rum_runtime', 'rum_close_any', 'rum_v3', 'off_video_posters', 'off_hero_match_strict', 'off_video_poster_infold', 'off_icon_scoped_hold', 'off_nav_hover_hold', 'off_lazy_loader_keep', 'preload_lcp_only', 'preload_directive_only', 'plan_obey', 'off_plan_combined_shared', 'off_plan_preload', 'off_plan_priority', 'off_plan_keep_early', 'off_plan_after_lcp', 'off_plan_img_after_lcp', 'off_plan_video_after_lcp', 'off_plan_hero_phone', 'off_plan_img_swap', 'off_plan_on_interaction', 'off_plan_lazy', 'off_plan_drop_preload', 'off_plan_reorder', 'off_plan_css_defer', 'off_plan_css_inline', 'off_plan_own_host', 'off_jq_order', 'off_inline_provider_wait', 'off_hero_unlazy_any', 'off_helper_layer', 'off_cmb_fallback', 'off_ads_late_handlers', 'off_popup_interim', 'off_imgnote_fixes', 'off_webp_ladder_cover', 'off_wc_gallery_after_lcp', 'slider_dummy_skip', 'off_tap_nav_once', 'off_wc_face_block_live', 'off_prelcp_window', 'off_cv_position_guard', 'lever_atf_discover', 'off_atf_discover', 'lever_text_lcp_show', 'off_text_lcp_show', 'si_reserve', 'off_si_reserve', 'off_fp_sync', 'atf_same_origin', 'off_atf_same_origin', 'off_first_screen_slider_keep', 'off_srcset_quoted', 'off_picwrap_guard', 'off_unlazy_placeholder_srcset', 'off_foreign_preload_typed', 'css_preload_name_park', 'off_wc_gallery_main_eager', 'bg_after_hero', 'img_hold_text_lcp', 'img_hold_crit_box', 'img_hold_receipt', 'off_delazy_data_srcset', 'lazy_lane_after_lcp', 'off_slider_keep_lcp_only', 'off_body_guard_bg', 'off_data_url_match', 'off_face_census_rule', 'off_counters_load_replay', 'off_flip_icon_trim', 'hero_slider_lane', 'off_closed_doc_write', 'hero_foreign_copy', 'off_hero_foreign_copy', 'off_zone_ready_gate', 'off_slider_entry_usable', 'off_lcp_foreign_rows', 'tpl_key_build_stamp', 'hero_land_disk_shapes', 'after_lcp_degrade_manifest', 'after_lcp_degrade_guard', 'late_chain_bound', 'critical_css_on', 'crit_plan_override', 'off_plan_font_after_lcp', 'after_lcp_degrade_inline', 'after_lcp_degrade_eager', 'off_plan_swap_src', 'off_plan_swap', 'off_plan_attr', 'off_plan_head', 'plan_css_drop', 'plan_group_atomic', 'plan_css_swap_compose', 'plan_script_veto_overrides', 'plan_preload', 'plan_priority', 'plan_swap_img', 'plan_swap_media', 'plan_swap_font', 'plan_swap_css', 'plan_swap_script', 'plan_swap_url', 'plan_copy', 'plan_asset', 'plan_when', 'plan_attr', 'plan_head', 'plan_css', 'plan_loader', 'plan_first_frame', 'own_scripts_with_loader', 'off_plan_first_frame', 'off_plan_icon_subset', 'off_plan_mask', 'plan_kit_store'];
+            'fetchpriority_hero', 'hero_fold', 'faces_range', 'atf_faces', 'asset_icv', 'crit_after_global', 'click_record', 'off_first_screen_swap', 'click_serviced', 'bg_hero_match', 'off_bg_preload_scan', 'off_painted_follow', 'native_assets', 'phone_hero', 'after_hero', 'img_after_hero', 'icon_font_preload_drop', 'late_faces_handover', 'late_faces_below_fold', 'release_no_transition', 'swap_no_transition', 'inline_data_pct', 'doc_trim', 'release_needs_gesture', 'css_release_idle', 'crit_retire', 'rest_swap_hold', 'embed_hold', 'menu_early', 'subset_face_swap', 'font_display_declared', 'faces_first_screen', 'hidden_until_js_idle', 'tap_first', 'form_submit_hold', 'bg_mobile_src', 'bg_mobile_edge_rung', 'hero_lqip', 'hero_lqip_early', 'img_lqip', 'img_lqip_combined', 'hero_one_url', 'slice_keyframes', 'slice_page_sheets', 'refused_face_first', 'icon_guard_release', 'ar_pin_exact', 'hero_decode_sync', 'lazy_margin_native', 'atf_complete_lazy', 'hero_same_origin', 'ar_pin_disk', 'deferred_after_lcp', 'faces_base64_trim', 'menu_toggle_live', 'release_on_lcp_entry', 'img_hold_first_screen', 'faces_after_lcp', 'first_party_typed', 'lever_delay_js', 'lever_scripts_late', 'lever_delay_onload', 'lever_menu_early', 'lever_hero_eager', 'lever_fonts_origin', 'lever_cv_below_fold', 'lever_font_preload_drop', 'off_retire_live_gate', 'phone_bg_derive', 'safe_delay', 'safe_delay_families', 'delay_host_rule', 'divi_live_css_off', 'off_first_n_trim', 'off_icon_preload_unseen', 'off_gf_hold', 'off_data_only_call_guard', 'off_cio_rebase_fix', 'off_lcp_entry_match', 'off_rescan_late_faces', 'off_first_n_measured_fold', 'off_hidden_slide_defer', 'off_loader_after_lcp', 'off_bg_rung_fit', 'off_bg_rung_pair', 'off_cf_bg_named', 'off_img_load_unhold', 'off_preload_before_crit', 'off_rest_at_crit', 'rest_at_crit', 'off_late_chain_gate', 'off_cv_transition_guard', 'off_rest_focus_guard', 'off_offscreen_video', 'off_lcp_kind_gate', 'off_slider_fold_lazy', 'off_hero_lqip_after_paint', 'off_hero_lqip_combined', 'off_lcp_copy_low', 'off_el_stretch_fit', 'off_el_pin_reach', 'off_lcp_size_floor', 'ucss_heal', 'off_el_heal_px', 'theme_bg_cdn', 'etcache_live_inline', 'lscwp_keep_inline', 'lcp_bg_path_exact', 'lcp_link_header', 'link_header_preconnects', 'cdn_directories', 'slider_lcp', 'ads_after_lcp', 'lcp_paint_exact', 'ar_pin_width_only', 'force_delay_jquery', 'atf_wire_clear', 'off_picture_inherit', 'off_picture_pct', 'off_source_px_sizes', 'off_write_proof', 'off_local_bg_rules', 'off_avif_mime_probe', 'off_measured_sizes', 'sizes_no_shrink', 'img_extra_ext', 'lcp_hint_preload', 'el_panel_fix', 'off_delay_v6', 'delay_v6_fold_form', 'delay_v6_preloader', 'delay_v6_fold_images', 'delay_v6_menu_outcome', 'off_delay_v7', 'delay_v7_atf_widgets', 'delay_v7_divi_menu_guard', 'delay_v7_heavy_chain', 'delay_v7_menu_resize_guard', 'delay_v7_error_not_live', 'carousel_start', 'carousel_paint', 'data_inline_strict', 'widget_start', 'page_hidden_start', 'divi_deps_keep', 'jq_late_load', 'widget_fast', 'pic_guard_struct', 'delay_after_first_paint', 'el_anim_css_live', 'font_url_same_origin', 'delay_async_order', 'keep_fn_inline', 'menu_early_el_family', 'analytics_keep_src', 'csp_carrier_safe', 'analytics_timed_boot', 'csp_violation_fallback', 'stem_strip_rung', 'off_consent_auto', 'images_master_readers', 'nextgen_ceiling_reader', 'delay_provider_order', 'scripts_late_standdown', 'off_census_fallback', 'menu_hold_width_release', 'menu_early_wide', 'consent_css_inline', 'local_bg_carriers', 'park_lazy_picture', 'bg_set_important', 'lazy_rule_backgrounds', 'hero_typed', 'off_preload_file_check', 'preload_origin_files', 'phone_only_corpus', 'off_font_file_check', 'hero_sheet_override', 'hero_record_exact', 'lcp_hint_painted_first', 'hero_need_px', 'listing_img_lazy', 'loading_fill_lazy', 'loading_fill_override_wp', 'slider_img_verbatim', 'off_rtl_sheet_src', 'off_sentinel_get', 'defer_family_order', 'data_inline_call_hold', 'icon_kit_after_hero', 'off_icon_faces_after_hero', 'off_imageset_typed_preload', 'off_bg_served_bound', 'off_phone_hero_twin', 'off_faces_after_lcp_all', 'off_img_hold_teasers', 'off_menu_binder_scan', 'off_menu_native_hold', 'off_sticky_early', 'off_rum_runtime', 'rum_close_any', 'rum_v3', 'off_video_posters', 'off_hero_match_strict', 'off_video_poster_infold', 'off_icon_scoped_hold', 'off_nav_hover_hold', 'off_lazy_loader_keep', 'preload_lcp_only', 'preload_directive_only', 'plan_obey', 'off_plan_combined_shared', 'off_plan_preload', 'off_plan_priority', 'off_plan_keep_early', 'off_plan_after_lcp', 'off_plan_img_after_lcp', 'off_plan_video_after_lcp', 'off_plan_hero_phone', 'off_plan_img_swap', 'off_plan_on_interaction', 'off_plan_lazy', 'off_plan_drop_preload', 'off_plan_reorder', 'off_plan_css_defer', 'off_plan_css_inline', 'off_plan_own_host', 'off_jq_order', 'off_inline_provider_wait', 'off_hero_unlazy_any', 'off_helper_layer', 'off_cmb_fallback', 'off_ads_late_handlers', 'off_popup_interim', 'off_imgnote_fixes', 'off_webp_ladder_cover', 'off_wc_gallery_after_lcp', 'slider_dummy_skip', 'off_tap_nav_once', 'off_wc_face_block_live', 'off_prelcp_window', 'off_cv_position_guard', 'lever_atf_discover', 'off_atf_discover', 'lever_text_lcp_show', 'off_text_lcp_show', 'si_reserve', 'off_si_reserve', 'off_fp_sync', 'atf_same_origin', 'off_atf_same_origin', 'off_first_screen_slider_keep', 'off_srcset_quoted', 'off_picwrap_guard', 'off_unlazy_placeholder_srcset', 'off_foreign_preload_typed', 'css_preload_name_park', 'off_wc_gallery_main_eager', 'bg_after_hero', 'img_hold_text_lcp', 'img_hold_crit_box', 'img_hold_receipt', 'off_delazy_data_srcset', 'lazy_lane_after_lcp', 'off_slider_keep_lcp_only', 'off_body_guard_bg', 'off_data_url_match', 'off_face_census_rule', 'off_counters_load_replay', 'off_flip_icon_trim', 'hero_slider_lane', 'off_closed_doc_write', 'hero_foreign_copy', 'off_hero_foreign_copy', 'off_zone_ready_gate', 'off_slider_entry_usable', 'off_lcp_foreign_rows', 'tpl_key_build_stamp', 'hero_land_disk_shapes', 'after_lcp_degrade_manifest', 'after_lcp_degrade_guard', 'late_chain_bound', 'critical_css_on', 'crit_plan_override', 'off_plan_font_after_lcp', 'after_lcp_degrade_inline', 'after_lcp_degrade_eager', 'off_plan_swap_src', 'off_plan_swap', 'off_plan_attr', 'off_plan_head', 'plan_css_drop', 'plan_group_atomic', 'plan_css_swap_compose', 'plan_script_veto_overrides', 'plan_preload', 'plan_priority', 'plan_swap_img', 'plan_swap_media', 'plan_swap_font', 'plan_swap_css', 'plan_swap_script', 'plan_swap_url', 'plan_copy', 'plan_asset', 'plan_when', 'plan_attr', 'plan_head', 'plan_css', 'plan_loader', 'plan_first_frame', 'own_scripts_with_loader', 'off_plan_first_frame', 'off_plan_icon_subset', 'off_plan_mask', 'plan_kit_store', 'consent_prefill'];
     }
 }
 
 if (!function_exists('wpc_policy_cohort_class')) {
-    
+
     function wpc_policy_cohort_class($name)
     {
         $name = (string) $name;
@@ -1212,11 +1316,6 @@ if (!function_exists('wpc_policy_cohort_class')) {
 }
 
 if (!function_exists('wpc_policy_render_part')) {
-    
-
-
-
-
 
     function wpc_policy_render_part($cohorts, $levers, $lists = null, $withPlan = false)
     {
@@ -1312,7 +1411,7 @@ if (!function_exists('wpc_policy_render_signature')) {
 }
 
 if (!function_exists('wpc_policy_plan_cohorts')) {
-    
+
     function wpc_policy_plan_cohorts()
     {
         $map = ['plan_obey' => ['*'], 'off_plan_combined_shared' => ['*'], 'plan_group_atomic' => ['*'], 'plan_css_swap_compose' => ['*'], 'plan_script_veto_overrides' => ['*'], 'plan_kit_store' => ['own_host']];
@@ -1357,10 +1456,6 @@ if (!function_exists('wpc_policy_plan_state')) {
 }
 
 if (!function_exists('wpc_policy_plan_flip')) {
-    
-
-
-
 
     function wpc_policy_plan_flip($wasCohorts, $wasLevers, $nowCohorts, $nowLevers, $wasLists = null, $nowLists = null, $wasKill = null, $nowKill = null)
     {
@@ -1713,7 +1808,7 @@ if (!function_exists('wpc_lever_on_only_setting_keys')) {
 }
 
 if (!function_exists('wpc_lever_kill_names')) {
-    
+
     function wpc_lever_kill_names()
     {
         return ['delay_js'];
@@ -2044,6 +2139,15 @@ if (!function_exists('wpc_policy_echo_fields')) {
             'eov_formats_off_seen' => wpc_policy_cohort('eov_formats_off'),
         ];
         $f['policy_version_seen'] = $f['policy_version'];
+        $storedPolicy = wpc_policy_stored();
+        if (is_array($storedPolicy) && isset($storedPolicy['pages'])) {
+            $served = wpc_policy_pages_served();
+            $pagesState = get_option('wpc_policy_pages', []);
+            $f['pages'] = (string) $served['mode'];
+            $f['pages_setting'] = (string) wpc_policy_pages_value();
+            $f['pages_refused'] = is_array($pagesState) && !empty($pagesState['refused']) ? (string) $pagesState['refused'] : (string) $served['floor'];
+            $f['pages_edge'] = $served['floor'] !== '' ? (string) $served['floor'] : (function_exists('wpc_cf_devkey_proof') ? (string) wpc_cf_devkey_proof()['why'] : 'no-proof');
+        }
         $seen = [];
         foreach ((array) wpc_policy_get('cohorts', []) as $name => $v) {
             $seen[(string) $name] = (int) $v === 1 ? 1 : 0;
@@ -2187,7 +2291,6 @@ if (!function_exists('wpc_policy_transition')) {
     }
 }
 
-
 if (!function_exists('wpc_v2_fetch_variants_list')) {
     function wpc_v2_fetch_variants_list($cursor = '', $limit = 200)
     {
@@ -2197,10 +2300,7 @@ if (!function_exists('wpc_v2_fetch_variants_list')) {
             return ['ok' => false, 'reason' => 'not_connected'];
         }
         $query = 'apikey=' . rawurlencode($apikey) . '&cursor=' . rawurlencode((string) $cursor) . '&limit=' . (int) $limit;
-        
-        
-        
-        
+
         $signed = 'apikey=' . $apikey . '&cursor=' . (string) $cursor . '&limit=' . (int) $limit;
         $resp = wp_remote_get(rtrim($orch, '/') . '/optimize-v2/variants/list?' . $query, [
             'timeout' => 15,
@@ -2241,8 +2341,7 @@ if (!function_exists('wpc_policy_store_entry_to_manifest')) {
         if (!empty($up['basedir']) && $rel !== '') {
             $rel = '/' . $rel;
             $src_stem = preg_replace('/-\d{2,4}x\d{2,4}$/', '', $rel);
-            
-            
+
             $source = function_exists('wpc_v2_source_beside') ? wpc_v2_source_beside(rtrim($up['basedir'], '/') . $src_stem . '.' . $ext) : '';
             if ($source !== '') {
                 $orig_ext = strtolower((string) pathinfo($source, PATHINFO_EXTENSION));
@@ -2392,7 +2491,7 @@ if (!function_exists('wpc_policy_schedule_resync')) {
 }
 
 if (!function_exists('wpc_policy_clock')) {
-    
+
     function wpc_policy_clock()
     {
         return microtime(true);
@@ -2400,7 +2499,7 @@ if (!function_exists('wpc_policy_clock')) {
 }
 
 if (!function_exists('wpc_policy_sleep')) {
-    
+
     function wpc_policy_sleep($seconds)
     {
         usleep((int) round(max(0.0, (float) $seconds) * 1000000));
@@ -2408,7 +2507,7 @@ if (!function_exists('wpc_policy_sleep')) {
 }
 
 if (!function_exists('wpc_policy_now_ms')) {
-    
+
     function wpc_policy_now_ms()
     {
         return (int) round(wpc_policy_clock() * 1000);
@@ -2416,7 +2515,7 @@ if (!function_exists('wpc_policy_now_ms')) {
 }
 
 if (!function_exists('wpc_policy_opt_fresh')) {
-    
+
     function wpc_policy_opt_fresh($key, $default = 0)
     {
         if (function_exists('wp_cache_delete')) {
@@ -2427,7 +2526,7 @@ if (!function_exists('wpc_policy_opt_fresh')) {
 }
 
 if (!function_exists('wpc_policy_note_wake')) {
-    
+
     function wpc_policy_note_wake()
     {
         $run   = wpc_policy_opt_fresh('wpc_policy23_resync_run', null);
@@ -2439,7 +2538,7 @@ if (!function_exists('wpc_policy_note_wake')) {
 }
 
 if (!function_exists('wpc_policy_owed')) {
-    
+
     function wpc_policy_owed()
     {
         $owed = (int) wpc_policy_opt_fresh('wpc_policy23_resync_owed', 0);
@@ -2571,9 +2670,6 @@ if (!function_exists('wpc_policy_lane_ok')) {
 }
 
 if (!function_exists('wpc_policy_pull_run')) {
-    
-
-
 
     function wpc_policy_pull_run($stage)
     {
@@ -2656,12 +2752,6 @@ if (!function_exists('wpc_policy_pull_run')) {
 }
 
 if (!function_exists('wpc_policy_drain_owed')) {
-    
-
-
-
-
-
 
     function wpc_policy_drain_owed($lane)
     {
@@ -2725,7 +2815,7 @@ if (!function_exists('wpc_policy_drain_owed')) {
 }
 
 if (!function_exists('wpc_policy_resync_run')) {
-    
+
     function wpc_policy_resync_run()
     {
         return wpc_policy_drain_owed('cron');
@@ -2734,7 +2824,7 @@ if (!function_exists('wpc_policy_resync_run')) {
 }
 
 if (!function_exists('wpc_policy_poll_interval')) {
-    
+
     function wpc_policy_poll_interval()
     {
         return max(600, (int) apply_filters('wpc_policy_poll_interval', 3600));
@@ -2742,7 +2832,7 @@ if (!function_exists('wpc_policy_poll_interval')) {
 }
 
 if (!function_exists('wpc_policy_poll_jitter')) {
-    
+
     function wpc_policy_poll_jitter($interval = null)
     {
         $interval = $interval === null ? wpc_policy_poll_interval() : max(1, (int) $interval);
@@ -2760,7 +2850,7 @@ if (!function_exists('wpc_policy_last_pull')) {
 }
 
 if (!function_exists('wpc_policy_poll_due')) {
-    
+
     function wpc_policy_poll_due($fresh = false)
     {
         $interval = wpc_policy_poll_interval();
@@ -2780,7 +2870,7 @@ if (!function_exists('wpc_wake_self_poll_due')) {
 }
 
 if (!function_exists('wpc_policy_poll_tick')) {
-    
+
     function wpc_policy_poll_tick()
     {
         if (function_exists('wpc_gen_repush_reconcile')) {
@@ -2847,7 +2937,7 @@ if (!function_exists('wpc_policy_poll_tick')) {
 }
 
 if (!function_exists('wpc_policy_poll_ensure')) {
-    
+
     function wpc_policy_poll_ensure()
     {
         if (!function_exists('wp_next_scheduled') || !function_exists('wp_schedule_event')) {
@@ -3527,11 +3617,6 @@ if (!function_exists('wpc_twin_floor_arm')) {
         return rtrim((string) wp_parse_url($up['baseurl'], PHP_URL_PATH), '/') . substr((string) $abs, strlen((string) $up['basedir']));
     }
 
-    
-
-
-
-
     function wpc_twin_floor_arm()
     {
         if (!function_exists('wp_schedule_single_event') || !function_exists('wp_next_scheduled') || !defined('WPC_PLUGIN_VERSION')) {
@@ -3559,7 +3644,6 @@ if (!function_exists('wpc_twin_floor_arm')) {
         }
     }
 
-    
     function wpc_twin_floor_settle($id, array $removed)
     {
         $paths = [];
@@ -3585,12 +3669,6 @@ if (!function_exists('wpc_twin_floor_arm')) {
             wpc_v2_purge_html_for_attachment((int) $id, 'twin-floor', 'hard');
         }
     }
-
-    
-
-
-
-
 
     function wpc_twin_floor_run()
     {
@@ -3681,7 +3759,6 @@ if (!function_exists('wpc_twin_floor_arm')) {
         return $tick;
     }
 
-    
     function wpc_twin_floor_report()
     {
         $state = wpc_twin_floor_state();
@@ -3930,12 +4007,6 @@ if (!function_exists('wpc_v2_health_snapshot')) {
     });
 }
 if (!function_exists('wpc_run_selfcheck_request')) {
-    
-
-
-
-
-
 
     function wpc_selfcheck_verdict($code, $head, $body, $complete)
     {
@@ -4011,10 +4082,7 @@ if (!function_exists('wpc_run_selfcheck_request')) {
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log($ok ? 'selfcheck-ok' : 'selfcheck-fail', '', '', ['http' => $code, 'reason' => $reason, 'rung' => $rung, 'tries' => $tries, 'ms' => $ms, 'fails' => $fails, 'v' => $version]);
         }
-        
-        
-        
-        
+
         if ($ok && function_exists('wpc_safe_mode_source') && wpc_safe_mode_source() === 'selfcheck') {
             $since = (int) get_option('wpc_safe_mode_at', 0);
             update_option('wpc_safe_mode', 0);
@@ -4025,8 +4093,7 @@ if (!function_exists('wpc_run_selfcheck_request')) {
             }
         }
         if ($fails >= 2 && apply_filters('wpc_selfcheck_standdown', true)) {
-            
-            
+
             if (!get_option('wpc_safe_mode', 0)) {
                 update_option('wpc_safe_mode', 1);
                 update_option('wpc_safe_mode_src', 'selfcheck', false);
@@ -4054,16 +4121,6 @@ if (!function_exists('wpc_run_selfcheck_request')) {
         }, 97);
         return true;
     }
-    
-
-
-
-
-
-
-
-
-
 
     function wpc_selfcheck_rearm_while_tripped()
     {
@@ -4074,7 +4131,7 @@ if (!function_exists('wpc_run_selfcheck_request')) {
         if (time() - (int) get_option('wpc_selfcheck_rearm_at', 0) < $every) {
             return false;
         }
-        
+
         update_option('wpc_selfcheck_rearm_at', time(), false);
         return wpc_arm_selfcheck_request();
     }

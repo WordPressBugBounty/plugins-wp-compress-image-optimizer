@@ -1,13 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/lite/stats.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wps_ic;
 
 $user_credits = self::$user_credits;
@@ -15,15 +13,9 @@ $stats_live = self::$stats_live;
 $stats_local = self::$stats_local;
 $stats_local_sum = self::$stats_local_sum;
 
-
-
-
 $wps_ic_active_settings['optimization']['lossless'] = '';
 $wps_ic_active_settings['optimization']['intelligent'] = '';
 $wps_ic_active_settings['optimization']['ultra'] = '';
-
-
-
 
 if (!empty($wps_ic::$settings['optimization'])) {
     if ($wps_ic::$settings['optimization'] == 'lossless') {
@@ -36,7 +28,6 @@ if (!empty($wps_ic::$settings['optimization'])) {
 } else {
     $wps_ic_active_settings['optimization']['intelligent'] = 'class="current"';
 }
-
 
 $options = get_option(WPS_IC_OPTIONS);
 $gui = new wpc_gui_v4();
@@ -52,7 +43,6 @@ $option = get_option(WPS_IC_OPTIONS);
 
 $warmup_class = new wps_ic_preload_warmup();
 $warmupFailing = $warmup_class->isWarmupFailing();
-
 
 $v2_gps = get_option(WPS_IC_LITE_GPS);
 $v2_hasGPS = false;
@@ -94,12 +84,11 @@ if (!empty($v2_gps) && !empty($v2_gps['result'])) {
         
         $v2_testRunning = !empty(get_transient('wpc_initial_test')) || !empty(get_transient('wpc_test_running'));
         $v2_noTestData = empty(get_option(WPS_IC_TESTS));
-        
+
         $v2_pageSizeNum = floatval(preg_replace('/[^0-9.]/', '', $optimizedStats['totalPageSizeAfter']));
         $v2_requestsNum = floatval(preg_replace('/[^0-9.]/', '', $optimizedStats['totalRequestsAfter']));
         $v2_hasZeroData = ($v2_pageSizeNum == 0 || $v2_requestsNum == 0);
         $v2_showSkeleton = ($v2_testRunning || $v2_noTestData || $v2_hasZeroData);
-
 
         $v2_scoresPending = false;
         if ($v2_hasGPS) {
@@ -172,7 +161,6 @@ if (!empty($v2_gps) && !empty($v2_gps['result'])) {
         <?php } ?>
     </div>
 
-    
     <div class="wpc-v2-card">
         <div class="wpc-v2-card-header">
             <div class="wpc-v2-title">
@@ -246,12 +234,12 @@ if (!empty($v2_gps) && !empty($v2_gps['result'])) {
                     <?php
                     $beforeScore = round($v2_dev['before'] * 100);
                     $afterScore = round($v2_dev['after'] * 100);
-                    
+
                     $smSize = 50; $smR = 21; $smStroke = 5; $smCirc = 2 * M_PI * $smR;
                     $lgSize = 50; $lgR = 21; $lgStroke = 5; $lgCirc = 2 * M_PI * $lgR;
                     $smOffset = $smCirc - ($smCirc * $v2_dev['before']);
                     $lgOffset = $lgCirc - ($lgCirc * $v2_dev['after']);
-                    
+
                     $smColor = $beforeScore <= 55 ? '#ef4444' : ($beforeScore <= 89 ? '#f59e0b' : '#22c55e');
                     $smBg = $beforeScore <= 55 ? '#fee2e2' : ($beforeScore <= 89 ? '#fef3c7' : '#dcfce7');
                     $lgColor = $afterScore <= 55 ? '#ef4444' : ($afterScore <= 89 ? '#f59e0b' : '#22c55e');

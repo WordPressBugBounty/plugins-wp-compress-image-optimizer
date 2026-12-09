@@ -4,15 +4,8 @@
  * File: classes/amp.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
 class wps_ic_amp
 {
 
@@ -22,11 +15,6 @@ class wps_ic_amp
   {
     self::$isAmp = false;
 
-    
-    
-    
-    
-    
     if (function_exists('amp_is_request')) {
       self::$isAmp = amp_is_request();
     }
@@ -41,7 +29,6 @@ class wps_ic_amp
       self::$isAmp = true;
     }
   }
-
 
 	public function isAmp($html = '') {
 

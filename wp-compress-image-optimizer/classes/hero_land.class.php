@@ -4,54 +4,9 @@
  * File: classes/hero_land.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../addons/cache/wpc-shim.php';
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 final class wps_ic_hero_land
 {
@@ -382,7 +337,6 @@ final class wps_ic_hero_land
         return $own !== [] && $own['key'] === '' ? $own : [];
     }
 
-    
     private static function pageKeys($key, array &$memo)
     {
         if (strlen($key) !== 80 || !defined('WPS_IC_CRITICAL') || !preg_match('#^[A-Za-z0-9._/-]+$#', $key) || strpos($key, '..') !== false) {
@@ -400,7 +354,6 @@ final class wps_ic_hero_land
         return $memo[$key];
     }
 
-    
     private static function renderNamed(array $keys)
     {
         $out = [];
@@ -475,10 +428,6 @@ final class wps_ic_hero_land
               + ($s === 'landed' && !empty($rec['pv']) ? ['pv' => substr((string) $rec['pv'], 0, 10)] : []),
         ];
     }
-
-    
-
-
 
     private static function wakeRows()
     {
@@ -599,25 +548,21 @@ final class wps_ic_hero_land
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_same_origin') === 1 && !self::avifBarred();
     }
 
-    
     public static function atfOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('atf_same_origin') === 1 && !self::killed('off_atf_same_origin') && self::sameOriginOn();
     }
 
-    
     public static function typedOn()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('hero_typed') === 1;
     }
 
-    
     public static function sliderOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_slider_lane') === 1 && apply_filters('wpc_hero_slider_lane', true) !== false;
     }
 
-    
     public static function needPxOn()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('hero_need_px') === 1;
@@ -627,10 +572,6 @@ final class wps_ic_hero_land
     {
         return class_exists('WPC_Delivery_Resolver') && defined('WPS_IC_SETTINGS') && WPC_Delivery_Resolver::format_barred('avif');
     }
-
-    
-
-
 
     public static function armWalkSync()
     {
@@ -655,11 +596,6 @@ final class wps_ic_hero_land
         }
         return (bool) wp_schedule_single_event(time() + self::SCAN_DELAY, self::WALK_EVENT);
     }
-
-    
-
-
-
 
     public static function armReset($was, $now)
     {
@@ -703,10 +639,6 @@ final class wps_ic_hero_land
         self::log('hero-land-reset', '', ['books' => $books, 'attempts' => $attempts]);
         return true;
     }
-
-    
-
-
 
     public static function armWalk()
     {
@@ -753,10 +685,6 @@ final class wps_ic_hero_land
         return $scheduled;
     }
 
-    
-
-
-
     public static function onLcpLanded($dir, $delay = self::SCAN_DELAY)
     {
         if ((!self::landOn() && !self::foreignOn()) || !function_exists('wp_schedule_single_event')) {
@@ -779,7 +707,6 @@ final class wps_ic_hero_land
         return (bool) wp_schedule_single_event(time() + max(self::SCAN_DELAY, (int) $delay), self::SCAN_EVENT, [$key]);
     }
 
-    
     public static function scan($key)
     {
         $land = self::landOn();
@@ -849,7 +776,6 @@ final class wps_ic_hero_land
         return $stepped;
     }
 
-    
     public static function tick($id, $file, $phase)
     {
         if ((int) $id === 0 && strpos((string) $file, 'foreign:') === 0) {
@@ -903,7 +829,6 @@ final class wps_ic_hero_land
         return true;
     }
 
-    
     private static function jobOf(array $book)
     {
         if (wps_ic_atf_observation::heroRecordExactOn()) {
@@ -926,7 +851,6 @@ final class wps_ic_hero_land
         return ['res' => $res, 'ideal' => $ideal, 'targets' => self::targetsOf($res, $ideal, $needs), 'served' => $served, 'addr' => (string) $book['addr'], 'need' => (int) $book['need'], 'needs' => $needs, 'device' => (string) ($book['device'] ?? '')] + (!empty($book['atf']) ? ['atf' => true] : []);
     }
 
-    
     private static function phoneSizeRes(array $document)
     {
         if (self::killed('off_phone_hero_twin') || !class_exists('wps_ic_atf_observation')) {
@@ -940,7 +864,6 @@ final class wps_ic_hero_land
         return $res === [] ? [] : $res + ['addr' => $record['to']];
     }
 
-    
     private static function planPhoneRes(array $document)
     {
         if (self::killed('off_phone_hero_twin') || !class_exists('wps_ic_atf_observation')) {
@@ -956,7 +879,6 @@ final class wps_ic_hero_land
         return $out;
     }
 
-    
     private static function planSwapRes(array $document, $device)
     {
         if (!class_exists('wps_ic_atf_observation')) {
@@ -976,7 +898,6 @@ final class wps_ic_hero_land
     private static $planSwap = [];
     private static $swapWrites = [];
 
-    
     private static function planRows(array $devices)
     {
         self::$planPhone = [];
@@ -1005,7 +926,6 @@ final class wps_ic_hero_land
         return $rows;
     }
 
-    
     public static function planServedOutcome($verb, array $entry, $device)
     {
         if (($verb === 'hero_phone' && self::killed('off_phone_hero_twin')) || self::planKilled($verb)) { return ['why' => 'killed']; }
@@ -1029,14 +949,12 @@ final class wps_ic_hero_land
         return ['twin' => $twin, 'b' => (int) @filesize((string) $res['twin_abs']), 'res' => $res, 'rec' => $rec];
     }
 
-    
     private static function planFamily($address)
     {
         $found = wps_ic_plan_rules::address((string) $address, true);
         return is_array($found) ? (string) preg_replace('/(?:-\d+x\d+)?\.[a-z0-9]+$/i', '', $found['path']) : '';
     }
 
-    
     private static function planTwin($address, array $rows, $includingTwin)
     {
         foreach ($rows as $row) {
@@ -1062,7 +980,6 @@ final class wps_ic_hero_land
         return null;
     }
 
-    
     private static function plainParts($address, $vector = false)
     {
         $address = trim((string) $address);
@@ -1086,7 +1003,6 @@ final class wps_ic_hero_land
         return $parts;
     }
 
-    
     public static function planPhoneReport($html, wps_ic_plan_rules $rules)
     {
         $devices = $rules->devices();
@@ -1111,7 +1027,6 @@ final class wps_ic_hero_land
         self::$planPhone = [];
     }
 
-    
     private static function swapRows(array $devices)
     {
         self::$planSwap = [];
@@ -1142,7 +1057,6 @@ final class wps_ic_hero_land
         return $rows;
     }
 
-    
     private static function swapOutcome(array $entry, $device)
     {
         $url = (string) $entry['url'];
@@ -1183,20 +1097,17 @@ final class wps_ic_hero_land
         return wps_rewriteLogic::isExcludedFrom('cdn', $url) || wps_rewriteLogic::isExcludedFrom('cdn', $to) || wps_rewriteLogic::isExcluded('', $url);
     }
 
-    
     public static function planSwapOwned($url, $to)
     {
         return self::swapExcluded((string) $url, (string) $to);
     }
 
-    
     private static function swapToKind(array $own)
     {
         $kind = $own['url'] !== '' && preg_match('/\.(avif|webp)$/i', $own['url'], $ext) ? strtolower($ext[1]) : '';
         return $kind === 'webp' && self::killed('off_plan_swap_src') ? '' : $kind;
     }
 
-    
     private static function swapKind($head)
     {
         $head = (string) $head;
@@ -1206,7 +1117,6 @@ final class wps_ic_hero_land
         return strlen($head) >= 12 && substr($head, 0, 4) === 'RIFF' && substr($head, 8, 4) === 'WEBP' ? 'webp' : '';
     }
 
-    
     private static function zoneHosts()
     {
         $hosts = [];
@@ -1224,10 +1134,6 @@ final class wps_ic_hero_land
         $held = function_exists('get_option') ? get_option(self::SWAP_SRC_OPTION, []) : [];
         return is_array($held) ? $held : [];
     }
-
-    
-
-
 
     private static function swapSrc(array $entry, array $own, $key, $gen)
     {
@@ -1258,11 +1164,6 @@ final class wps_ic_hero_land
         $state['fetch'] = (string) $gen !== '' && $state['tries'] < count(self::RETRY_DELAYS) && (int) ($row['x'] ?? 0) <= time();
         return $state;
     }
-
-    
-
-
-
 
     private static function swapSrcScan($key, array $document)
     {
@@ -1332,14 +1233,12 @@ final class wps_ic_hero_land
         return $landed;
     }
 
-    
     private static function swapSrcOwed()
     {
         $owed = function_exists('get_option') ? get_option(self::SWAP_SRC_OWED, []) : [];
         return is_array($owed) ? $owed : [];
     }
 
-    
     private static function swapWhole($body, $kind)
     {
         $size = strlen($body);
@@ -1365,10 +1264,6 @@ final class wps_ic_hero_land
         }
         return $at === $size && $boxes >= 2;
     }
-
-    
-
-
 
     private static function swapSrcLand($src, $path, $kind)
     {
@@ -1458,7 +1353,6 @@ final class wps_ic_hero_land
         }
     }
 
-    
     private static function swapFile($address)
     {
         $none = ['file' => '', 'url' => '', 'path' => ''];
@@ -1481,7 +1375,6 @@ final class wps_ic_hero_land
         return ['file' => @is_file($file) ? $file : '', 'url' => rtrim((string) $upload['baseurl'], '/') . '/' . implode('/', array_map('rawurlencode', explode('/', $rel))), 'path' => $file];
     }
 
-    
     private static function swapIsLcp($url, $device)
     {
         foreach (wps_ic_atf_observation::heroAddresses(wps_ic_atf_observation::measuredLcp($device)) as $address) {
@@ -1492,7 +1385,6 @@ final class wps_ic_hero_land
         return false;
     }
 
-    
     private static function swapMatches($address, array $row, $includingTwin)
     {
         if (self::plainParts($address, true) === null) {
@@ -1521,7 +1413,6 @@ final class wps_ic_hero_land
         return false;
     }
 
-    
     private static function swapPlace($html, $url)
     {
         $name = rawurldecode(basename((string) parse_url((string) $url, PHP_URL_PATH)));
@@ -1537,7 +1428,6 @@ final class wps_ic_hero_land
     private static $swapRefused = [];
     private static $swapBroken = false;
 
-    
     private static function swapRefuse(array $rows)
     {
         foreach ($rows as $key => $row) {
@@ -1545,7 +1435,6 @@ final class wps_ic_hero_land
         }
     }
 
-    
     private static function scanned($result)
     {
         if ($result === false || $result === null) {
@@ -1554,7 +1443,6 @@ final class wps_ic_hero_land
         return $result;
     }
 
-    
     private static function startTag($text)
     {
         $text = (string) $text;
@@ -1602,7 +1490,6 @@ final class wps_ic_hero_land
         return null;
     }
 
-    
     private static function sizedImage($text)
     {
         $text = (string) $text;
@@ -1619,7 +1506,6 @@ final class wps_ic_hero_land
         return true;
     }
 
-    
     private static function sizedPicture($text)
     {
         $parts = explode('<', (string) $text);
@@ -1647,7 +1533,6 @@ final class wps_ic_hero_land
         return $images > 0;
     }
 
-    
     private static function swapNamed($text)
     {
         $found = [];
@@ -1669,7 +1554,6 @@ final class wps_ic_hero_land
         return $found;
     }
 
-    
     private static function swapSized($html, array $rows)
     {
         if ($rows === []) {
@@ -1731,10 +1615,6 @@ final class wps_ic_hero_land
         }
         return $rows;
     }
-
-    
-
-
 
     private static function guarded($text, $picture, array $rows, array &$stats, $edit)
     {
@@ -1817,7 +1697,6 @@ final class wps_ic_hero_land
         return function_exists('wpc_plan_killed') && wpc_plan_killed((string) $verb);
     }
 
-    
     private static function diskBound(array $res)
     {
         $folder = dirname((string) $res['twin_abs']) . '/';
@@ -1830,7 +1709,6 @@ final class wps_ic_hero_land
         return 0;
     }
 
-    
     private static function servedFromRecord($key, array $res)
     {
         $document = self::document($key);
@@ -1845,7 +1723,6 @@ final class wps_ic_hero_land
         return 0;
     }
 
-    
     private static function targetsOf(array $res, $ideal, array $needs)
     {
         $targets = [$res];
@@ -1878,10 +1755,6 @@ final class wps_ic_hero_land
         }
         return true;
     }
-
-    
-
-
 
     private static function advance(array $job, $key)
     {
@@ -1979,13 +1852,6 @@ final class wps_ic_hero_land
         return 'sent';
     }
 
-    
-
-    
-
-
-
-
     private static function atfLedger()
     {
         $now = time();
@@ -2045,7 +1911,6 @@ final class wps_ic_hero_land
         }
     }
 
-    
     private static function atfImageKey(array $res)
     {
         if ((int) $res['id'] > 0) {
@@ -2055,7 +1920,6 @@ final class wps_ic_hero_land
         return 'u' . md5((string) preg_replace('/-\d+x\d+(?=\.[a-z0-9]+$)/', '', $address));
     }
 
-    
     private static function atfOwnedElsewhere(array $res, $key)
     {
         $led = self::atfLedger();
@@ -2063,16 +1927,10 @@ final class wps_ic_hero_land
         return $own !== null && $own['key'] !== (string) $key;
     }
 
-    
     private static function atfHeld(array $job, $key)
     {
         return !empty($job['atf']) && self::atfOwnedElsewhere($job['res'], $key);
     }
-
-    
-
-
-
 
     private static function atfAdmit(array $res, $key)
     {
@@ -2089,7 +1947,6 @@ final class wps_ic_hero_land
         return null;
     }
 
-    
     private static function atfNote(array $res, $key, $atfJob)
     {
         $now = time();
@@ -2105,7 +1962,6 @@ final class wps_ic_hero_land
         self::atfLedgerSave($led);
     }
 
-    
     private static function atfVolumeNote($key, array $document, array $jobs)
     {
         $led = self::atfLedger();
@@ -2121,7 +1977,6 @@ final class wps_ic_hero_land
         self::log('atfso-volume', $key, self::atfVolume($led));
     }
 
-    
     public static function atfVolume($led = null)
     {
         $led = $led === null ? self::atfLedger() : $led;
@@ -2152,7 +2007,6 @@ final class wps_ic_hero_land
         return 'gave_up';
     }
 
-    
     public static function delayAfter($n)
     {
         $n = max(1, (int) $n);
@@ -2166,12 +2020,6 @@ final class wps_ic_hero_land
         }
         return (bool) wp_schedule_single_event(time() + max(1, (int) $seconds), self::TICK_EVENT, [(int) $id, (string) $file, (string) $phase]);
     }
-
-    
-
-
-
-
 
     private static function send($id, array $targets)
     {
@@ -2247,13 +2095,6 @@ final class wps_ic_hero_land
         return $wait - (time() - $last);
     }
 
-    
-
-    
-
-
-
-
     public static function prove(array $res, $served)
     {
         $file = (string) $res['twin_abs'];
@@ -2321,14 +2162,12 @@ final class wps_ic_hero_land
         return ['state' => 'landed', 'sha' => $sha, 'why' => ''];
     }
 
-    
     private static function blindAnswer($status)
     {
         $status = (int) $status;
         return $status === 0 || $status === 401 || $status === 403 || $status === 429 || $status >= 500;
     }
 
-    
     private static function siblingAnswers(array $res)
     {
         $sibling = preg_replace('/\.avif(?=[?#]|$)/i', '.' . (string) $res['ext'], (string) $res['twin_url'], 1);
@@ -2340,7 +2179,6 @@ final class wps_ic_hero_land
         return self::landOn() && !self::killed('off_hero_land_disk_prove');
     }
 
-    
     private static function siteType()
     {
         $state = function_exists('wpc_origin_avif_mime_state') ? wpc_origin_avif_mime_state() : ['v' => 'unknown', 'nosniff' => ''];
@@ -2356,7 +2194,6 @@ final class wps_ic_hero_land
         ];
     }
 
-    
     private static function diskProof($blindWhy)
     {
         if (!self::diskOn()) {
@@ -2372,13 +2209,11 @@ final class wps_ic_hero_land
         return ['pv' => $site['type'] ? 'disk+type' : 'disk'];
     }
 
-    
     private static function diskHolds()
     {
         return self::diskOn() && self::siteType()['v'] !== 'bad';
     }
 
-    
     public static function isAvifHead($head)
     {
         $head = (string) $head;
@@ -2388,10 +2223,6 @@ final class wps_ic_hero_land
         $brands = substr($head, 8, 24);
         return strpos($brands, 'avif') !== false || strpos($brands, 'avis') !== false;
     }
-
-    
-
-
 
     public static function head($url)
     {
@@ -2434,19 +2265,16 @@ final class wps_ic_hero_land
         return ['status' => $status, 'type' => $type, 'why' => $status === 0 ? 'no-answer' : '', 'rung' => $rung];
     }
 
-    
     private static function rungTag($chost, $host)
     {
         return $chost === '127.0.0.1' ? '127' : ($chost === 'localhost' ? 'lh' : ($chost === (string) $host ? 'host' : 'alt'));
     }
 
-    
     private static function rungWhy(array $answer)
     {
         return !empty($answer['rung']) ? '@' . $answer['rung'] : '';
     }
 
-    
     private static function manifestSha($id, array $res)
     {
         wp_cache_delete((int) $id, 'post_meta');
@@ -2468,7 +2296,6 @@ final class wps_ic_hero_land
         return strtolower(trim((string) ($newest['bytes_sha256'] ?? '')));
     }
 
-    
     private static function stillLanded(array $res, array $rec)
     {
         $sha = self::fileSha((string) $res['twin_abs']);
@@ -3251,21 +3078,10 @@ final class wps_ic_hero_land
         return true;
     }
 
-    
-
     private static function document($key, $unstripped = false)
     {
         return class_exists('wps_ic_atf_observation') ? wps_ic_atf_observation::heroDocument($key, $unstripped) : null;
     }
-
-    
-
-
-
-
-
-
-
 
     public static function heroes(array $document, array $devices = ['mobile', 'desktop'], &$skips = null, &$foreign = null)
     {
@@ -3278,9 +3094,7 @@ final class wps_ic_hero_land
             }
             return $out;
         }
-        
-        
-        
+
         $passes = [];
         foreach ($devices as $device) {
             $passes[] = [$device, false];
@@ -3366,7 +3180,7 @@ final class wps_ic_hero_land
                         if ($known['res']['id'] === $res['id'] && $known['res']['file'] === $res['file']) {
                             $seen = true;
                             if ($rowExtra) {
-                                
+
                                 if (!empty($known['atf']) && $known['device'] === $device && $served > 0 && ($known['served'] <= 0 || $served < $known['served'])) {
                                     $out[$at]['served'] = $served;
                                 }
@@ -3439,14 +3253,6 @@ final class wps_ic_hero_land
         return $out;
     }
 
-    
-
-
-
-
-
-
-
     public static function idealFor(array $res, $need)
     {
         $need = (int) $need;
@@ -3513,12 +3319,6 @@ final class wps_ic_hero_land
             'variant'  => $variant,
         ];
     }
-
-    
-
-
-
-
 
     public static function coveringRung(array $res, $need, $landedOnly = false)
     {
@@ -3606,7 +3406,6 @@ final class wps_ic_hero_land
         return $row;
     }
 
-    
     public static function needRungUrl($address, $device)
     {
         if (!self::needPxOn()) {
@@ -3633,7 +3432,6 @@ final class wps_ic_hero_land
         return substr($address, 0, $at) . $named . substr($address, $at + strlen($path));
     }
 
-    
     private static function sizeOnDisk($folder, $stem, $mw, $mh, $need, $except)
     {
         $reference = $mw / $mh;
@@ -3658,11 +3456,6 @@ final class wps_ic_hero_land
         }
         return false;
     }
-
-    
-
-
-
 
     public static function resolve($address, &$why = null, $field = '')
     {
@@ -3769,7 +3562,6 @@ final class wps_ic_hero_land
         ];
     }
 
-    
     private static function sizeOf($id, $name)
     {
         $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata((int) $id) : [];
@@ -3800,9 +3592,6 @@ final class wps_ic_hero_land
         return ['label' => $name, 'width' => $width, 'parent' => true];
     }
 
-    
-
-    
     public static function receipt($id, $file)
     {
         $map = self::map((int) $id, self::META);
@@ -3821,11 +3610,6 @@ final class wps_ic_hero_land
             'pv'    => isset($r['pv']) ? (string) $r['pv'] : '',
         ] + (array_key_exists('why', $r) ? ['why' => (string) $r['why']] : []);
     }
-
-    
-
-
-
 
     public static function foreignCacheNote(array $probe, $head, array $named)
     {
@@ -3857,7 +3641,6 @@ final class wps_ic_hero_land
         return $marked;
     }
 
-    
     private static function foreignHit($head)
     {
         $h = [];
@@ -3953,7 +3736,6 @@ final class wps_ic_hero_land
         return is_array($value) ? $value : [];
     }
 
-    
     public static function keptNote($event, $why, $dev)
     {
         if (!function_exists('wpc_render_belt_note')) {
@@ -3979,10 +3761,6 @@ final class wps_ic_hero_land
             wpc_cache_first_log($event, (string) $key, '', $layers);
         }
     }
-
-    
-
-
 
     public static function report($key)
     {
@@ -4017,9 +3795,6 @@ final class wps_ic_hero_land
         return $rows;
     }
 
-    
-
-    
     public static function beforeHero($html, array $document, $device)
     {
         $result = ['scripts' => null, 'images' => null, 'preloads' => null, 'hosts' => [], 'marker' => false];
@@ -4083,7 +3858,6 @@ final class wps_ic_hero_land
         return $result;
     }
 
-    
     private static function markerAttribute($tag, $name)
     {
         if (function_exists('wpc_link_header_attr')) { return (string) wpc_link_header_attr($tag, $name); }
@@ -4091,15 +3865,10 @@ final class wps_ic_hero_land
             ? html_entity_decode((string) (($match[1] ?? '') . ($match[2] ?? '') . ($match[3] ?? '')), ENT_QUOTES) : '';
     }
 
-    
     private static function markerAddresses(array $row)
     {
         return class_exists('wps_ic_atf_observation') ? wps_ic_atf_observation::heroAddresses($row) : [];
     }
-
-    
-
-
 
     private static function surface($key, array $targets, $device = '')
     {
@@ -4133,7 +3902,6 @@ final class wps_ic_hero_land
 
     const WARM_UNSENT = 'wpc_hero_land_warm_unsent';
 
-    
     private static function purgeWarm($key, $device)
     {
         $before = (array) ($GLOBALS['wpc_warm_queued'] ?? []);
@@ -4152,7 +3920,6 @@ final class wps_ic_hero_land
         update_option(self::WARM_UNSENT, array_slice($list, 0, 6), false);
     }
 
-    
     public static function warmUnsent()
     {
         $list = function_exists('get_option') ? get_option(self::WARM_UNSENT, []) : [];
@@ -4173,12 +3940,6 @@ final class wps_ic_hero_land
         }
         return array_map(static function ($row) { return ['path' => (string) $row['p'], 'device' => (string) $row['d']]; }, array_slice($kept, 0, 6));
     }
-
-    
-
-
-
-
 
     public static function unland(array $files, &$report = null)
     {
@@ -4249,11 +4010,6 @@ final class wps_ic_hero_land
         return $standing;
     }
 
-    
-
-
-
-
     public static function twinFor($address)
     {
         if (!self::sameOriginOn()) {
@@ -4263,7 +4019,6 @@ final class wps_ic_hero_land
         return $res === [] ? '' : self::twinOfRes($res);
     }
 
-    
     public static function twinOfRes(array $res)
     {
         if (!self::landOn()) {
@@ -4275,23 +4030,6 @@ final class wps_ic_hero_land
         }
         return (string) $res['twin_url'];
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function sameOriginPass($html, array $devices, $set = null, $document = null, $phoneStage = false, ?array &$modules = null)
     {
@@ -4554,18 +4292,6 @@ final class wps_ic_hero_land
         return is_string($out) ? $out : $html;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
     private static function sheetPlan($html, array $rows, $set = null)
     {
         $plan = ['holds' => [], 'swaps' => [], 'copies' => 0, 'sheets' => [], 'overrides' => [], 'copied' => []];
@@ -4615,12 +4341,6 @@ final class wps_ic_hero_land
         }
         return $plan;
     }
-
-    
-
-
-
-
 
     private static function sheetOverride(array $info, array $tags, array $row, &$why)
     {
@@ -4706,7 +4426,6 @@ final class wps_ic_hero_land
         return $selector . '{' . $renamed . '}';
     }
 
-    
     private static function sheetRelative(array $info)
     {
         $path = (string) $info['path'];
@@ -4719,7 +4438,6 @@ final class wps_ic_hero_land
         return substr(($root !== '' && strpos($disk, $root) === 0) ? substr($disk, strlen($root)) : basename($disk), 0, 120);
     }
 
-    
     private static function documentPaints($html, array $names)
     {
         if (!self::typedOn()) {
@@ -4779,7 +4497,6 @@ final class wps_ic_hero_land
         return $out;
     }
 
-    
     public static function ownedSheetBodies($html)
     {
         $bodies = [];
@@ -4793,7 +4510,6 @@ final class wps_ic_hero_land
         return $bodies;
     }
 
-    
     private static function linkedSheets($html)
     {
         $found = [];
@@ -4818,10 +4534,6 @@ final class wps_ic_hero_land
         }
         return $found;
     }
-
-    
-
-
 
     private static function sheetInfo($href)
     {
@@ -4864,7 +4576,6 @@ final class wps_ic_hero_land
         ];
     }
 
-    
     private static function ourSheet($disk, $includeCombined = false)
     {
         $disk = str_replace('\\', '/', (string) $disk);
@@ -4890,7 +4601,6 @@ final class wps_ic_hero_land
         return false;
     }
 
-    
     private static function sheetNames(array $info, array $names)
     {
         static $memo = [];
@@ -4914,12 +4624,6 @@ final class wps_ic_hero_land
         }
         return $memo[$key];
     }
-
-    
-
-
-
-
 
     private static function sheetCopy(array $info, $href, $tag, array $rows, &$why)
     {
@@ -4993,7 +4697,6 @@ final class wps_ic_hero_land
         return ['name' => $name, 'url' => $url];
     }
 
-    
     private static function copyUrl(array $info, $name, $href)
     {
         $copy = (string) content_url('cache/wp-cio/css/' . $name);
@@ -5007,7 +4710,6 @@ final class wps_ic_hero_land
         return ($info['scheme'] !== '' ? $info['scheme'] . ':' : '') . '//' . $info['host'] . (self::typedOn() ? $info['port'] : '') . $path;
     }
 
-    
     private static function swapSheets($html, array $swaps, array &$stats)
     {
         if ($swaps === []) {
@@ -5031,10 +4733,6 @@ final class wps_ic_hero_land
         }, $html);
         return is_string($out) ? $out : $html;
     }
-
-    
-
-
 
     private static function matchTwin($address, array $rows, $includingTwin = false)
     {
@@ -5094,7 +4792,6 @@ final class wps_ic_hero_land
         foreach ($written as $index => $unused) { wps_ic_plan_rules::imageSwapWrite(self::$swapWrites[$index], $old, $new); }
     }
 
-    
     private static function renameList($list, array $rows, &$count)
     {
         $responsive = self::typedOn() && self::scanned(preg_match('/\s+\d+(?:\.\d+)?[wx](?:\s*,|\s*$)/', (string) $list));
@@ -5113,7 +4810,6 @@ final class wps_ic_hero_land
         return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false);
     }
 
-    
     private static function attribute($tag, $name)
     {
         foreach (wps_rewriteLogic::tagAttributes($tag) as $attribute) {
@@ -5124,7 +4820,6 @@ final class wps_ic_hero_land
         return null;
     }
 
-    
     private static function provenList($list, array $rows)
     {
         $entries = [];
@@ -5138,7 +4833,6 @@ final class wps_ic_hero_land
         return implode(', ', $entries);
     }
 
-    
     private static function fallbackFor($address, array $rows)
     {
         if (!self::scanned(preg_match('/\.avif$/i', (string) parse_url($address, PHP_URL_PATH)))) {
@@ -5162,7 +4856,6 @@ final class wps_ic_hero_land
         return $address;
     }
 
-    
     private static function listType($list)
     {
         $webp = 0;
@@ -5173,7 +4866,6 @@ final class wps_ic_hero_land
         return $webp === 0 ? 'image/avif' : ($webp === count($entries) ? 'image/webp' : '');
     }
 
-    
     private static function imageSource($tag, array $rows)
     {
         if (self::scanned(preg_match('/\sloading\s*=\s*(["\'])lazy\1/i', $tag)) || stripos($tag, 'data-wpc-qw-src') !== false) {
@@ -5198,7 +4890,6 @@ final class wps_ic_hero_land
             . wps_rewriteLogic::picture_source_sizes($sourceSizes, $entries, $src, (string) self::attribute($tag, 'class'), (string) $list) . '>';
     }
 
-    
     private static function fallbackImage($tag, array $rows)
     {
         return wps_rewriteLogic::editMasked($tag, static function ($own) use ($rows) {
@@ -5214,7 +4905,6 @@ final class wps_ic_hero_land
         });
     }
 
-    
     private static function pictureSource($tag, array $rows, $img)
     {
         $list = self::provenList((string) self::attribute($tag, 'srcset'), $rows);
@@ -5232,8 +4922,6 @@ final class wps_ic_hero_land
         return $source . '>';
     }
 
-    
-    
     private static function shapesNarrow()
     {
         $cohorts = function_exists('wpc_policy_get') ? wpc_policy_get('cohorts', []) : [];
@@ -5521,7 +5209,6 @@ final class wps_ic_hero_land
         return is_string($out) ? $out : $html;
     }
 
-    
     private static function sliderSlideImage($html)
     {
         $html = (string) $html;
@@ -5576,7 +5263,6 @@ final class wps_ic_hero_land
         return -1;
     }
 
-    
     private static function renameSliderModules(array $modules, array $rows, &$count)
     {
         $count = 0;
@@ -5798,11 +5484,6 @@ final class wps_ic_hero_land
         }, $out);
         return is_string($out) ? $out : $html;
     }
-
-    
-
-
-
 
     private static function renameDeclarations($css, array $rows, &$count, &$left = 0)
     {

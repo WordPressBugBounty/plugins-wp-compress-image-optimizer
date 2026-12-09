@@ -1,13 +1,12 @@
 <script type="text/javascript">
     <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/footer-scripts.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
     $labels = [];
     $in_traffic_sum = '';
     $in_traffic = '';
@@ -27,13 +26,11 @@
     $labels_dates = [];
     $limit = 10;
 
-    
     $item = 0;
     $is_sample_data = false;
 
-    
     if (empty($wps_ic::$settings['live-cdn']) || $wps_ic::$settings['live-cdn'] == '0') {
-        
+
         if (empty($stats_local)) {
           $statsclass = new wps_ic_stats();
             $stats = $statsclass->fetch_sample_stats();
@@ -44,9 +41,9 @@
             unset($stats->total);
         }
     } else {
-        
+
         if (empty($stats_live) || ! $stats_live) {
-            
+
           $statsclass = new wps_ic_stats();
             $stats = $statsclass->fetch_sample_stats();
             $stats = $stats->data;
@@ -55,7 +52,6 @@
             $stats = $stats_live;
         }
     }
-
 
     if ($stats) {
         foreach ($stats as $date => $value) {
@@ -91,7 +87,6 @@
         $catpercentage = 0.55;
     }
 
-    
     $labels_js = '';
     $biggestY = 0;
     if ($labels) {
@@ -116,7 +111,6 @@
         }
     }
 
-    
     $biggestY = ceil($biggestY);
     $fig = (int)str_pad('1', 2, '0');
     $maxY = ceil((ceil($biggestY * $fig) / $fig));
@@ -139,11 +133,9 @@
 
     if (! empty($labels) && ! empty($stats)) {
 
-
     $out_traffic = rtrim($out_traffic, ',');
     $in_traffic = rtrim($in_traffic, ',');
     $images_charts = rtrim($images_charts, ',');
-
 
     $labels_js = rtrim($labels_js, ',');
 
@@ -167,7 +159,6 @@
         let sum = 0;
 
         var tooltip = tooltipValue(tooltipItems.yLabel);
-
 
         var index = tooltipItems[1].dataIndex;
         var before = tooltipItems[0].dataset.data[index];

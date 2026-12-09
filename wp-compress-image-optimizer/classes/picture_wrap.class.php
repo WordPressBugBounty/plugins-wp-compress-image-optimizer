@@ -4,23 +4,8 @@
  * File: classes/picture_wrap.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 class wps_ic_picture_wrap
 {
     const KILL = 'off_picwrap_guard';
@@ -37,32 +22,26 @@ class wps_ic_picture_wrap
 
     const VOID_TAGS = ['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'];
 
-    
     private static $blocked = null;
 
     private static $blockAll = false;
 
     private static $readFailed = false;
 
-    
     private static $sheetTests = [];
 
-    
     private static $inlineKey = '';
 
     private static $inlineTests = [];
 
-    
     private static $openTags = [];
 
-    
     public static function on()
     {
         $on = !function_exists('wpc_avif_switch') || wpc_avif_switch(self::KILL);
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_picwrap_guard', $on) : $on;
     }
 
-    
     public static function scan($html)
     {
         self::$blocked = null;
@@ -82,7 +61,6 @@ class wps_ic_picture_wrap
         }
     }
 
-    
     public static function scanContent($content)
     {
         self::$blocked = null;
@@ -109,13 +87,11 @@ class wps_ic_picture_wrap
         self::$openTags = [];
     }
 
-    
     public static function blocks($imgTag)
     {
         return self::$blockAll || (self::$blocked !== null && isset(self::$blocked[(string) $imgTag]));
     }
 
-    
     public static function wrapSafe($imgTag, array $chain, array $tests, $pos = null)
     {
         self::$readFailed = false;
@@ -148,7 +124,6 @@ class wps_ic_picture_wrap
         return true;
     }
 
-    
     private static function elementTests()
     {
         $tests = [];
@@ -165,7 +140,6 @@ class wps_ic_picture_wrap
         return $tests;
     }
 
-    
     public static function testsForCss($css)
     {
         $bare = preg_replace('~/\*.*?\*/~s', '', (string) $css);
@@ -207,7 +181,6 @@ class wps_ic_picture_wrap
         return array_values($tests);
     }
 
-    
     private static function unknownTest($why)
     {
         if (function_exists('wpc_render_belt_note')) {
@@ -276,7 +249,6 @@ class wps_ic_picture_wrap
         return array_values($tests);
     }
 
-    
     private static function sheetFile($href)
     {
         $file = method_exists('wps_cdn_rewrite', 'localSheetPath') ? wps_cdn_rewrite::localSheetPath($href) : '';
@@ -326,7 +298,6 @@ class wps_ic_picture_wrap
         return self::$sheetTests[$key] = $tests;
     }
 
-    
     private static function headMarkup()
     {
         $out = '';
@@ -445,7 +416,6 @@ class wps_ic_picture_wrap
         return $blocked;
     }
 
-    
     private static function settle(array $stack, $at, $complete, array $tests, array &$verdict, array &$blocked)
     {
         $frame = $stack[$at];
@@ -465,7 +435,6 @@ class wps_ic_picture_wrap
         }
     }
 
-    
     private static function positionMatches(array $c, $pos)
     {
         if (empty($c['p']) || !is_array($pos)) {
@@ -502,7 +471,6 @@ class wps_ic_picture_wrap
         return true;
     }
 
-    
     private static function nthMatches($arg, $k)
     {
         $arg = strtolower(trim((string) $arg));
@@ -526,7 +494,6 @@ class wps_ic_picture_wrap
         return true;
     }
 
-    
     private static function openTag($tag)
     {
         if (isset(self::$openTags[$tag])) {
@@ -543,7 +510,6 @@ class wps_ic_picture_wrap
         return $open;
     }
 
-    
     private static function contextMatches(array $ctx, $at, $pos, array $ancestors, $rooted, array &$memo)
     {
         if ($at >= count($ctx)) {
@@ -673,7 +639,6 @@ class wps_ic_picture_wrap
         return $attrs;
     }
 
-    
     private static function selectorTests($selector, array $prefix = [], $inside = false)
     {
         $parts = self::parts($selector);
@@ -725,7 +690,6 @@ class wps_ic_picture_wrap
         return $tests;
     }
 
-    
     private static function context(array $parts, $at)
     {
         $out = [];
@@ -736,7 +700,6 @@ class wps_ic_picture_wrap
         return $out;
     }
 
-    
     private static function parts($selector)
     {
         $out = [];
@@ -820,7 +783,6 @@ class wps_ic_picture_wrap
         return array_filter(array_map('trim', $out), 'strlen');
     }
 
-    
     private static function pseudoArguments($compound, array $names)
     {
         $out = [];
@@ -849,7 +811,6 @@ class wps_ic_picture_wrap
         return $out;
     }
 
-    
     private static function listInfo($list)
     {
         $types = [];
@@ -883,7 +844,6 @@ class wps_ic_picture_wrap
         return ['t' => $types, 'm' => $members];
     }
 
-    
     private static function compound($text)
     {
         $c = ['t' => '', 'i' => '', 'c' => [], 'a' => [], 'u' => 0, 's' => 0, 'n' => [], 'l' => [], 'p' => []];

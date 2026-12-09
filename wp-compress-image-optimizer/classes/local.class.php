@@ -4,24 +4,13 @@
  * File: classes/local.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
 class wps_ic_local
 {
 
     private static $uncompressedImages;
     private static $compressedImages;
-
-    
-
-
 
     public function prepareRestoreImages()
     {
@@ -36,15 +25,12 @@ class wps_ic_local
         $bulkStatus = get_option('wps_ic_BulkStatus');
         if (!$bulkStatus) $bulkStatus = [];
 
-        
         $post_type = 'attachment';
         $wpc_mimes_pi = function_exists('wpc_optimizable_mimes')
             ? array_values(wpc_optimizable_mimes())
             : ['image/jpeg', 'image/png', 'image/gif'];
         $wpc_mimes_ph = implode(', ', array_fill(0, count($wpc_mimes_pi), '%s'));
 
-
-        
         $queryUncompressed = $wpdb->get_results(
             $wpdb->prepare(
                 "
@@ -71,7 +57,6 @@ class wps_ic_local
             )
         );
 
-        
         $queryCompressed = $wpdb->get_results(
             $wpdb->prepare(
                 "
@@ -97,7 +82,6 @@ class wps_ic_local
                 ...$wpc_mimes_pi
             )
         );
-
 
         $bulkStatus['foundImageCount'] = 0;
         $bulkStatus['foundThumbCount'] = 0;

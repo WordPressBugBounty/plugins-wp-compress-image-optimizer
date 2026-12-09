@@ -4,20 +4,8 @@
  * File: classes/asset_version.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
 class wps_ic_asset_version
 {
     const SALT_OPTION = 'wpc_asset_ver_salt';
@@ -25,14 +13,12 @@ class wps_ic_asset_version
 
     protected static $memo = [];
 
-    
     public static function for_url($url)
     {
         $path = self::local_path($url);
         return $path !== '' ? self::for_path($path) : self::fallback();
     }
 
-    
     public static function for_path($path)
     {
         $path = (string) $path;
@@ -59,10 +45,6 @@ class wps_ic_asset_version
         return self::$memo[$path] = $v;
     }
 
-    
-
-
-
     public static function local_path($url)
     {
         $path = (string) parse_url(html_entity_decode((string) $url, ENT_QUOTES), PHP_URL_PATH);
@@ -80,7 +62,6 @@ class wps_ic_asset_version
         return ($real !== '' && @is_file($real)) ? $real : '';
     }
 
-    
     public static function reset()
     {
         self::$memo = [];
@@ -89,7 +70,6 @@ class wps_ic_asset_version
         }
     }
 
-    
     public static function forget($path)
     {
         $path = (string) $path;

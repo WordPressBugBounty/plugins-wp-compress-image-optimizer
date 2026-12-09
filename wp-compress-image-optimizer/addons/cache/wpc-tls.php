@@ -4,10 +4,8 @@
  * File: addons/cache/wpc-tls.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 if (!function_exists('wpc_tls_request')) {
     function wpc_tls_request($transport, $url, array $args = [])
     {

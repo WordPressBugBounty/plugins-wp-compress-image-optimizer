@@ -4,9 +4,8 @@
  * File: classes/cname.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
@@ -15,7 +14,7 @@ class wps_ic_cname
 {
 	public function __construct()
 	{
-		
+
 	}
 
 	public function add($cname_input = null)
@@ -29,7 +28,6 @@ class wps_ic_cname
 			$options = get_option(WPS_IC_OPTIONS);
 			$apikey = $options['api_key'];
 
-			
 			$cname = sanitize_text_field($cname_input);
 			$cname = str_replace(['http://', 'https://'], '', $cname);
 			$cname = rtrim($cname, '/');
@@ -46,7 +44,7 @@ class wps_ic_cname
 
 			if (empty($error)) {
 				if (!preg_match('/^([a-zA-Z0-9\_\-]+)\.([a-zA-Z0-9\_\-]+)\.([a-zA-Z0-9\_\-]+)$/', $cname, $matches) && !preg_match('/^([a-zA-Z0-9\_\-]+)\.([a-zA-Z0-9\_\-]+)\.([a-zA-Z0-9\_\-]+)\.([a-zA-Z0-9\_\-]+)$/', $cname, $matches)) {
-					
+
 					$error = 'This domain is invalid, please link a new domain...';
 					delete_option('ic_custom_cname');
 					$settings = get_option(WPS_IC_SETTINGS);
@@ -54,29 +52,15 @@ class wps_ic_cname
 					update_option(WPS_IC_SETTINGS, $settings);
 					wp_send_json_error('invalid-domain');
 				} else {
-					
-					
-					
-					
+
 					$cfa = $this->cf_link_cname($cname, true);
 					if ($cfa['code'] !== 'cf-off') {
 						if (empty($cfa['ok'])) {
 							wp_send_json_error($cfa['code']);
 						}
-						
-						
-						
-						
-						
+
 						$requests = new wps_ic_requests();
-						
-						
-						
-						
-						
-						
-						
-						
+
 						$legacyAnswer = $requests->keys('cdn_setcname', ['apikey' => $apikey,
 							'cname' => $cname, 'zone_name' => $zone_name, 'time' => microtime(true)], 30);
 						$v6Answer = $requests->GET(WPS_IC_KEYSURL, ['action' => 'cdn_setcname_v6', 'apikey' => $apikey,
@@ -93,7 +77,6 @@ class wps_ic_cname
 						]);
 					}
 
-					
 					$requests = new wps_ic_requests();
 					$check = $this->dns_check($cname, $zone_name, 60, 'add');
 					$body = $check['body'];
@@ -110,11 +93,7 @@ class wps_ic_cname
 
 						if ($recordsType == 'CNAME') {
 							if ($recordsTarget == $zone_name) {
-								
-								
-								
-								
-								
+
 								$legacyAnswer = $requests->keys('cdn_setcname', ['apikey' => $apikey, 'cname' => $cname, 'zone_name' => $zone_name, 'time' => microtime(true)], 30);
 								self::log_twin_registration($cname, $legacyAnswer, null, 'zone-add');
 								$refusedStep = self::setcname_refused_step($legacyAnswer);
@@ -126,7 +105,6 @@ class wps_ic_cname
 
 								$requests->GET(WPS_IC_KEYSURL, ['action' => 'cdn_purge', 'apikey' => $apikey, 'domain' => site_url(), 'zone_name' => $zone_name, 'time' => microtime(true)]);
 
-								
 								wpc_diag_sleep(2, 'cname-add');
 
 								wps_ic_cache_integrations::purgeAll(false, true, false, true, true);
@@ -155,24 +133,6 @@ class wps_ic_cname
 			wp_send_json_success();
 		}
 	}
-
-	
-
-
-
-
-
-	
-
-
-
-
-	
-
-
-
-
-
 
 	public static function log_twin_registration($host, $legacyAnswer, $v6Answer, $via)
 	{
@@ -205,16 +165,6 @@ class wps_ic_cname
 			'step' => self::setcname_refused_step($legacyAnswer)], false, '');
 	}
 
-	
-
-
-
-
-
-
-
-
-
 	public static function setcname_refused_step($answer)
 	{
 		if (is_array($answer) && array_key_exists('ok', $answer) && array_key_exists('why', $answer)) {
@@ -245,13 +195,11 @@ class wps_ic_cname
 		return $step !== '' ? substr($step, 0, 60) : 'refused';
 	}
 
-	
 	public static function setcname_unanswered_msg()
 	{
 		return 'The CDN did not answer just now; press Refresh again in a minute.';
 	}
 
-	
 	public static function setcname_refusal_msg($step, $cname, $zone_name)
 	{
 		$host = '<strong>' . esc_html($cname) . '</strong>';
@@ -294,20 +242,13 @@ class wps_ic_cname
 		return trim((string) get_option('ic_custom_cname'));
 	}
 
-	
-
-
-
-
-
-
 	private function zone_ns_is_cloudflare($host)
 	{
 		if (!function_exists('dns_get_record')) {
 			return ['known' => false, 'cf' => false, 'ns' => []];
 		}
 		$labels = explode('.', trim((string) $host, '.'));
-		
+
 		for ($i = 0; $i < count($labels) - 1; $i++) {
 			$candidate = implode('.', array_slice($labels, $i));
 			$rec = @dns_get_record($candidate, DNS_NS);
@@ -346,7 +287,6 @@ class wps_ic_cname
 				'msg' => 'Could not load the Cloudflare client. Nothing was changed — try again.'];
 		}
 
-		
 		$ns = $this->zone_ns_is_cloudflare($cname);
 		if (!empty($ns['known']) && empty($ns['cf'])) {
 			return ['ok' => false, 'code' => 'cf-not-authoritative', 'proxied' => false, 'target' => $target,
@@ -377,7 +317,6 @@ class wps_ic_cname
 			}
 		}
 
-		
 		$rec     = $cfsdk->findDNSRecord($cf['zone'], $cname, 'CNAME');
 		$content = is_array($rec) && isset($rec['content']) ? rtrim((string) $rec['content'], '.') : '';
 		$proxied = is_array($rec) && !empty($rec['proxied']);
@@ -410,8 +349,6 @@ class wps_ic_cname
 			wpc_cf_cname_persist($cname, 'cf-dns-record');
 		}
 
-		
-		
 		if (function_exists('dns_get_record')) {
 			$pub = @dns_get_record($cname, DNS_CNAME);
 			$seen = '';
@@ -446,14 +383,6 @@ class wps_ic_cname
 		return ['ok' => true, 'code' => 'cf-ok', 'msg' => '', 'proxied' => $proxied, 'target' => $target];
 	}
 
-	
-	
-	
-	
-	
-	
-	
-	
 	protected static function wpc_origin_fetch_verdict($apikey, $fresh)
 	{
 		$unknown_verdict = ['state' => 'unknown', 'msg' => ''];
@@ -496,7 +425,6 @@ class wps_ic_cname
 		return $unknown_verdict;
 	}
 
-	
 	private function cf_unlink_cname($keep_record = false)
 	{
 		delete_option('wpc_cf_cname_retire');
@@ -519,16 +447,13 @@ class wps_ic_cname
 				$cfsdk->deleteDNSRecord($cf['zone'], $rec['id']);
 			}
 		}
-		
+
 		delete_option(WPS_IC_CF_CNAME);
 	}
 
 	public function retry()
 	{
-		
-		
-		
-		
+
 		$cname     = $this->managed_cname();
 		$zone_name = trim((string) get_option('ic_cdn_zone_name'));
 		$options   = get_option(WPS_IC_OPTIONS);
@@ -538,7 +463,7 @@ class wps_ic_cname
 			wp_send_json_error(['code' => 'no-cname', 'retry' => 0,
 				'msg' => 'No linked domain is stored. Add the CNAME again to start over.']);
 		}
-		
+
 		if ($apikey === '') {
 			wp_send_json_error(['code' => 'no-apikey', 'retry' => 1,
 				'msg' => 'Your API key is missing, so the CDN cannot be reconfigured. Reconnect the key, then press Refresh again. Your CNAME has been left in place.']);
@@ -548,16 +473,12 @@ class wps_ic_cname
 				'msg' => 'This site has no CDN zone assigned yet — usually a key that has not finished connecting. Reconnect the key, then press Refresh again.']);
 		}
 
-		
-		
-		
 		$last = (int) get_option('ic_cname_retry_at', 0);
 		$fresh = (time() - $last) >= (int) apply_filters('wpc_cname_retry_min_interval', 10);
 		update_option('ic_cname_retry_at', time(), false);
 		$retry_count = (int) get_option('ic_cname_retry_count', 0);
 		update_option('ic_cname_retry_count', $retry_count + 1);
 
-		
 		$cfr = $this->cf_link_cname($cname, $fresh);
 		if ($cfr['code'] !== 'cf-off') {
 			if (empty($cfr['ok'])) {
@@ -565,9 +486,7 @@ class wps_ic_cname
 			}
 			if ($fresh) {
 				$requests = new wps_ic_requests();
-				
-				
-				
+
 				$legacyAnswer = $requests->keys('cdn_setcname', ['apikey' => $apikey,
 					'cname' => $cname, 'zone_name' => $zone_name, 'time' => microtime(true)], 30);
 				$v6Answer = $requests->GET(WPS_IC_KEYSURL, ['action' => 'cdn_setcname_v6', 'apikey' => $apikey,
@@ -602,10 +521,8 @@ class wps_ic_cname
 			]);
 		}
 
-		
 		$requests = new wps_ic_requests();
 
-		
 		$check = $this->dns_check($cname, $zone_name, 30, 'retry');
 		$body = $check['body'];
 		if (!$check['ok'] || empty($body->data)) {
@@ -631,11 +548,8 @@ class wps_ic_cname
 				'msg' => '<strong>' . esc_html($cname) . '</strong> points to <strong>' . esc_html($target !== '' ? $target : 'nothing') . '</strong>, but it must point to <strong>' . esc_html($expect) . '</strong>.']);
 		}
 
-		
 		if ($fresh) {
-			
-			
-			
+
 			$legacyAnswer = $requests->keys('cdn_setcname', ['apikey' => $apikey,
 				'cname' => $cname, 'zone_name' => $zone_name, 'time' => microtime(true)], 30);
 			self::log_twin_registration($cname, $legacyAnswer, null, 'zone-refresh');
@@ -648,7 +562,6 @@ class wps_ic_cname
 				'domain' => site_url(), 'zone_name' => $zone_name, 'time' => microtime(true)]);
 		}
 
-		
 		$ssl_ok  = false;
 		$ssl_err = '';
 		$probe = wpc_tls_request('wp_remote_head', 'https://' . $cname . '/' . WPS_IC_IMAGES . '/fireworks.svg',
@@ -669,8 +582,6 @@ class wps_ic_cname
 			delete_option('ic_cname_retry_count');
 		}
 
-		
-		
 		wp_send_json_success([
 			'image'      => 'https://' . $cname . '/' . WPS_IC_IMAGES . '/fireworks.svg',
 			'configured' => 'Connected Domain: <strong>' . esc_html($cname) . '</strong>',
@@ -682,7 +593,6 @@ class wps_ic_cname
 				. ($ssl_err !== '' ? ' (' . esc_html($ssl_err) . ')' : '')),
 		]);
 	}
-
 
 	private function dns_check($cname, $zone_name, $timeout, $via)
 	{
@@ -721,7 +631,6 @@ class wps_ic_cname
 		return esc_html(function_exists('mb_substr') ? mb_substr($error, 0, 160) : substr($error, 0, 160));
 	}
 
-
 	public function remove($respond = true, $keep_cf_record = false)
 	{
 		$cname = get_option('ic_custom_cname');
@@ -732,9 +641,6 @@ class wps_ic_cname
 		delete_option('ic_cname_retry_count');
 		delete_option('ic_cname_retry_at');
 
-		
-		
-		
 		$this->cf_unlink_cname($keep_cf_record);
 
 		$requests = new wps_ic_requests();
@@ -751,17 +657,14 @@ class wps_ic_cname
 		$settings['fonts'] = '';
 		update_option(WPS_IC_SETTINGS, $settings);
 
-		
 		if (function_exists('rocket_clean_domain')) {
 			rocket_clean_domain();
 		}
 
-		
 		if (defined('LSCWP_V')) {
 			do_action('litespeed_purge_all');
 		}
 
-		
 		if (defined('WPHB_VERSION')) {
 			do_action('wphb_clear_page_cache');
 		}

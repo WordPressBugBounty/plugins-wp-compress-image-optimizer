@@ -4,9 +4,8 @@
  * File: addons/v2/v2-sized-spool.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
@@ -61,7 +60,7 @@ if (!defined('WPC_SIZED_REPORT_PROOF_DAYS')) {
 }
 
 if (!function_exists('wpc_sized_trigger_spool_live')) {
-    
+
     function wpc_sized_trigger_spool_live($spool, $now = 0)
     {
         $now = (int) $now > 0 ? (int) $now : time();
@@ -76,7 +75,7 @@ if (!function_exists('wpc_sized_trigger_spool_live')) {
 }
 
 if (!function_exists('wpc_sized_trigger_spool_commit')) {
-    
+
     function wpc_sized_trigger_spool_commit(array $before, array $after)
     {
         $current = get_option('wpc_szt_spool79', []);
@@ -94,7 +93,7 @@ if (!function_exists('wpc_sized_trigger_spool_commit')) {
 }
 
 if (!function_exists('wpc_sized_trigger_entry_held')) {
-    
+
     function wpc_sized_trigger_entry_held($entry, $now = 0)
     {
         $now = (int) $now > 0 ? (int) $now : time();
@@ -103,7 +102,7 @@ if (!function_exists('wpc_sized_trigger_entry_held')) {
 }
 
 if (!function_exists('wpc_sized_trigger_spool_room')) {
-    
+
     function wpc_sized_trigger_spool_room()
     {
         $now = time();
@@ -119,7 +118,7 @@ if (!function_exists('wpc_sized_trigger_spool_room')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstone_version')) {
-    
+
     function wpc_sized_trigger_tombstone_version()
     {
         return function_exists('wpc_policy_version') ? (int) wpc_policy_version() : null;
@@ -127,7 +126,7 @@ if (!function_exists('wpc_sized_trigger_tombstone_version')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones_raw')) {
-    
+
     function wpc_sized_trigger_tombstones_raw($now = 0)
     {
         $now = (int) $now > 0 ? (int) $now : time();
@@ -150,7 +149,7 @@ if (!function_exists('wpc_sized_trigger_tombstones_raw')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones')) {
-    
+
     function wpc_sized_trigger_tombstones($now = 0)
     {
         static $memo = null;
@@ -179,7 +178,7 @@ if (!function_exists('wpc_sized_trigger_tombstones')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstoned')) {
-    
+
     function wpc_sized_trigger_tombstoned($originUrl, $tombs = null)
     {
         $tombs = is_array($tombs) ? $tombs : wpc_sized_trigger_tombstones();
@@ -188,7 +187,7 @@ if (!function_exists('wpc_sized_trigger_tombstoned')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstone_add')) {
-    
+
     function wpc_sized_trigger_tombstone_add($originUrls)
     {
         $now = time();
@@ -206,7 +205,7 @@ if (!function_exists('wpc_sized_trigger_tombstone_add')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones_trim')) {
-    
+
     function wpc_sized_trigger_tombstones_trim(array $tombs)
     {
         $kept = [];
@@ -230,7 +229,7 @@ if (!function_exists('wpc_sized_trigger_tombstones_trim')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_rel')) {
-    
+
     function wpc_sized_kept_original_rel($location)
     {
         $path = (string) preg_replace('/[?#].*$/', '', (string) $location);
@@ -251,7 +250,7 @@ if (!function_exists('wpc_sized_kept_original_rel')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_key')) {
-    
+
     function wpc_sized_kept_original_key($location, $format)
     {
         $rel = wpc_sized_kept_original_rel($location);
@@ -260,7 +259,7 @@ if (!function_exists('wpc_sized_kept_original_key')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_add')) {
-    
+
     function wpc_sized_kept_original_add($absPath, $attachmentId = 0, $encQuality = '')
     {
         $format = strtolower((string) pathinfo((string) $absPath, PATHINFO_EXTENSION));
@@ -292,7 +291,7 @@ if (!function_exists('wpc_sized_kept_original_add')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_levels')) {
-    
+
     function wpc_sized_kept_original_levels($absPath)
     {
         $format = strtolower((string) pathinfo((string) $absPath, PATHINFO_EXTENSION));
@@ -304,7 +303,7 @@ if (!function_exists('wpc_sized_kept_original_levels')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_held')) {
-    
+
     function wpc_sized_kept_original_held($originUrl, $format, $tombs = null)
     {
         $tombs = is_array($tombs) ? $tombs : wpc_sized_trigger_tombstones();
@@ -314,7 +313,7 @@ if (!function_exists('wpc_sized_kept_original_held')) {
 }
 
 if (!function_exists('wpc_sized_kept_skip_note')) {
-    
+
     function wpc_sized_kept_skip_note($n = 1)
     {
         static $count = 0;
@@ -340,7 +339,7 @@ if (!function_exists('wpc_sized_kept_skip_note')) {
 }
 
 if (!function_exists('wpc_sized_kept_original_clear_attachment')) {
-    
+
     function wpc_sized_kept_original_clear_attachment($attachmentId, $meta = null)
     {
         $held = get_option(WPC_SIZED_TOMB_OPTION, []);
@@ -383,7 +382,7 @@ if (!function_exists('wpc_sized_kept_original_clear_attachment')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones_clear')) {
-    
+
     function wpc_sized_trigger_tombstones_clear($originUrls)
     {
         $held = get_option(WPC_SIZED_TOMB_OPTION, []);
@@ -406,7 +405,7 @@ if (!function_exists('wpc_sized_trigger_tombstones_clear')) {
 }
 
 if (!function_exists('wpc_sized_trigger_tombstones_clear_attachment')) {
-    
+
     function wpc_sized_trigger_tombstones_clear_attachment($attachmentId, $meta = null)
     {
         $held = get_option(WPC_SIZED_TOMB_OPTION, []);
@@ -494,15 +493,6 @@ if (!function_exists('wpc_sized_trigger_spool_add')) {
 }
 
 if (!function_exists('wpc_sized_trigger_outcomes')) {
-    
-
-
-
-
-
-
-
-
 
     function wpc_sized_trigger_outcomes($body, array $chunk)
     {
@@ -560,10 +550,6 @@ if (!function_exists('wpc_sized_trigger_outcomes')) {
 }
 
 if (!function_exists('wpc_sized_trigger_noop_hold')) {
-    
-
-
-
 
     function wpc_sized_trigger_noop_hold(array &$spool, $key, $now)
     {
@@ -581,7 +567,7 @@ if (!function_exists('wpc_sized_trigger_noop_hold')) {
 }
 
 if (!function_exists('wpc_sized_trigger_noop_count')) {
-    
+
     function wpc_sized_trigger_noop_count(array $reasons)
     {
         if (empty($reasons)) {
@@ -597,7 +583,7 @@ if (!function_exists('wpc_sized_trigger_noop_count')) {
 }
 
 if (!function_exists('wpc_sized_trigger_next_delay')) {
-    
+
     function wpc_sized_trigger_next_delay(array $spool, $now = 0)
     {
         $now = (int) $now > 0 ? (int) $now : time();
@@ -613,11 +599,6 @@ if (!function_exists('wpc_sized_trigger_next_delay')) {
 }
 
 if (!function_exists('wpc_encode_on_view_decide')) {
-    
-
-
-
-
 
     function wpc_encode_on_view_decide($cohorts, $lite, $multisite, $zone)
     {
@@ -627,12 +608,6 @@ if (!function_exists('wpc_encode_on_view_decide')) {
 }
 
 if (!function_exists('wpc_encode_on_view_format')) {
-    
-
-
-
-
-
 
     function wpc_encode_on_view_format($settings, $policy_formats)
     {
@@ -646,7 +621,7 @@ if (!function_exists('wpc_encode_on_view_format')) {
 }
 
 if (!function_exists('wpc_encode_on_view_format_now')) {
-    
+
     function wpc_encode_on_view_format_now()
     {
         return wpc_encode_on_view_format(get_option(defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings', []), function_exists('wpc_policy_formats') ? wpc_policy_formats() : 'avif');
@@ -654,10 +629,6 @@ if (!function_exists('wpc_encode_on_view_format_now')) {
 }
 
 if (!function_exists('wpc_encode_on_view_format_for')) {
-    
-
-
-
 
     function wpc_encode_on_view_format_for($ceiling, $browser)
     {
@@ -669,9 +640,6 @@ if (!function_exists('wpc_encode_on_view_format_for')) {
 }
 
 if (!function_exists('wpc_sized_encode_done')) {
-    
-
-
 
     function wpc_sized_encode_done($path_no_ext, $format)
     {
@@ -683,11 +651,6 @@ if (!function_exists('wpc_sized_encode_done')) {
 }
 
 if (!function_exists('wpc_sized_report_query_selects_content')) {
-    
-
-
-
-
 
     function wpc_sized_report_query_selects_content($keys, $public_vars)
     {
@@ -700,7 +663,7 @@ if (!function_exists('wpc_sized_report_query_selects_content')) {
 }
 
 if (!function_exists('wpc_sized_report_page_ok')) {
-    
+
     function wpc_sized_report_page_ok($page)
     {
         return is_string($page) && $page !== '' && strlen($page) <= 200 && preg_match('#^/[A-Za-z0-9/_.%~-]*$#', $page) === 1 && strpos($page, '..') === false;
@@ -708,11 +671,6 @@ if (!function_exists('wpc_sized_report_page_ok')) {
 }
 
 if (!function_exists('wpc_sized_report_stamp')) {
-    
-
-
-
-
 
     function wpc_sized_report_stamp($page, $file)
     {
@@ -722,7 +680,7 @@ if (!function_exists('wpc_sized_report_stamp')) {
 }
 
 if (!function_exists('wpc_sized_report_stamp_valid')) {
-    
+
     function wpc_sized_report_stamp_valid($page, $file, $given)
     {
         if (!is_string($given) || $given === '') {
@@ -734,7 +692,7 @@ if (!function_exists('wpc_sized_report_stamp_valid')) {
 }
 
 if (!function_exists('wpc_sized_report_proof_key')) {
-    
+
     function wpc_sized_report_proof_key()
     {
         $key = wpc_report_stamp_door_key();
@@ -743,7 +701,7 @@ if (!function_exists('wpc_sized_report_proof_key')) {
 }
 
 if (!function_exists('wpc_sized_report_proof_note')) {
-    
+
     function wpc_sized_report_proof_note($door = 'direct')
     {
         $key = wpc_sized_report_proof_key();
@@ -764,10 +722,6 @@ if (!function_exists('wpc_sized_report_proof_note')) {
 }
 
 if (!function_exists('wpc_sized_report_proven')) {
-    
-
-
-
 
     function wpc_sized_report_proven()
     {
@@ -821,7 +775,7 @@ if (!defined('WPC_SIZED_FALLBACK_PER_TICK')) {
 }
 
 if (!function_exists('wpc_sized_report_end')) {
-    
+
     function wpc_sized_report_end($status, $verdict)
     {
         http_response_code($status);
@@ -1010,7 +964,7 @@ if (!function_exists('wpc_sized_report_remember_page')) {
 }
 
 if (!function_exists('wpc_sized_report_stamp_seen_note')) {
-    
+
     function wpc_sized_report_stamp_seen_note($page, $file, $stamp)
     {
         $key = wpc_sized_report_proof_key();
@@ -1031,7 +985,7 @@ if (!function_exists('wpc_sized_report_stamp_seen_note')) {
 }
 
 if (!function_exists('wpc_sized_report_stamp_rotated')) {
-    
+
     function wpc_sized_report_stamp_rotated($page, $file, $given)
     {
         $key = wpc_sized_report_proof_key();
@@ -1053,7 +1007,7 @@ if (!function_exists('wpc_sized_report_stamp_rotated')) {
 }
 
 if (!function_exists('wpc_sized_report_stamp_refused_note')) {
-    
+
     function wpc_sized_report_stamp_refused_note()
     {
         $now = time();
@@ -1065,9 +1019,6 @@ if (!function_exists('wpc_sized_report_stamp_refused_note')) {
 }
 
 if (!function_exists('wpc_sized_report_process')) {
-    
-
-
 
     function wpc_sized_report_process($door)
     {
@@ -1173,7 +1124,7 @@ if (!function_exists('wpc_sized_report_process')) {
 }
 
 if (!function_exists('wpc_sized_report_handle')) {
-    
+
     function wpc_sized_report_handle($door)
     {
         $out = wpc_sized_report_process($door === 'ajax' ? 'ajax' : 'direct');
@@ -1197,7 +1148,7 @@ if (!function_exists('wpc_sized_report_handle')) {
 }
 
 if (!function_exists('wpc_sized_report_ajax')) {
-    
+
     function wpc_sized_report_ajax()
     {
         wpc_close_output_buffers(false);
@@ -1219,7 +1170,7 @@ if (!function_exists('wpc_sized_report_ajax')) {
 }
 
 if (!function_exists('wpc_sized_slo_buffer')) {
-    
+
     function &wpc_sized_slo_buffer()
     {
         static $buffer = ['c' => [], 'v' => [], 'hooked' => false];
@@ -1228,7 +1179,7 @@ if (!function_exists('wpc_sized_slo_buffer')) {
 }
 
 if (!function_exists('wpc_sized_slo_keys')) {
-    
+
     function wpc_sized_slo_keys()
     {
         return ['queued', 'exists', 'budget', 'other', 'req', 'land'];
@@ -1246,7 +1197,7 @@ if (!function_exists('wpc_sized_slo_hook')) {
 }
 
 if (!function_exists('wpc_sized_slo_note')) {
-    
+
     function wpc_sized_slo_note($key, $n = 1)
     {
         if (!in_array($key, wpc_sized_slo_keys(), true)) {
@@ -1259,7 +1210,7 @@ if (!function_exists('wpc_sized_slo_note')) {
 }
 
 if (!function_exists('wpc_sized_slo_latency')) {
-    
+
     function wpc_sized_slo_latency($seconds)
     {
         $buffer =& wpc_sized_slo_buffer();
@@ -1269,7 +1220,7 @@ if (!function_exists('wpc_sized_slo_latency')) {
 }
 
 if (!function_exists('wpc_sized_slo_flush')) {
-    
+
     function wpc_sized_slo_flush()
     {
         $buffer =& wpc_sized_slo_buffer();
@@ -1302,7 +1253,7 @@ if (!function_exists('wpc_sized_slo_flush')) {
 }
 
 if (!function_exists('wpc_sized_slo_percentile')) {
-    
+
     function wpc_sized_slo_percentile($values, $p)
     {
         $values = array_values(array_map('intval', (array) $values));
@@ -1315,7 +1266,7 @@ if (!function_exists('wpc_sized_slo_percentile')) {
 }
 
 if (!function_exists('wpc_sized_ledger')) {
-    
+
     function wpc_sized_ledger()
     {
         $ledger = get_option(WPC_SIZED_LEDGER_OPTION, []);
@@ -1324,7 +1275,7 @@ if (!function_exists('wpc_sized_ledger')) {
 }
 
 if (!function_exists('wpc_sized_ledger_add')) {
-    
+
     function wpc_sized_ledger_add($rows)
     {
         if (!$rows) {
@@ -1354,11 +1305,6 @@ if (!function_exists('wpc_sized_ledger_add')) {
 }
 
 if (!function_exists('wpc_sized_ledger_landed')) {
-    
-
-
-
-
 
     function wpc_sized_ledger_landed($dest)
     {
@@ -1400,12 +1346,6 @@ if (!function_exists('wpc_sized_ledger_landed')) {
 }
 
 if (!function_exists('wpc_sized_ledger_tick')) {
-    
-
-
-
-
-
 
     function wpc_sized_ledger_tick()
     {
@@ -1479,10 +1419,6 @@ if (!function_exists('wpc_sized_ledger_walk')) {
 }
 
 if (!function_exists('wpc_sized_slo_block')) {
-    
-
-
-
 
     function wpc_sized_slo_block()
     {
@@ -1527,7 +1463,7 @@ if (!function_exists('wpc_sized_slo_block')) {
 }
 
 if (!function_exists('wpc_sized_variants_stats')) {
-    
+
     function wpc_sized_variants_stats()
     {
         $held = get_transient('wpc_sd_variants');
@@ -1556,7 +1492,7 @@ if (!function_exists('wpc_sized_variants_stats')) {
 }
 
 if (!function_exists('wpc_sized_health_echo')) {
-    
+
     function wpc_sized_health_echo()
     {
         $b = wpc_sized_slo_block();

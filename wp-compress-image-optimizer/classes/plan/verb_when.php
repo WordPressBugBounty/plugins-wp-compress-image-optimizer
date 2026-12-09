@@ -4,10 +4,8 @@
  * File: classes/plan/verb_when.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 require_once __DIR__ . '/mask.php';
 
 class wps_ic_plan_verb_when
@@ -81,7 +79,6 @@ class wps_ic_plan_verb_when
         return $out;
     }
 
-    
     public static function entryOf($id)
     {
         return self::$sink[(string) $id]['entry'] ?? null;
@@ -132,7 +129,6 @@ class wps_ic_plan_verb_when
         unset($row);
     }
 
-    
     public static function map($why)
     {
         if ($why === 'invalid') { return ['unsupported', 'manifest']; }
@@ -145,11 +141,6 @@ class wps_ic_plan_verb_when
     }
 
     private static $cspBlocks = false;
-
-    
-
-
-
 
     public static function targets(array $tags, array $ctx)
     {
@@ -284,7 +275,6 @@ class wps_ic_plan_verb_when
         return self::$externs[$at] ?? '';
     }
 
-    
     public static function settle()
     {
         if (self::$settled) { return; }
@@ -371,7 +361,6 @@ class wps_ic_plan_verb_when
         }
     }
 
-    
     private static function marks($html)
     {
         $out = [];
@@ -410,7 +399,6 @@ class wps_ic_plan_verb_when
         return false;
     }
 
-    
     private static function sole(array $hits, array $copies)
     {
         $keys = [];
@@ -444,7 +432,6 @@ class wps_ic_plan_verb_when
         return false;
     }
 
-    
     private static function unproven(array $first, array $shadow, array $after, array $before)
     {
         $marks = self::marks((string) $shadow['html']);
@@ -478,7 +465,6 @@ class wps_ic_plan_verb_when
         return $out;
     }
 
-    
     private static function swapUrls($device)
     {
         $out = [];
@@ -491,7 +477,6 @@ class wps_ic_plan_verb_when
         return $out;
     }
 
-    
     private static function groups($device)
     {
         $out = [];
@@ -508,7 +493,6 @@ class wps_ic_plan_verb_when
         return $out;
     }
 
-    
     public static function shape($item)
     {
         $bad = function ($code, $r) { return ['code' => $code, 'r' => $r]; };
@@ -536,7 +520,6 @@ class wps_ic_plan_verb_when
             'at' => $item->at, 'stub' => array_values($stub)];
     }
 
-    
     private static function bindTags(array $shape, array $tags, array $ctx)
     {
         $hits = [];
@@ -564,7 +547,6 @@ class wps_ic_plan_verb_when
         return $hits;
     }
 
-    
     private static function admit($id, array $entry, array $shape, array $hits, array $tags, array $ctx)
     {
         $at = $shape['at'];

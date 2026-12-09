@@ -4,25 +4,18 @@
  * File: classes/js_delay.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 class wps_ic_js_delay
 {
 
     public static $excludes;
     public static $footerScripts;
 
-
     public static $doNotDelay = ['n489d_vars', 'flatsomeVars', 'ngf298gh738qwbdh0s87v_vars', 'optimize.js', 'optimize.dev.js', 'mhcookie', '_happyFormsSettings','wcpay_assets','trust','divi-custom-script-js-extra','jetpack-stats','stats.wp','checkout-js-extra','config-js-extra', 'nekitWidgetData', 'document.write', 'document.documentElement', 'presto', 'cdn-cookieyes.com', 'borlabs-cookie-config-js', 'real-cookie-banner', 'devowl', 'wpc-presc-reserve'];
     public static $lastLoadScripts = ['scripts.min.js', 'elementor', 'fusion-scripts', 'tracking', 'googletagmanager', 'gtag', 'jquery(document).ready', 'mouse', 'elementskit', 'ekit', 'gtranslate', 'translate', 'globe', 'draggable', 'theme-script', 'jet-', 'sortable', 'usercentric', 'parallax', 'dhvc-woocommerce/assets/js/script.js', 'repeater.js','fitvids', 'fusion', 'avada-scrollspy.js', 'jupiter','sticky','customer-reviews-woocommerce/js/frontend.js','tawk','jnews-main','/plugins/wpdatatables/','/plugins/wdt-powerful-filters/'];
 
-
-    
     public static $deferScripts = ['mediaelement', 'fitvid', 'jquery.min.js', 'jquery/ui', 'flexslide'];
-
 
     public function __construct()
     {
@@ -30,7 +23,6 @@ class wps_ic_js_delay
         self::$lastLoadScripts = array_merge(self::$lastLoadScripts, self::$excludes->lastLoadScripts());
         self::$deferScripts = array_merge(self::$deferScripts, self::$excludes->deferScripts());
     }
-
 
     public function printFooterScripts()
     {
@@ -66,7 +58,6 @@ class wps_ic_js_delay
         return !wpc_author_opted_out($tag) && !self::$excludes->strInArray($tag, self::$excludes->scriptsToFooterExcludes());
     }
 
-
     public function preload_scripts($html)
     {
         $pattern = '/<script[^>]*src=[\'"]([^\'"]+)[\'"][^>]*id=[\'"]([^\'"]+)[\'"][^>]*>/si';
@@ -82,7 +73,7 @@ class wps_ic_js_delay
                 $id = $matches[2];
 
 		            $tagLower = strtolower($fullTag);
-		            
+
 		            if (self::$excludes->excludedFromDelay($tagLower)) {
 			            return $fullTag;
 		            }
@@ -106,7 +97,6 @@ class wps_ic_js_delay
         return $html;
     }
 
-
     public function removeNoDelay($tag)
     {
         if (is_array($tag)) {
@@ -115,7 +105,6 @@ class wps_ic_js_delay
 
         $tagLower = strtolower($tag);
 
-        
         if (strpos($tagLower, 'text/javascript-no-delay') !== false) {
             $tag = str_replace('type="text/javascript-no-delay"', 'type="text/javascript"', $tag);
         }
@@ -123,18 +112,16 @@ class wps_ic_js_delay
         return $tag;
     }
 
-
     public function isWooCartOrCheckout() {
-        
+
         if ( class_exists( 'WooCommerce' ) ) {
-            
+
             if ( is_cart() || is_checkout() ) {
                 return true;
             }
         }
         return false;
     }
-
 
     public function delay_script_replace($tag)
     {
@@ -157,8 +144,6 @@ class wps_ic_js_delay
 
         $tagLower = strtolower($tag);
 
-
-        
         if (self::$excludes->excludedFromDelay($tagLower)) {
             if (!strpos($tagLower, 'defer') && strpos($tagLower, 'jquery') === false) {
                 $tag = str_replace('<script ', '<script data-wpc-att="excluded" ', $tag);
@@ -167,28 +152,25 @@ class wps_ic_js_delay
             return $tag;
         }
 
-
         if ($this->checkKeyword($tagLower, self::$doNotDelay)) {
-            
+
             return $tag;
         } else if ($this->checkKeyword($tagLower, self::$deferScripts)) {
 
-            
             if (strpos($tagLower, 'loader.js') !== false || strpos($tagLower, 'uc-block') !== false) {
-                
+
                 $tag = preg_replace('/<script/i', '<script defer ', $tag, 1);
                 return $tag;
             } else {
-                
+
                 $tag = preg_replace('/<script/i', '<script defer ', $tag, 1);
                 return $tag;
             }
 
         } else if ($this->checkKeyword($tagLower, self::$lastLoadScripts)) {
 
-            
             if (strpos($tagLower, 'loader.js') !== false || strpos($tagLower, 'uc-block') !== false) {
-                
+
                 if (preg_match('/<script[^>]*>/i', $tagLower, $matches) && strpos($matches[0], 'type=') === false) {
                     $tag = preg_replace('/<script/i', '<script type="wpc-delay-script"', $tag, 1);
                 } else {
@@ -197,10 +179,8 @@ class wps_ic_js_delay
                 return $tag;
             }
 
-
-            
             if (preg_match('/<script[^>]*>/i', $tagLower, $matches) && strpos($matches[0], 'type=') === false) {
-                
+
                 $tag = preg_replace('/<script(?![^>]*\btype=)/i', '<script type="wpc-delay-last-script" data-from-wpc="128"', $tag, 1);
             } else {
                 $tag = str_replace(['type="text/javascript"', "type='text/javascript'", 'type="application/javascript"', "type='application/javascript'"], 'type="wpc-delay-last-script" data-from-wpc="128"', $tag);
@@ -209,7 +189,6 @@ class wps_ic_js_delay
             return $tag;
         } else {
 
-            
             if (preg_match('/<script[^>]*>/i', $tagLower, $matches) && strpos($matches[0], 'type=') === false) {
                 $tag = preg_replace('/<script/i', '<script type="wpc-delay-script"', $tag, 1);
             } else {
@@ -220,7 +199,6 @@ class wps_ic_js_delay
         }
 
     }
-
 
     public function checkKeyword($tag, $keywordArray)
     {
@@ -234,6 +212,5 @@ class wps_ic_js_delay
 
         return false; 
     }
-
 
 }

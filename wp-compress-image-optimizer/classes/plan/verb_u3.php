@@ -4,10 +4,8 @@
  * File: classes/plan/verb_u3.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_plan_verb_u3
 {
     public static function bind($html, $device, array $items, callable $refuse)

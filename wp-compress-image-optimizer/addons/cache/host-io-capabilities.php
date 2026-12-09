@@ -4,9 +4,8 @@
  * File: addons/cache/host-io-capabilities.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 function wpc_df_io_list()
 {
     return [

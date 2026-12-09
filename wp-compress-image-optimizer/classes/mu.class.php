@@ -4,16 +4,11 @@
  * File: classes/mu.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
-
-
-
-
 
 class wps_ic_mu extends wps_ic
 {
@@ -21,7 +16,6 @@ class wps_ic_mu extends wps_ic
     public static $slug;
     public $templates;
     private $default_settings;
-
 
     public function __construct()
     {
@@ -41,7 +35,6 @@ class wps_ic_mu extends wps_ic
         $this->add_ajax('mu_save_default_settings');
         $this->add_ajax('mu_connect_bulk_prepare');
 
-        
         $this->add_ajax('wps_ic_exclude_list');
         $this->add_ajax('wps_ic_geolocation');
         $this->add_ajax('wps_ic_geolocation_force');
@@ -116,7 +109,6 @@ class wps_ic_mu extends wps_ic
             wp_send_json_error();
         }
 
-        
         wpc_diag_sleep(2, 'cname-retry');
 
         wp_send_json_success(['image' => 'https://' . $cname . '/' . WPS_IC_IMAGES . '/fireworks.svg', 'configured' => 'Connected Domain: <strong>' . esc_html($cname) . '</strong>']);
@@ -177,12 +169,11 @@ class wps_ic_mu extends wps_ic
             wp_send_json_error('site-list-empty');
         }
 
-        
         switch_to_blog(1);
         $multisiteDefaultSettings = get_option('multisite_default_settings');
         $settings = get_option(WPS_IC_MU_SETTINGS);
         if (empty($settings['token'])) {
-            
+
         }
 
         $results = [];
@@ -194,16 +185,13 @@ class wps_ic_mu extends wps_ic
                 continue;
             }
 
-            
             switch_to_blog($siteID);
 
             $siteurl = urlencode(site_url());
             $token = sanitize_text_field($settings['token']);
 
-            
             $uri = WPS_IC_KEYSURL . '?action=connect_mu_single&token=' . $token . '&domain=' . $siteurl . '&hash=' . md5(time()) . '&time_hash=' . time();
 
-            
             $get = wpc_tls_request('wp_remote_get', $uri, ['timeout' => 60, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
 
             if (wp_remote_retrieve_response_code($get) == 200) {
@@ -211,7 +199,7 @@ class wps_ic_mu extends wps_ic
                 $body = json_decode($body);
 
                 if (!empty($body->data->code) && $body->data->code == 'site-user-different') {
-                    
+
                     $reconnect_msg = 'invalid-api-key';
                 }
 
@@ -221,7 +209,6 @@ class wps_ic_mu extends wps_ic
                     $options['api_key'] = $body->data->apikey;
                     $options['response_key'] = $body->data->response_key;
                     update_option(WPS_IC_OPTIONS, $options);
-
 
                     $zone_name = $body->data->zone_name;
 
@@ -234,9 +221,6 @@ class wps_ic_mu extends wps_ic
                     $settings = array_merge($this->default_settings, $multisiteDefaultSettings);
 
                     update_option(WPS_IC_SETTINGS, $settings);
-
-                    
-
 
                     if (!is_multisite()) {
                         $siteurl = site_url();
@@ -273,7 +257,6 @@ class wps_ic_mu extends wps_ic
                 $results['failed'][] = $siteID;
             }
 
-            
             $results['api_failed'][] = $siteID;
         }
 
@@ -304,17 +287,14 @@ class wps_ic_mu extends wps_ic
         $settings['fonts'] = '';
         update_option(WPS_IC_SETTINGS, $settings);
 
-        
         if (function_exists('rocket_clean_domain')) {
             rocket_clean_domain();
         }
 
-        
         if (defined('LSCWP_V')) {
             do_action('litespeed_purge_all');
         }
 
-        
         if (defined('WPHB_VERSION')) {
             do_action('wphb_clear_page_cache');
         }
@@ -348,7 +328,6 @@ class wps_ic_mu extends wps_ic
             $options = get_option(WPS_IC_OPTIONS);
             $apikey = $options['api_key'];
 
-            
             $cname = sanitize_text_field($_POST['cname']);
             $cname = str_replace(['http://', 'https://'], '', $cname);
             $cname = rtrim($cname, '/');
@@ -365,7 +344,7 @@ class wps_ic_mu extends wps_ic
 
             if (empty($error)) {
                 if (!preg_match('/^([a-zA-z0-9\_\-]+)\.([a-zA-z0-9\_\-]+)\.([a-zA-z0-9\_\-]+)$/', $cname, $matches) && !preg_match('/^([a-zA-z0-9\_\-]+)\.([a-zA-z0-9\_\-]+)\.([a-zA-z0-9\_\-]+)\.([a-zA-z0-9\_\-]+)$/', $cname, $matches)) {
-                    
+
                     $error = 'This domain is invalid, please link a new domain...';
                     delete_option('ic_custom_cname');
                     $settings = get_option(WPS_IC_SETTINGS);
@@ -373,7 +352,7 @@ class wps_ic_mu extends wps_ic
                     update_option(WPS_IC_SETTINGS, $settings);
                     wp_send_json_error('invalid-domain');
                 } else {
-                    
+
                     $verify_cname_dns = 'https://frankfurt.zapwp.net/?dnsCheck=true&host=' . $cname . '&zoneName=' . $zone_name . '&random=' . microtime(true);
 
                     $call = wpc_tls_request('wp_remote_get', $verify_cname_dns, ['timeout' => 60, 'user-agent' => WPS_IC_API_USERAGENT]);
@@ -392,11 +371,6 @@ class wps_ic_mu extends wps_ic
                                 $call = wpc_tls_request('wp_remote_get', $url, ['timeout' => 60, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
                                 $legacyAnswer = $call;
 
-                                
-                                
-                                
-                                
-                                
                                 $refusedStep = class_exists('wps_ic_cname') ? wps_ic_cname::setcname_refused_step($legacyAnswer) : '';
                                 if ($refusedStep !== '') {
                                     wps_ic_cname::log_twin_registration($cname, $legacyAnswer, null, 'multisite');
@@ -404,7 +378,6 @@ class wps_ic_mu extends wps_ic
                                 }
                                 update_option('ic_custom_cname', sanitize_text_field($cname));
 
-                                
                                 $url = WPS_IC_KEYSURL . '?action=cdn_setcname_v6&apikey=' . $apikey . '&cname=' . $cname . '&zone_name=' . $zone_name . '&time=' . time() . '&no_cache=' . md5(mt_rand(999, 9999));
 
                                 $call = wpc_tls_request('wp_remote_get', $url, ['timeout' => 60, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
@@ -415,8 +388,6 @@ class wps_ic_mu extends wps_ic
 
                                 $call = wpc_tls_request('wp_remote_get', WPS_IC_KEYSURL . '?action=cdn_purge&domain=' . site_url() . '&apikey=' . $options['api_key'], ['timeout' => '10', 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
 
-
-                                
                                 wpc_diag_sleep(2, 'cname-add');
 
                                 wp_send_json_success(['image' => 'https://' . $cname . '/' . WPS_IC_IMAGES . '/fireworks.svg', 'configured' => 'Connected Domain: <strong>' . esc_html($cname) . '</strong>']);
@@ -511,7 +482,6 @@ class wps_ic_mu extends wps_ic
             delete_option('wpc-ic-external-url-exclude');
         }
 
-        
         wpc_lazy_excludes_write(!empty($lazyExcludeList) ? explode("\n", rtrim($lazyExcludeList, "\n")) : []);
 
         wp_send_json_success();
@@ -550,7 +520,6 @@ class wps_ic_mu extends wps_ic
         wp_send_json_success();
     }
 
-
     public function mu_reconfigure_sites()
     {
         if (!current_user_can('manage_wpc_settings') || !wp_verify_nonce($_POST['wps_ic_nonce'], 'wps_ic_nonce_action')) {
@@ -573,7 +542,6 @@ class wps_ic_mu extends wps_ic
                 continue;
             }
 
-            
             switch_to_blog($siteID);
             $saved_settings = get_option(WPS_IC_SETTINGS);
 
@@ -590,7 +558,6 @@ class wps_ic_mu extends wps_ic
                     }
                 }
             }
-
 
             $form_settings['live-cdn'] = 0;
             if (!empty($form_settings['serve'])) {
@@ -612,7 +579,6 @@ class wps_ic_mu extends wps_ic
         wp_send_json_success();
     }
 
-
     public function mu_save_site_settings()
     {
         if (!current_user_can('manage_wpc_settings') || !wp_verify_nonce($_POST['wps_ic_nonce'], 'wps_ic_nonce_action')) {
@@ -630,7 +596,6 @@ class wps_ic_mu extends wps_ic
         parse_str($_POST['form'], $form_settings);
         $form_settings = $form_settings['wp-ic-setting'];
 
-        
         switch_to_blog($siteID);
         $saved_settings = get_option(WPS_IC_SETTINGS);
 
@@ -671,7 +636,6 @@ class wps_ic_mu extends wps_ic
         wp_send_json_success();
     }
 
-
     public function mu_get_site_settings()
     {
         if (!current_user_can('manage_wpc_settings') || !wp_verify_nonce($_POST['wps_ic_nonce'] ?? '', 'wps_ic_nonce_action')) {
@@ -688,7 +652,7 @@ class wps_ic_mu extends wps_ic
 
         if ($this->mu_is_connected($siteID)) {
             include WPS_IC_DIR . 'templates/mu/connected.php';
-            
+
         } else {
             include WPS_IC_DIR . 'templates/mu/not-connected.php';
         }
@@ -712,7 +676,7 @@ class wps_ic_mu extends wps_ic
 
     public function new_mu_site(WP_Site $new_site)
     {
-        
+
         $depth = isset($GLOBALS['_wp_switched_stack']) ? count((array) $GLOBALS['_wp_switched_stack']) : 0;
         $this->mu_autoconnect_site($new_site->blog_id, true);
         while (isset($GLOBALS['_wp_switched_stack']) && count((array) $GLOBALS['_wp_switched_stack']) > $depth) {
@@ -722,34 +686,29 @@ class wps_ic_mu extends wps_ic
 
     public function mu_autoconnect_site($siteID, $viaHook = false)
     {
-        
-        
+
         if (!$viaHook && (!current_user_can('manage_wpc_settings') || !wp_verify_nonce(isset($_POST['wps_ic_nonce']) ? $_POST['wps_ic_nonce'] : '', 'wps_ic_nonce_action'))) {
             wp_send_json_error('Forbidden.');
         }
 
-        
         switch_to_blog(1);
         $multisiteDefaultSettings = get_option('multisite_default_settings');
         $mu_settings = get_option(WPS_IC_MU_SETTINGS);
 
         if (!empty($mu_settings['autoconnect']) && $mu_settings['autoconnect'] == '1') {
             if (empty($mu_settings['token'])) {
-                
+
             }
 
             $single = true;
 
-            
             switch_to_blog($siteID);
 
             $siteurl = urlencode(site_url());
             $token = sanitize_text_field($mu_settings['token']);
 
-            
             $uri = WPS_IC_KEYSURL . '?action=connect_mu_single&token=' . $token . '&domain=' . $siteurl . '&hash=' . md5(time()) . '&time_hash=' . time();
 
-            
             $get = wpc_tls_request('wp_remote_get', $uri, ['timeout' => 60, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
 
             if (is_wp_error($get) && function_exists('wpc_cache_first_log')) {
@@ -761,7 +720,7 @@ class wps_ic_mu extends wps_ic
                 $body = json_decode($body);
 
                 if (!empty($body->data->code) && $body->data->code == 'site-user-different') {
-                    
+
                     $reconnect_msg = 'invalid-api-key';
                 }
 
@@ -771,7 +730,6 @@ class wps_ic_mu extends wps_ic
                     $options['api_key'] = $body->data->apikey;
                     $options['response_key'] = $body->data->response_key;
                     update_option(WPS_IC_OPTIONS, $options);
-
 
                     $zone_name = $body->data->zone_name;
 
@@ -791,9 +749,6 @@ class wps_ic_mu extends wps_ic
                     $output = '';
 
                     $wpc_siteID = $siteID;
-
-                    
-
 
                     if (!is_multisite()) {
                         $siteurl = site_url();
@@ -822,21 +777,20 @@ class wps_ic_mu extends wps_ic
                 $reconnect_msg = 'api-error';
             }
         } else {
-            
+
         }
     }
 
     public function get_agency_stats()
     {
-        
+
         $settings = get_option(WPS_IC_MU_SETTINGS);
         if (empty($settings['token'])) {
-            
+
         }
 
         $siteID = sanitize_text_field($_POST['siteID']);
 
-        
         switch_to_blog($siteID);
 
         $siteurl = urlencode(site_url());
@@ -851,10 +805,9 @@ class wps_ic_mu extends wps_ic
             wp_send_json_error('Forbidden.');
         }
 
-        
         $settings = get_option(WPS_IC_MU_SETTINGS);
         if (empty($settings['token'])) {
-            
+
         }
 
         $siteID = $this->existing_site_id(isset($_POST['siteID']) ? $_POST['siteID'] : 0);
@@ -862,16 +815,13 @@ class wps_ic_mu extends wps_ic
             wp_send_json_error('invalid-site');
         }
 
-        
         switch_to_blog($siteID);
 
         $options = get_option(WPS_IC_OPTIONS);
         $siteurl = urlencode(site_url());
 
-        
         $uri = WPS_IC_KEYSURL . '?action=disconnect&apikey=' . $options['api_key'] . '&domain=' . $siteurl . '&hash=' . md5(time()) . '&time_hash=' . time();
 
-        
         if (function_exists('wpc_record_key_removal')) {
             wpc_record_key_removal('multisite-disconnect', ['blog_id' => $siteID]);
         }
@@ -881,19 +831,16 @@ class wps_ic_mu extends wps_ic
         $options['response_key'] = '';
         update_option(WPS_IC_OPTIONS, $options);
 
-        
         $get = wpc_tls_request('wp_remote_get', $uri, ['timeout' => 60, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
 
         wp_send_json_success(['html_status' => '<a href="#" class="wps-ic-mu-connect wpc-mu-individual-connect-bulk hvr-grow" data-site-id="' . $siteID . '"><i class="icon icon-link"></i> Connect</a>']);
 
-        
         if (wp_remote_retrieve_response_code($get) == 200) {
             wp_send_json_success();
         } else {
             wp_send_json_success();
         }
 
-        
         wp_send_json_success();
     }
 
@@ -903,18 +850,16 @@ class wps_ic_mu extends wps_ic
             wp_send_json_error('Forbidden.');
         }
 
-        
         switch_to_blog(1);
         $multisiteDefaultSettings = get_option('multisite_default_settings');
         $settings = get_option(WPS_IC_MU_SETTINGS);
         $siteList = get_option('wps_ic_mu_site_list');
 
         if (empty($settings['token'])) {
-            
+
             wp_send_json_error('token-invalid');
         }
 
-        
         $initialSettings = $multisiteDefaultSettings;
 
         $bulk = false;
@@ -936,19 +881,14 @@ class wps_ic_mu extends wps_ic
             wp_send_json_error('invalid-site');
         }
 
-        
         switch_to_blog($siteID);
 
         $siteurl = urlencode(site_url());
         $token = sanitize_text_field($settings['token']);
 
-        
         $uri = WPS_IC_KEYSURL . '?action=connect_mu_single&token=' . $token . '&domain=' . $siteurl . '&hash=' . md5(time()) . '&time_hash=' . time();
 
-
-        
         $get = wpc_tls_request('wp_remote_get', $uri, ['timeout' => 60, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
-
 
         $body_msg = '';
 
@@ -957,7 +897,7 @@ class wps_ic_mu extends wps_ic
             $body = json_decode($body_msg);
 
             if (!empty($body->data->code) && $body->data->code == 'site-user-different') {
-                
+
                 $reconnect_msg = 'invalid-api-key';
             }
 
@@ -967,7 +907,6 @@ class wps_ic_mu extends wps_ic
                 $options['api_key'] = $body->data->apikey;
                 $options['response_key'] = $body->data->response_key;
                 update_option(WPS_IC_OPTIONS, $options);
-
 
                 $zone_name = $body->data->zone_name;
 
@@ -982,7 +921,6 @@ class wps_ic_mu extends wps_ic
                 }
 
                 update_option(WPS_IC_SETTINGS, $settings);
-
 
                 global $wpc_siteID;
                 $output = '';
@@ -1047,7 +985,6 @@ class wps_ic_mu extends wps_ic
             wp_send_json_error(['msg' => $reconnect_msg, 'body' => $body_msg]);
         }
 
-        
         wp_send_json_error('unkown');
     }
 
@@ -1086,7 +1023,6 @@ class wps_ic_mu extends wps_ic
             wp_send_json_error('Forbidden.');
         }
 
-
         $token = sanitize_text_field($_POST['token']);
 
         $site_url = urlencode(network_site_url());
@@ -1109,7 +1045,7 @@ class wps_ic_mu extends wps_ic
                         wp_send_json_error('different-account');
                         break;
                     default:
-                        
+
                         $settings = get_option(WPS_IC_MU_SETTINGS);
                         $settings['token'] = $token;
                         update_option(WPS_IC_MU_SETTINGS, $settings);
@@ -1120,9 +1056,7 @@ class wps_ic_mu extends wps_ic
             }
         }
 
-        
         wp_send_json_error();
     }
-
 
 }

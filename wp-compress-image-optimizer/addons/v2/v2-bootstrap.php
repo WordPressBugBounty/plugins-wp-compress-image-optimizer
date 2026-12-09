@@ -4,11 +4,8 @@
  * File: addons/v2/v2-bootstrap.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -16,10 +13,6 @@ if (!defined('ABSPATH')) {
 if (!defined('WPC_V2_DIR')) {
     define('WPC_V2_DIR', __DIR__);
 }
-
-
-
-
 
 require_once WPC_V2_DIR . '/v2-inbound.php';
 require_once WPC_V2_DIR . '/v2-capabilities.php';
@@ -36,15 +29,6 @@ require_once WPC_V2_DIR . '/v2-sized-trigger.php';
 require_once WPC_V2_DIR . '/v2-policy.php';
 require_once WPC_V2_DIR . '/v2-sd-activity.php';
 require_once WPC_V2_DIR . '/v2-delivery-verify.php';
-
-
-
-
-
-
-
-
-
 
 if (!function_exists('wpc_v2_selfcheck_required_functions')) {
     function wpc_v2_selfcheck_required_functions()
@@ -89,52 +73,34 @@ if (!function_exists('wpc_v2_selfcheck_required_functions')) {
     }, 30);
 }
 
-
 require_once WPC_V2_DIR . '/v2-direct-entry.php';
-
 
 require_once WPC_V2_DIR . '/v2-recovery.php';
 
-
 require_once WPC_V2_DIR . '/v2-concurrency.php';
-
 
 require_once WPC_V2_DIR . '/v2-journal.php';
 
-
 require_once WPC_V2_DIR . '/v2-pull.php';
-
 
 require_once WPC_V2_DIR . '/v2-telemetry.php';
 
-
-
 require_once WPC_V2_DIR . '/v2-pull-manifest.php';
-
 
 require_once WPC_V2_DIR . '/v2-lazy-cdn.php';
 require_once WPC_V2_DIR . '/v2-wake.php';
 require_once WPC_V2_DIR . '/v2-lcp-health.php';
 
-
 require_once WPC_V2_DIR . '/v2-lcp-nocache.php';
 require_once WPC_V2_DIR . '/v2-config-sync.php';
 
-
 require_once WPC_V2_DIR . '/origin-reach.php';
-
 
 require_once WPC_V2_DIR . '/v2-signed-header.php';
 
-
 require_once WPC_V2_DIR . '/v2-html-cache-purge.php';
 
-
-
-
-
 require_once WPC_V2_DIR . '/v2-customer-purge.php';
-
 
 require_once WPC_V2_DIR . '/v2-rendered-width-beacon.php';
 
@@ -143,7 +109,6 @@ if (!(defined('DOING_CRON') && DOING_CRON)) {
     add_action('wpc_hero_land_arm_walk', ['wps_ic_hero_land', 'armWalk']);
     add_action('wpc_hero_land_tick', ['wps_ic_hero_land', 'tick'], 10, 3);
 }
-
 
 if (!defined('WPC_V2_LOADED')) {
     define('WPC_V2_LOADED', true);

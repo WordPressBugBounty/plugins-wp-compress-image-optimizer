@@ -4,10 +4,8 @@
  * File: api/v2/sized_report.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 define('WPC_V2_DIRECT_ENTRY', true);
 define('WPC_V2_SKIP_METHOD_GUARD', true);
 

@@ -4,9 +4,8 @@
  * File: addons/v2/v2-direct-entry.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../cache/wpc-shim.php';
 
 include_once __DIR__ . '/../cache/wpc-fs.php';
@@ -23,11 +22,6 @@ require_once __DIR__ . '/v2-service.php';
 
 if (!function_exists('wpc_v2_callback_url')) {
 
-
-
-
-
-
 function wpc_v2_callback_url($endpoint = 'bg_swap') {
     static $cache = [];
     if (isset($cache[$endpoint])) return $cache[$endpoint];
@@ -41,9 +35,8 @@ function wpc_v2_callback_url($endpoint = 'bg_swap') {
     return $cache[$endpoint];
 }
 
-
 function wpc_v2_probe_direct_entry($force = false) {
-    
+
     if (!$force) {
         $last_at = (int) get_option('wpc_v2_direct_entry_probe_at', 0);
         if ($last_at > 0 && (time() - $last_at) < HOUR_IN_SECONDS) {
@@ -67,7 +60,6 @@ function wpc_v2_probe_direct_entry($force = false) {
         'body'      => ['probe_token' => $token],
     ]);
 
-    
     update_option('wpc_v2_direct_entry_probe_at', time(), false);
 
     if (is_wp_error($r)) {
@@ -82,12 +74,7 @@ function wpc_v2_probe_direct_entry($force = false) {
     if ($code !== 200) {
         update_option('wpc_v2_direct_entry_healthy', 0, false);
         update_option('wpc_v2_direct_entry_last_error', 'http_' . $code, false);
-        
-        
-        
-        
-        
-        
+
         if ($code === 403) {
             $forbidden_streak = (int) get_option('wpc_v2_direct_entry_403s', 0) + 1;
             update_option('wpc_v2_direct_entry_403s', $forbidden_streak, false);
@@ -102,14 +89,12 @@ function wpc_v2_probe_direct_entry($force = false) {
     delete_option('wpc_v2_direct_entry_403s');
 
     if ($body !== $token) {
-        
-        
+
         update_option('wpc_v2_direct_entry_healthy', 0, false);
         update_option('wpc_v2_direct_entry_last_error', 'token_mismatch', false);
         return ['ok' => false, 'reason' => 'token_mismatch', 'detail' => 'body=' . substr($body, 0, 100)];
     }
 
-    
     $headers = wp_remote_retrieve_headers($r);
     $journal_ok = '1';
     if (is_object($headers) || is_array($headers)) {
@@ -118,8 +103,6 @@ function wpc_v2_probe_direct_entry($force = false) {
     }
     update_option('wpc_v2_direct_entry_journal_ok', $journal_ok === '1' ? 1 : 0, false);
 
-    
-    
     if ($journal_ok !== '1') {
         update_option('wpc_v2_direct_entry_healthy', 0, false);
         update_option('wpc_v2_direct_entry_last_error', 'journal_not_writable', false);
@@ -130,7 +113,6 @@ function wpc_v2_probe_direct_entry($force = false) {
     update_option('wpc_v2_direct_entry_last_error', '', false);
     return ['ok' => true, 'reason' => null, 'detail' => 'direct-entry healthy'];
 }
-
 
 function wpc_v2_door_probe_cron()
 {
@@ -172,11 +154,9 @@ function wpc_v2_probe_after_update()
     return false;
 }
 
-
 register_activation_hook(WPC_CC_PLUGIN_FILE, function () {
     wpc_v2_probe_direct_entry(true);
 });
-
 
 add_action('update_option_wps_ic_options', function ($old_value, $new_value) {
     $old_key = is_array($old_value) ? ($old_value['api_key'] ?? '') : '';
@@ -186,16 +166,13 @@ add_action('update_option_wps_ic_options', function ($old_value, $new_value) {
     }
 }, 10, 2);
 
-
 add_action('admin_init', function () {
-    
-    
+
     if (function_exists('wp_doing_ajax') && wp_doing_ajax()) return;
     if (get_option('wpc_v2_direct_entry_probe_at', null) === null) {
         wpc_v2_probe_direct_entry(true);
     }
 }, 999);
-
 
 add_action('wp_ajax_wpc_v2_redetect_direct_entry', function () {
     if (!current_user_can('manage_wpc_settings')) {
@@ -208,13 +185,11 @@ add_action('wp_ajax_wpc_v2_redetect_direct_entry', function () {
     wp_send_json_success($res);
 });
 
-
 add_action('wp_ajax_wpc_v2_journal_drain',        'wpc_v2_journal_drain_handler');
 add_action('wp_ajax_nopriv_wpc_v2_journal_drain', 'wpc_v2_journal_drain_handler');
 
-
 function wpc_v2_journal_drain_handler() {
-    
+
     $apikey = function_exists('wpc_v2_get_apikey') ? wpc_v2_get_apikey() : '';
     if ($apikey === '') {
         wp_die('', '', ['response' => 200]);
@@ -234,7 +209,6 @@ function wpc_v2_journal_drain_handler() {
     wpc_v2_journal_drain_run();
     wp_die('', '', ['response' => 200]);
 }
-
 
 function wpc_v2_journal_state_file() {
     $up = wp_get_upload_dir();
@@ -435,10 +409,6 @@ function wpc_v2_journal_file_pulled(array $entries, array $pulled_bytes_by_url) 
     return true;
 }
 
-
-
-
-
 function wpc_v2_journal_drain_run() {
     if (function_exists('wpc_landed_pages_drain')) {
         wpc_landed_pages_drain();
@@ -451,14 +421,6 @@ function wpc_v2_journal_drain_run() {
         @wpc_host_call('ignore_user_abort', true);
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     if (function_exists('wpc_under_pressure') && wpc_under_pressure()
         && apply_filters('wpc_v2_journal_shed_on_pressure', true)) {
         $shed_count  = (int) get_option('wpc_v2_journal_shed_n', 0);
@@ -474,19 +436,15 @@ function wpc_v2_journal_drain_run() {
         update_option('wpc_v2_journal_shed_n', 0, false);
     }
 
-    
-
-
     if (function_exists('wpc_v2_active_restore_count') && wpc_v2_active_restore_count() > 0) {
         error_log('[wpc_v2_journal_drain] yield_to_restore — deferring journal drain (bulk restore active)');
         return;
     }
 
-
     global $wpdb;
     $got = wpc_worker_lock('wpc_v2_journal_drain', 0) ? 1 : 0;
     if (!$got) {
-        
+
         return;
     }
 
@@ -501,7 +459,6 @@ function wpc_v2_journal_drain_run() {
         $total_files_drained = 0;
         $total_images = 0;
         $total_files_retained = 0;
-
 
         $attempted_this_run = [];
         $retry_names = array_flip(array_map('strval', (array) get_option('wpc_v2_journal_retry', [])));
@@ -526,7 +483,6 @@ function wpc_v2_journal_drain_run() {
                 $files = array_merge($fresh_files, $again_files);
             }
 
-            
             $by_image = [];
             foreach ($files as $file) {
                 $raw = @file_get_contents($file);
@@ -549,8 +505,7 @@ function wpc_v2_journal_drain_run() {
                     ];
                 }
                 $by_image[$imageID]['file_entries'][$file] = [];
-                
-                
+
                 if (isset($payload['entries']) && is_array($payload['entries'])) {
                     $inner = isset($payload['entries']['entries']) ? $payload['entries']['entries'] : $payload['entries'];
                     if (is_array($inner)) {
@@ -563,7 +518,6 @@ function wpc_v2_journal_drain_run() {
                 $by_image[$imageID]['files'][] = $file;
                 $attempted_this_run[] = $file;
             }
-
 
             $pulled_bytes_by_url = [];
             $iter_pull_ms = 0;
@@ -611,7 +565,6 @@ function wpc_v2_journal_drain_run() {
 
             foreach ($by_image as $imageID => $group) {
 
-
                 $result = wpc_v2_journal_merge_for_image($imageID, $group['jobId'], $group['entries'], $pulled_bytes_by_url);
                 $unplaced_waiting = [];
                 if (!empty($result['unplaced']) && wpc_v2_journal_attachment_exists($imageID)) {
@@ -619,7 +572,6 @@ function wpc_v2_journal_drain_run() {
                         $unplaced_waiting[wpc_v2_journal_unplaced_key($unplaced_row['sizeLabel'], $unplaced_row['format'], isset($unplaced_row['sha256']) ? $unplaced_row['sha256'] : '')] = $unplaced_row;
                     }
                 }
-
 
                 if ($result['ok']) {
                     $kept = 0;
@@ -691,13 +643,8 @@ function wpc_v2_journal_drain_run() {
         wpc_v2_landed_flush();
     }
 
-    
-    
-
-
     $pending_fire = (int) get_transient('wpc_v2_journal_pending_fire');
     $file_count   = wpc_v2_journal_count_files();
-
 
     wpc_v2_journal_note_progress((int) $total_files_drained, (int) $file_count);
     if (($file_count > 0 || $pending_fire > 0) && wpc_v2_journal_backoff_until() <= time()) {
@@ -707,12 +654,6 @@ function wpc_v2_journal_drain_run() {
         wpc_v2_journal_fire_loopback_from_wp();
     }
 }
-
-
-
-
-
-
 
 function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array $pulled_bytes_by_url = []) {
     if (empty($entries)) {
@@ -729,7 +670,7 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
     $grid_complete = null;
     $identity_refusals = [];
     $any_pull_failed = false;
-    
+
     $landed = [];
     $unplaced = [];
     $now = time();
@@ -751,7 +692,6 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
 
         $sz  = (string) $e['sizeLabel'];
         $fmt = (string) $e['format'];
-
 
         $key = function_exists('wpc_v2_variant_key')
             ? wpc_v2_variant_key($sz, $fmt)
@@ -781,8 +721,7 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
                 $landed[$key]['no_improvement_reason'] = '';
                 $landed[$key]['identity_mismatch_reason'] = '';
             }
-            
-            
+
             $landed[$key] = array_merge($landed[$key] ?? [], [
                 'bg_upgraded'    => $now,
                 'bg_upgraded_ms' => $now_ms,
@@ -790,7 +729,6 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             $merged_keys[] = $key;
             continue;
         }
-
 
         if ($type === 'persisted_pending_bytes') {
             $url = isset($e['fetch_url']) ? (string) $e['fetch_url'] : '';
@@ -817,7 +755,6 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
                 continue;
             }
 
-
             $filename = basename($filename);
             if (wpc_v2_journal_filename_unsafe($filename)) {
                 error_log(sprintf('[wpc_v2_journal_merge] reject_unsafe_filename imageID=%d fn=%s', (int) $imageID, substr($filename, 0, 60)));
@@ -826,7 +763,6 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             }
             $dest = $dest_dir . '/' . $filename;
 
-            
             $skip_write = false;
             if (file_exists($dest) && filesize($dest) === strlen($raw)
                 && hash_file('sha256', $dest) === hash('sha256', $raw)) {
@@ -849,12 +785,12 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
                     } else {
                         unset($identity_refusals[$key]);
                     }
-                    
+
                     $any_drain_complete_signal = true;
                     continue;
                 }
                 if (empty($put['ok'])) {
-                    
+
                     error_log(sprintf(
                         '[wpc_v2_journal_merge] %s imageID=%d sz=%s fmt=%s bytes=%d dest_tail=%s msg=%s',
                         (string) $put['error'], (int) $imageID, (string) $sz, (string) $fmt, strlen($raw),
@@ -863,13 +799,12 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
                     continue;
                 }
             }
-            
-            
+
             $e['bytes_path'] = $dest;
             $e['bytes_size'] = strlen($raw);
 
         }
-        
+
         $orig_size = isset($e['originalSize']) ? (int) $e['originalSize'] : 0;
         $bytes_size = isset($e['bytes_size']) ? (int) $e['bytes_size'] : 0;
         $savings = ($orig_size > 0 && $bytes_size > 0)
@@ -881,7 +816,6 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             $rel = ltrim(str_replace($up['basedir'], '', $e['bytes_path']), '/');
             $url = $up['baseurl'] . '/' . $rel;
         }
-
 
         $entry = [
             'size'                => $bytes_size,
@@ -899,8 +833,7 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             'phase_b_v2'          => true,
             'phase_b_direct_entry' => true,
         ];
-        
-        
+
         if (!empty($e['bytes_sha256'])) {
             $entry['bytes_sha256'] = (string) $e['bytes_sha256'];
         }
@@ -925,15 +858,11 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
         $merged++;
         $any_drain_complete_signal = true;
 
-
-        
-        
         $chip_fmt  = strtoupper((string) $fmt);
         $chip_size = ucfirst(str_replace(['_', '-'], ' ', (string) $sz));
         $compressing = get_post_meta($imageID, 'ic_compressing', true);
         $current_status = (is_array($compressing) && !empty($compressing['status']))
             ? (string) $compressing['status'] : 'optimizing';
-
 
         $eager = function_exists('wpc_v2_use_eager_compressed_flip')
             && wpc_v2_use_eager_compressed_flip();
@@ -952,18 +881,15 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             'bg_variant_size' => $chip_size,
         ], 300);
 
-        
         if (function_exists('wpc_v2_remove_pending')) {
             $drain_complete = wpc_v2_remove_pending($imageID, $sz, $fmt);
             if ($drain_complete) {
                 $any_drain_complete_signal = true;
 
-
                 if ($current_status !== 'compressed') {
                     wpc_v2_ic_compressing_set_status($imageID, 'compressed');
                     delete_transient('wps_ic_compress_' . $imageID);
                 }
-
 
                 wp_cache_delete('wpc_v2_drain_alive_until_ms', 'options');
                 $now_ms = (int) (microtime(true) * 1000);
@@ -973,8 +899,6 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
                     update_option('wpc_v2_drain_alive_until_ms', $extend_to, false);
                 }
 
-                
-                
                 $img_variants = get_post_meta($imageID, 'ic_local_variants', true);
                 if (is_array($img_variants)) {
                     $cnt_j = 0; $cnt_w = 0; $cnt_a = 0;
@@ -1018,7 +942,6 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
                         ));
                     }
 
-
                     if (!empty($missing_keys) && function_exists('wpc_v2_fire_image_bg_retry')) {
                         $dc_retry_guard = 'wpc_v2_bg_retry_fired_' . $imageID;
                         if (!get_transient($dc_retry_guard)) {
@@ -1034,7 +957,7 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
             }
         }
     }
-    
+
     wps_ic_image_variants::record($imageID, $landed, 'direct-entry', ['any_variant' => true, 'grid_complete' => $grid_complete, 'identity_refusals' => array_keys($identity_refusals), 'identity_writes' => $identity_writes]);
 
     if (!empty($merged_keys)) {
@@ -1064,13 +987,11 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
         }
     }
 
-
     if ($any_drain_complete_signal) {
         $imageID_for_shutdown = (int) $imageID;
         add_action('shutdown', function () use ($imageID_for_shutdown) {
             if (function_exists('wpc_finish_request')) { wpc_finish_request(); } elseif (function_exists('fastcgi_finish_request')) { @fastcgi_finish_request(); }
-            
-            
+
             if (function_exists('wpc_v2_purge_html_for_attachment')) {
                 wpc_v2_purge_html_for_attachment($imageID_for_shutdown, 'direct-entry');
             }
@@ -1079,9 +1000,6 @@ function wpc_v2_journal_merge_for_image($imageID, $jobId, array $entries, array 
 
     return ['ok' => true, 'merged' => $merged, 'reason' => null, 'any_pull_failed' => $any_pull_failed, 'unplaced' => $unplaced];
 }
-
-
-
 
 function wpc_v2_journal_list_files($limit = 50) {
     $dir = function_exists('wpc_v2_journal_queue_dir') ? wpc_v2_journal_queue_dir(false) : '';
@@ -1099,19 +1017,13 @@ function wpc_v2_journal_list_files($limit = 50) {
     return $files;
 }
 
-
-
-
-
-
 function wpc_v2_journal_fire_loopback_from_wp() {
     if (function_exists('wpc_upgrade_in_progress') && wpc_upgrade_in_progress()) { return; }
-    
+
     $apikey = function_exists('wpc_v2_get_apikey') ? wpc_v2_get_apikey() : '';
     if ($apikey === '') return;
     $ts = time();
     $sig = hash_hmac('sha256', 'wpc_v2_drain.' . $ts, $apikey);
-
 
     $jw_parts = wp_parse_url(admin_url('admin-ajax.php'));
     if (!empty($jw_parts['host'])) {
@@ -1140,8 +1052,6 @@ function wpc_v2_journal_fire_loopback_from_wp() {
     }
 }
 
-
-
 add_action('wpc_v2_journal_drain_cron', 'wpc_v2_journal_drain_run');
 
 add_filter('cron_schedules', function ($schedules) {
@@ -1156,7 +1066,6 @@ add_filter('cron_schedules', function ($schedules) {
 
 add_action('init', function () {
 
-
     $direct_entry_ok = (bool) get_option('wpc_v2_direct_entry_healthy', false);
     $scheduled = wp_next_scheduled('wpc_v2_journal_drain_cron');
     if ($direct_entry_ok && !$scheduled) {
@@ -1165,7 +1074,6 @@ add_action('init', function () {
         wp_unschedule_event($scheduled, 'wpc_v2_journal_drain_cron');
     }
 }, 100);
-
 
 register_deactivation_hook(WPC_CC_PLUGIN_FILE, function () {
     $ts = wp_next_scheduled('wpc_v2_journal_drain_cron');

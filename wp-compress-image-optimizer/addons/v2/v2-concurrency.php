@@ -4,31 +4,21 @@
  * File: addons/v2/v2-concurrency.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_v2_record_handler_timing')) {
 
-
 if (!defined('WPC_V2_AC_INITIAL_CAP'))     define('WPC_V2_AC_INITIAL_CAP', 3);
 if (!defined('WPC_V2_AC_FLOOR'))           define('WPC_V2_AC_FLOOR', 2);
 if (!defined('WPC_V2_AC_CEILING'))         define('WPC_V2_AC_CEILING', 50);
 
-
 if (!defined('WPC_V2_AC_INITIAL_CAP_TUNED')) define('WPC_V2_AC_INITIAL_CAP_TUNED', 8);
 if (!defined('WPC_V2_AC_FLOOR_TUNED'))       define('WPC_V2_AC_FLOOR_TUNED', 2);
 if (!defined('WPC_V2_AC_CEILING_TUNED'))     define('WPC_V2_AC_CEILING_TUNED', 12);
-
-
-
-
-
 
 function wpc_v2_ac_effective_caps() {
     static $cached = null;
@@ -47,10 +37,6 @@ if (!defined('WPC_V2_AC_RELAXED_MULT'))    define('WPC_V2_AC_RELAXED_MULT', 1.2)
 if (!defined('WPC_V2_AC_UTILIZATION'))     define('WPC_V2_AC_UTILIZATION', 0.7);
 if (!defined('WPC_V2_AC_ADJUST_LOG_SIZE')) define('WPC_V2_AC_ADJUST_LOG_SIZE', 20);
 
-
-
-
-
 function wpc_v2_ac_valid_type($type) {
     return in_array($type, ['batch', 'announce', 'single'], true);
 }
@@ -59,7 +45,6 @@ function wpc_v2_ac_opt_name($base, $type) {
     return 'wpc_v2_' . $base . '_' . $type;
 }
 
-
 function wpc_v2_ac_get_cap($type) {
     $caps = wpc_v2_ac_effective_caps();
 
@@ -67,13 +52,11 @@ function wpc_v2_ac_get_cap($type) {
         return $caps['initial'];
     }
 
-
     $override = apply_filters('wpc_v2_max_concurrent_override', null, $type);
     if ($override !== null) {
         return max($caps['floor'], min($caps['ceiling'], (int) $override));
     }
 
-    
     $manual = get_option('wpc_v2_concurrency_manual_' . $type, null);
     if ($manual === null) {
         $manual = get_option('wpc_v2_concurrency_manual_all', null);
@@ -86,17 +69,12 @@ function wpc_v2_ac_get_cap($type) {
     return max($caps['floor'], min($caps['ceiling'], $cap));
 }
 
-
-
-
-
 function wpc_v2_ac_percentile(array $values, $p) {
     if (empty($values)) return 0.0;
     sort($values);
     $idx = (int) floor(($p / 100.0) * (count($values) - 1));
     return (float) $values[$idx];
 }
-
 
 function wpc_v2_record_handler_timing($type, $ms) {
     if (!wpc_v2_ac_valid_type($type)) return;
@@ -107,13 +85,11 @@ function wpc_v2_record_handler_timing($type, $ms) {
     $timings = get_option($opt_timings, []);
     if (!is_array($timings)) $timings = [];
 
-    
     $timings[] = (int) round($ms);
     if (count($timings) > WPC_V2_AC_WINDOW_SIZE) {
         $timings = array_slice($timings, -WPC_V2_AC_WINDOW_SIZE);
     }
     update_option($opt_timings, $timings, false);
-
 
     $opt_rec_n  = wpc_v2_ac_opt_name('rec_count', $type);
     $rec_count  = (int) get_option($opt_rec_n, 0) + 1;
@@ -122,11 +98,6 @@ function wpc_v2_record_handler_timing($type, $ms) {
         wpc_v2_ac_maybe_adjust($type, $timings);
     }
 }
-
-
-
-
-
 
 function wpc_v2_ac_maybe_adjust($type, array $timings) {
     if (count($timings) < 10) return;
@@ -140,7 +111,6 @@ function wpc_v2_ac_maybe_adjust($type, array $timings) {
     $baseline_p20 = wpc_v2_ac_percentile($timings, 20);
     $p95          = wpc_v2_ac_percentile($timings, 95);
 
-    
     update_option(wpc_v2_ac_opt_name('baseline_ms', $type), $baseline_p20, false);
 
     $cap = wpc_v2_ac_get_cap($type);
@@ -149,7 +119,6 @@ function wpc_v2_ac_maybe_adjust($type, array $timings) {
     $direction = 'hold';
     $caps = wpc_v2_ac_effective_caps();
 
-    
     if ($baseline_p20 > 0 && $p95 > $baseline_p20 * WPC_V2_AC_SATURATED_MULT) {
         $new_cap = max($caps['floor'], (int) floor($cap * 0.5));
         if ($new_cap !== $cap) {
@@ -158,7 +127,6 @@ function wpc_v2_ac_maybe_adjust($type, array $timings) {
             $direction = 'decrease';
         }
     } elseif ($baseline_p20 > 0 && $p95 < $baseline_p20 * WPC_V2_AC_RELAXED_MULT) {
-
 
         $recent_throughput = min(count($timings), WPC_V2_AC_ADJUST_EVERY_N);
         if ($recent_throughput >= $cap * WPC_V2_AC_UTILIZATION) {
@@ -175,7 +143,6 @@ function wpc_v2_ac_maybe_adjust($type, array $timings) {
         update_option(wpc_v2_ac_opt_name('concurrency_cap', $type), $cap, false);
         update_option($opt_last_adjust, time(), false);
 
-        
         $opt_log = wpc_v2_ac_opt_name('adjust_log', $type);
         $log = get_option($opt_log, []);
         if (!is_array($log)) $log = [];
@@ -201,7 +168,6 @@ function wpc_v2_ac_maybe_adjust($type, array $timings) {
     }
 }
 
-
 function wpc_v2_get_max_concurrent() {
     $is_cli_or_cron = (defined('WP_CLI') && WP_CLI)
                    || (defined('DOING_CRON') && DOING_CRON);
@@ -215,19 +181,12 @@ function wpc_v2_get_max_concurrent() {
     ];
 }
 
-
 function wpc_v2_get_request_origin() {
     if ((defined('WP_CLI') && WP_CLI) || (defined('DOING_CRON') && DOING_CRON)) {
         return 'cli';
     }
     return 'web';
 }
-
-
-
-
-
-
 
 function wpc_v2_get_concurrency_state() {
     $out = ['types' => []];
@@ -253,10 +212,6 @@ function wpc_v2_get_concurrency_state() {
     return $out;
 }
 
-
-
-
-
 add_action('wp_ajax_wpc_v2_set_concurrency_manual', function () {
     if (!current_user_can('manage_wpc_settings')) {
         wp_send_json_error('forbidden');
@@ -267,7 +222,6 @@ add_action('wp_ajax_wpc_v2_set_concurrency_manual', function () {
     $type  = isset($_POST['type'])  ? sanitize_key((string) $_POST['type'])  : '';
     $value = isset($_POST['value']) ? (string) $_POST['value'] : '';
 
-    
     if ($value === 'auto' || $value === '') {
         if ($type === 'all') {
             delete_option('wpc_v2_concurrency_manual_all');
@@ -290,9 +244,8 @@ add_action('wp_ajax_wpc_v2_set_concurrency_manual', function () {
     wp_send_json_success(['mode' => 'manual', 'pinned' => $n, 'state' => wpc_v2_get_concurrency_state()]);
 });
 
-
 function wpc_v2_adaptive_concurrency_enabled() {
-    
+
     $enabled = get_option('wpc_v2_adaptive_concurrency_enabled', 1);
     return (bool) $enabled;
 }

@@ -3,13 +3,13 @@
 
         <div class="cdn-popup-top">
             <img class="popup-icon" src="<?php
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/popups/compatibility-popups.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
  echo WPS_IC_URI; ?>assets/images/compatibility.svg"/>
         </div>
 
@@ -155,7 +155,6 @@
         </a>
     </div>
 </div>
-
 
 <div id="combine-css-popup" style="display: none;">
     <div id="cdn-popup-inner" class="wpc-compatibility-popup">

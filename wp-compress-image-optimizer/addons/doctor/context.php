@@ -4,46 +4,37 @@
  * File: addons/doctor/context.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
 if (!class_exists('wps_ic_doctor_context')) {
     class wps_ic_doctor_context
     {
-        
+
         public $url = '';
-        
+
         public $key = '';
-        
+
         public $crit_dir = '';
-        
+
         public $cache_dir = '';
-        
+
         public $page_id = 0;
-        
+
         public $page_excludes = [];
-        
+
         public $devices = ['desktop', 'mobile'];
         public $now = 0;
         public $hours = 24;
-        
+
         public $settings = [];
         public $excludes = [];
-        
+
         public $journal = [];
-        
+
         public $journal_meta = [];
-        
+
         public $opts = [];
-        
+
         public $errors = [];
 
         public function __construct($url = '', array $opts = [])
@@ -84,7 +75,6 @@ if (!class_exists('wps_ic_doctor_context')) {
             $this->read_journal(isset($opts['lines']) ? (int) $opts['lines'] : 20000);
         }
 
-        
         private function read_journal($limit)
         {
             $limit = max(1, min(20000, $limit));
@@ -106,7 +96,6 @@ if (!class_exists('wps_ic_doctor_context')) {
             }
         }
 
-        
         public function entry_is_mine(array $entry)
         {
             $key = ltrim((string) ($entry['key'] ?? ''), '/');

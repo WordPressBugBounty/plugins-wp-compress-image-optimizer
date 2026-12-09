@@ -4,9 +4,8 @@
  * File: addons/v2/v2-sized-trigger.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../cache/wpc-shim.php';
 
 if (!defined('ABSPATH')) exit;
@@ -54,7 +53,6 @@ if (!function_exists('wpc_v2_ideal_targets_from_sizes')) {
         $targets = [];
         $sizes = is_string($sizes) ? trim($sizes) : '';
 
-
         $auto_sub = ($sizes !== '' && stripos($sizes, 'auto') !== false
             && (!function_exists('apply_filters') || apply_filters('wpc_nd_auto_subtier_rungs', true)));
         if ($sizes !== '') {
@@ -67,7 +65,6 @@ if (!function_exists('wpc_v2_ideal_targets_from_sizes')) {
                 } elseif (preg_match('/(\d+)px\s*$/', $tier, $pm)) {
                     $slot = (int) $pm[1];
                     foreach ([1, 1.75, 2] as $d) $targets[] = (int) round($slot * $d);
-
 
                     if ($auto_sub) {
                         foreach ([0.66, 0.5, 0.33] as $f) $targets[] = (int) round($slot * $f);
@@ -143,16 +140,13 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
         if ($att <= 0 || $width <= 0) return false;
         if (!apply_filters('wpc_sized_trigger_enabled', true)) return wpc_szt_refuse('sized_trigger_off');
         if (!$unarmed && function_exists('wpc_sized_report_armed') && wpc_sized_report_armed()) return wpc_szt_refuse('sized_report_armed');
-        
 
         $encode_on_view = function_exists('wpc_encode_on_view_on') && wpc_encode_on_view_on();
         if (!$encode_on_view && (!function_exists('wpc_v2_get_lazy_enabled') || !wpc_v2_get_lazy_enabled())) return wpc_szt_refuse(function_exists('wpc_cdn_drives_images') && wpc_cdn_drives_images() ? 'cdn_on_lane_off' : 'cdn_off_lane_off');
 
-
         $meta = function_exists('wp_get_attachment_metadata') ? wp_get_attachment_metadata($att) : false;
         if (!is_array($meta) || empty($meta['file']) || empty($meta['width']) || empty($meta['height'])) return wpc_szt_refuse('no_image_meta');
 
-        
         $natural = (int) $meta['width'];
         if ($width < $natural && wpc_rung_flat_graphic($meta['file'], $natural)) return wpc_szt_refuse('flat_graphic');
         $full_size = false;
@@ -163,12 +157,10 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
             $full_size = true;
         }
 
-
         if (!function_exists('wpc_v2_adaptive_variant_suffix')) return wpc_szt_refuse('no_rung_suffix');
         $target = wpc_szt_target($meta, $width, $full_size);
         $suffix = $target['suffix'];
         if ($suffix === '' && !$full_size) return wpc_szt_refuse('no_rung_suffix');
-
 
         if (!$full_size) {
             $iw_stash = get_post_meta($att, 'wpc_ideal_widths', true);
@@ -178,7 +170,6 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
                 update_post_meta($att, 'wpc_ideal_widths', $iw_stash);
             }
         }
-
 
         $origin_serving = function_exists('wpc_policy_serve') && wpc_policy_serve() === 'origin';
         if (!wpc_encode_on_view_origin_images()) {
@@ -190,7 +181,6 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
             return wpc_szt_refuse('awaiting_compress');
         }
 
-        
         $up = wp_get_upload_dir();
         if (empty($up['basedir']) || empty($up['baseurl'])) return wpc_szt_refuse('no_uploads_dir');
         $subdir = $target['subdir'];
@@ -208,14 +198,11 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
 
         if (wpc_sized_trigger_spool_room() <= count($batch)) return wpc_szt_refuse('spool_full');
 
-        
         $guard = 'wpc_szt_' . $att . '_' . $width . ($format === 'webp' ? '_webp' : '');
         if (get_transient($guard)) return wpc_szt_refuse('recently_asked');
-        
-        
+
         $gate_szt = wps_ic_image_optimize::refusal($att, 'sized-trigger');
         if ($gate_szt !== null) return wpc_szt_refuse('gate_' . $gate_szt);
-
 
         if (wpc_sized_trigger_tombstoned($origin_url)) return wpc_szt_refuse('tombstoned');
 

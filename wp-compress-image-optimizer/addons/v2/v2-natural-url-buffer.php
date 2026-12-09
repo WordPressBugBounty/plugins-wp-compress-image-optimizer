@@ -4,22 +4,19 @@
  * File: addons/v2/v2-natural-url-buffer.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) exit;
-
 
 if (!function_exists('wpc_v2_natural_url_buffer_cb')) {
     function wpc_v2_natural_url_buffer_cb($html)
     {
         if (!is_string($html) || $html === '') return $html;
-        
-        
+
         if (!empty($GLOBALS['wpc_pipeline_ran'])) {
             return $html;
         }
-        
+
         $out = $html;
         $excluded = [];
         if (class_exists('wps_rewriteLogic')) {
@@ -40,16 +37,13 @@ if (!function_exists('wpc_v2_natural_url_buffer_cb')) {
                 if (is_string($n)) $out = $n;
             }
             $naturalized = ($out !== $afterPlain);
-            
-            
+
             $beforeFailover = $out;
             if (method_exists('wps_cdn_rewrite', 'add_asset_failover')) {
                 $fb = wps_cdn_rewrite::add_asset_failover($out);
                 if (is_string($fb) && $fb !== '') $out = $fb;
             }
-            
-            
-            
+
             if ($out !== $input && function_exists('wpc_render_belt_note') && function_exists('wpc_render_belt_flush')) {
                 wpc_render_belt_note('natural-buffer-shed', ['naturalized' => $naturalized ? 1 : 0, 'failover' => $out !== $beforeFailover ? 1 : 0]);
                 wpc_render_belt_flush();
@@ -80,13 +74,11 @@ if (!function_exists('wpc_v2_natural_url_buffer_start')) {
         if (function_exists('wpc_request_excluded_from_plugin') && wpc_request_excluded_from_plugin() !== false) return;
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return;
 
-
         if (!class_exists('wps_rewriteLogic') || !method_exists('wps_rewriteLogic', 'natural_assets_on')) return;
         if (!wps_rewriteLogic::natural_assets_on()
             && (!method_exists('wps_rewriteLogic', 'plain_image_host') || wps_rewriteLogic::plain_image_host() === '')) return;
         ob_start('wpc_v2_natural_url_buffer_cb');
     }
 }
-
 
 add_action('plugins_loaded', 'wpc_v2_natural_url_buffer_start', 0);

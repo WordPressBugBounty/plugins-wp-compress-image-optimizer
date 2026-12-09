@@ -1,13 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/pages/compress-all.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wps_ic, $wpdb;
 
 if (empty($_GET['view'])) { ?>

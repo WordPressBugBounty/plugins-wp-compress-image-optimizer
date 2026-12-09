@@ -1,13 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/v4/stats.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wps_ic;
 
 $user_credits = self::$user_credits;
@@ -15,15 +13,9 @@ $stats_live = self::$stats_live;
 $stats_local = self::$stats_local;
 $stats_local_sum = self::$stats_local_sum;
 
-
-
-
 $wps_ic_active_settings['optimization']['lossless'] = '';
 $wps_ic_active_settings['optimization']['intelligent'] = '';
 $wps_ic_active_settings['optimization']['ultra'] = '';
-
-
-
 
 if (!empty($wps_ic::$settings['optimization'])) {
   if ($wps_ic::$settings['optimization'] == 'lossless') {
@@ -36,7 +28,6 @@ if (!empty($wps_ic::$settings['optimization'])) {
 } else {
   $wps_ic_active_settings['optimization']['intelligent'] = 'class="current"';
 }
-
 
 ?>
 <div class="wp-compress-settings">
@@ -101,7 +92,6 @@ if (!empty($wps_ic::$settings['optimization'])) {
 
                           <div class="right-side-box">
 
-
                               <div class="stats-boxes">
 
                                   <div class="stats-box-single">
@@ -135,13 +125,11 @@ if (!empty($wps_ic::$settings['optimization'])) {
                                       </div>
                                   </div>
 
-
                               </div>
                           </div>
                     </div>
                 </div>
             </div>
         </div>
-
 
     </div>

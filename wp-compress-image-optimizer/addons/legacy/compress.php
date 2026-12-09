@@ -4,26 +4,14 @@
  * File: addons/legacy/compress.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
 if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/legacy/restore-plan.php', 'callable', 'wpc_restore_attached_path')) {
     return;
 }
-
-
-
-
-
-
-
-
-
-
-
 
 if (!function_exists('wpc_log_trigger')) {
     function wpc_log_trigger($event, $attachmentId = 0, $context = [])
@@ -44,10 +32,6 @@ if (!function_exists('wpc_log_trigger')) {
     }
 }
 
-
-
-
-
 if (!function_exists('wpc_purge_variants_for_image')) {
     function wpc_purge_variants_for_image($imageID)
     {
@@ -56,7 +40,6 @@ if (!function_exists('wpc_purge_variants_for_image')) {
             return ['imageID' => $imageID, 'cleared' => [], 'error' => 'invalid_image'];
         }
 
-        
         $cleared = [];
         foreach (array_merge(['ic_local_variants'], wps_ic_image_variants::SAVINGS_KEYS) as $key) {
             $val = get_post_meta($imageID, $key, true);
@@ -80,7 +63,6 @@ if (!function_exists('wpc_purge_variants_for_image')) {
             }
         }
 
-        
         delete_transient('wps_ic_heartbeat_' . $imageID);
 
         error_log(sprintf(
@@ -96,7 +78,6 @@ if (!function_exists('wpc_purge_variants_for_image')) {
         ];
     }
 }
-
 
 if (!function_exists('wpc_compute_best_savings')) {
     function wpc_compute_best_savings($variants, $imageID = 0)
@@ -117,10 +98,10 @@ if (!function_exists('wpc_compute_best_savings')) {
             $base = preg_replace('/-(avif|webp|jpe?g|png)$/i', '', $key);
 
             if ($can_canonical) {
-                
+
                 $orig = WPC_Modern_Delivery::canonical_original_size($imageID, $base, $meta, $variants);
             } else {
-                
+
                 $orig = (int) ($vdata['originalSize'] ?? 0);
                 if ($orig === 0) {
                     foreach ($variants as $skey => $sdata) {
@@ -149,10 +130,6 @@ if (!function_exists('wpc_compute_best_savings')) {
     }
 }
 
-
-
-
-
 if (!function_exists('wpc_atomic_queue_gate')) {
     function wpc_atomic_queue_gate($attachmentId)
     {
@@ -172,18 +149,12 @@ if (!function_exists('wpc_atomic_queue_gate')) {
     }
 }
 
-
-
-
-
-
 if (!function_exists('wpc_maybe_trigger_optimize')) {
     function wpc_maybe_trigger_optimize($attachmentId)
     {
         $attachmentId = (int) $attachmentId;
         if ($attachmentId <= 0) return;
 
-        
         if (class_exists('wps_local_compress') && method_exists('wps_local_compress', 'is_already_compressed')) {
             $inst = new wps_local_compress();
             if ($inst->is_already_compressed($attachmentId)) return;
@@ -192,10 +163,8 @@ if (!function_exists('wpc_maybe_trigger_optimize')) {
         if (class_exists('wps_ic_image_variants') ? wps_ic_image_variants::restore_held($attachmentId) : (string) get_post_meta($attachmentId, 'ic_status', true) === 'restored') return;
         if ((string) get_post_meta($attachmentId, 'wps_ic_exclude_live', true) !== '') return;
 
-        
         if (get_transient('wpc_failed_' . $attachmentId)) return;
 
-        
         $attempts = (int) get_post_meta($attachmentId, '_wpc_optimize_attempts', true);
         if ($attempts >= 3) {
             set_transient('wpc_failed_' . $attachmentId, 1, DAY_IN_SECONDS);
@@ -203,15 +172,12 @@ if (!function_exists('wpc_maybe_trigger_optimize')) {
             return;
         }
 
-        
         if (!wpc_atomic_queue_gate($attachmentId)) return;
 
-        
         wps_local_compress::queue_add($attachmentId);
 
         wpc_log_trigger('queued_lazy_gen', $attachmentId);
 
-        
         if (class_exists('wps_local_compress')) {
             $inst = isset($inst) ? $inst : new wps_local_compress();
             if (method_exists($inst, 'fireQueueWorker')) {
@@ -220,7 +186,6 @@ if (!function_exists('wpc_maybe_trigger_optimize')) {
         }
     }
 }
-
 
 if (!function_exists('wpc_backfill_local_variants')) {
     function wpc_backfill_local_variants($attachmentId)
@@ -238,15 +203,13 @@ if (!function_exists('wpc_backfill_local_variants')) {
         $variants      = [];
         $found_nextgen = false;
 
-        
-        
         $resolve = function ($base_name, $format) use ($base_dir, $rel_dir) {
-            
+
             $p = $base_dir . '/' . $rel_dir . '/' . $base_name . '.' . $format;
             if (file_exists($p) && filesize($p) > 0) {
                 return $rel_dir . '/' . $base_name . '.' . $format;
             }
-            
+
             $stripped = preg_replace('/-scaled$/', '', $base_name);
             if ($stripped !== $base_name) {
                 $p2 = $base_dir . '/' . $rel_dir . '/' . $stripped . '.' . $format;
@@ -257,7 +220,6 @@ if (!function_exists('wpc_backfill_local_variants')) {
             return null;
         };
 
-        
         foreach ($meta['sizes'] ?? [] as $size_name => $size_info) {
             if (empty($size_info['file'])) continue;
             $size_base = pathinfo($size_info['file'], PATHINFO_FILENAME);
@@ -279,7 +241,6 @@ if (!function_exists('wpc_backfill_local_variants')) {
             $variants[$size_name] = $entry;
         }
 
-        
         if (!empty($meta['file'])) {
             $file_base = pathinfo($meta['file'], PATHINFO_FILENAME);
             $key       = strpos($file_base, '-scaled') !== false ? 'scaled' : 'full';
@@ -307,28 +268,24 @@ if (!function_exists('wpc_backfill_local_variants')) {
     }
 }
 
-
 if (!function_exists('wpc_maybe_trigger_ladder_gen')) {
     function wpc_maybe_trigger_ladder_gen($attachmentId, $missing_widths)
     {
         $attachmentId = (int) $attachmentId;
         if ($attachmentId <= 0 || empty($missing_widths)) return;
 
-        
         if (get_transient('wpc_failed_ladder_' . $attachmentId)) return;
 
-        
         $attempts = (int) get_post_meta($attachmentId, '_wpc_ladder_attempts', true);
         if ($attempts >= 3) {
             set_transient('wpc_failed_ladder_' . $attachmentId, 1, DAY_IN_SECONDS);
             return;
         }
 
-        
         $gate_key = 'wpc_ladder_queued_' . $attachmentId;
         if (function_exists('wp_cache_add') && function_exists('wp_using_ext_object_cache') && wp_using_ext_object_cache()) {
             if (!wp_cache_add($gate_key, time(), 'wpc', 30 * MINUTE_IN_SECONDS)) {
-                
+
                 wpc_merge_ladder_queue_widths($attachmentId, $missing_widths);
                 return;
             }
@@ -341,11 +298,9 @@ if (!function_exists('wpc_maybe_trigger_ladder_gen')) {
             set_transient($gate_key, time(), 30 * MINUTE_IN_SECONDS);
         }
 
-        
         $queue = get_option('wpc_ladder_gen_queue', []);
         if (!is_array($queue)) $queue = [];
 
-        
         if (count($queue) >= 1000 && !isset($queue[$attachmentId])) {
             if (function_exists('wpc_log_trigger')) {
                 wpc_log_trigger('ladder_queue_full', $attachmentId);
@@ -353,7 +308,6 @@ if (!function_exists('wpc_maybe_trigger_ladder_gen')) {
             return;
         }
 
-        
         $existing_widths = isset($queue[$attachmentId]) ? (array) $queue[$attachmentId] : [];
         $queue[$attachmentId] = array_values(array_unique(array_merge($existing_widths, array_map('intval', $missing_widths))));
         update_option('wpc_ladder_gen_queue', $queue, false);
@@ -363,14 +317,9 @@ if (!function_exists('wpc_maybe_trigger_ladder_gen')) {
             wpc_log_trigger('ladder_queued', $attachmentId, ['widths' => $missing_widths]);
         }
 
-        
         wpc_fire_ladder_gen_worker();
     }
 }
-
-
-
-
 
 if (!function_exists('wpc_merge_ladder_queue_widths')) {
     function wpc_merge_ladder_queue_widths($attachmentId, $widths)
@@ -386,26 +335,23 @@ if (!function_exists('wpc_merge_ladder_queue_widths')) {
     }
 }
 
-
 if (!function_exists('wpc_site_has_basic_auth')) {
     function wpc_site_has_basic_auth()
     {
         static $cached = null;
         if ($cached !== null) return $cached;
 
-        
         if (!empty($_SERVER['HTTP_AUTHORIZATION']) && stripos($_SERVER['HTTP_AUTHORIZATION'], 'basic') === 0) {
             return $cached = true;
         }
         if (!empty($_SERVER['PHP_AUTH_USER'])) {
             return $cached = true;
         }
-        
+
         if (!empty($_SERVER['REDIRECT_HTTP_AUTHORIZATION']) || !empty($_SERVER['HTTP_X_ORIGINAL_AUTHORIZATION'])) {
             return $cached = true;
         }
 
-        
         if (defined('WPE_ATLAS_STAGING') || defined('IS_STAGING')) {
             return $cached = true;
         }
@@ -414,18 +360,11 @@ if (!function_exists('wpc_site_has_basic_auth')) {
     }
 }
 
-
-
-
-
-
-
 if (!function_exists('wpc_fire_ladder_gen_worker')) {
     function wpc_fire_ladder_gen_worker()
     {
-        
-        if (wpc_site_has_basic_auth()) return;
 
+        if (wpc_site_has_basic_auth()) return;
 
         $lg_parts = wp_parse_url(admin_url('admin-ajax.php'));
         if (!empty($lg_parts['host'])) {
@@ -440,54 +379,39 @@ if (!function_exists('wpc_fire_ladder_gen_worker')) {
     }
 }
 
-
-
-
-
 if (!function_exists('wpc_detect_image_coexistence')) {
     function wpc_detect_image_coexistence()
     {
         $detected = [];
 
-        
         if (class_exists('Jetpack_Photon') || (function_exists('jetpack_is_photon_module_active') && jetpack_is_photon_module_active())) {
             $detected[] = ['key' => 'jetpack_photon', 'name' => 'Jetpack Photon (Image CDN)'];
         }
 
-        
-        
-
-        
         if (defined('KINSTAMU_VERSION') || !empty($_SERVER['KINSTA_CACHE_ZONE'])) {
             $detected[] = ['key' => 'kinsta_cdn', 'name' => 'Kinsta Cache/CDN'];
         }
 
-        
         if (class_exists('WpeCommon') && class_exists('WpeImageProcessor')) {
             $detected[] = ['key' => 'wpe_image_optimizer', 'name' => 'WP Engine Image Optimizer'];
         }
 
-        
         if (class_exists('ShortPixelPlugin') || class_exists('WPShortPixel')) {
             $detected[] = ['key' => 'shortpixel', 'name' => 'ShortPixel Image Optimizer'];
         }
 
-        
         if (class_exists('Imagify') || class_exists('Imagify_Assets')) {
             $detected[] = ['key' => 'imagify', 'name' => 'Imagify'];
         }
 
-        
         if (class_exists('WP_Smush') && !class_exists('WDEV_Plugin_Dashboard')) {
             $detected[] = ['key' => 'smush', 'name' => 'Smush Image Compression'];
         }
 
-        
         if (defined('EWWW_IMAGE_OPTIMIZER_VERSION') || class_exists('EWWW_Image_Optimizer')) {
             $detected[] = ['key' => 'ewww', 'name' => 'EWWW Image Optimizer'];
         }
 
-        
         if (class_exists('Optml_Main') || defined('OPTML_VERSION')) {
             $detected[] = ['key' => 'optimole', 'name' => 'Optimole'];
         }
@@ -495,10 +419,6 @@ if (!function_exists('wpc_detect_image_coexistence')) {
         return $detected;
     }
 }
-
-
-
-
 
 if (!function_exists('wpc_modern_delivery_coexistence_notice')) {
     function wpc_modern_delivery_coexistence_notice()
@@ -514,11 +434,9 @@ if (!function_exists('wpc_modern_delivery_coexistence_notice')) {
     add_action('admin_init', 'wpc_modern_delivery_coexistence_notice', 30);
 }
 
-
 if (!function_exists('wpc_handle_async_ladder_gen')) {
     function wpc_handle_async_ladder_gen($max_items = 1, $trigger_source = 'loopback')
     {
-
 
         $lock_key = 'wpc_ladder_worker_lock';
         if (get_transient($lock_key)) return 0;
@@ -532,7 +450,6 @@ if (!function_exists('wpc_handle_async_ladder_gen')) {
                 return 0;
             }
 
-            
             wpc_record_queue_depth(count($queue));
 
             $iterations = 0;
@@ -559,7 +476,6 @@ if (!function_exists('wpc_handle_async_ladder_gen')) {
             delete_transient($lock_key);
         }
 
-
         if (!empty($queue) && function_exists('wpc_fire_ladder_gen_worker')) {
             wpc_fire_ladder_gen_worker();
         }
@@ -567,7 +483,6 @@ if (!function_exists('wpc_handle_async_ladder_gen')) {
         return $processed;
     }
 }
-
 
 if (!function_exists('wpc_generate_ladder_widths')) {
     function wpc_ladder_refused($set = null)
@@ -601,7 +516,6 @@ if (!function_exists('wpc_generate_ladder_widths')) {
         $meta = wp_get_attachment_metadata($attachmentId);
         if (empty($meta) || empty($meta['file'])) return false;
 
-
         $settings = get_option(WPS_IC_SETTINGS);
         $modern_delivery_on = !empty($settings['modern_image_delivery']);
         $lazy_disabled      = defined('WPC_DISABLE_LAZY_VARIANT') && WPC_DISABLE_LAZY_VARIANT === true;
@@ -609,11 +523,6 @@ if (!function_exists('wpc_generate_ladder_widths')) {
             return wpc_run_lazy_variant_ladder($attachmentId, $widths, $trigger_source, $t_start, $meta);
         }
 
-
-        
-        
-        
-        
         $result = wps_ic_image_optimize::dispatch($attachmentId, 'ladder', [
             'needed_widths'  => array_values(array_map('intval', (array) $widths)),
             'triggerContext' => 'ladder_' . $trigger_source,
@@ -638,12 +547,6 @@ if (!function_exists('wpc_generate_ladder_widths')) {
     }
 }
 
-
-
-
-
-
-
 if (!function_exists('wpc_ladder_shutdown_hook')) {
     function wpc_ladder_shutdown_hook()
     {
@@ -659,22 +562,16 @@ if (!function_exists('wpc_ladder_shutdown_hook')) {
     add_action('shutdown', 'wpc_ladder_shutdown_hook', 1);
 }
 
-
-
-
-
-
 if (!function_exists('wpc_ladder_admin_hook')) {
     function wpc_ladder_admin_hook()
     {
         if (!get_option('wpc_ladder_gen_queue_has_items')) return;
-        
-        
+
         if (defined('DOING_AJAX') && DOING_AJAX) {
             $ajax_action = isset($_REQUEST['action']) ? (string) $_REQUEST['action'] : '';
             if ($ajax_action === 'wpc_async_ladder_gen' || $ajax_action === 'wpc_ladder_process_manual') return;
         }
-        
+
         if (function_exists('wpc_fire_ladder_gen_worker')) {
             wpc_fire_ladder_gen_worker();
             return;
@@ -683,8 +580,6 @@ if (!function_exists('wpc_ladder_admin_hook')) {
     }
     add_action('admin_init', 'wpc_ladder_admin_hook', 99);
 }
-
-
 
 if (!function_exists('wpc_loopback_token_mint')) {
     function wpc_loopback_token_mint($name)
@@ -704,7 +599,6 @@ if (!function_exists('wpc_loopback_token_mint')) {
     }
 }
 
-
 if (!function_exists('wpc_register_async_ladder_gen_ajax')) {
     function wpc_register_async_ladder_gen_ajax()
     {
@@ -718,7 +612,6 @@ if (!function_exists('wpc_register_async_ladder_gen_ajax')) {
     add_action('wp_ajax_wpc_async_ladder_gen', 'wpc_register_async_ladder_gen_ajax');
     add_action('wp_ajax_nopriv_wpc_async_ladder_gen', 'wpc_register_async_ladder_gen_ajax');
 }
-
 
 if (!function_exists('wpc_prewarm_claim')) {
     function wpc_prewarm_claim()
@@ -775,7 +668,7 @@ if (!function_exists('wpc_register_prewarm_ajax')) {
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
             wp_die('busy', '', ['response' => 503]);
         }
-        
+
         $coalesced = !wpc_prewarm_claim();
         wpc_host_call('ignore_user_abort', true);
         status_header(202);
@@ -805,7 +698,6 @@ if (!function_exists('wpc_register_prewarm_ajax')) {
     add_action('wp_ajax_nopriv_wpc_modern_delivery_prewarm', 'wpc_register_prewarm_ajax');
 }
 
-
 if (!function_exists('wpc_register_manual_process_ajax')) {
     function wpc_register_manual_process_ajax()
     {
@@ -822,7 +714,6 @@ if (!function_exists('wpc_register_manual_process_ajax')) {
     add_action('wp_ajax_wpc_ladder_process_manual', 'wpc_register_manual_process_ajax');
 }
 
-
 if (!function_exists('wpc_ladder_cron_hook')) {
     function wpc_ladder_cron_hook()
     {
@@ -835,21 +726,6 @@ if (!function_exists('wpc_ladder_cron_hook')) {
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!function_exists('wpc_loopback_token')) {
     function wpc_loopback_token($action, $imageID, $bucket = null)
     {
@@ -861,8 +737,7 @@ if (!function_exists('wpc_loopback_token')) {
     {
         $token = (string) $token;
         if ($token === '' || !function_exists('hash_equals')) { return false; }
-        
-        
+
         $now = (int) floor(time() / 300);
         foreach ([$now, $now - 1] as $b) {
             $expect = wpc_loopback_token($action, $imageID, $b);
@@ -872,11 +747,10 @@ if (!function_exists('wpc_loopback_token')) {
     }
 }
 
-
 if (!function_exists('wpc_run_admin_drain')) {
     function wpc_run_admin_drain()
     {
-        
+
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
             if (function_exists('wpc_sweep_pending_thumb_regens')) {
                 wpc_sweep_pending_thumb_regens();
@@ -886,7 +760,6 @@ if (!function_exists('wpc_run_admin_drain')) {
 
         global $wpdb;
 
-        
         $regen_rows = $wpdb->get_results("
             SELECT post_id FROM {$wpdb->postmeta}
             WHERE meta_key = '_wpc_pending_thumb_regen'
@@ -895,7 +768,6 @@ if (!function_exists('wpc_run_admin_drain')) {
         foreach ((array) $regen_rows as $row) {
             if (function_exists('wpc_regen_thumbs_hook')) wpc_regen_thumbs_hook((int) $row->post_id);
         }
-
 
         $compress_queue_busy = false;
         if (class_exists('wps_local_compress')) {
@@ -921,7 +793,6 @@ if (!function_exists('wpc_run_admin_drain')) {
             }
         }
 
-        
         if (empty($regen_rows) && !$compress_queue_busy) {
             update_option('wpc_admin_drain_idle_at', time(), false);
         }
@@ -953,20 +824,15 @@ if (!function_exists('wpc_admin_drain_pending_downloads')) {
     {
         if (!is_admin() || wp_doing_ajax() || (defined('DOING_CRON') && DOING_CRON)) return;
 
-        
         $drainIdleAt = (int) get_option('wpc_admin_drain_idle_at');
         if ($drainIdleAt && (time() - $drainIdleAt) < 60) return;
 
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) return;
 
-        
-        
-        
         if (get_transient('wpc_admin_drain_fired48')) return;
         set_transient('wpc_admin_drain_fired48', time(), 60);
         if (wpc_dispatch_admin_drain_loopback()) return;
 
-        
         add_action('shutdown', 'wpc_run_admin_drain_after_response', 9999);
     }
     add_action('admin_init', 'wpc_admin_drain_pending_downloads', 99);
@@ -994,8 +860,6 @@ if (!function_exists('wpc_admin_drain_loopback_ajax')) {
     add_action('wp_ajax_wpc_admin_drain_loopback', 'wpc_admin_drain_loopback_ajax');
     add_action('wp_ajax_nopriv_wpc_admin_drain_loopback', 'wpc_admin_drain_loopback_ajax');
 }
-
-
 
 if (!function_exists('wpc_should_rewrite_jpeg_inplace')) {
     function wpc_should_rewrite_jpeg_inplace()
@@ -1102,26 +966,21 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
         $imageID = (int) $imageID;
         if (!$imageID || get_post_type($imageID) !== 'attachment') return;
 
-        
-        
         $lock_key = 'wpc_regen_thumbs_lock_' . $imageID;
         if (get_transient($lock_key)) return;
         set_transient($lock_key, 1, 180);
 
-
         $cap = defined('WPC_MAX_CONCURRENT_REGEN') ? max(1, (int) WPC_MAX_CONCURRENT_REGEN) : 1;
         $active = (int) get_transient('wpc_regen_active_count');
         if ($active >= $cap) {
-            
-            
+
             delete_transient($lock_key);
             return;
         }
         set_transient('wpc_regen_active_count', $active + 1, 300);
 
         try {
-            
-            
+
             if (get_post_meta($imageID, 'ic_status', true) !== 'restored') {
                 delete_post_meta($imageID, '_wpc_pending_thumb_regen');
                 return;
@@ -1133,8 +992,7 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
             $regenSource = $plan['regen_source'] ?? get_attached_file($imageID);
             if (!$regenSource || !file_exists($regenSource)) {
                 delete_post_meta($imageID, '_wpc_pending_thumb_regen');
-                
-                
+
                 set_transient('wps_ic_heartbeat_' . $imageID, ['imageID' => $imageID, 'status' => 'restored', 'time' => time()], 60);
                 return;
             }
@@ -1144,8 +1002,6 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
                 wp_raise_memory_limit('image');
             }
 
-            
-            
             if (class_exists('wps_local_compress')) {
                 wps_local_compress::unhook_upload();
             }
@@ -1161,7 +1017,6 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
                 wp_update_attachment_metadata($imageID, $newMeta);
             }
             $regen_duration = round(microtime(true) - $t_start, 2);
-
 
             $missing = [];
             if (is_array($newMeta) && !empty($newMeta['sizes']) && is_array($newMeta['sizes'])) {
@@ -1180,23 +1035,21 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
             if (!empty($missing)) {
                 $attempts = (int) get_post_meta($imageID, '_wpc_regen_retry_attempts', true);
                 if ($attempts < 1) {
-                    
+
                     update_post_meta($imageID, '_wpc_regen_retry_attempts', $attempts + 1);
                     error_log('[WPC RegenThumbs] image=' . $imageID . ' duration=' . $regen_duration . 's cap=' . $cap . ' missing=' . implode(',', $missing) . ' retry_queued');
                 } else {
-                    
+
                     delete_post_meta($imageID, '_wpc_pending_thumb_regen');
                     delete_post_meta($imageID, '_wpc_regen_retry_attempts');
                     error_log('[WPC RegenThumbs] image=' . $imageID . ' duration=' . $regen_duration . 's cap=' . $cap . ' FAILED after retry, missing=' . implode(',', $missing));
-                    
-                    
+
                     set_transient('wps_ic_heartbeat_' . $imageID, ['imageID' => $imageID, 'status' => 'restored', 'time' => time()], 60);
                 }
             } else {
-                
+
                 delete_post_meta($imageID, '_wpc_pending_thumb_regen');
                 delete_post_meta($imageID, '_wpc_regen_retry_attempts');
-
 
                 $grace_s = defined('WPC_POST_RESTORE_GRACE_SECONDS')
                     ? max(1, (int) WPC_POST_RESTORE_GRACE_SECONDS)
@@ -1204,15 +1057,13 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
                 set_transient('wpc_post_restore_grace_' . $imageID, time(), $grace_s);
                 error_log('[WPC RegenThumbs] image=' . $imageID . ' duration=' . $regen_duration . 's mode=' . ($plan['backup_mode'] ?? 'unknown') . ' cap=' . $cap . ' verified=' . count($newMeta['sizes'] ?? []) . ' grace=' . $grace_s . 's');
 
-
                 set_transient('wps_ic_heartbeat_' . $imageID, ['imageID' => $imageID, 'status' => 'restored', 'time' => time()], 60);
             }
         } finally {
-            
+
             $current = (int) get_transient('wpc_regen_active_count');
             set_transient('wpc_regen_active_count', max(0, $current - 1), 300);
             delete_transient($lock_key);
-
 
             if (function_exists('wpc_chain_next_pending_regen')) {
                 wpc_chain_next_pending_regen($imageID);
@@ -1221,7 +1072,6 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
     }
     add_action('wpc_regen_thumbs', 'wpc_regen_thumbs_hook', 10, 1);
 
-    
     function wpc_regen_thumbs_ajax()
     {
         $imageId = (int) ($_REQUEST['imageID'] ?? 0);
@@ -1237,13 +1087,12 @@ if (!function_exists('wpc_regen_thumbs_hook')) {
     add_action('wp_ajax_nopriv_wpc_regen_thumbs', 'wpc_regen_thumbs_ajax');
 }
 
-
 if (!function_exists('wpc_chain_next_pending_regen')) {
     function wpc_chain_next_pending_regen($just_finished_id = 0)
     {
         global $wpdb;
         $just_finished_id = (int) $just_finished_id;
-        
+
         $row = $wpdb->get_row($wpdb->prepare("
             SELECT post_id FROM {$wpdb->postmeta}
             WHERE meta_key = '_wpc_pending_thumb_regen' AND post_id != %d
@@ -1256,18 +1105,15 @@ if (!function_exists('wpc_chain_next_pending_regen')) {
     }
 }
 
-
 if (!function_exists('wpc_parent_has_backup')) {
     function wpc_parent_has_backup($imageID)
     {
         $imageID = (int) $imageID;
         if ($imageID <= 0) return false;
 
-        
         $backup_path = get_post_meta($imageID, 'wpc_backup_path', true);
         if (!empty($backup_path)) return true;
 
-        
         $main = function_exists('get_attached_file') ? get_attached_file($imageID) : '';
         if ($main && defined('WP_CONTENT_DIR')) {
             $upload_dir = function_exists('wp_upload_dir') ? wp_upload_dir() : null;
@@ -1278,7 +1124,6 @@ if (!function_exists('wpc_parent_has_backup')) {
             }
         }
 
-        
         if ($main && file_exists($main)) {
             $info = pathinfo($main);
             $bkp = $info['dirname'] . '/' . $info['filename'] . '_bkp.' . ($info['extension'] ?? 'jpg');
@@ -1289,13 +1134,9 @@ if (!function_exists('wpc_parent_has_backup')) {
     }
 }
 
-
-
-
 if (!function_exists('wpc_run_lazy_variant_ladder')) {
     function wpc_run_lazy_variant_ladder($attachmentId, $widths, $trigger_source, $t_start, $meta)
     {
-
 
         if (function_exists('wpc_get_optimization_mode')) {
             $opt_mode = wpc_get_optimization_mode();
@@ -1325,15 +1166,11 @@ if (!function_exists('wpc_run_lazy_variant_ladder')) {
 
         try {
 
-
             $parent_path = get_attached_file($attachmentId);
             if (!$parent_path || !file_exists($parent_path)) {
                 return false;
             }
 
-            
-            
-            
             $result = wps_ic_image_optimize::dispatch($attachmentId, 'ladder', [
                 'needed_widths'  => array_values(array_map('intval', (array) $widths)),
                 'triggerContext' => 'ladder_' . $trigger_source,
@@ -1360,19 +1197,15 @@ if (!function_exists('wpc_run_lazy_variant_ladder')) {
     }
 }
 
-
-
 if (!function_exists('wpc_resolve_size_label_width')) {
     function wpc_resolve_size_label_width($size_label, $meta, $imageID = 0)
     {
         if (empty($size_label) || !is_array($meta)) return 0;
 
-        
         if ($size_label === 'scaled') {
             return (int) ($meta['width'] ?? 0);
         }
 
-        
         if ($size_label === 'original') {
             if ($imageID && function_exists('wp_get_original_image_path')) {
                 $unscaled = wp_get_original_image_path($imageID);
@@ -1384,30 +1217,25 @@ if (!function_exists('wpc_resolve_size_label_width')) {
             return (int) ($meta['width'] ?? 0);
         }
 
-        
         if (preg_match('/^wpc_(\d+)$/', $size_label, $m)) {
             return (int) $m[1];
         }
 
-        
         if (preg_match('/^(\d+)w$/', $size_label, $m)) {
             return (int) $m[1];
         }
 
-        
         if (preg_match('/^(\d+)x(\d+)$/', $size_label, $m)) {
-            
+
             if (!empty($meta['sizes'][$size_label]['width'])) {
                 return (int) $meta['sizes'][$size_label]['width'];
             }
             return (int) $m[1];
         }
 
-        
         if (!empty($meta['sizes'][$size_label]['width'])) {
             return (int) $meta['sizes'][$size_label]['width'];
         }
-
 
         if ($size_label === 'thumb') {
             return (int) ($meta['sizes']['thumbnail']['width'] ?? 150);
@@ -1416,8 +1244,6 @@ if (!function_exists('wpc_resolve_size_label_width')) {
         return 0;
     }
 }
-
-
 
 if (!function_exists('wpc_backfill_missing_avif')) {
     function wpc_backfill_missing_avif($imageID)
@@ -1431,7 +1257,6 @@ if (!function_exists('wpc_backfill_missing_avif')) {
 
         $meta = wp_get_attachment_metadata($imageID);
         if (!is_array($meta)) return ['queued' => 0, 'reason' => 'no-meta'];
-
 
         $coverage = [];
         foreach ($variants as $key => $_v) {
@@ -1449,8 +1274,6 @@ if (!function_exists('wpc_backfill_missing_avif')) {
             $coverage[$base][$fmt] = true;
         }
 
-        
-        
         $needs_avif = [];
         foreach ($coverage as $base => $c) {
             if (!$c['avif'] && ($c['webp'] || $c['jpeg'])) {
@@ -1458,7 +1281,6 @@ if (!function_exists('wpc_backfill_missing_avif')) {
             }
         }
         if (empty($needs_avif)) return ['queued' => 0, 'reason' => 'all-covered'];
-
 
         $parent_w = (int) (@getimagesize(get_attached_file($imageID))[0] ?? 0);
         if (function_exists('wp_get_original_image_path')) {
@@ -1481,7 +1303,6 @@ if (!function_exists('wpc_backfill_missing_avif')) {
             }
         }
         $source_width = $parent_w > 0 ? $parent_w : (int) ($meta['width'] ?? 0);
-
 
         $widths = [];
         $skipped = [];
@@ -1507,7 +1328,6 @@ if (!function_exists('wpc_backfill_missing_avif')) {
             ];
         }
 
-
         if (!defined('WPC_DISABLE_LAZY_VARIANT')) {
             define('WPC_DISABLE_LAZY_VARIANT', true);
         }
@@ -1532,12 +1352,10 @@ if (!function_exists('wpc_backfill_missing_avif')) {
     }
 }
 
-
 if (!function_exists('wpc_fire_regen_thumbs_worker')) {
     function wpc_fire_regen_thumbs_worker($imageID)
     {
         if (function_exists('wpc_site_has_basic_auth') && wpc_site_has_basic_auth()) return;
-
 
         $rt_parts = wp_parse_url(admin_url('admin-ajax.php'));
         if (!empty($rt_parts['host'])) {
@@ -1554,14 +1372,12 @@ if (!function_exists('wpc_fire_regen_thumbs_worker')) {
     }
 }
 
-
 if (!function_exists('wpc_update_ladder_stats')) {
     function wpc_update_ladder_stats($event_data)
     {
         $stats = get_option('wpc_ladder_stats', []);
         if (!is_array($stats)) $stats = [];
 
-        
         $defaults = [
             'fleet' => [
                 'total_backfills_fired'      => 0,
@@ -1576,7 +1392,7 @@ if (!function_exists('wpc_update_ladder_stats')) {
                 'samples'          => 0,
                 'sum_ms'           => 0,
                 'max_ms'           => 0,
-                
+
                 'recent_ms'        => [],
             ],
             'queue' => [
@@ -1594,7 +1410,7 @@ if (!function_exists('wpc_update_ladder_stats')) {
                 'unknown'   => 0,
             ],
         ];
-        
+
         foreach ($defaults as $section => $fields) {
             if (!isset($stats[$section]) || !is_array($stats[$section])) {
                 $stats[$section] = $fields;
@@ -1622,7 +1438,6 @@ if (!function_exists('wpc_update_ladder_stats')) {
         if (isset($formats['webp'])) $stats['fleet']['total_variants_webp'] += (int) $formats['webp'];
         if (isset($formats['jpg']))  $stats['fleet']['total_variants_jpg']  += (int) $formats['jpg'];
 
-        
         if ($duration_ms > 0) {
             $stats['timing']['samples']++;
             $stats['timing']['sum_ms'] += $duration_ms;
@@ -1633,16 +1448,12 @@ if (!function_exists('wpc_update_ladder_stats')) {
             }
         }
 
-        
         $trigger_key = isset($stats['triggers'][$trigger]) ? $trigger : 'unknown';
         $stats['triggers'][$trigger_key]++;
 
         update_option('wpc_ladder_stats', $stats, false);
     }
 }
-
-
-
 
 if (!function_exists('wpc_record_queue_depth')) {
     function wpc_record_queue_depth($depth)
@@ -1662,10 +1473,6 @@ if (!function_exists('wpc_record_queue_depth')) {
     }
 }
 
-
-
-
-
 if (!function_exists('wpc_ladder_stats_p95')) {
     function wpc_ladder_stats_p95($stats = null)
     {
@@ -1678,9 +1485,6 @@ if (!function_exists('wpc_ladder_stats_p95')) {
         return (int) $samples[$idx];
     }
 }
-
-
-
 
 if (!function_exists('wpc_update_restore_stats')) {
     function wpc_update_restore_stats($event_data)
@@ -1774,14 +1578,10 @@ if (!function_exists('wpc_compress_stats_p95')) {
     }
 }
 
-
-
-
-
 if (!function_exists('wpc_log_variant_emitted')) {
     function wpc_log_variant_emitted($attachment_id, $widths)
     {
-        
+
         $rate_key = 'wpc_emit_ratelimit_' . (int) $attachment_id;
         if (get_transient($rate_key)) return;
         set_transient($rate_key, 1, 300); 
@@ -1792,7 +1592,7 @@ if (!function_exists('wpc_log_variant_emitted')) {
             $key = (int) $attachment_id . ':' . (int) $w;
             $counts[$key] = ($counts[$key] ?? 0) + 1;
         }
-        
+
         if (count($counts) > 10000) {
             $counts = array_slice($counts, -10000, null, true);
         }
@@ -1800,25 +1600,17 @@ if (!function_exists('wpc_log_variant_emitted')) {
     }
 }
 
-
-
-
-
-
 if (!function_exists('wpc_modern_delivery_prewarm')) {
     function wpc_modern_delivery_prewarm($confirmed = false)
     {
         @wpc_host_call('set_time_limit', 120);
         update_option('wpc_prewarm_status', ['state' => 'running', 'started_at' => time(), 'prewarmed' => 0], false);
 
-        
-        
         if (function_exists('wpc_site_has_basic_auth') && wpc_site_has_basic_auth()) {
             update_option('wpc_prewarm_status', ['state' => 'skipped_basic_auth', 'started_at' => time(), 'prewarmed' => 0], false);
             return 0;
         }
 
-        
         $urls = [home_url('/')];
         $urls = array_merge($urls, wpc_get_prewarm_candidate_urls(5));
         $urls = array_unique($urls);
@@ -1834,7 +1626,6 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
             if (time() - $start_time > 90) break;
             if ($failed_pages >= 3) break;
 
-            
             $response = wpc_tls_request('wp_remote_get', $url, [
                 'timeout'   => 10,
                 'sslverify' => wpc_tls_loopback_sslverify($url),
@@ -1855,13 +1646,11 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
                 continue;
             }
 
-            
             if (!preg_match_all('#<img([^>]+)/?>#i', $html, $matches)) continue;
 
             foreach ($matches[1] as $attrs_str) {
                 if ($prewarmed >= 20) break;
 
-                
                 $src = '';
                 $class = '';
                 $width = 0;
@@ -1869,11 +1658,9 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
                 if (preg_match('#\bclass\s*=\s*["\']([^"\']+)["\']#i', $attrs_str, $m)) $class = $m[1];
                 if (preg_match('#\bwidth\s*=\s*["\']?(\d+)#i', $attrs_str, $m)) $width = (int) $m[1];
 
-                
                 if ($width > 0 && $width < 400) continue;
                 if (empty($src)) continue;
 
-                
                 $aid = 0;
                 if (preg_match('/\bwp-image-(\d+)\b/', $class, $m)) {
                     $aid = (int) $m[1];
@@ -1889,7 +1676,6 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
                 if (empty($meta) || empty($meta['file'])) continue;
                 if ((int) ($meta['width'] ?? 0) < 400) continue;
 
-                
                 $missing_avif = class_exists('WPC_Modern_Delivery')
                     ? WPC_Modern_Delivery::find_missing_ladder_widths($aid, $meta, 'avif')
                     : [];
@@ -1899,7 +1685,6 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
                 $missing = array_unique(array_merge($missing_avif, $missing_webp));
                 if (empty($missing)) continue;
 
-                
                 if (wpc_generate_ladder_widths($aid, $missing, 'prewarm')) {
                     $prewarmed++;
                 } elseif (!wpc_ladder_refused() && !wpc_ladder_settled()) {
@@ -1922,15 +1707,11 @@ if (!function_exists('wpc_modern_delivery_prewarm')) {
     }
 }
 
-
-
-
 if (!function_exists('wpc_get_prewarm_candidate_urls')) {
     function wpc_get_prewarm_candidate_urls($limit = 5)
     {
         $urls = [];
 
-        
         $posts = get_posts([
             'numberposts' => $limit,
             'post_status' => 'publish',
@@ -1941,7 +1722,6 @@ if (!function_exists('wpc_get_prewarm_candidate_urls')) {
             $urls[] = get_permalink($p->ID);
         }
 
-        
         if (function_exists('wc_get_page_id')) {
             $shop_id = wc_get_page_id('shop');
             if ($shop_id > 0) $urls[] = get_permalink($shop_id);
@@ -1950,7 +1730,6 @@ if (!function_exists('wpc_get_prewarm_candidate_urls')) {
         return array_slice(array_unique(array_filter($urls)), 0, $limit);
     }
 }
-
 
 class wps_local_compress
 {
@@ -1971,13 +1750,6 @@ class wps_local_compress
     const QUEUE_ADD_TRIES = 3;
     const QUEUE_REMOVE_TRIES = 600;
 
-
-    
-
-
-
-
-
     public function __construct()
     {
         self::$allowed_types = ['jpg' => 'jpg', 'jpeg' => 'jpeg', 'gif' => 'gif', 'png' => 'png'];
@@ -1993,12 +1765,6 @@ class wps_local_compress
             self::$settings['optimization'] = '';
         }
     }
-
-    
-
-
-
-
 
     public static function register_hooks()
     {
@@ -2028,23 +1794,12 @@ class wps_local_compress
         add_action('wpc_reoptimize_edited_image_event', [$owner, 'wpc_run_edited_reoptimize'], 10, 1);
     }
 
-    
-
-
-
-
-
-
     public static function unhook_upload()
     {
         if (self::$hook_owner) {
             remove_filter('wp_generate_attachment_metadata', [self::$hook_owner, 'on_upload'], PHP_INT_MAX);
         }
     }
-
-
-
-
 
     public function registerEndpoints() {
         register_rest_route('wpc/v1', '/fetch', [
@@ -2060,11 +1815,6 @@ class wps_local_compress
         ]);
     }
 
-
-    
-
-
-
     public function wpc_handle_async_compress(\WP_REST_Request $request) {
         @wpc_host_call('ignore_user_abort', true);
         http_response_code(200);
@@ -2076,17 +1826,6 @@ class wps_local_compress
         $this->runQueue('upload');
         exit;
     }
-
-    
-
-
-
-
-
-
-
-
-
 
     public function runQueue($source = 'upload') {
         self::unhook_upload();
@@ -2172,7 +1911,6 @@ class wps_local_compress
         return $processed;
     }
 
-    
     public static function queue_cron_run() {
         @wpc_host_call('ignore_user_abort', true);
         if (!self::queue_ids()) {
@@ -2184,7 +1922,6 @@ class wps_local_compress
         }
     }
 
-    
     public static function queue_cron_arm($delay = 0) {
         if (!function_exists('wp_next_scheduled') || !function_exists('wp_schedule_single_event')) {
             return false;
@@ -2194,11 +1931,6 @@ class wps_local_compress
         }
         return true;
     }
-
-    
-
-
-
 
     public static function queue_ids() {
         $queue = self::queue_stored();
@@ -2210,7 +1942,6 @@ class wps_local_compress
         return $queue;
     }
 
-    
     private static function queue_stored() {
         if (function_exists('wp_cache_delete')) {
             wp_cache_delete('wpc_compress_queue', 'options');
@@ -2219,7 +1950,6 @@ class wps_local_compress
         return is_array($queue) ? array_values($queue) : [];
     }
 
-    
     private static function queue_added_rows() {
         global $wpdb;
         if (!isset($wpdb) || !is_object($wpdb) || !method_exists($wpdb, 'get_results')) {
@@ -2235,11 +1965,6 @@ class wps_local_compress
         }
         return $added;
     }
-
-    
-
-
-
 
     private static function queue_write(callable $change, $tries) {
         global $wpdb;
@@ -2271,11 +1996,6 @@ class wps_local_compress
         }
         return true;
     }
-
-    
-
-
-
 
     private static function queue_mutex_take($tries) {
         global $wpdb;
@@ -2313,12 +2033,6 @@ class wps_local_compress
         self::$queue_mutex_value = '';
     }
 
-    
-
-
-
-
-
     public static function queue_add($imageID) {
         global $wpdb;
         $imageID = (int) $imageID;
@@ -2340,18 +2054,12 @@ class wps_local_compress
         }
     }
 
-    
     public static function queue_clear() {
         global $wpdb;
         delete_option('wpc_compress_queue');
         delete_option('wpc_compress_queue_times');
         $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like(self::QUEUE_ADD_ROW) . '%'));
     }
-
-    
-
-
-
 
     public static function queue_next() {
         for ($guard = 0; $guard < 1000; $guard++) {
@@ -2385,16 +2093,9 @@ class wps_local_compress
         return 0;
     }
 
-    
     public static function queue_done($imageID) {
         return self::queue_remove((int) $imageID);
     }
-
-    
-
-
-
-
 
     public static function queue_remove($entry) {
         $written = self::queue_write(function ($queue, $times) use ($entry) {
@@ -2416,7 +2117,6 @@ class wps_local_compress
         return true;
     }
 
-    
     public static function queue_lock_take() {
         global $wpdb;
         if (self::$queue_lock_token === '') {
@@ -2440,7 +2140,6 @@ class wps_local_compress
         return false;
     }
 
-    
     public static function queue_lock_touch() {
         global $wpdb;
         if (self::$queue_lock_token === '') {
@@ -2459,7 +2158,6 @@ class wps_local_compress
         $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value LIKE %s", self::QUEUE_LOCK, $wpdb->esc_like(self::$queue_lock_token) . ':%'));
     }
 
-    
     public static function queue_worker_running() {
         global $wpdb;
         $held = (string) $wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::QUEUE_LOCK));
@@ -2479,7 +2177,6 @@ class wps_local_compress
         return $oldest > 0 ? max(0, time() - $oldest) : 0;
     }
 
-    
     private static function queue_journal($reason, array $fields = []) {
         $reason = (string) $reason;
         $seen = get_transient('wpc_compress_stalled_seen');
@@ -2497,7 +2194,6 @@ class wps_local_compress
         error_log('[WPC Queue] stalled reason=' . $reason);
     }
 
-    
     private static function queue_fallback($reason, array $fields = []) {
         self::queue_journal($reason, $fields);
         self::queue_cron_arm();
@@ -2506,15 +2202,6 @@ class wps_local_compress
         }
         return false;
     }
-
-    
-
-
-
-
-
-
-
 
     public function fireQueueWorker() {
         if (!self::queue_ids() || self::queue_worker_running()) return false;
@@ -2563,7 +2250,6 @@ class wps_local_compress
         return true;
     }
 
-    
     public function fireQueueWorkerAfterResponse() {
         $releasable = function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request');
         if (!$releasable || !function_exists('wpc_finish_request') || !function_exists('add_action')) {
@@ -2581,9 +2267,6 @@ class wps_local_compress
         return false;
     }
 
-    
-
-
     public function wait_for_regen_or_clear_stale($imageID, $max_wait_sec = 15)
     {
         $imageID = (int) $imageID;
@@ -2597,14 +2280,13 @@ class wps_local_compress
         while ((microtime(true) - $start) < $max_wait_sec) {
             $marker = get_post_meta($imageID, '_wpc_pending_thumb_regen', true);
             if (empty($marker)) {
-                
+
                 if ($checked > 0) {
                     error_log('[WPC RegenWait] image=' . $imageID . ' cleared after ' .
                               round(microtime(true) - $start, 2) . 's');
                 }
                 return true;
             }
-
 
             if (is_array($marker) && !empty($marker['scheduled_at'])) {
                 $age_sec = time() - (int) $marker['scheduled_at'];
@@ -2619,30 +2301,14 @@ class wps_local_compress
             usleep($poll_interval_us);
         }
 
-        
-        
         error_log('[WPC RegenWait] image=' . $imageID . ' BUDGET EXHAUSTED after ' .
                   $max_wait_sec . 's, proceeding with current disk state');
         return false;
     }
 
-    
-
-
-
-
     public function backup_all_sizes($imageID) {
         return $this->backup_result($imageID) === 'ok';
     }
-
-    
-
-
-
-
-
-
-
 
     public function backup_result($imageID) {
         $backupMode = self::$settings['backup'] ?? 'full';
@@ -2650,7 +2316,6 @@ class wps_local_compress
             return 'ok';
         }
 
-        
         if ($backupMode === 'off') {
             error_log('[WPC Backup] image=' . $imageID . ' mode=off — skipped');
             return 'ok';
@@ -2662,7 +2327,6 @@ class wps_local_compress
             return 'ok';
         }
 
-        
         $backupBase = WP_CONTENT_DIR . '/wpc-backups/';
         $uploadDir = wp_upload_dir()['basedir'];
         $filesCopied = 0;
@@ -2675,7 +2339,6 @@ class wps_local_compress
             return 'source-missing';
         }
 
-        
         $testDir = $backupBase . 'test_' . $imageID;
         if (!wp_mkdir_p($testDir)) {
             error_log('[WPC Backup] FAILED — backup directory not writable: ' . $backupBase);
@@ -2683,7 +2346,6 @@ class wps_local_compress
         }
         @rmdir($testDir);
 
-        
         $unscaled = function_exists('wp_get_original_image_path') ? wp_get_original_image_path($imageID) : null;
         if ($unscaled && file_exists($unscaled)) {
             $rel = str_replace($uploadDir . '/', '', $unscaled);
@@ -2703,7 +2365,6 @@ class wps_local_compress
             }
         }
 
-        
         $scaled = get_attached_file($imageID);
         if ($backupFull || $backupMode === 'local') {
             if ($scaled && file_exists($scaled) && $scaled !== $unscaled) {
@@ -2725,7 +2386,6 @@ class wps_local_compress
             }
         }
 
-        
         if ($backupFull) {
             $meta = wp_get_attachment_metadata($imageID);
             if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
@@ -2745,7 +2405,6 @@ class wps_local_compress
             }
         }
 
-        
         $mainFile = $scaled ?: $unscaled;
         if ($mainFile) {
             update_post_meta($imageID, 'wpc_backup_path', str_replace($uploadDir . '/', '', $mainFile));
@@ -2757,10 +2416,9 @@ class wps_local_compress
     }
 
     public function wpc_permission_api_key(\WP_REST_Request $request) {
-        
+
         $provided = $request->get_header('x-api-key');
 
-        
         if (!$provided) {
             $auth = $request->get_header('authorization');
             if ($auth && preg_match('/Bearer\s+(.+)/i', $auth, $m)) {
@@ -2780,11 +2438,6 @@ class wps_local_compress
         return true;
     }
 
-    
-
-
-
-
     public function wpc_get_expected_api_key($apikey) {
         if (!wpc_site_key_matches($apikey)) {
             wp_send_json_error('Unauthorized', 403);
@@ -2793,13 +2446,9 @@ class wps_local_compress
         $options = get_option(WPS_IC_OPTIONS);
         $expected_token = is_array($options) && isset($options['api_key']) ? $options['api_key'] : '';
 
-
         $this->raiseLimits();
         return $expected_token;
     }
-
-    
-
 
     public function wpc_handle_fetch_image(\WP_REST_Request $request) {
         $image_id = (int) $request->get_param('image_id');
@@ -2817,7 +2466,6 @@ class wps_local_compress
             return new \WP_Error('wpc_bad_request', 'Invalid image ID', ['status' => 402]);
         }
 
-        
         if (!get_post_meta($image_id, 'wpc_old_meta', true)) {
             $oldMeta = wp_get_attachment_metadata($image_id);
             if (!empty($oldMeta)) {
@@ -2825,32 +2473,28 @@ class wps_local_compress
             }
         }
 
-        
         $original = wp_get_attachment_url($image_id);
         $thumbArr = wp_get_attachment_image_src($image_id, 'thumbnail');
         $thumb    = is_array($thumbArr) && !empty($thumbArr[0]) ? $thumbArr[0] : '';
 
-        
         $filesizes  = [];
         $meta       = wp_get_attachment_metadata($image_id);
         $uploads    = wp_upload_dir();
 
         if (!empty($meta) && !empty($meta['file'])) {
-            
+
             $subdir   = ltrim(dirname($meta['file']), './\\');
             $baseUrl  = trailingslashit($uploads['baseurl']) . ($subdir ? trailingslashit($subdir) : '');
 
-            
             if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
                 foreach ($meta['sizes'] as $sizeName => $info) {
                     if (!empty($info['file'])) {
-                        
+
                         $filesizes[$sizeName] = $baseUrl . $info['file'];
                     }
                 }
             }
 
-            
             if (!empty($original)) {
                 $origRelPath = $meta['file']; 
                 if (strpos($origRelPath, '-scaled.') !== false) {
@@ -2863,11 +2507,9 @@ class wps_local_compress
             }
         }
 
-        
         if ($thumb && !isset($filesizes['thumbnail'])) {
             $filesizes['thumbnail'] = $thumb;
         }
-
 
         $payload = [
             'original'  => $original ?: '',
@@ -2884,11 +2526,6 @@ class wps_local_compress
         return $response;
     }
 
-
-    
-
-
-
     public function raiseLimits() {
         if (!function_exists('wpc_memory_raise_allowed') || wpc_memory_raise_allowed()) {
             wp_raise_memory_limit('image');
@@ -2898,16 +2535,9 @@ class wps_local_compress
         }
     }
 
-
-
-    
-
-
-
-
     public function on_delete($post_id)
     {
-        
+
         $imagesCompressed = get_post_meta($post_id, 'wpc_images_compressed', true);
         if (!empty($imagesCompressed) && is_array($imagesCompressed)) {
             foreach ($imagesCompressed as $image => $data) {
@@ -2917,7 +2547,6 @@ class wps_local_compress
             }
         }
 
-        
         $variants = get_post_meta($post_id, 'ic_local_variants', true);
         if (!empty($variants) && is_array($variants)) {
             foreach ($variants as $variant) {
@@ -2940,13 +2569,11 @@ class wps_local_compress
         }
     }
 
-
     public function is_supported($imageID)
     {
         $file_data = get_attached_file($imageID);
         $type = wp_check_filetype($file_data);
 
-        
         if (!in_array(strtolower($type['ext']), self::$allowed_types)) {
             return false;
         } else {
@@ -2959,11 +2586,9 @@ class wps_local_compress
         $t0 = microtime(true);
         $imageID = $attachment_id;
 
-
         if (get_post_meta($imageID, '_wpc_pending_thumb_regen', true)) {
             return $data;
         }
-
 
         if (get_transient('wpc_post_restore_grace_' . $imageID)) {
             error_log('[WPC Queue] on_upload image=' . $imageID . ' BLOCKED by post-restore grace window');
@@ -2978,33 +2603,26 @@ class wps_local_compress
             return $data;
         }
 
-        
-        
         self::preempt_ladder_for($imageID);
 
-        
         remove_filter('wp_generate_attachment_metadata', [$this, 'on_upload'], PHP_INT_MAX);
         wp_update_attachment_metadata($imageID, $data);
         add_filter('wp_generate_attachment_metadata', [$this, 'on_upload'], PHP_INT_MAX, 2);
 
         update_post_meta($imageID, 'wpc_old_meta', $data);
 
-        
         set_transient('wps_ic_compress_' . $imageID, ['imageID' => $imageID, 'status' => 'queued', 'time' => time()], 300);
 
-        
         self::queue_add($imageID);
 
         $queueSize = count(self::queue_ids());
         $workerRunning = self::queue_worker_running() ? 'YES' : 'NO';
         error_log('[WPC Queue] on_upload image=' . $imageID . ' queue_size=' . $queueSize . ' worker_running=' . $workerRunning . ' elapsed=' . round(microtime(true) - $t0, 3) . 's');
 
-        
         $this->fireQueueWorkerAfterResponse();
 
         return $data;
     }
-
 
     public function wpc_reoptimize_edited_image($data, $attachment_id)
     {
@@ -3017,7 +2635,6 @@ class wps_local_compress
         if ($attachment_id <= 0 || isset($fired[$attachment_id])) {
             return $data;
         }
-
 
         $is_editor_save = (isset($_POST['action']) && $_POST['action'] === 'image-editor')
             || (function_exists('doing_action') && doing_action('wp_ajax_image-editor'))
@@ -3032,14 +2649,10 @@ class wps_local_compress
             return $data;
         }
 
-        
-        
         if (function_exists('wpc_auto_encoding_disabled') && wpc_auto_encoding_disabled()) {
             return $data;
         }
 
-        
-        
         if (!empty($_GET['restoreImage'])
             || get_post_meta($attachment_id, '_wpc_pending_thumb_regen', true)
             || get_transient('wpc_post_restore_grace_' . $attachment_id)) {
@@ -3048,14 +2661,12 @@ class wps_local_compress
 
         $fired[$attachment_id] = true;
 
-
         if (!wp_next_scheduled('wpc_reoptimize_edited_image_event', [$attachment_id])) {
             wp_schedule_single_event(time(), 'wpc_reoptimize_edited_image_event', [$attachment_id]);
         }
 
         return $data;
     }
-
 
     public function wpc_run_edited_reoptimize($attachment_id)
     {
@@ -3072,8 +2683,6 @@ class wps_local_compress
         wps_ic_image_optimize::dispatch($attachment_id, 'edit', ['resubmit_reason' => 'user_recompress']);
     }
 
-    
-
     public function testLoopback() {
         $api_key = $this->getApiKey();
         if (empty($api_key)) {
@@ -3081,12 +2690,10 @@ class wps_local_compress
             return false;
         }
 
-
         if (get_transient('wpc_loopback_test_at') !== false) {
             return get_option('wpc_loopback_status', 'fail') === 'ok';
         }
         set_transient('wpc_loopback_test_at', time(), HOUR_IN_SECONDS);
-
 
         $response = wpc_tls_request('wp_remote_post', rest_url('wpc/v1/fetch'), [
             'blocking'  => true,
@@ -3119,7 +2726,6 @@ class wps_local_compress
         }
     }
 
-
     public static function preempt_ladder_for($imageID)
     {
         $imageID = (int) $imageID;
@@ -3136,7 +2742,6 @@ class wps_local_compress
         }
     }
 
-
     public function singleCompressV4($imageID, $output = 'json', $allowRetry = true, $source = 'unknown')
     {
         @wpc_host_call('set_time_limit', 120);
@@ -3145,10 +2750,8 @@ class wps_local_compress
         }
         $t_compress_start = microtime(true);
 
-
         update_post_meta($imageID, '_wpc_compress_started_at', time());
 
-        
         if (!$this->is_supported($imageID)) {
             delete_transient('wps_ic_compress_' . $imageID);
             delete_transient('wps_ic_queue_' . $imageID);
@@ -3159,7 +2762,6 @@ class wps_local_compress
             }
         }
 
-        
         if ($this->is_already_compressed($imageID)) {
             delete_transient('wps_ic_compress_' . $imageID);
             delete_transient('wps_ic_queue_' . $imageID);
@@ -3173,16 +2775,14 @@ class wps_local_compress
             }
         }
 
-
         if (function_exists('wpc_use_v2_protocol') && wpc_use_v2_protocol()
             && class_exists('WPS_LocalV2')
             && class_exists('wps_ic_ajax')) {
-            
-            
+
             $dispatch_reasons = ['upload' => 'upload', 'page-load-drain' => 'upload', 'bulk' => 'bulk', 'single' => 'ml-button'];
             $v2_result = wps_ic_image_optimize::dispatch($imageID, $dispatch_reasons[$source] ?? 'upload');
             if (!empty($v2_result['ok'])) {
-                
+
                 delete_transient('wps_ic_compress_' . $imageID);
                 delete_transient('wps_ic_queue_' . $imageID);
                 error_log('[WPC] singleCompressV4 image=' . $imageID . ' source=' . $source . ' routed to v2 — SUCCESS');
@@ -3196,7 +2796,7 @@ class wps_local_compress
                 return 'success-v2';
             }
             error_log('[WPC] singleCompressV4 image=' . $imageID . ' source=' . $source . ' v2 failed — error=' . ($v2_result['error'] ?? 'unknown') . ' (NOT falling through to v1 — endpoint retired)');
-            
+
             delete_transient('wps_ic_compress_' . $imageID);
             delete_transient('wps_ic_queue_' . $imageID);
             if ($output === 'json') {
@@ -3205,8 +2805,6 @@ class wps_local_compress
             return 'v2-failed';
         }
 
-        
-        
         delete_transient('wps_ic_compress_' . $imageID);
         delete_transient('wps_ic_queue_' . $imageID);
         if (function_exists('wpc_cache_first_log')) {
@@ -3218,12 +2816,10 @@ class wps_local_compress
         return 'v2-failed';
     }
 
-
     public function restoreV4($imageID)
     {
         $t_total = microtime(true);
         error_log('[WPC Restore] START image=' . $imageID);
-
 
         if (get_transient('wpc_restoring_' . $imageID)) {
             error_log('[WPC Restore] RE-ENTRANCY skip image=' . $imageID . ' — a restore is already in flight (wpc_restoring_ set); standing down');
@@ -3280,7 +2876,6 @@ class wps_local_compress
         $cleaned = $this->cleanRestoreMeta($imageID);
         $journal_dropped = (int) $cleaned['journal_dropped'];
 
-
         if (!$restored) {
             update_post_meta($imageID, 'ic_status', 'restore_failed');
             update_post_meta($imageID, '_wpc_restore_failed_at', time());
@@ -3300,7 +2895,6 @@ class wps_local_compress
             ]);
         }
 
-
         if (get_post_meta($imageID, '_wpc_pending_thumb_regen', true)) {
             $bulk = get_option('wps_ic_bulk_process');
             $is_bulk_restore = is_array($bulk) && (($bulk['status'] ?? '') === 'restoring');
@@ -3315,19 +2909,13 @@ class wps_local_compress
             }
         }
 
-
         if (function_exists('wpc_v2_purge_html_for_attachment')) {
             wpc_v2_purge_html_for_attachment((int) $imageID, 'restoreV4', 'hard', function_exists('wpc_v2_restore_sd_on') && wpc_v2_restore_sd_on());
         }
 
-        
-        
-
-
         if (function_exists('wpc_v2_lazy_cdn_clear_dedup_transients')) {
             wpc_v2_lazy_cdn_clear_dedup_transients();
         }
-
 
         if (!$restored) {
             return ['ok' => false, 'reason' => 'restore-failed'];
@@ -3475,17 +3063,9 @@ class wps_local_compress
         }
     }
 
-
-    
-
-
-
-
-
     private function cleanRestoreMeta($imageID) {
         delete_post_meta($imageID, 'wpc_reopt_intent');
         $twins = 0;
-
 
         global $wpdb;
         $wpdb->query($wpdb->prepare(
@@ -3509,18 +3089,16 @@ class wps_local_compress
         delete_transient('wps_ic_compress_' . $imageID);
         delete_transient('wps_ic_queue_' . $imageID);
 
-        
         delete_post_meta($imageID, '_wpc_optimize_attempts');
         delete_transient('wpc_queued_' . $imageID);
         delete_transient('wpc_failed_' . $imageID);
         if (function_exists('wp_cache_delete')) {
             wp_cache_delete('wpc_queued_' . $imageID, 'wpc');
         }
-        
+
         if (in_array($imageID, self::queue_ids())) {
             self::queue_remove($imageID);
         }
-
 
         delete_post_meta($imageID, '_wpc_ladder_attempts');
         delete_transient('wpc_failed_ladder_' . $imageID);
@@ -3529,9 +3107,7 @@ class wps_local_compress
             wp_cache_delete('wpc_ladder_queued_' . $imageID, 'wpc');
         }
 
-
         delete_transient('wpc_lazy_v2_trigger_' . $imageID);
-
 
         delete_option('wpc_v2_inflight_' . $imageID);
         $ladder_queue = get_option('wpc_ladder_gen_queue', []);
@@ -3541,14 +3117,11 @@ class wps_local_compress
             update_option('wpc_ladder_gen_queue_has_items', !empty($ladder_queue), false);
         }
 
-        
-        
         delete_post_meta($imageID, '_wpc_pending_downloads');
         delete_post_meta($imageID, '_wpc_download_fail_count');
         $next_dl = wp_next_scheduled('wpc_download_variants', [$imageID]);
         if ($next_dl) wp_unschedule_event($next_dl, 'wpc_download_variants', [$imageID]);
         delete_transient('wpc_download_lock_' . $imageID);
-
 
         global $wpdb;
         $like = $wpdb->esc_like('_transient_wpc_backfill_lock_' . (int) $imageID . '_') . '%';
@@ -3570,7 +3143,6 @@ class wps_local_compress
         update_post_meta($imageID, 'ic_status', 'restored');
         delete_transient('wpc_restoring_' . $imageID);
             if (function_exists('wpc_restore_cdn_purge')) { wpc_restore_cdn_purge($imageID); }
-
 
         update_post_meta($imageID, '_wpc_restore_completed_at', time());
 

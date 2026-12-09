@@ -4,10 +4,8 @@
  * File: classes/users.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_users extends wps_ic{
 
     public static $settings;
@@ -17,10 +15,6 @@ class wps_ic_users extends wps_ic{
         self::$settings = parent::$settings;
         $this->checkAndAddCaps();
     }
-
-
-    
-
 
     public function checkAndAddCaps() {
         $this->ensureRoleHasCap('administrator', 'manage_wpc_settings');
@@ -44,16 +38,11 @@ class wps_ic_users extends wps_ic{
         }
     }
 
-
-    
-
-
     public function permissionEnabled($role, $permission)
     {
         $grants = self::grants();
         return isset($grants[$role . '_' . $permission]) && $grants[$role . '_' . $permission] === '1';
     }
-
 
     public static function grants()
     {
@@ -85,14 +74,12 @@ class wps_ic_users extends wps_ic{
         return $grants;
     }
 
-
     private static function roleCannotEdit($roleName)
     {
         $role = function_exists('get_role') ? get_role($roleName) : null;
 
         return $role && !$role->has_cap('edit_others_posts');
     }
-
 
     public static function isProtectedOption($name)
     {
@@ -101,12 +88,10 @@ class wps_ic_users extends wps_ic{
         ], true);
     }
 
-
     public static function isLocalOnlySetting($key)
     {
         return in_array(strtolower(trim((string) $key)), ['permissions', 'api_key'], true);
     }
-
 
     public static function keepLocalOnlySettings($incoming, $stored)
     {
@@ -129,7 +114,6 @@ class wps_ic_users extends wps_ic{
         return $incoming;
     }
 
-
     public static function grantsFrom($matrix)
     {
         $grants = [];
@@ -147,12 +131,6 @@ class wps_ic_users extends wps_ic{
         return $grants;
     }
 
-
-    
-
-
-
-
     public static function canEditGrants()
     {
         if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
@@ -161,7 +139,6 @@ class wps_ic_users extends wps_ic{
 
         return function_exists('current_user_can') && current_user_can('manage_options');
     }
-
 
     public static function setGrant($key, $value)
     {
@@ -183,7 +160,6 @@ class wps_ic_users extends wps_ic{
         return true;
     }
 
-
     public static function saveGrants($matrix)
     {
         if (!self::canEditGrants()) {
@@ -193,11 +169,6 @@ class wps_ic_users extends wps_ic{
 
         return true;
     }
-
-
-    
-
-
 
     public static function droppedGrantRoles()
     {
@@ -222,11 +193,6 @@ class wps_ic_users extends wps_ic{
         return array_values($names);
     }
 
-
-    
-
-
-
     public static function syncDroppedGrantsNotice()
     {
         if (!function_exists('wpc_set_state_notice') || (function_exists('wp_doing_ajax') && wp_doing_ajax())) {
@@ -238,7 +204,7 @@ class wps_ic_users extends wps_ic{
             return;
         }
         $text = sprintf(
-            
+
             __('%1$s security update: settings access was removed from these roles: %2$s. Grant it again under User Permissions only if they still need it.', 'wp-compress-image-optimizer'),
             function_exists('wpc_brand_name') ? wpc_brand_name() : 'WP Compress',
             implode(', ', $roles)
@@ -246,7 +212,6 @@ class wps_ic_users extends wps_ic{
         wpc_set_state_notice('role_grants_dropped', 'warning', $text, function_exists('wpc_settings_page_url') ? wpc_settings_page_url() : '',
             __('Review permissions', 'wp-compress-image-optimizer'), 'manage_options');
     }
-
 
     public function removeCap($role, $cap)
     {
@@ -257,13 +222,6 @@ class wps_ic_users extends wps_ic{
         }
     }
 
-
-    
-
-
-
-
-
     private function ensureRoleHasCap($role_name, $cap) {
         $role = get_role($role_name);
 
@@ -271,7 +229,6 @@ class wps_ic_users extends wps_ic{
             $role->add_cap($cap);
         }
     }
-
 
     public function getRoles($args = []) {
         global $wp_roles;
@@ -290,6 +247,5 @@ class wps_ic_users extends wps_ic{
 
         return $roles;
     }
-
 
 }

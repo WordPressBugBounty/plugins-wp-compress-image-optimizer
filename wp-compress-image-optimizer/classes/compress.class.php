@@ -4,29 +4,19 @@
  * File: classes/compress.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
 
-
-
-
-
 class wps_ic_compress
 {
-
 
     public function __construct()
     {
         if (!is_admin()) return;
     }
-
-
-    
-
 
     public static function get_queue()
     {
@@ -39,32 +29,25 @@ class wps_ic_compress
 
             $done = $wpdb->get_var($wpdb->prepare("SELECT COUNT(ID) as files FROM " . $wpdb->prefix . "ic_queue WHERE type=%s AND (status=%s)", 'hidden_regenerate', 'regenerated'));
         } else if ($queue_transient['action'] == 'Compressing') {
-            
+
             $compress_queue = $wpdb->get_var($wpdb->prepare("SELECT COUNT(ID) as files FROM " . $wpdb->prefix . "ic_queue WHERE type=%s", 'hidden_compress_bulk'));
 
             $done = $wpdb->get_var($wpdb->prepare("SELECT COUNT(ID) as files FROM " . $wpdb->prefix . "ic_queue WHERE type=%s AND (status=%s OR status=%s)", 'hidden_compress_bulk', 'done', 'compressed'));
         } else {
-            
+
             $compress_queue = $wpdb->get_var($wpdb->prepare("SELECT COUNT(ID) as files FROM " . $wpdb->prefix . "ic_queue WHERE type=%s", 'hidden_restore_bulk'));
 
             $done = $wpdb->get_var($wpdb->prepare("SELECT COUNT(ID) as files FROM " . $wpdb->prefix . "ic_queue WHERE type=%s AND (status=%s OR status=%s)", 'hidden_restore_bulk', 'done', 'restored'));
         }
 
-        
-
         return ['queue' => $compress_queue, 'done' => $done, 'total' => $queue_transient['total'], 'action' => $queue_transient['action']];
     }
-
-
-    
-
 
     public function hidden_restore($attachment_id)
     {
         global $wps_ic, $wpdb;
         $attachment_id = (int)$attachment_id;
 
-        
         $wps_ic->queue->change_queue_status($attachment_id, 'restoring', ['code' => 'restoring']);
         delete_option('wps_ic_restore_queue_status');
 
@@ -85,7 +68,6 @@ class wps_ic_compress
             require_once(ABSPATH . "wp-includes" . '/option.php');
         }
 
-        
         $image = wp_get_attachment_image_src($attachment_id, 'full');
         $file_name = basename($image[0]);
 
@@ -100,7 +82,6 @@ class wps_ic_compress
 
         if ($compress_data == 'not_able') {
 
-            
             delete_post_meta($attachment_id, 'wps_ic_compressed_size');
             delete_post_meta($attachment_id, 'wps_ic_reset');
             delete_post_meta($attachment_id, 'wps_ic_times');
@@ -114,20 +95,16 @@ class wps_ic_compress
 
             $this->restore_wpml_image($attachment_id);
 
-            
             $wps_ic->queue->change_queue_status($attachment_id, 'restored', ['code' => 'not_able']);
         } else if (!empty($file_data) && !empty($original_image)) {
 
-            
-
-            
             $call = wpc_tls_request('wp_remote_get', $original_image, ['timeout' => 60]);
 
             if (wp_remote_retrieve_response_code($call) == 200) {
-                
+
             } else {
                 if (empty($original_image) || $original_image == '') {
-                    
+
                     $original_image = WPS_IC_APIURL . '?find_restore=true&site=' . site_url('/') . '&filename=' . $file_name;
 
                     $call = wpc_tls_request('wp_remote_get', $original_image, ['timeout' => 60]);
@@ -140,37 +117,31 @@ class wps_ic_compress
                 }
             }
 
-            
             $file_name = basename($file_data);
             $file_path = str_replace($file_name, '', $file_data);
 
             clearstatcache();
 
-            
             $tempfile = download_url($original_image, 60);
 
             if ($tempfile) {
-                
+
                 if (class_exists('wps_ic_image_library')) {
                     wps_ic_image_library::file_deleted($attachment_id, $file_path . $file_name, 'hidden-restore');
                 }
                 unlink($file_path . $file_name);
 
-                
                 copy($tempfile, $file_path . $file_name);
                 unlink($tempfile);
             } else {
 
-                
                 $wps_ic->queue->change_queue_status($attachment_id, 'restored', ['code' => 'remote_404']);
             }
 
             $this->restore_wpml_image($attachment_id);
 
-            
             $wpdb->update($wpdb->prefix . 'ic_compressed', ['restored' => '1'], ['attachment_ID' => $attachment_id]);
 
-            
             delete_post_meta($attachment_id, 'wps_ic_started');
             delete_post_meta($attachment_id, 'wps_ic_reset');
             delete_post_meta($attachment_id, 'wps_ic_times');
@@ -190,13 +161,11 @@ class wps_ic_compress
             update_post_meta($attachment_id, '_wp_attachment_metadata', $metadata);
             update_post_meta($attachment_id, 'wps_ic_dimmensions', $metadata);
 
-            
             $wps_ic->queue->change_queue_status($attachment_id, 'restored', ['code' => 'restored']);
             $wps_ic->queue->add_queue($attachment_id, 'regenerate_thumbnail');
 
         } else {
 
-            
             delete_post_meta($attachment_id, 'wps_ic_started');
             delete_post_meta($attachment_id, 'wps_ic_reset');
             delete_post_meta($attachment_id, 'wps_ic_times');
@@ -218,14 +187,9 @@ class wps_ic_compress
 
             $this->restore_wpml_image($attachment_id);
 
-            
             $wps_ic->queue->change_queue_status($attachment_id, 'restored', ['code' => 'backup_empty']);
         }
     }
-
-
-    
-
 
     public function reset($attachment_id, $response = 'json')
     {
@@ -233,7 +197,6 @@ class wps_ic_compress
 
         $logo_uncompressed = WPS_IC_URI . 'assets/images/not-compressed.png';
 
-        
         delete_post_meta($attachment_id, 'wps_ic_compressed_size');
         delete_post_meta($attachment_id, 'wps_ic_started');
         delete_post_meta($attachment_id, 'wps_ic_reset');
@@ -246,7 +209,6 @@ class wps_ic_compress
         delete_post_meta($attachment_id, 'wps_ic_restoring');
         delete_post_meta($attachment_id, 'wps_ic_dimmensions');
 
-        
         $uploadfile = get_attached_file($attachment_id);
         $metadata = get_post_meta($attachment_id, '_wp_attachment_metadata', true);
         $imagesize = getimagesize($uploadfile);
@@ -254,7 +216,6 @@ class wps_ic_compress
         $metadata['height'] = $imagesize[1];
         update_post_meta($attachment_id, '_wp_attachment_metadata', $metadata);
 
-        
         $wps_ic->queue->change_queue_status($attachment_id, 'reset', ['code' => 'reset']);
 
         if ($response == 'json') {
@@ -265,7 +226,6 @@ class wps_ic_compress
                 $image = wp_get_attachment_image_src($attachment_id, 'full');
                 $file_name = basename($image[0]);
 
-                
                 $file_data = get_attached_file($attachment_id);
                 $uncompressed_value = filesize($file_data);
 
@@ -309,13 +269,11 @@ class wps_ic_compress
                 $last_image = wp_get_attachment_image_src($attachment_id, 'full');
 
                 $html = '<div class="wps-ic-sample-data" id="wps-ic-sample-data-' . $attachment_id . '">';
-                
+
                 $html .= '<h3>Restore Complete</h3>';
                 $html .= '<p>' . esc_html__('Restoring compressed originals requires a local backup. Choose Full Backup to protect future compressions.', WPS_IC_TEXTDOMAIN) . '</p>';
 
-                
                 $html .= '<img src="' . $last_image[0] . '" id="wps-ic-sample-image" />';
-
 
                 $html .= '<a href="#"></a>';
                 $html .= '</div>';
@@ -340,7 +298,6 @@ class wps_ic_compress
         WHERE posts.ID = %d
         ", $attachmentID));
 
-        
         $children = $wpdb->get_results($wpdb->prepare("
         SELECT posts.ID, posts.guid
         FROM {$wpdb->posts} posts
@@ -359,8 +316,6 @@ class wps_ic_compress
                     continue;
                 }
 
-                
-                
                 delete_post_meta($child->ID, 'wps_ic_started');
                 delete_post_meta($child->ID, 'wps_ic_reset');
                 delete_post_meta($child->ID, 'wps_ic_times');
@@ -388,9 +343,6 @@ class wps_ic_compress
         }
     }
 
-    
-
-
     public function bulk_restore($attachments, $apikey = '')
     {
         global $wps_ic, $wpdb;
@@ -416,20 +368,15 @@ class wps_ic_compress
         }
 
         foreach ($attachments['attachments'] as $key => $attachment_ID) {
-            
+
             $attach_id = sanitize_text_field($attachment_ID);
             $attachment_id = (int)$attach_id;
 
-            
-            
-
             $reset = get_post_meta($attachment_id, 'wps_ic_reset', true);
 
-            
             $image = wp_get_attachment_image_src($attachment_id, 'full');
             $file_name = basename($image[0]);
 
-            
             $request_params = [];
             $request_params['apiv3'] = 'true';
             $request_params['action'] = 'restore';
@@ -455,31 +402,23 @@ class wps_ic_compress
 
             if ($body['success'] == 'true') {
 
-                
                 $call = wpc_tls_request('wp_remote_get', $original_image, ['timeout' => 60]);
 
                 if (wp_remote_retrieve_response_code($call) != 200) {
                     return false;
                 }
 
-                
                 $file_name = basename($file_data);
                 $file_path = str_replace($file_name, '', $file_data);
 
-                
                 $query = $wpdb->prepare("UPDATE " . $wpdb->prefix . "ic_compressed SET restored='1' WHERE attachment_ID=%s", $attachment_id);
                 $wpdb->query($query);
 
                 clearstatcache();
 
-                
                 $tempfile = download_url($original_image, 60);
                 if ($tempfile) {
 
-
-                    
-
-                    
                     if (function_exists('mime_content_type')) {
                         $mime_type = mime_content_type($tempfile);
                     } else if (function_exists('finfo_open')) {
@@ -493,14 +432,12 @@ class wps_ic_compress
                     if (in_array($mime_type, function_exists('wpc_optimizable_mimes') ? wpc_optimizable_mimes() : ['image/jpeg', 'image/png', 'image/gif'])) {
                         $imageSize = getimagesize($tempfile);
                         if ($imageSize !== false) {
-                            
+
                             if (copy($tempfile, $file_path . $file_name)) {
                                 unlink($tempfile);
 
-                                
                                 $wpdb->update($wpdb->prefix . 'ic_compressed', ['restored' => '1'], ['attachment_ID' => $attachment_id]);
 
-                                
                                 delete_post_meta($attachment_id, 'wps_ic_started');
                                 delete_post_meta($attachment_id, 'wps_ic_reset');
                                 delete_post_meta($attachment_id, 'wps_ic_times');
@@ -527,14 +464,12 @@ class wps_ic_compress
                                 $this->restore_wpml_image($attachment_id);
                                 $this->restore_thumbnails($attachment_id);
 
-                                
                                 $wps_ic->queue->change_queue_status($attachment_id, 'restored', ['code' => 'restored']);
                             }
                         }
                     }
                 } else {
-                    
-                    
+
                     delete_post_meta($attachment_id, 'wps_ic_started');
                     delete_post_meta($attachment_id, 'wps_ic_reset');
                     delete_post_meta($attachment_id, 'wps_ic_times');
@@ -549,12 +484,10 @@ class wps_ic_compress
                     $this->restore_wpml_image($attachment_id);
                     $this->restore_thumbnails($attachment_id);
 
-                    
                     $wps_ic->queue->change_queue_status($attachment_id, 'restored', ['code' => 'remote_404']);
                 }
 
             } else {
-
 
                 delete_post_meta($attachment_id, 'wps_ic_started');
                 delete_post_meta($attachment_id, 'wps_ic_reset');
@@ -570,9 +503,8 @@ class wps_ic_compress
                 $this->restore_wpml_image($attachment_id);
                 $this->restore_thumbnails($attachment_id);
 
-                
                 $wps_ic->queue->change_queue_status($attachment_id, 'restored', ['code' => 'no_backup']);
-                
+
             }
         }
     }
@@ -603,9 +535,6 @@ class wps_ic_compress
         $log .= file_get_contents($log_file);
         wpc_fs_put($log_file, $log);
     }
-
-    
-
 
     public function bulk($attachments, $apikey = '', $return = false, $params = '', $debug_tool = false)
     {
@@ -642,7 +571,6 @@ class wps_ic_compress
                 $wps_ic->queue->change_queue_status($attachment_ID, 'compressed', ['code' => 'not_able']);
                 $wps_ic->queue->remove_queue($attachment_ID);
 
-                
                 delete_post_meta($attachment_ID, 'wps_ic_started');
                 delete_post_meta($attachment_ID, 'wps_ic_in_bulk');
                 delete_post_meta($attachment_ID, 'wps_ic_compressing');
@@ -651,18 +579,15 @@ class wps_ic_compress
 
             $wps_ic->queue->change_queue_status($attachment_ID, 'compressing', ['code' => 'compressing']);
 
-            
             if (!empty($settings['backup-location']) && $settings['backup-location'] == 'local') {
-                
+
                 $this->create_local_backup($attachment_ID);
             } else {
             }
 
-            
             $attach_id = sanitize_text_field($attachment_ID);
             $attach_id = (int)$attach_id;
 
-            
             $thumbs = [];
             $thumbs['full'] = wp_get_attachment_image_src($attach_id, 'full');
             $uri = explode('?', $thumbs['full'][0]);
@@ -673,14 +598,12 @@ class wps_ic_compress
             if (is_array($sizesa)) {
                 foreach ($sizesa as $size => $value) {
 
-                    
                     if (!isset($settings['thumbnails'][$value])) {
                         continue;
                     }
 
                     $thumbs[$value] = wp_get_attachment_image_src($attach_id, $value);
                     $uri = explode('?', $thumbs[$value][0]);
-                    
 
                     if ($uri[0] == $thumbs['full']) {
                         unset($thumbs[$value]);
@@ -738,7 +661,6 @@ class wps_ic_compress
 
         $start = microtime(true);
 
-        
         $call = wpc_tls_request('wp_remote_post', WPS_IC_APIURL, $params);
         $response = wp_remote_retrieve_body($call);
 
@@ -755,7 +677,6 @@ class wps_ic_compress
 
             if (is_array($images)) {
                 foreach ($images as $attachment_ID => $image_data) {
-                    
 
                     if (!empty($image_data['compressed']['full']['no-credits']) && $image_data['compressed']['full']['no-credits'] == 'true') {
                         $this->not_enough_credits($attachment_ID);
@@ -810,7 +731,7 @@ class wps_ic_compress
 
     public function not_enough_credits($attachment_ID)
     {
-        
+
         update_post_meta($attachment_ID, 'wps_ic_data', 'no_credits');
 
         delete_post_meta($attachment_ID, 'wps_ic_cdn');
@@ -823,7 +744,6 @@ class wps_ic_compress
         delete_post_meta($attachment_ID, 'wps_ic_webp_path');
         delete_post_meta($attachment_ID, 'wps_ic_webp_uri');
 
-        
         delete_post_meta($attachment_ID, 'wps_ic_started');
         delete_post_meta($attachment_ID, 'wps_ic_in_bulk');
         delete_post_meta($attachment_ID, 'wps_ic_compressing');
@@ -845,11 +765,9 @@ class wps_ic_compress
         $uncompressed_file_size = $original_image_size;
         $uncompressed_dimensions = getimagesize($file_data);
 
-        
         $query = $wpdb->prepare("INSERT INTO " . $wpdb->prefix . "ic_compressed (created, attachment_ID, saved, original, percent_saved, count) VALUES (%s, %s, %s, %s, %s, %s) ON DUPLICATE KEY UPDATE saved=saved, count=count+1, restored=0", current_time('mysql'), $attachment_ID, ($original_image_size - $compressed_image_size), $original_image_size, round((($original_image_size - $compressed_image_size) / $original_image_size) * 100, 2), '1');
         $wpdb->query($query);
 
-        
         clearstatcache();
 
         $dimensions = [];
@@ -859,11 +777,10 @@ class wps_ic_compress
         update_post_meta($attachment_ID, 'wps_ic_noncompressed_size', $uncompressed_file_size);
         $child_metadata['wps_ic_noncompressed_size'] = $uncompressed_file_size;
 
-        
         $wps_ic->queue->change_queue_status($attachment_ID, 'compressing', ['code' => 'compressing']);
 
         if (empty($image_url)) {
-            
+
             update_post_meta($attachment_ID, 'wps_ic_data', 'not_able');
             $child_metadata['wps_ic_data'] = 'not_able';
 
@@ -877,35 +794,28 @@ class wps_ic_compress
             delete_post_meta($attachment_ID, 'wps_ic_webp_path');
             delete_post_meta($attachment_ID, 'wps_ic_webp_uri');
 
-            
             delete_post_meta($attachment_ID, 'wps_ic_started');
             delete_post_meta($attachment_ID, 'wps_ic_in_bulk');
             delete_post_meta($attachment_ID, 'wps_ic_compressing');
 
-            
             $wps_ic->queue->change_queue_status($attachment_ID, 'compressed', ['code' => 'not_able']);
             $this->delete_local_backup($attachment_ID);
         } else {
 
-            
             clearstatcache();
 
             $start = microtime(true);
-            
+
             $temp_file = download_url($image_data['uri'], 120);
             $end = microtime(true);
 
             if ($temp_file) {
 
-                
                 clearstatcache();
 
-                
                 $compressed_file_size = $compressed_image_size;
 
                 $start = microtime(true);
-                
-                
 
                 if (copy($temp_file, $file_data)) {
                     unlink($temp_file);
@@ -933,7 +843,6 @@ class wps_ic_compress
                         $compress_data['quality'] = $quality;
                     }
 
-                    
                     update_post_meta($attachment_ID, 'wps_ic_compressed', 'true');
                     update_post_meta($attachment_ID, 'wps_ic_data', $compress_data);
                     update_post_meta($attachment_ID, 'wps_ic_cdn', 'true');
@@ -942,7 +851,6 @@ class wps_ic_compress
                     $child_metadata['wps_ic_data'] = $compress_data;
                     $child_metadata['wps_ic_cdn'] = true;
 
-                    
                     delete_post_meta($attachment_ID, 'wps_ic_started');
                     delete_post_meta($attachment_ID, 'wps_ic_in_bulk');
                     delete_post_meta($attachment_ID, 'wps_ic_compressing');
@@ -950,21 +858,16 @@ class wps_ic_compress
                     $wps_ic->queue->change_queue_status($attachment_ID, 'compressed', ['code' => 'compressed']);
                     if (!empty($image_data['webp'])) {
 
-                        
                         clearstatcache();
 
                         $temp_file = download_url($image_data['webp'], 60);
 
-                        
                         if (!is_wp_error($temp_file) && $temp_file) {
 
-                            
                             clearstatcache();
-
 
                             $permfile = preg_replace('/\.(jpe?g|png)(?=[?#]|$)/', '.webp', (string) $file_data);
 
-                            
                             if (file_exists($permfile)) {
                                 unlink($permfile);
                             }
@@ -974,7 +877,6 @@ class wps_ic_compress
                                 $uri = explode('wp-content', $permfile);
                                 $uri = site_url('wp-content') . $uri[1];
 
-                                
                                 update_post_meta($attachment_ID, 'wps_ic_webp_path', $permfile);
                                 update_post_meta($attachment_ID, 'wps_ic_webp_uri', $uri);
 
@@ -985,7 +887,7 @@ class wps_ic_compress
 
                     }
                 } else {
-                    
+
                     update_post_meta($attachment_ID, 'wps_ic_data', 'not_able');
                     $child_metadata['wps_ic_data'] = 'not_able';
 
@@ -999,12 +901,10 @@ class wps_ic_compress
                     delete_post_meta($attachment_ID, 'wps_ic_webp_path');
                     delete_post_meta($attachment_ID, 'wps_ic_webp_uri');
 
-                    
                     delete_post_meta($attachment_ID, 'wps_ic_started');
                     delete_post_meta($attachment_ID, 'wps_ic_in_bulk');
                     delete_post_meta($attachment_ID, 'wps_ic_compressing');
 
-                    
                     $wps_ic->queue->change_queue_status($attachment_ID, 'compressed', ['code' => 'unable to copy']);
                     $this->delete_local_backup($attachment_ID);
                 }
@@ -1044,7 +944,6 @@ class wps_ic_compress
 
         $guid = $wpdb->get_var("SELECT posts.guid FROM {$wpdb->posts} posts WHERE posts.ID=%d", $attachmentID);
 
-        
         $children = $wpdb->get_results($wpdb->prepare("
         SELECT posts.ID, posts.guid
         FROM {$wpdb->posts} posts
@@ -1063,7 +962,6 @@ class wps_ic_compress
                     continue;
                 }
 
-                
                 foreach ($metadata as $meta_key => $meta_value) {
                     update_post_meta($child->ID, $meta_key, $meta_value);
                 }
@@ -1074,7 +972,7 @@ class wps_ic_compress
 
     public function not_able_to_optimize($attachment_ID)
     {
-        
+
         update_post_meta($attachment_ID, 'wps_ic_data', 'not_able');
 
         delete_post_meta($attachment_ID, 'wps_ic_cdn');
@@ -1087,7 +985,6 @@ class wps_ic_compress
         delete_post_meta($attachment_ID, 'wps_ic_webp_path');
         delete_post_meta($attachment_ID, 'wps_ic_webp_uri');
 
-        
         delete_post_meta($attachment_ID, 'wps_ic_started');
         delete_post_meta($attachment_ID, 'wps_ic_in_bulk');
         delete_post_meta($attachment_ID, 'wps_ic_compressing');
@@ -1107,17 +1004,10 @@ class wps_ic_compress
         $params = ['method' => 'POST', 'timeout' => 60, 'redirection' => 3, 'sslverify' => wpc_service_sslverify(WPS_IC_APIURL), 'httpversion' => '1.0', 'blocking' => true, 
             'headers' => ['user-agent' => WPS_IC_API_USERAGENT], 'body' => $request_params, 'cookies' => [], 'user-agent' => WPS_IC_API_USERAGENT];
 
-        
         $call = wpc_tls_request('wp_remote_post', WPS_IC_APIURL, $params);
         $code = wp_remote_retrieve_response_code($call);
         $response = wp_remote_retrieve_body($call);
     }
-
-    
-
-
-
-
 
     public function update_thumbnail($attachment_ID, $images_array)
     {
@@ -1141,7 +1031,6 @@ class wps_ic_compress
                 continue;
             }
 
-            
             $temp_file = download_url($image_data['uri'], 60);
 
             if ($temp_file) {
@@ -1168,15 +1057,13 @@ class wps_ic_compress
 
     public function update_image_meta($attachment_ID)
     {
-        
+
         $file_data = get_attached_file($attachment_ID);
         $filesize = filesize($file_data);
         $imagesize = getimagesize($file_data);
 
-        
         update_post_meta($attachment_ID, 'wps_ic_compressed_size', $filesize);
 
-        
         delete_post_meta($attachment_ID, 'wps_ic_started');
         delete_post_meta($attachment_ID, 'wps_ic_compressing');
         delete_post_meta($attachment_ID, 'wps_ic_in_bulk');
@@ -1191,17 +1078,14 @@ class wps_ic_compress
         $compress_data['new']['data']['width'] = $imagesize[0];
         $compress_data['new']['data']['height'] = $imagesize[1];
 
-        
         update_post_meta($attachment_ID, 'wps_ic_compressed', 'true');
         update_post_meta($attachment_ID, 'wps_ic_data', $compress_data);
         update_post_meta($attachment_ID, 'wps_ic_cdn', 'true');
 
-        
         delete_post_meta($attachment_ID, 'wps_ic_started');
         delete_post_meta($attachment_ID, 'wps_ic_in_bulk');
         delete_post_meta($attachment_ID, 'wps_ic_compressing');
     }
-
 
     public function is_excluded($attachment_id)
     {
@@ -1212,7 +1096,6 @@ class wps_ic_compress
 
         return false;
     }
-
 
     public function is_allowed_type($attachment_id)
     {
@@ -1232,7 +1115,6 @@ class wps_ic_compress
 
         return false;
     }
-
 
     public function simple_exclude($atts, $response = 'html')
     {
@@ -1272,7 +1154,6 @@ class wps_ic_compress
             delete_post_meta($attachment_id, 'wps_ic_exclude');
             delete_post_meta($attachment_id, 'wps_ic_data');
 
-            
             $file_data = get_attached_file($attachment_id);
             $uncompressed_value = filesize($file_data);
             $uncompressed_value = size_format($uncompressed_value, 2);
@@ -1310,7 +1191,6 @@ class wps_ic_compress
 
         wp_send_json_success(['info' => $output, 'actions' => $actions]);
     }
-
 
     public function exclude($atts, $response = 'html')
     {
@@ -1350,7 +1230,6 @@ class wps_ic_compress
             delete_post_meta($attachment_id, 'wps_ic_exclude');
             delete_post_meta($attachment_id, 'wps_ic_data');
 
-            
             $file_data = get_attached_file($attachment_id);
             $uncompressed_value = filesize($file_data);
             $uncompressed_value = size_format($uncompressed_value, 2);
@@ -1397,7 +1276,6 @@ class wps_ic_compress
 
         wp_send_json_success(['info' => $output, 'actions' => $actions]);
     }
-
 
     public function regenerate_thumbnails($attID)
     {

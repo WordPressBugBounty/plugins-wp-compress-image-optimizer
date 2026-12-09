@@ -1,13 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/advanced_settings_v4.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wps_ic, $wpdb;
 if (!defined('ABSPATH')) {
     exit; 
@@ -18,7 +16,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         die(esc_html__('Forbidden.', WPS_IC_TEXTDOMAIN));
     }
 }
-
 
 if (is_multisite()) {
     $current_blog_id = get_current_blog_id();
@@ -59,15 +56,13 @@ if (!empty($_GET['selectModes'])) {
     $hideSidebar = 'style="display:none;"';
     $modes = new wps_ic_modes();
     $modes->showPopup();
-    
-    
+
 }
 
 wpc_hidden_menus_request($_GET);
 
-
 if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
-    
+
     $options = get_option(WPS_IC_SETTINGS);
     $options['font-display'] = sanitize_text_field($_POST['options']['font-display']);
     update_option(WPS_IC_SETTINGS, $options);
@@ -88,7 +83,6 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
     $submittedOptions = $_POST['options'];
     $optimizatonQuality = 'lossless';
 
-    
     $options = get_option(WPS_IC_SETTINGS);
     if (isset($submittedOptions['eu-routing']) && ($options['eu-routing'] ?? '0') !== $submittedOptions['eu-routing']) {
         $region = 'all';
@@ -103,7 +97,7 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
             $submittedOptions['eu-routing'] = $options['eu-routing'] ?? '0';
         }
     }
-    
+
     if (!isset($submittedOptions['eu-routing'])) {
         $submittedOptions['eu-routing'] = '0';
     }
@@ -136,20 +130,16 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
     $options_class = new wps_ic_options();
     $options = $options_class->setMissingSettings($submittedOptions);
 
-
     if (isset($options['serve'])) {
         $options['live-cdn'] = WPC_Negotiated_Delivery::serve_lane_on($options) ? '1' : '0';
     }
 
-    
     $purgeList = $options_class->getPurgeList($options);
 
-    
     if (!isset($submittedOptions['imagesPreset']) && !empty($options['generate_adaptive']) && !empty($options['retina']) && !empty($options['generate_webp'])) {
         $options['imagesPreset'] = '1';
     }
 
-    
     if (!isset($submittedOptions['cdnAll']) && (!empty($options['css']) || !empty($options['js']) || !empty($options['fonts']) || !empty($options['serve']['jpg']) && !empty($options['serve']['gif']) || !empty($options['serve']['png']) || !empty($options['serve']['svg']))) {
         $options['cdnAll'] = '1';
     }
@@ -163,7 +153,6 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
     }
     wpc_settings_save_effects($wpcFormBefore, [], true);
 
-    
     if (in_array('combine', $purgeList)) {
         $cache::purgeCombinedFiles();
     }
@@ -175,7 +164,6 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
     if (in_array('cdn', $purgeList)) {
         wpc_settings_save_queue('cdn-purge');
     }
-
 
     if (in_array('html', $purgeList)) {
         if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'removeHtmlCacheFiles')) {
@@ -192,27 +180,23 @@ if (!empty($_POST['options']['font-display']) && isset($_POST['fonts'])) {
     if (!empty($options['cache']['advanced']) && $options['cache']['advanced'] == '1') {
 
         if (!empty($options['cache']['compatibility']) && $options['cache']['compatibility'] == '1' && $htacces->isApache) {
-            
-            
+
         } else {
             $htacces->removeHtaccessRules();
         }
 
-        
         $htacces->setWPCache(true);
         $htacces->setAdvancedCache();
 
         $this->cacheLogic = new wps_ic_cache();
         $this->cacheLogic::removeHtmlCacheFiles(0); 
     } else {
-        
+
         $htacces->removeHtaccessRules();
 
-        
         $htacces->setWPCache(false);
         $htacces->removeAdvancedCache();
     }
-
 
     $htacces->syncWebpReplace($options);
     } finally {
@@ -234,7 +218,6 @@ if (!empty($_GET['resetTest']) && wpc_admin_nonce_ok($_GET)) {
     unset($tests['home']);
     update_option(WPS_IC_TESTS, $tests);
 }
-
 
 $gui = new wpc_gui_v4();
 
@@ -281,7 +264,6 @@ if (!$localEnabled) {
     $localLocked = true;
 }
 
-
 $settings = get_option(WPS_IC_SETTINGS);
 $initialPageSpeedScore = get_option(WPS_IC_LITE_GPS);
 $initialTestRunning = get_transient('wpc_initial_test');
@@ -290,16 +272,14 @@ $option = get_option(WPS_IC_OPTIONS);
 $warmup_class = new wps_ic_preload_warmup();
 $warmupFailing = $warmup_class->isWarmupFailing();
 
-
 $cf = get_option(WPS_IC_CF);
 if (!empty($_GET['debugCF'])) {
-    
+
 }
 
 if (!empty($cf)) {
     $cfsdk = new WPC_CloudflareAPI($cf['token']);
 
-    
     if (!isset($cf['settings'])) {
         $cf['settings'] = ['assets' => '1', 'edge-cache' => 'all', 'cdn' => '1'];
     }
@@ -307,7 +287,6 @@ if (!empty($cf)) {
     if ($cf['settings']['assets'] == '1' && $cf['settings']['cdn'] == '0') {
         $allowLive = false;
 
-        
         if (!get_transient('wpc_cdn_backup')) {
             $cdnBackup = [
                 'serve' => $settings['serve'],
@@ -330,7 +309,7 @@ if (!empty($cf)) {
 
         update_option(WPS_IC_SETTINGS, $settings);
     } else {
-        
+
         $cdnBackup = get_transient('wpc_cdn_backup');
         if (!empty($cdnBackup)) {
             if (isset($cdnBackup['serve'])) $settings['serve'] = $cdnBackup['serve'];
@@ -343,27 +322,22 @@ if (!empty($cf)) {
         }
     }
 
-
-    
     if (!empty($_POST['options'])) {
         $submittedOptions = $_POST['options'];
 
-        
         $new_assets = isset($submittedOptions['cf']['assets']) && $submittedOptions['cf']['assets'] == '1' ? '1' : '0';
         $new_edge_cache = isset($submittedOptions['cf']['edge-cache']) ? wps_ic_cf_rules::edge_mode($submittedOptions['cf']['edge-cache'], $cf['settings']['edge-cache'] ?? 'home') : 'home';
         $new_cdn = isset($submittedOptions['cf']['cdn']) && $submittedOptions['cf']['cdn'] == '1' ? '1' : '0';
 
-        
         $cf_settings_changed = ($cf['settings']['assets'] != $new_assets || $cf['settings']['edge-cache'] != $new_edge_cache || $cf['settings']['cdn'] != $new_cdn);
 
         if ($cf_settings_changed) {
-            
+
             $error_messages = [];
             $new_cf_settings = $cf['settings'];
 
-            
             if ($new_cdn == '1' && $cf['settings']['cdn'] != '1') {
-                
+
                 $url = add_query_arg(['cfDNSCheck' => 'true', 'host' => $cf['zoneName'],], 'https://frankfurt.zapwp.net/');
 
                 $response = wp_remote_get($url, ['timeout' => 15]);
@@ -391,13 +365,11 @@ if (!empty($cf)) {
                 $new_cf_settings['cdn'] = $new_cdn;
             }
 
-            
             $staticAssetsEnabled = $new_assets == '1';
             $htmlCacheMode = $new_edge_cache;
 
             $result = $cfsdk->configureCF($htmlCacheMode, $staticAssetsEnabled);
 
-            
             $cfBypassSettings = get_option(WPS_IC_CF);
             if (!empty($cfBypassSettings['zone'])) {
                 if (!get_option('wpc_cf_purge_verified') && function_exists('wp_schedule_single_event')
@@ -413,7 +385,6 @@ if (!empty($cf)) {
                 $error_messages[] = $panelError;
             }
 
-            
             if (!empty($error_messages)) {
                 $cf_error_message = implode('<br><br>', array_map('esc_html', $error_messages));
                 $cf_has_error = true;
@@ -435,7 +406,6 @@ if (!empty($cf)) {
                 $cf_has_error = true;
             }
 
-            
             if (!empty($_GET['dbgCF']) && get_option('wpc_show_hidden_menus') == 'true') {
                 print_r($result);
             }
@@ -447,7 +417,6 @@ $hasApiKey = !empty($option['api_key']) || (defined('WPS_IC_AGENCY') && WPS_IC_A
 if ($hasApiKey && (empty($initialPageSpeedScore))) {
     ?>
     <script type="text/javascript">
-
 
         jQuery(function () { if (window.wpcGpsPoll) window.wpcGpsPoll.start({mode: 'initial'}); });
     </script>
@@ -487,14 +456,10 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                         </div>
                         <?php
                         if (!$showAdvanced) {
-                            
+
                             $preset_config = get_option(WPS_IC_PRESET);
                             $preset = ['recommended' => __('Recommended Mode', WPS_IC_TEXTDOMAIN), 'safe' => __('Safe Mode', WPS_IC_TEXTDOMAIN), 'aggressive' => __('Aggressive Mode', WPS_IC_TEXTDOMAIN), 'custom' => __('Custom', WPS_IC_TEXTDOMAIN)];
 
-                            
-                            
-                            
-                            
                             if (empty($preset_config) || empty($preset[$preset_config])) {
                                 $preset_config = 'custom';
                             }
@@ -506,9 +471,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
   </button></div>';
                             echo $html;
                         }
-                        
-                        
-                        
 
                         if ($proSite) {
                             echo '<div class="wpc-header-pro-site"><span>' . esc_html__('Unlimited', WPS_IC_TEXTDOMAIN) . '</span></div>';
@@ -909,7 +871,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
 
                                             echo $gui::usageStats();
 
-
                                             include WPS_IC_DIR . 'templates/admin/partials/v4/footer-scripts.php';
                                             ?>
 
@@ -1127,7 +1088,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                 </a>
                                             </div>
 
-                                            
                                             <div class="wpc-local-opt-body" style="display:none;">
 
                                                 <div class="wpc-perf-grid">
@@ -1355,7 +1315,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
 
                                                 </div>
 
-                                                
                                                 <?php
                                                 $avgSavings = 0;
                                                 if ($optimizedImages > 0) {
@@ -1427,7 +1386,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                         $users = new wps_ic_users();
                                         $roles = $users->getRoles(['skip_admin' => true]);
 
-                                        
                                         $permissions = [
                                             'purge' => [
                                                 'label' => __('Purge', WPS_IC_TEXTDOMAIN),
@@ -1443,7 +1401,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                             ],
                                         ];
 
-                                        
                                         $roleColors = ['#6366f1', '#3b82f6', '#10b981', '#f59e0b'];
 
                                         $canEditGrants = wps_ic_users::canEditGrants();
@@ -1516,7 +1473,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                             <?php
                                             
                                             $pageCacheDescription = esc_html__('Dramatically speed up your site by serving pre-built pages to every visitor.', WPS_IC_TEXTDOMAIN);
-                                            
+
                                             $pageCacheInactiveReason = (!$wps_ic->isAgencyPortal() && function_exists('wpc_page_cache_inactive_reason')) ? wpc_page_cache_inactive_reason() : '';
                                             if ($pageCacheInactiveReason !== '') {
                                                 $pageCacheDescription .= '<br><strong class="wpc-page-cache-inactive" style="color:#d63638">' . esc_html($pageCacheInactiveReason) . '</strong>';
@@ -1566,7 +1523,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                         if (!$cssEnabled) {
                                             $cssLocked = true;
                                         }
-
 
                                         echo $gui::checkboxTabTitle(__('Smart CSS', WPS_IC_TEXTDOMAIN), __('Remove render-blocking CSS so your pages appear instantly.', WPS_IC_TEXTDOMAIN), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><path fill="currentColor" d="M376.3 32L0 32 0 408.3c0 19 7.6 37.2 21 50.7s31.7 21 50.7 21l304.6 0c19 0 37.2-7.6 50.7-21s21-31.7 21-50.7l0-304.6c0-19-7.6-37.2-21-50.7s-31.7-21-50.7-21zM332.4 431.4c-7.7-8.5-11.7-20.7-12-36.6l31.3 0c.2 14.1 5.1 21.1 14.8 21.1c4.9 0 8.4-1.6 10.5-4.7c2-3.1 3-8 3-14.8c0-5.4-1.3-9.9-4-13.4c-3.5-4.2-8.1-7.5-13.2-9.5L351.2 368c-10.3-4.9-17.8-10.8-22.5-17.6c-4.5-6.8-6.7-16.3-6.7-28.4c0-13.6 4-24.6 11.8-33.1c8.1-8.5 19.1-12.7 33.2-12.7c13.6 0 24.1 4.2 31.5 12.5c7.5 8.4 11.5 20.3 11.8 35.9l-30.1 0c.2-5.1-.9-10.2-3-14.8c-1.7-3.4-5-5.1-10-5.1c-8.8 0-13.2 5.2-13.2 15.7c0 5.3 1.1 9.4 3.2 12.6c3.1 3.5 7 6.2 11.4 7.8l11.1 4.9c11.5 5.3 19.7 11.7 24.8 19.4c5.1 7.7 7.6 18 7.6 31c0 15.5-4 27.4-12.3 35.7c-8.2 8.3-19.5 12.5-34.1 12.5s-25.6-4.2-33.4-12.7zm-101 0c-7.7-8.5-11.7-20.7-12-36.6l31.3 0c.2 14.1 5.1 21.1 14.8 21.1c4.9 0 8.4-1.6 10.4-4.7c2-3.1 3-8 3-14.8c0-5.4-1.3-9.9-3.9-13.4c-3.5-4.2-8.1-7.5-13.2-9.5L250.2 368c-10.3-4.9-17.8-10.8-22.5-17.6c-4.5-6.8-6.7-16.3-6.7-28.4c0-13.6 4-24.6 11.8-33.1c8.1-8.5 19.1-12.7 33.2-12.7c13.6 0 24.1 4.2 31.4 12.5c7.6 8.4 11.5 20.3 11.9 35.9l-30.1 0c.2-5.1-.9-10.2-3-14.8c-1.7-3.4-5-5.1-10-5.1c-8.8 0-13.2 5.2-13.2 15.7c0 5.3 1.1 9.4 3.2 12.6c3.1 3.5 7 6.2 11.4 7.8l11.1 4.9c11.5 5.3 19.7 11.7 24.8 19.4c5.1 7.7 7.6 18 7.6 31c0 15.5-4.1 27.4-12.3 35.7s-19.5 12.5-34.1 12.5s-25.6-4.2-33.4-12.7zm-105.6 1.1c-8.4-7.7-12.5-19.2-12.5-34.5l0-75.4c0-15.2 4.4-26.7 13.2-34.6c8.9-7.8 20.7-11.8 35.2-11.8c14.1 0 25.2 4 33.4 12c8.3 8 12.5 20 12.5 35.9l0 6-33.1 0 0-5.8c0-6.1-1.3-10.7-4-13.6c-1.1-1.5-2.6-2.7-4.3-3.5s-3.5-1.2-5.4-1.1c-5.4 0-9.2 1.8-11.4 5.6c-2.3 5.2-3.3 10.8-3 16.4l0 65.5c0 13.7 4.8 20.6 14.4 20.8c4.5 0 7.9-1.6 10.2-4.8c2.5-4.1 3.7-8.8 3.5-13.6l0-4.9 33.1 0 0 5.1c0 10.6-2.1 19.5-6.2 26.6c-4 6.9-9.9 12.5-17.1 16c-7.7 3.7-16.1 5.5-24.6 5.3c-14.2 0-25.5-3.9-33.8-11.6z"/></svg>', ''); ?>
 
@@ -1623,7 +1579,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                         </div>
                                     </div>
 
-
                                 </div>
                                 <div class="wpc-tab-content" id="other-optimization-options" style="display:none;">
 
@@ -1644,16 +1599,13 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                     echo $gui::checkboxDescription_v4(__('Add Image Sizes', WPS_IC_TEXTDOMAIN), '', false, false, 'add-image-sizes', false, 'right', false, false, '', true);
                                                 }
 
-
                                                 echo $gui::checkboxDescription_v4(__('Right-size Lazy Images', WPS_IC_TEXTDOMAIN), '', false, '0', 'lazy-auto-sizes', false, 'right', false, false, '');
                                                 echo $gui::checkboxDescription_v4(__('Retina in srcset', WPS_IC_TEXTDOMAIN), '', false, false, 'retina-in-srcset', false, 'right', false, false, '');
                                                 echo $gui::checkboxDescription_v4(__('Natural AVIF Sources', WPS_IC_TEXTDOMAIN), '', false, '0', 'avif-natural-source', false, 'right', '');
 
-
                                                 if ((defined('WPC_LAB_UI') && WPC_LAB_UI) || (function_exists('wpc_legacy_lever_active') && wpc_legacy_lever_active('force-natural'))) { 
                                                     echo $gui::checkboxDescription_v4(__('Force Natural URLs', WPS_IC_TEXTDOMAIN), __('Emit clean natural CDN URLs instead of the /q:i/ transform form, even where the auto-detection stays conservative. Only enable when your CDN serves the requested format deterministically (e.g. a Cloudflare zone that returns webp for a .webp URL).', WPS_IC_TEXTDOMAIN), false, '0', 'force-natural', false, 'right', false, false, '', 'BETA');
                                                 }
-
 
                                                 $wpc_ss_title = __('Advanced Cache', WPS_IC_TEXTDOMAIN);
                                                 $wpc_ss_desc = __('Serve cached pages straight from Apache/LiteSpeed with ZERO PHP for the fastest possible TTFB. On enable it writes .htaccess rules and self-tests them — if your host can\'t serve static (e.g. nginx), it automatically reverts to the normal cache. Requires page caching to be on.', WPS_IC_TEXTDOMAIN);
@@ -1684,21 +1636,16 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                             }
                                             echo $wpc_ss_row;
 
-
                                                 echo $gui::checkboxDescription_v4(__('Browser Cache & Compression', WPS_IC_TEXTDOMAIN), __('Add gzip/deflate compression and far-future browser-cache headers for static assets (CSS, JS, images, fonts) via .htaccess. HTML is never cached, so dynamic pages are unaffected. Most useful when the WPC CDN is off. Apache/LiteSpeed only — the rules are validated live and auto-reverted if your host rejects them.', WPS_IC_TEXTDOMAIN), false, '0', 'browser-cache-headers', false, 'right', false, false, '');
                                                 if ((defined('WPC_LAB_UI') && WPC_LAB_UI) || (function_exists('wpc_legacy_lever_active') && wpc_legacy_lever_active('fold-split'))) { 
                                                     echo $gui::checkboxDescription_v4(__('Fold Split', WPS_IC_TEXTDOMAIN), __('Defers the below-the-fold part of the page into inert &lt;template&gt; tags so the browser paints the visible area first, then restores the rest on scroll or idle — one document, no second request, no layout shift. It acts ONLY on pages the WP Compress service has planned and render-verified; every other page is served whole and unchanged. Mobile-focused; desktop is left as-is.', WPS_IC_TEXTDOMAIN), false, '0', 'fold-split', false, 'right', false, false, '', 'BETA');
                                                 }
                                                 echo $gui::checkboxDescription_v4(__('Optimize Metadata Images', WPS_IC_TEXTDOMAIN), '', false, '0', 'optimize_meta_images', false, 'right', '');
-                                                
-                                                
-                                                echo $gui::checkboxDescription_v4(__('Defer Video Preload', WPS_IC_TEXTDOMAIN), '', false, '0', 'video-preload-none', false, 'right', '');
 
+                                                echo $gui::checkboxDescription_v4(__('Defer Video Preload', WPS_IC_TEXTDOMAIN), '', false, '0', 'video-preload-none', false, 'right', '');
 
                                                 echo $gui::checkboxDescription_v4(__('Source Hints', WPS_IC_TEXTDOMAIN), '', false, '0', 'emit-src-hints', false, 'right', '');
 
-                                                
-                                                
                                                 if ((defined('WPC_LAB_UI') && WPC_LAB_UI) || (function_exists('wpc_legacy_lever_active') && wpc_legacy_lever_active('emit-src-hints-always'))) { 
                                                     echo $gui::checkboxDescription_v4(__('Always Emit Source Hints', WPS_IC_TEXTDOMAIN), __('Keep the ?src hint even after the variant lands on disk (default: only until it lands).', WPS_IC_TEXTDOMAIN), false, '0', 'emit-src-hints-always', false, 'right', '');
                                                 }
@@ -1706,7 +1653,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                             </div>
                                         </div>
 
-                                        
                                         <div class="wpc-other-opt-category">
                                             <div class="wpc-other-opt-category-label"><?php echo esc_html__('WordPress Core & Plugins', WPS_IC_TEXTDOMAIN); ?></div>
                                             <div class="wpc-other-opt-grid">
@@ -1716,13 +1662,11 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                 echo $gui::checkboxDescription_v4(__('Disable Block Editor', WPS_IC_TEXTDOMAIN), '', false, '0', 'disable-gutenberg', false, 'right', '');
                                                 echo $gui::checkboxDescription_v4(__('Disable oEmbeds', WPS_IC_TEXTDOMAIN), '', false, '0', 'disable-oembeds', false, 'right', '');
                                                 echo $gui::checkboxDescription_v4(__('WooCommerce Tweaks', WPS_IC_TEXTDOMAIN), '', false, '0', 'disable-cart-fragments', false, 'right', '');
-                                                
-                                                
+
                                                 ?>
                                             </div>
                                         </div>
 
-                                        
                                         <div class="wpc-other-opt-category">
                                             <div class="wpc-other-opt-category-label"><?php echo esc_html__('Scripts & Tracking', WPS_IC_TEXTDOMAIN); ?></div>
                                             <div class="wpc-other-opt-grid">
@@ -1736,7 +1680,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                 echo $gui::checkboxDescription_v4(__('Set Fetch Priority', WPS_IC_TEXTDOMAIN), '', false, false, 'fetchpriority-high', false, 'right', false, false, '');
                                                 echo $gui::checkboxDescription_v4(__('Instant Navigation (prerender)', WPS_IC_TEXTDOMAIN), __('Prerenders likely next pages on hover using the browser Speculation Rules API, making the next click paint near-instantly. Logged-in users, carts, checkouts and any URL with a query string are never prerendered. Unsupported browsers are unaffected.', WPS_IC_TEXTDOMAIN), false, '0', 'speculation-rules', false, 'right', '');
 
-
                                                 if ((defined('WPC_LAB_UI') && WPC_LAB_UI) || (function_exists('wpc_legacy_lever_active') && wpc_legacy_lever_active('force-delay-captcha'))) { 
                                                     echo $gui::checkboxDescription_v4(__('Force Delay reCAPTCHA (test)', WPS_IC_TEXTDOMAIN), __('Delays reCAPTCHA/captcha until interaction. May lower v3 form scores — verify your forms still submit.', WPS_IC_TEXTDOMAIN), false, '0', 'force-delay-captcha', false, 'right', '');
                                                 }
@@ -1745,19 +1688,15 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                 }
                                                 echo $gui::checkboxDescription_v4(__('Optimize FontAwesome', WPS_IC_TEXTDOMAIN), __('Reserves the icon space in critical CSS so FontAwesome can be deferred off the critical path without any layout shift. Icons appear a moment after load. Best paired with icon subsetting.', WPS_IC_TEXTDOMAIN), false, '0', 'fontawesome-optimize', false, 'right', '');
 
-
                                                 if ((defined('WPC_LAB_UI') && WPC_LAB_UI) || (function_exists('wpc_legacy_lever_active') && wpc_legacy_lever_active('minimal-mobile-css'))) { 
                                                     echo $gui::checkboxDescription_v4(__('Minimal Mobile CSS (Beta)', WPS_IC_TEXTDOMAIN), __('Defers Used CSS off the mobile first-paint window so only critical CSS + the hero load initially — maximum LCP on slow mobile. Below-fold styles arrive on interaction. Also serves per-device HTML: mobile receives the smaller mobile critical CSS instead of the combined blob, and Cloudflare stores one copy per device. Changing this purges the cache automatically. Verify scrolling looks right before/after.', WPS_IC_TEXTDOMAIN), false, '0', 'minimal-mobile-css', false, 'right', '');
                                                 }
-
 
                                                 if ((defined('WPC_LAB_UI') && WPC_LAB_UI) || (function_exists('wpc_legacy_lever_active') && wpc_legacy_lever_active('maximum-mobile'))) { 
                                                     echo $gui::checkboxDescription_v4(__('Maximum Optimization — Interaction-Only (Beta)', WPS_IC_TEXTDOMAIN), __('Waits for the first interaction (mousemove / scroll / tap) to load ALL non-critical CSS and delayed JS — only critical CSS loads up front, for the absolute smallest initial page and top lab scores. Below-fold styling & delayed features stay inert until interaction; best paired with Used CSS Delivery. Verify the page looks and works right before/after enabling.', WPS_IC_TEXTDOMAIN), false, '0', 'maximum-mobile', false, 'right', '');
                                                 }
 
-
                                                 echo $gui::checkboxDescription_v4(__('Load Slider Immediately (Feel Preference)', WPS_IC_TEXTDOMAIN), __('Exempts Revolution Slider from the interaction-gate so it boots automatically instead of waiting for a click/scroll — feels more alive on first paint. Loads deferred (never render-blocking), just not interaction-gated. Off by default for the best possible score.', WPS_IC_TEXTDOMAIN), false, '0', 'revslider-instant', false, 'right', '');
-
 
                                                 echo $gui::checkboxDescription_v4(__('Device-Universal Pages', WPS_IC_TEXTDOMAIN), __('Serves one identical page to every device (both mobile and desktop critical CSS, media-scoped) so edge and page caches hold a single purgeable copy — enables long-lived Cloudflare HTML caching with instant purging, and makes device-mismatch issues impossible in any cache. Enabled automatically when Cloudflare is connected; check to force it on without Cloudflare.', WPS_IC_TEXTDOMAIN), false, '0', 'combined-crit', false, 'right', '');
                                                 ?>
@@ -1848,7 +1787,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                             <div class="wpc-cf-connect-form">
                                                 <?php
                                                 
-                                                
+
                                                 if (!function_exists('wpc_cf_permission_rows')) {
                                                     @(include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php');
                                                 }
@@ -1921,7 +1860,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                                                     ?>
                                                                 </div>
 
-
                                                                 <?php
                                                                 if (!empty($_GET['dbgRocket']) && get_option('wpc_show_hidden_menus') == 'true') {
                                                                     require_once WPS_IC_DIR . '/addons/cf-sdk/cf-sdk.php';
@@ -1965,10 +1903,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
 
                                             $cfPrivileges = get_option('wpc_cf_privileges');
                                             $wpc_cfp_tests = (is_array($cfPrivileges) && !empty($cfPrivileges['privs']['tests'])) ? $cfPrivileges['privs']['tests'] : [];
-                                            
-                                            
-                                            
-                                            
+
                                             if (!function_exists('wpc_cf_permission_rows')) {
                                                 @(include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php');
                                             }
@@ -2325,7 +2260,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                     <?php } ?>
                                 </div>
 
-
                                 <div class="wpc-tab-content" id="permissions" style="display: none;">
                                     <div class="wpc-tab-content-box">
                                     </div>
@@ -2382,11 +2316,9 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
 
                                 </div>
 
-
                                 <?php
                                 
-                                
-                                
+
                                 if (get_option('wpc_show_hidden_menus') == 'true' && current_user_can('manage_options')) { ?>
                                 <div class="wpc-tab-content" id="system-information" style="display:none;">
                                     <div class="wpc-tab-content-box">
@@ -2490,7 +2422,7 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                 <div class="wpc-tab-content" id="debug" style="display:none;">
                                     <?php
                                     
-                                    
+
                                     include WPS_IC_DIR . 'templates/admin/partials/doctor.php';
                                     include_once 'debug_tool.php'; ?>
                                 </div>
@@ -2508,7 +2440,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
                                     <?php
                                     include_once 'scan-fonts.php'; ?>
                                 </div>
-
 
                                 <?php if ($wps_ic->isAgencyPortal()) { ?>
                                 <div class="wpc-tab-content" id="quota-options" style="display:none;">
@@ -2606,7 +2537,6 @@ if ($hasApiKey && (empty($initialPageSpeedScore))) {
 
 include WPS_IC_DIR . 'templates/admin/partials/tooltips/all.php';
 
-
 include WPS_IC_DIR . 'templates/admin/partials/popups/compatibility-popups.php';
 include WPS_IC_DIR . 'templates/admin/partials/popups/cname.php';
 include WPS_IC_DIR . 'templates/admin/partials/popups/exclude-cdn.php';
@@ -2615,9 +2545,7 @@ include WPS_IC_DIR . 'templates/admin/partials/popups/exclude-webp.php';
 include WPS_IC_DIR . 'templates/admin/partials/popups/exclude-adaptive.php';
 include WPS_IC_DIR . 'templates/admin/partials/popups/exclude-critical-css.php';
 
-
 include WPS_IC_DIR . 'templates/admin/partials/popups/exclude-minify-html.php';
-
 
 include WPS_IC_DIR . 'templates/admin/partials/popups/js/delay-js-configuration.php';
 include WPS_IC_DIR . 'templates/admin/partials/popups/js/exclude-js-minify.php';
@@ -2628,12 +2556,9 @@ include WPS_IC_DIR . 'templates/admin/partials/popups/js/exclude-js-delay.php';
 include WPS_IC_DIR . 'templates/admin/partials/popups/js/exclude-js-delay-v2.php';
 include WPS_IC_DIR . 'templates/admin/partials/popups/js/inline-js.php';
 
-
 include WPS_IC_DIR . 'templates/admin/partials/popups/css/exclude-css-combine.php';
 
-
 include WPS_IC_DIR . 'templates/admin/partials/popups/exclude-font-display.php';
-
 
 include WPS_IC_DIR . 'templates/admin/partials/popups/exclude-simple-caching.php';
 include WPS_IC_DIR . 'templates/admin/partials/popups/exclude-advanced-caching.php';

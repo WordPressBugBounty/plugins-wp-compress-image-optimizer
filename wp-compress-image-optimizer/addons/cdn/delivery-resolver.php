@@ -4,11 +4,9 @@
  * File: addons/cdn/delivery-resolver.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../cache/wpc-shim.php';
-
 
 if (!defined('ABSPATH')) exit;
 
@@ -19,24 +17,14 @@ class WPC_Delivery_Resolver
     const TIER_PICTURE  = 2;
     const TIER_JPEG     = 3;
 
-    
     const STATE_OPTION = 'wpc_delivery_state';
     const OBSERVED_TIER_OPTION = 'wpc_delivery_observed_tier';
-    
+
     const VERIFY_TTL = 43200; 
-    
-
-
-
-
 
     const VERIFY_FAIL_GRACE = 3;
-    
+
     const VERIFY_COLD_GRACE = 6;
-    
-
-
-
 
     const UPDATE_WINDOW_OPTION = 'wpc_update_window_until';
     const UPDATE_WINDOW_END_OPTION = 'wpc_update_window_ended';
@@ -51,15 +39,9 @@ class WPC_Delivery_Resolver
     const ZONE_READY_SERVED_OPTION = 'wpc_zone_ready_served';
     private static $zone_ready_ignored = false;
 
-    
     const NEXTGEN_OPTION = 'wpc_nextgen';
-    
+
     const OVERRIDE_OPTION = 'wpc_delivery_override';
-    
-
-
-
-
 
     const EDGE_ORIGIN_OPTION = 'wpc_edge_origin_bytes';
 
@@ -112,7 +94,6 @@ class WPC_Delivery_Resolver
         ] + self::landed_counts();
     }
 
-    
     public static function landed_counts()
     {
         global $wpdb;
@@ -129,14 +110,6 @@ class WPC_Delivery_Resolver
         return ['landed' => $landed === null ? null : (int) $landed, 'images' => $images === null ? null : (int) $images];
     }
 
-
-    
-
-
-    
-
-
-
     public static function classify_format($head)
     {
         if (!is_string($head) || $head === '') return 'unknown';
@@ -145,7 +118,7 @@ class WPC_Delivery_Resolver
         if (strncmp($hex, '89504E47', 8) === 0) return 'png';
         if (strncmp($hex, '47494638', 8) === 0) return 'gif';                       
         if (strncmp($hex, '52494646', 8) === 0 && strpos($hex, '57454250') !== false) return 'webp'; 
-        
+
         if (strpos($hex, '66747970') !== false) {
             foreach (['61766966', '61766973', '6D696631', '6D736631'] as $brand) {
                 if (strpos($hex, $brand) !== false) return 'avif';
@@ -153,7 +126,6 @@ class WPC_Delivery_Resolver
         }
         return 'unknown';
     }
-
 
     private static function verify_soft_degrade_ok($caps, $verify)
     {
@@ -166,16 +138,8 @@ class WPC_Delivery_Resolver
         if (strpos($d, 'no-200') !== false || strpos($d, 'loop') !== false
             || strpos($d, 'error') !== false || strpos($d, 'pending') !== false) return false;
 
-
         return (strpos($d, 'got-png') !== false) || (strpos($d, 'got-jpeg') !== false) || (strpos($d, 'got-jpg') !== false);
     }
-
-    
-
-
-
-
-
 
     public static function probe_contradicts_accept($probe_class, $format)
     {
@@ -193,20 +157,17 @@ class WPC_Delivery_Resolver
         if (isset($probes['legacy']['cf_cache']) && in_array($probes['legacy']['cf_cache'], ['hit', 'miss', 'expired', 'stale', 'updating', 'revalidated'], true)) {
             $out['cf_cached'] = true;
         }
-        
-        
+
         foreach (['avif', 'webp', 'legacy'] as $pc) {
             if (isset($probes[$pc]['avif_source']) && strpos((string) $probes[$pc]['avif_source'], 'pending') !== false) {
                 $out['pending_orch'] = true; break;
             }
         }
 
-
         $mode_b = false;
         foreach (['avif', 'webp', 'legacy'] as $pc) {
             if (!empty($probes[$pc]['natural_mode'])) { $mode_b = true; break; }
         }
-
 
         if (!$mode_b) {
             $is_neg_redirect = function ($p) {
@@ -220,20 +181,18 @@ class WPC_Delivery_Resolver
         }
         if ($mode_b) {
 
-
             $want_b = ['avif' => ['avif', 'webp'], 'webp' => ['webp'], 'legacy' => ['jpeg', 'png']];
             foreach (['avif', 'webp', 'legacy'] as $cls) {
                 $p = isset($probes[$cls]) ? $probes[$cls] : null;
                 $code = is_array($p) ? (int) (isset($p['code']) ? $p['code'] : 0) : 0;
-                
+
                 $ok_code = ($code === 200) || ($code >= 300 && $code < 400);
                 if (!is_array($p) || !$ok_code) {
                     $out['classes'][$cls] = 'no-200-no-redirect';
                     $out['detail'] = $cls . ':no-200-no-redirect (302-negotiate)';
                     return $out;
                 }
-                
-                
+
                 if ($code >= 300 && $code < 400) {
                     $loc = isset($p['location']) ? preg_replace('/[?#].*$/', '', (string) $p['location']) : '';
                     $req = isset($p['url']) ? preg_replace('/[?#].*$/', '', (string) $p['url']) : '';
@@ -244,7 +203,6 @@ class WPC_Delivery_Resolver
                 }
                 $fmt = isset($p['fmt']) ? $p['fmt'] : 'unknown';
                 $out['classes'][$cls] = $fmt;
-
 
                 $allow = $want_b[$cls];
                 if ($cls === 'webp' && isset($out['classes']['avif']) && $out['classes']['avif'] === 'avif') {
@@ -286,17 +244,15 @@ class WPC_Delivery_Resolver
             }
             if (!empty($p['vary'])) $vary_seen = true;
         }
-        
+
         $rank = ['avif' => 3, 'webp' => 2, 'jpeg' => 1, 'png' => 1, 'unknown' => 0];
         if (($rank[$out['classes']['avif']] ?? 0) < ($rank[$out['classes']['webp']] ?? 0)) {
             $out['detail'] = 'avif-class-worse-than-webp';
             return $out;
         }
 
-
         if (!$vary_seen) {
             $distinct_fmts = count(array_unique(array_values($out['classes'])));
-
 
             $cfc_w    = (defined('WPS_IC_CF_CNAME') && function_exists('get_option')) ? trim((string) wpc_delivery_read_option($inputs, WPS_IC_CF_CNAME, '')) : '';
             $cf_set_w = (defined('WPS_IC_CF') && function_exists('get_option')) ? wpc_delivery_read_option($inputs, WPS_IC_CF) : false;
@@ -313,7 +269,6 @@ class WPC_Delivery_Resolver
         return $out;
     }
 
-
     public static function evaluate_htaccess_probes($webp_probe, $jpeg_probe)
     {
         $out = ['ok' => false, 'served_webp' => null, 'served_legacy' => null, 'vary' => false, 'detail' => ''];
@@ -326,7 +281,6 @@ class WPC_Delivery_Resolver
         $out['served_webp']   = isset($webp_probe['fmt']) ? $webp_probe['fmt'] : 'unknown';
         $out['served_legacy'] = isset($jpeg_probe['fmt']) ? $jpeg_probe['fmt'] : 'unknown';
         $out['vary'] = !empty($webp_probe['vary']);
-
 
         if (!empty($webp_probe['cf_polish'])) {
             $out['detail'] = 'cf-polish-not-htaccess';
@@ -346,7 +300,6 @@ class WPC_Delivery_Resolver
         return $out;
     }
 
-
     public static function resolve_tier_from($caps, $verify, $override = 'auto')
     {
         $caps_merged = array_merge([
@@ -360,7 +313,6 @@ class WPC_Delivery_Resolver
         $verify_merged = array_merge(['cdn' => null, 'htaccess' => null], is_array($verify) ? $verify : []);
         $warnings = [];
 
-
         if (!empty($caps_merged['cdn_disabled'])) {
             if (!empty($caps_merged['has_variants']) && !empty($caps_merged['picture_allowed'])) {
                 return self::result(self::TIER_PICTURE, 'cdn_disabled (orch master kill)', $warnings);
@@ -368,14 +320,12 @@ class WPC_Delivery_Resolver
             return self::result(self::TIER_JPEG, 'cdn_disabled (orch master kill)', $warnings);
         }
 
-
         if (!empty($caps_merged['auto_disabled'])) {
             if (!empty($caps_merged['has_variants']) && !empty($caps_merged['picture_allowed'])) {
                 return self::result(self::TIER_PICTURE, 'auto_disabled (cdn liveness)', $warnings);
             }
             return self::result(self::TIER_JPEG, 'auto_disabled (cdn liveness)', $warnings);
         }
-
 
         if (isset($caps_merged['ceiling']) && $caps_merged['ceiling'] === 'off') {
             return self::result(self::TIER_JPEG, 'next-gen off (ceiling)', $warnings);
@@ -400,7 +350,6 @@ class WPC_Delivery_Resolver
                 return self::result(self::TIER_CDN_EDGE, 'forced: cdn (verified)', $warnings, self::edge_redirect_target($caps_merged));
             }
 
-
             if (self::verify_soft_degrade_ok($caps_merged, $verify_merged)) {
                 $warnings[] = 'forced_cdn_orch_witness_soft_degrade';
                 return self::result(self::TIER_CDN_EDGE, 'forced: cdn (orch-witness, canary soft-degrade)', $warnings, self::edge_redirect_target($caps_merged));
@@ -408,12 +357,10 @@ class WPC_Delivery_Resolver
             $warnings[] = 'override_cdn_unavailable';
         } elseif ($override === 'edge') {
 
-
             if (self::edge_usable($caps_merged) && is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['ok'])
                 && self::redirect_target_ready(self::edge_redirect_target($caps_merged), $verify_merged['cdn'])) {
                 return self::result(self::TIER_CDN_EDGE, 'forced: edge (verified)', $warnings, self::edge_redirect_target($caps_merged));
             }
-
 
             if (self::verify_soft_degrade_ok($caps_merged, $verify_merged)) {
                 $warnings[] = 'forced_edge_orch_witness_soft_degrade';
@@ -422,11 +369,9 @@ class WPC_Delivery_Resolver
             $warnings[] = 'override_edge_unavailable';
         }
 
-
         if ($edge_closed) {
             if ($override !== 'picture' && $override !== 'htaccess') $warnings[] = 'cdn_edge_cloudflare_unkeyed';
         } elseif (self::edge_usable($caps_merged)) {
-
 
             if ($caps_merged['orch_native_accept_vary'] === true && is_array($verify_merged['cdn'])) {
                 if (!empty($verify_merged['cdn']['mode_b'])) {
@@ -439,8 +384,7 @@ class WPC_Delivery_Resolver
             if (is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['ok']) && self::redirect_target_ready($rt, $verify_merged['cdn'])) {
                 return self::result(self::TIER_CDN_EDGE, 'cdn-edge verified', $warnings, $rt);
             }
-            
-            
+
             if ($rt === 'origin' && is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['ok']) && empty($verify_merged['cdn']['mode_b'])) {
                 $warnings[] = 'edge_origin_needs_mode_b';
             } elseif (is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['cf_url_keyed'])) {
@@ -453,7 +397,6 @@ class WPC_Delivery_Resolver
             if (is_array($verify_merged['cdn']) && !empty($verify_merged['cdn']['pending_orch'])) $warnings[] = 'cdn_pending_orch';
         }
 
-        
         if ($caps_merged['is_apache'] && $caps_merged['htaccess_writable']) {
             if (is_array($verify_merged['htaccess']) && !empty($verify_merged['htaccess']['ok'])) {
                 return self::result(self::TIER_HTACCESS, 'htaccess negotiation verified', $warnings);
@@ -462,15 +405,12 @@ class WPC_Delivery_Resolver
             else $warnings[] = 'htaccess_pending_verify';
         }
 
-        
         if ($caps_merged['has_variants'] && $caps_merged['picture_allowed']) {
             return self::result(self::TIER_PICTURE, 'picture (universal, browser-picks)', $warnings);
         }
 
-        
         if ($caps_merged['has_variants'] && !$caps_merged['picture_allowed']) {
-            
-            
+
             $warnings[] = 'next_gen_disabled_jpeg_only';
         } elseif (!$caps_merged['generate_webp']) {
             $warnings[] = 'next_gen_not_generated';
@@ -483,14 +423,8 @@ class WPC_Delivery_Resolver
     private static function result($tier, $reason, $warnings, $redirect_target = 'samehost')
     {
 
-
         return ['tier' => $tier, 'tier_name' => self::tier_name($tier), 'reason' => $reason, 'warnings' => $warnings, 'redirect_target' => $redirect_target];
     }
-
-    
-
-
-
 
     private static function edge_usable($caps)
     {
@@ -498,30 +432,21 @@ class WPC_Delivery_Resolver
         return !empty($caps['edge_available']) && !empty($caps['edge_origin_opt_in']);
     }
 
-    
-
-
-
-
     private static function edge_blocked_by_cloudflare($caps)
     {
         return !empty($caps['cf_unkeyed']) && self::edge_usable($caps);
     }
 
-
-    
     private static function edge_redirect_target($caps)
     {
         return !empty($caps['cdn_on']) ? 'samehost' : 'origin';
     }
-
 
     private static function redirect_target_ready($redirect_target, $verify_cdn)
     {
         if ($redirect_target !== 'origin') return true;
         return is_array($verify_cdn) && !empty($verify_cdn['mode_b']);
     }
-
 
     public static function ceiling_from_settings($settings)
     {
@@ -531,12 +456,6 @@ class WPC_Delivery_Resolver
         $av = !empty($s['picture_avif']) && (string) $s['picture_avif'] === '1';
         return $av ? 'avif' : 'webp';
     }
-
-    
-
-
-
-
 
     public static function settings_for_ceiling($ceiling)
     {
@@ -551,7 +470,6 @@ class WPC_Delivery_Resolver
         }
     }
 
-
     public static function mode_ceiling($settings)
     {
         $s = is_array($settings) ? $settings : [];
@@ -561,8 +479,7 @@ class WPC_Delivery_Resolver
             if ($m === 'webp') return 'webp';   
             if ($m === 'off')  return 'off';
         }
-        
-        
+
         $gw = !empty($s['generate_webp']) && (string) $s['generate_webp'] === '1';
         return $gw ? 'avif' : 'off';
     }
@@ -816,7 +733,6 @@ class WPC_Delivery_Resolver
         return self::ceiling_widens_nextgen($s);
     }
 
-    
     public static function override_mechanism($settings)
     {
         $s = is_array($settings) ? $settings : [];
@@ -840,20 +756,6 @@ class WPC_Delivery_Resolver
         return $mode;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function negotiated_cache_policy(&$why = null, &$inputs = null)
     {
         $settings = function_exists('get_option') && defined('WPS_IC_SETTINGS') ? wpc_delivery_read_option($inputs, WPS_IC_SETTINGS) : [];
@@ -869,11 +771,6 @@ class WPC_Delivery_Resolver
         $why = 'default';
         return 'private';
     }
-
-    
-
-
-
 
     public static function cf_vary_images_witnessed(&$inputs = null)
     {
@@ -893,7 +790,6 @@ class WPC_Delivery_Resolver
 
     const CF_VARY_WITNESS_MAX_AGE = 345600;
 
-    
     public static function env_signature($caps)
     {
         $parts = self::env_signature_parts($caps);
@@ -901,7 +797,6 @@ class WPC_Delivery_Resolver
         return substr(md5(wp_json_encode($parts)), 0, 16);
     }
 
-    
     public static function env_signature_stored_form($caps)
     {
         $c = is_array($caps) ? $caps : [];
@@ -916,7 +811,6 @@ class WPC_Delivery_Resolver
     {
         $c = is_array($caps) ? $caps : [];
 
-
         $parts = [
             'cdn'  => !empty($c['cdn_on']) ? 1 : 0,
             'gw'   => !empty($c['generate_webp']) ? 1 : 0,
@@ -930,7 +824,6 @@ class WPC_Delivery_Resolver
             $parts['plain'] = 1;
         }
 
-
         if (!empty($c['edge_origin_opt_in'])) {
             $parts['edge'] = (!empty($c['edge_available']) ? '1' : '0') . '1';
         }
@@ -940,7 +833,6 @@ class WPC_Delivery_Resolver
         return $parts;
     }
 
-    
     private static function state_for_signature($state, $caps, $sig)
     {
         if (!is_array($state) || !isset($state['sig']) || array_key_exists('sig_version', $state)) {
@@ -963,11 +855,6 @@ class WPC_Delivery_Resolver
         return $state;
     }
 
-
-    
-
-
-    
     public static function gather_capabilities(&$stored_settings = null, &$inputs = null)
     {
         self::capture_server_software();
@@ -975,7 +862,7 @@ class WPC_Delivery_Resolver
         $settings = $stored_settings;
         if (!is_array($settings)) $settings = [];
         $host = function_exists('parse_url') ? (string) parse_url(self::site_url(), PHP_URL_HOST) : '';
-        
+
         $ceiling = self::effective_ceiling($settings, $inputs);
         $nextgen_on = ($ceiling !== 'off');
         return [
@@ -989,7 +876,6 @@ class WPC_Delivery_Resolver
             'is_apache'         => self::is_apache(null, $inputs),
             'htaccess_writable' => self::htaccess_writable(),
             'has_variants'      => $nextgen_on,
-
 
             'picture_allowed'   => self::picture_allowed($nextgen_on, $inputs),
             'generate_webp'     => $nextgen_on,
@@ -1016,24 +902,16 @@ class WPC_Delivery_Resolver
         return $allowed;
     }
 
-    
-
-
-
-
-
     public static function cf_edge_closed(&$inputs = null)
     {
         return self::cf_delivers_images($inputs) && self::negotiated_cache_policy($why, $inputs) !== 'shared-ok';
     }
 
-    
     private static function cf_delivers_images(&$inputs = null)
     {
         return function_exists('wpc_cf_cname_emit_host') && wpc_cf_cname_emit_host($inputs) !== '';
     }
 
-    
     private static function image_cdn_host(&$inputs)
     {
         if (!class_exists('WPC_Negotiated_Delivery', false) && defined('WPS_IC_DIR') && function_exists('wpc_plugin_dependency_load')) {
@@ -1049,23 +927,16 @@ class WPC_Delivery_Resolver
         return false;
     }
 
-    
-
-
-
-
     private static function is_edge_available(&$inputs)
     {
         if (!function_exists('get_option')) return false;
         return !empty(wpc_delivery_read_option($inputs, 'ic_cdn_zone_name')) || !empty(wpc_delivery_read_option($inputs, 'ic_custom_cname'));
     }
 
-
     public static function orch_nav_signal(&$inputs = null)
     {
         if (!function_exists('get_option') || !function_exists('wpc_v2_get_zone_id')) return null;
         $sk = function_exists('sanitize_key');
-
 
         $zone = (string) wpc_v2_get_zone_id($inputs);
         if ($zone !== '') {
@@ -1074,7 +945,6 @@ class WPC_Delivery_Resolver
                 return ($v === '1' || $v === 1 || $v === true);
             }
         }
-
 
         if (function_exists('wpc_v2_orch_witness_cname_keys')) {
             foreach (wpc_v2_orch_witness_cname_keys($inputs) as $cn) {
@@ -1096,16 +966,15 @@ class WPC_Delivery_Resolver
             }
         }
         $sw = strtolower($software);
-        
+
         if (strpos($sw, 'apache') !== false || strpos($sw, 'litespeed') !== false || strpos($sw, 'lsws') !== false) {
             return true;
         }
-        
+
         if (function_exists('apache_get_modules')) return true;
         return false;
     }
 
-    
     private static function capture_server_software()
     {
         if (empty($_SERVER['SERVER_SOFTWARE'])) return;                 
@@ -1123,10 +992,6 @@ class WPC_Delivery_Resolver
         if (file_exists($path)) return is_writable($path);
         return is_writable(rtrim($root, '/\\'));
     }
-
-    
-
-
 
     public static function probe($url, $accept)
     {
@@ -1149,15 +1014,12 @@ class WPC_Delivery_Resolver
         $xvary        = strtolower((string) wp_remote_retrieve_header($resp, 'x-vary-mode'));
         $res['vary']  = (strpos($vary, 'accept') !== false) || ($xvary !== '');
 
-
         $res['avif_source'] = strtolower((string) wp_remote_retrieve_header($resp, 'x-avif-source'));
-
 
         $res['cf_polish'] = (string) wp_remote_retrieve_header($resp, 'cf-polished');
         $res['cf_cache'] = strtolower((string) wp_remote_retrieve_header($resp, 'cf-cache-status'));
         $body         = (string) wp_remote_retrieve_body($resp);
         $res['fmt']   = self::classify_format($body);
-
 
         if ($res['code'] >= 300 && $res['code'] < 400) {
             $res['location']     = (string) wp_remote_retrieve_header($resp, 'location');
@@ -1170,10 +1032,6 @@ class WPC_Delivery_Resolver
         }
         return $res;
     }
-
-    
-
-
 
     private static function classify_format_by_ext($url)
     {
@@ -1192,7 +1050,6 @@ class WPC_Delivery_Resolver
         return is_string($path) && in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'webp', 'avif'], true);
     }
 
-    
     public static function run_verifications($caps, &$inputs = null, &$refused = false)
     {
         $refused = false;
@@ -1203,12 +1060,10 @@ class WPC_Delivery_Resolver
         if (self::edge_usable(is_array($caps) ? $caps : []) && !empty($test['cdn_webp_url'])
             && self::cdn_probe_url_negotiable($test['cdn_webp_url'])) {
 
-
             $probe_url = $test['cdn_webp_url'];
 
-
             if (self::edge_redirect_target(is_array($caps) ? $caps : []) === 'origin') {
-                
+
                 $probe_url .= (strpos($probe_url, '?') === false ? '?' : '&') . '_wpc_m=r&_redirect_target=origin';
             }
             $cdn_probes = [
@@ -1222,7 +1077,6 @@ class WPC_Delivery_Resolver
                 }
             }
             $verify['cdn'] = self::evaluate_cdn_probes($cdn_probes, $inputs);
-
 
             if (empty($test['local_variant']) && is_array($verify['cdn']) && !empty($verify['cdn']['ok'])) {
                 $wf = isset($verify['cdn']['classes']['webp']) ? $verify['cdn']['classes']['webp'] : '';
@@ -1241,10 +1095,6 @@ class WPC_Delivery_Resolver
         }
         return $verify;
     }
-
-    
-
-
 
     public static function pick_test_image(&$inputs = null)
     {
@@ -1265,7 +1115,6 @@ class WPC_Delivery_Resolver
         if (!class_exists('WPC_Negotiated_Delivery', false) && defined('WPS_IC_DIR') && function_exists('wpc_plugin_dependency_load')) {
             wpc_plugin_dependency_load('addons/cdn/negotiated-delivery.php', 'class', 'WPC_Negotiated_Delivery');
         }
-
 
         $origin_only = null;
         $st = self::wpc_ensure_selftest_image();
@@ -1309,9 +1158,6 @@ class WPC_Delivery_Resolver
             }
             if (!self::cdn_probe_url_negotiable($cdn_webp)) $cdn_webp = '';
 
-
-            
-            
             $has_local = file_exists($file . '.webp') || file_exists($file . '.avif')
                       || wpc_nextgen_variant_exists($file, 'webp')
                       || wpc_nextgen_variant_exists($file, 'avif');
@@ -1339,18 +1185,12 @@ class WPC_Delivery_Resolver
             }
             if ($has_local) return $entry;
 
-
             if ($fallback === null) $fallback = $entry;
         }
         if ($fallback !== null) break;
         }
         return $fallback !== null ? $fallback : $origin_only;
     }
-
-
-    
-
-
 
     public static function pick_real_image_probes($limit = 3)
     {
@@ -1409,7 +1249,6 @@ class WPC_Delivery_Resolver
         return $cache;
     }
 
-
     public static function wpc_ensure_selftest_image()
     {
         if (!function_exists('wp_get_upload_dir')) return false;
@@ -1418,7 +1257,7 @@ class WPC_Delivery_Resolver
         $path = rtrim((string) $ud['basedir'], '/\\') . '/wpc-selftest.png';
         $url  = rtrim((string) $ud['baseurl'], '/')   . '/wpc-selftest.png';
         if (@file_exists($path) && @filesize($path) > 0) return ['path' => $path, 'url' => $url];
-        
+
         if (!function_exists('imagecreatetruecolor') || !function_exists('imagepng')) return false;
         if (!@is_writable((string) $ud['basedir'])) return false;
         $w = 400; $h = 300;
@@ -1434,15 +1273,6 @@ class WPC_Delivery_Resolver
         if (!$ok || !@file_exists($path) || @filesize($path) <= 0) return false;
         return ['path' => $path, 'url' => $url];
     }
-
-
-    
-
-
-    
-
-
-
 
     public static function resolve($force = false)
     {
@@ -1470,22 +1300,15 @@ class WPC_Delivery_Resolver
             && isset($state['sig']) && $state['sig'] === $sig
             && isset($state['at']) && (self::now() - (int) $state['at']) < self::VERIFY_TTL;
 
-        
-        
-        
-        
         if (($force || !$fresh) && self::update_window_settles_at($inputs) > self::now()) {
             self::schedule_verify_after_update_window();
-            
-            
-            
+
             if (function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('resolver-verify-held', ['why' => 'update-window', 'until' => (string) self::update_window_settles_at()], true);
             }
             $verify = (is_array($state) && isset($state['sig']) && $state['sig'] === $sig && isset($state['verify']))
                 ? $state['verify'] : ['cdn' => null, 'htaccess' => null];
         } elseif ($force || !$fresh) {
-
 
             $verify_refused = false;
             $is_cron      = defined('DOING_CRON') && DOING_CRON;
@@ -1497,7 +1320,7 @@ class WPC_Delivery_Resolver
                     $verify = (is_array($state) && isset($state['sig']) && $state['sig'] === $sig && isset($state['verify']))
                         ? $state['verify'] : ['cdn' => null, 'htaccess' => null];
                 } else {
-                    
+
                     $persist = self::persist_after_verify($sig, $state, $fresh_verify);
                     $persist['sig_version'] = 1;
                     $persist['ihost'] = isset($caps['image_host']) ? (string) $caps['image_host'] : '';
@@ -1531,9 +1354,7 @@ class WPC_Delivery_Resolver
         }
 
         $out = self::resolve_tier_from($caps, $verify, $override);
-        
-        
-        
+
         if (!empty($out['warnings']) && function_exists('wpc_render_belt_note')) {
             foreach ((array) $out['warnings'] as $warning) {
                 if (is_string($warning) && strpos($warning, '_orch_witness_soft_degrade') !== false) {
@@ -1546,7 +1367,6 @@ class WPC_Delivery_Resolver
         $out['override'] = $override;
         $out['verify'] = $verify;
         $out['signature'] = $sig;
-
 
         if ($fingerprint_context) {
             self::maybe_purge_on_delivery_change($out['tier'], $verify, $caps, $settings === $cap_settings ? $settings : null,
@@ -2038,7 +1858,6 @@ class WPC_Delivery_Resolver
         return ['zone' => (string) $state['zone'], 'at' => (int) ($state['ready_at'] ?? 0), 'tries' => (int) ($state['tries'] ?? 0)];
     }
 
-
     private static function persist_after_verify($sig, $prior_state, $fresh_verify)
     {
         $prior_for_sig = is_array($prior_state)
@@ -2077,7 +1896,6 @@ class WPC_Delivery_Resolver
         $fresh_proven = (isset($fresh_verify['cdn']['ok']) && $fresh_verify['cdn']['ok'] === true)
             || (isset($fresh_verify['htaccess']['ok']) && $fresh_verify['htaccess']['ok'] === true);
 
-
         if (!$prior_proven && !$fresh_proven) {
             $fcdn = (isset($fresh_verify['cdn']) && is_array($fresh_verify['cdn'])) ? $fresh_verify['cdn'] : null;
             if (is_array($fcdn) && !empty($fcdn['inconsistent']) && !empty($fcdn['cf_cached'])) {
@@ -2091,9 +1909,7 @@ class WPC_Delivery_Resolver
                     'inconclusive' => 1,
                 ];
             }
-            
-            
-            
+
             $cdn_cold_miss = is_array($fcdn) && array_key_exists('ok', $fcdn) && $fcdn['ok'] === false
                 && ((isset($fcdn['detail']) && strpos((string) $fcdn['detail'], 'no-200') !== false)
                     || !empty($fcdn['inconsistent']));
@@ -2108,17 +1924,15 @@ class WPC_Delivery_Resolver
                         'cold'   => $cold,
                     ];
                 }
-                
+
             }
         }
 
         if ($prior_proven && !$fresh_proven) {
 
-
             $prior_cdn_ok = isset($prior_state['verify']['cdn']['ok']) && $prior_state['verify']['cdn']['ok'] === true;
             $prior_ht_ok  = isset($prior_state['verify']['htaccess']['ok']) && $prior_state['verify']['htaccess']['ok'] === true;
-            
-            
+
             $cdn_failed = isset($fresh_verify['cdn']) && is_array($fresh_verify['cdn'])
                 && array_key_exists('ok', $fresh_verify['cdn']) && $fresh_verify['cdn']['ok'] === false
                 && empty($fresh_verify['cdn']['inconsistent']);
@@ -2127,7 +1941,6 @@ class WPC_Delivery_Resolver
             $proven_conclusively_failed = ($prior_cdn_ok && $cdn_failed) || ($prior_ht_ok && $ht_failed);
 
             if (!$proven_conclusively_failed) {
-
 
                 return [
                     'sig'          => $sig,
@@ -2139,10 +1952,9 @@ class WPC_Delivery_Resolver
                 ];
             }
 
-            
             $fails = (int) (isset($prior_state['fails']) ? $prior_state['fails'] : 0) + 1;
             if ($fails < self::VERIFY_FAIL_GRACE) {
-                
+
                 return [
                     'sig'    => $sig,
                     'verify' => $prior_state['verify'],
@@ -2151,11 +1963,10 @@ class WPC_Delivery_Resolver
                     'held'   => 1,
                 ];
             }
-            
+
             return ['sig' => $sig, 'verify' => $fresh_verify, 'at' => self::now(), 'fails' => $fails];
         }
 
-        
         return ['sig' => $sig, 'verify' => $fresh_verify, 'at' => self::now(), 'fails' => 0];
     }
 
@@ -2175,17 +1986,12 @@ class WPC_Delivery_Resolver
         }
     }
 
-    
-
-
-
-
     public static function update_window_settles_at(&$inputs = null)
     {
         if (!function_exists('get_option')) return 0;
         $settles_at = 0;
         $window_until = (int) wpc_delivery_read_option($inputs, self::UPDATE_WINDOW_OPTION, 0);
-        
+
         if ($window_until > self::now() && $window_until < self::now() + 3600) {
             $settles_at = $window_until + self::UPDATE_WINDOW_GRACE;
         }
@@ -2196,7 +2002,6 @@ class WPC_Delivery_Resolver
         return $settles_at;
     }
 
-    
     private static function schedule_verify_after_update_window()
     {
         if (!function_exists('wp_next_scheduled') || !function_exists('wp_schedule_single_event')) return;
@@ -2218,7 +2023,6 @@ class WPC_Delivery_Resolver
         return wpc_settings_save_queue('delivery-verify');
     }
 
-    
     public static function cron_verify()
     {
         $pending = get_option('wpc_settings_delivery_verify');
@@ -2263,7 +2067,7 @@ if (function_exists('add_action')) {
         add_action('update_option_' . $wpc_zr_option, ['WPC_Delivery_Resolver', 'zone_ready_wake'], 10, 0);
     }
     unset($wpc_zr_option);
-    
+
     add_action('admin_init', function () {
         if (function_exists('wpc_settings_save_request') && wpc_settings_save_request()) {
             return;

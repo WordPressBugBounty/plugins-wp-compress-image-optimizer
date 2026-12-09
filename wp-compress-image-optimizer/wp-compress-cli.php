@@ -4,11 +4,8 @@
  * File: wp-compress-cli.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 if (!defined('WP_CLI') || !WP_CLI) return;
 if (!class_exists('WP_CLI_Command')) return;
 
@@ -17,7 +14,7 @@ class WPC_CLI_Command extends WP_CLI_Command
 
     public function backfill_avif($args, $assoc)
     {
-        
+
         if (!function_exists('wpc_backfill_missing_avif')) {
             $core = __DIR__ . '/wp-compress-core.php';
             if (file_exists($core)) {
@@ -90,20 +87,6 @@ class WPC_CLI_Command extends WP_CLI_Command
         return array_map('intval', $ids ?: []);
     }
 
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
     public function cflog($args, $assoc)
     {
         if (!function_exists('wpc_cflog_lines')) {
@@ -114,40 +97,9 @@ class WPC_CLI_Command extends WP_CLI_Command
         }
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public function doctor($args, $assoc)
     {
-        
-        
-        
-        
-        
+
         if (!class_exists('wps_ic_url_key') && file_exists(__DIR__ . '/traits/url_key.php')) {
             require_once __DIR__ . '/traits/url_key.php';
         }
@@ -157,9 +109,7 @@ class WPC_CLI_Command extends WP_CLI_Command
         if (!function_exists('wpc_doctor_run')) {
             require_once __DIR__ . '/addons/doctor/doctor.php';
         }
-        
-        
-        
+
         $assoc = (array) $assoc;
         if (!isset($assoc['url'])) {
             $assoc['url'] = (string) WP_CLI::get_config('url');
@@ -169,7 +119,7 @@ class WPC_CLI_Command extends WP_CLI_Command
 
     public function purge_variants($args, $assoc)
     {
-        
+
         if (!function_exists('wpc_purge_variants_for_image')) {
             $core = __DIR__ . '/wp-compress-core.php';
             if (file_exists($core)) {
@@ -204,10 +154,6 @@ class WPC_CLI_Command extends WP_CLI_Command
     }
 }
 
-
-
-
-
 if (!class_exists('WPC_CLI_V2_Command')) {
 
 class WPC_CLI_V2_Command extends WP_CLI_Command
@@ -217,7 +163,6 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
     {
         if (!defined('WPC_CC_PLUGIN_FILE')) define('WPC_CC_PLUGIN_FILE', __DIR__ . '/wp-compress.php');
         require_once __DIR__ . '/wp-compress-core.php';
-
 
         if (!defined('WPC_V2_LOADED')) {
             require_once __DIR__ . '/addons/v2/v2-capabilities.php';
@@ -245,7 +190,6 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
         }
     }
 
-
     public function v2_test($args, $assoc)
     {
         if (!defined('WPC_CC_PLUGIN_FILE')) define('WPC_CC_PLUGIN_FILE', __DIR__ . '/wp-compress.php');
@@ -263,7 +207,6 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
             WP_CLI::log('Using orchestrator: ' . $url);
         }
 
-        
         $options = ['triggerContext' => 'wpcli-v2-test'];
         if (!empty($assoc['level'])) {
             $options['level'] = (string) $assoc['level'];
@@ -300,34 +243,6 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
         WP_CLI::log('Tail debug.log for [WPC V2BgSwap ACK] entries to watch Phase B drain.');
     }
 
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public function image_doctor($args, $assoc)
     {
         if (!defined('WPC_CC_PLUGIN_FILE')) define('WPC_CC_PLUGIN_FILE', __DIR__ . '/wp-compress.php');
@@ -340,7 +255,6 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
 
     public function fpm_stats($args, $assoc)
     {
-
 
         $telemetry_file = __DIR__ . '/addons/v2/v2-telemetry.php';
         if (!function_exists('wpc_v2_telemetry_stats') && is_readable($telemetry_file)) {
@@ -384,7 +298,6 @@ WP_CLI::add_command('wpcompress fpm-stats',       ['WPC_CLI_V2_Command', 'fpm_st
 WP_CLI::add_command('wpcompress image-doctor',    ['WPC_CLI_V2_Command', 'image_doctor']);
 
 }
-
 
 WP_CLI::add_command('wpcompress', 'WPC_CLI_Command');
 WP_CLI::add_command('wpcompress backfill-avif', ['WPC_CLI_Command', 'backfill_avif']);

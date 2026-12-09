@@ -4,13 +4,11 @@
  * File: addons/v2/v2-client.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
-
 
 if (!defined('ABSPATH')) {
     exit;
@@ -32,15 +30,10 @@ class WPS_LocalV2
     const STATUS_POLL_TIMEOUT_S  = 5;
     const PENDING_TRANSIENT_TTL  = 600;
 
-    
-    
-    
     const INLINE_BYTES_CEILING   = WPC_V2_INLINE_BYTES_CEILING;
-
 
     const SOURCE_URL_FETCH_MAX   = 9961472;
 
-    
     const TRIGGER_BY_REASON = [
         'upload'        => 'upload',
         'bulk'          => 'bulk',
@@ -52,13 +45,10 @@ class WPS_LocalV2
         'cli'           => 'cli',
     ];
 
-    
     const FIRST_SEND_REASONS = ['', 'new', 'user_recompress', 'missing_variant', 'format_fill'];
 
-    
     private $apikey;
 
-    
     private $orchestrator_url;
 
     public function __construct($apikey, $orchestrator_url)
@@ -67,7 +57,6 @@ class WPS_LocalV2
         $this->orchestrator_url = rtrim((string) $orchestrator_url, '/');
     }
 
-
     public function optimize($imageID, array $variants, array $options = [])
     {
         $env = $this->build_envelope($imageID, $variants, $options);
@@ -75,10 +64,6 @@ class WPS_LocalV2
             return $env;
         }
 
-        
-        
-        
-        
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('media-wire-out', (string) $imageID, '', [
                 'transport' => (string) ($env['headers']['X-WPC-Source-Transport'] ?? '?'),
@@ -123,13 +108,11 @@ class WPS_LocalV2
         return $this->process_response($imageID, $http_code, $body_raw, (string) wp_remote_retrieve_header($response, 'retry-after'), (string) ($options['dispatch_reason'] ?? ''), $env['body_assoc']);
     }
 
-
     public function build_envelope($imageID, array $variants, array $options = [])
     {
         $body = $this->build_request_body($imageID, $variants, $options);
         if (empty($body)) {
-            
-            
+
             if (function_exists('wpc_cache_first_log')) {
                 $attached_path = function_exists('get_attached_file') ? (string) get_attached_file($imageID) : '';
                 $original_path = function_exists('wp_get_original_image_path') ? (string) wp_get_original_image_path($imageID) : '';
@@ -155,7 +138,6 @@ class WPS_LocalV2
             return ['ok' => false, 'error' => 'json_encode_failed'];
         }
 
-
         $log_body = $body;
         if (isset($log_body['source']['bytesB64'])) {
             $log_body['source']['bytesB64'] = '<' . strlen($log_body['source']['bytesB64']) . 'b64chars>';
@@ -170,15 +152,11 @@ class WPS_LocalV2
             wp_json_encode($log_body)
         ));
 
-
         $src_obj  = isset($body['source']) && is_array($body['source']) ? $body['source'] : [];
         $has_b64  = !empty($src_obj['bytesB64']);
         $has_url  = !empty($src_obj['url']);
         $transport = $has_b64 ? ($has_url ? 'both' : 'inline') : 'url';
 
-        
-        
-        
         if (function_exists('set_transient')) {
             set_transient('wpc_v2_last_envelope_' . (int) $imageID, [
                 'transport' => $transport,
@@ -202,12 +180,6 @@ class WPS_LocalV2
         ];
     }
 
-    
-
-
-
-
-
     public function process_response($imageID, $http_code, $body_raw, $retry_after_header = '', $reason = '', array $request = [])
     {
         $http_code = (int) $http_code;
@@ -224,7 +196,7 @@ class WPS_LocalV2
         if ($http_code === 401) {
             return ['ok' => false, 'error' => 'invalid_apikey', 'http_code' => 401, 'body' => $body_raw];
         }
-        
+
         if ($http_code === 413) {
             return [
                 'ok'            => false,
@@ -252,14 +224,6 @@ class WPS_LocalV2
 
         $jobId = isset($parsed['jobId']) ? (string) $parsed['jobId'] : '';
 
-        
-        
-        
-        
-        
-        
-        
-        
         if (isset($parsed['dedupe']) && is_string($parsed['dedupe']) && $parsed['dedupe'] !== '') {
             if (function_exists('wpc_v2_reset_attempts')) {
                 wpc_v2_reset_attempts((int) $imageID);
@@ -279,11 +243,6 @@ class WPS_LocalV2
             return ['ok' => false, 'error' => 'write_failed', 'detail' => $write['detail'] ?? '', 'http_code' => $http_code, 'parsed' => $parsed];
         }
 
-        
-        
-        
-        
-        
         if (function_exists('wpc_v2_parked_list') && function_exists('wpc_v2_reset_attempts')
             && !get_transient('wpc_v2_unpark_sweep352')) {
             $parked_ids = wpc_v2_parked_list();
@@ -303,14 +262,6 @@ class WPS_LocalV2
         return ['ok' => true, 'parsed' => $parsed, 'write' => $write, 'jobId' => $jobId];
     }
 
-
-    
-
-
-
-
-
-
     public static function trigger_for($dispatch_reason, $resubmit_reason = '', $origin = 'web')
     {
         if (!in_array((string) $resubmit_reason, self::FIRST_SEND_REASONS, true)) {
@@ -323,12 +274,6 @@ class WPS_LocalV2
         return (string) $origin === 'cli' ? 'cli' : 'resubmit';
     }
 
-    
-
-
-
-
-
     public static function source_public_url($source_path)
     {
         $rel = function_exists('wpc_v2_uploads_relative') ? wpc_v2_uploads_relative($source_path) : '';
@@ -336,12 +281,6 @@ class WPS_LocalV2
         $base_url = isset($up['baseurl']) ? rtrim((string) $up['baseurl'], '/') : '';
         return ($rel === '' || $base_url === '') ? '' : $base_url . '/' . $rel;
     }
-
-    
-
-
-
-
 
     private static function inline_cap()
     {
@@ -352,7 +291,7 @@ class WPS_LocalV2
 
     private function build_request_body($imageID, array $variants, array $options)
     {
-        
+
         if (function_exists('wpc_is_animated_webp') && function_exists('get_post_mime_type')
             && (string) get_post_mime_type($imageID) === 'image/webp') {
             $wpc_awb_f = function_exists('get_attached_file') ? (string) get_attached_file($imageID) : '';
@@ -369,28 +308,23 @@ class WPS_LocalV2
             return [];
         }
 
-
         $source_path = function_exists('wp_get_original_image_path')
             ? wp_get_original_image_path($imageID)
             : $abs_path;
-        
-        
+
         if (!$source_path || !file_exists($source_path) || !empty($options['use_scaled_source'])) {
             $source_path = $abs_path;
         }
 
         $bytes_on_disk = @filesize($source_path);
 
-
         $mp_probe       = @getimagesize($source_path);
         $src_megapixels = (isset($mp_probe[0], $mp_probe[1])) ? ((int) $mp_probe[0] * (int) $mp_probe[1]) : 0;
-        
-        
+
         $caps_mp        = (function_exists('get_site_transient') && defined('WPC_V2_CAPS_CACHE_KEY')) ? get_site_transient(WPC_V2_CAPS_CACHE_KEY) : false;
         $declared_mp    = is_array($caps_mp) && !empty($caps_mp['max_source_mp']) ? (float) $caps_mp['max_source_mp'] : 0.0;
         $mp_ceiling     = (int) apply_filters('wpc_v2_source_max_megapixels', $declared_mp > 0 ? (int) floor($declared_mp * 995000) : 19900000);
         $over_mp        = ($src_megapixels > 0 && $src_megapixels > $mp_ceiling);
-
 
         $url_fetch_max = (int) apply_filters('wpc_v2_source_url_max_bytes', self::SOURCE_URL_FETCH_MAX);
         $used_resized  = false;
@@ -398,7 +332,6 @@ class WPS_LocalV2
         if ($bytes_on_disk > 0
             && ($bytes_on_disk > $url_fetch_max || $over_mp)
             && function_exists('wp_get_image_editor')) {
-
 
             $wpsic_opts = get_option('wps_ic');
             $cfg_maxw   = is_array($wpsic_opts) && !empty($wpsic_opts['maxWidth'])
@@ -414,8 +347,6 @@ class WPS_LocalV2
             if (!is_dir($tmp_dir)) {
                 wp_mkdir_p($tmp_dir);
             } else {
-                
-
 
                 $stale_cutoff = time() - 3600;
                 $stale_files  = (array) wpc_glob($tmp_dir . '/wpc-v2-src-*');
@@ -429,10 +360,6 @@ class WPS_LocalV2
             $editor = wp_get_image_editor($source_path);
             if (!is_wp_error($editor)) {
                 $editor->resize($resize_max, $resize_max, false);
-                
-
-                
-
 
                 $wpc_src_q = (int) apply_filters('wpc_v2_source_quality', 100, $imageID);
                 $editor->set_quality($wpc_src_q);
@@ -452,13 +379,11 @@ class WPS_LocalV2
                         $used_resized  = true;
                     } else {
 
-
                         @unlink($saved['path']);
                     }
                 }
             }
         }
-
 
         if (!$used_resized
             && $bytes_on_disk > 0
@@ -477,14 +402,12 @@ class WPS_LocalV2
             }
         }
 
-
         $size = @getimagesize($source_path);
         $w    = isset($size[0]) ? (int) $size[0] : 0;
         $h    = isset($size[1]) ? (int) $size[1] : 0;
 
         if ($w <= 0 || $h <= 0) {
-            
-            
+
             $meta = wp_get_attachment_metadata($imageID);
             if (is_array($meta)) {
                 if ($w <= 0 && !empty($meta['width']))  $w = (int) $meta['width'];
@@ -493,8 +416,7 @@ class WPS_LocalV2
         }
 
         if (($w <= 0 || $h <= 0) && extension_loaded('imagick')) {
-            
-            
+
             try {
                 $im_probe = new Imagick();
                 $im_probe->pingImage($source_path);
@@ -511,7 +433,6 @@ class WPS_LocalV2
         }
 
         if ($w <= 0 || $h <= 0) {
-            
 
             error_log(sprintf(
                 '[WPC V2Client] source_dims_unknown imageID=%s path=%s — refusing to POST',
@@ -520,15 +441,13 @@ class WPS_LocalV2
             return ['ok' => false, 'error' => 'source_dims_unknown', 'imageID' => $imageID];
         }
 
-        
-        
         $tier2_max = (int) apply_filters('wpc_v2_source_both_max_bytes', self::inline_cap());
 
         $source = ['width' => $w, 'height' => $h, 'bytesB64Available' => true];
         $public_url = self::source_public_url($source_path);
 
         if ($bytes_on_disk > 0 && empty($options['force_url_source']) && $bytes_on_disk <= $tier2_max) {
-            
+
             $raw = @file_get_contents($source_path);
             if ($raw !== false) {
                 $source['bytesB64'] = base64_encode($raw);
@@ -538,10 +457,8 @@ class WPS_LocalV2
                     $source['url'] = $public_url;
                 }
             }
-            
-            
-        }
 
+        }
 
         if (!isset($source['bytesB64'])) {
             if (!empty($options['source_url'])) {
@@ -556,8 +473,6 @@ class WPS_LocalV2
                                     ? $options['formats']
                                     : ['jpeg', 'webp', 'avif'];
 
-        
-        
         $wpc_src_mime_wb = function_exists('get_post_mime_type') ? (string) get_post_mime_type($imageID) : '';
         if ($wpc_src_mime_wb === 'image/webp') {
             $global_formats = array_values(array_diff($global_formats, ['jpeg', 'jpg']));
@@ -573,7 +488,6 @@ class WPS_LocalV2
             }
             $global_formats = !empty($wpc_gf_kept) ? $wpc_gf_kept : [$wpc_src_mime_wb === 'image/webp' ? 'webp' : 'jpeg'];
         }
-
 
         if (function_exists('wpc_v2_formats_consumer_enabled')
             && wpc_v2_formats_consumer_enabled()) {
@@ -615,7 +529,6 @@ class WPS_LocalV2
             'level'          => isset($options['level']) ? (string) $options['level'] : (function_exists('wpc_v2_level') ? wpc_v2_level() : 'intelligent'),
             'callback'       => [
 
-
                 'url'    => isset($options['callback_url'])
                                 ? (string) $options['callback_url']
                                 : (function_exists('wpc_v2_callback_url')
@@ -623,27 +536,13 @@ class WPS_LocalV2
                                     : rest_url('wpc/v2/bg_swap')),
                 'apikey' => $this->apikey,
 
-
                 'batchSupported' => apply_filters('wpc_v2_batch_supported', false),
-                
-                
-
-
-                
-                
-
 
                 'maxConcurrent'  => (function_exists('wpc_v2_get_max_concurrent')
                                     && function_exists('wpc_v2_adaptive_concurrency_enabled')
                                     && wpc_v2_adaptive_concurrency_enabled())
                                     ? wpc_v2_get_max_concurrent()
                                     : null,
-
-
-                
-
-                
-
 
                 'deliveryMode'   => (function_exists('wpc_v2_pull_delivery_enabled')
                                     && wpc_v2_pull_delivery_enabled()
@@ -652,9 +551,6 @@ class WPS_LocalV2
                                     ? (string) apply_filters('wpc_v2_pull_delivery_mode', 'ping_pull')
                                     : null,
             ],
-
-            
-
 
             'origin'         => function_exists('wpc_v2_get_request_origin')
                                 ? wpc_v2_get_request_origin()
@@ -675,7 +571,6 @@ class WPS_LocalV2
             $body['priority'] = substr((string) preg_replace('/[^a-z_]/', '', strtolower($options['priority'])), 0, 16);
         }
 
-
         if ($body['callback']['maxConcurrent'] === null) {
             unset($body['callback']['maxConcurrent']);
         }
@@ -685,11 +580,6 @@ class WPS_LocalV2
 
         return $body;
     }
-
-    
-
-
-
 
     private function apply_phase_a_response($imageID, array $parsed, $jobId = '', array $request = [])
     {
@@ -715,7 +605,6 @@ class WPS_LocalV2
             && !empty($async_pending)
             && (!function_exists('wpc_policy_cohort') || !wpc_policy_cohort('off_async_only_accept'));
 
-
         error_log(sprintf(
             '[WPC V2Client] imageID=%d phaseA_keys=%s parent_keys=%s sizeLabel=%s jobId=%s asyncPending_count=%d',
             $imageID,
@@ -730,7 +619,6 @@ class WPS_LocalV2
             error_log('[WPC V2Client] WRITE_FAIL_REASON shape — full top-level keys: ' . implode(',', array_keys($parsed)));
             return ['ok' => false, 'detail' => 'phaseA shape missing sizeLabel or parent'];
         }
-
 
         if (function_exists('wpc_v2_predictor_consumer_enabled')
             && wpc_v2_predictor_consumer_enabled()
@@ -757,17 +645,14 @@ class WPS_LocalV2
         $dest_dir   = dirname($abs_path);
         $written    = [];
 
-
         $orig_path = function_exists('wp_get_original_image_path')
             ? wp_get_original_image_path($imageID)
             : $abs_path;
         if (!$orig_path) $orig_path = $abs_path;
 
-
         $disk_target_path = ($parent_size_label === 'original') ? $orig_path : $abs_path;
         $src_bytes_on_disk  = ($disk_target_path && is_file($disk_target_path)) ? (int) filesize($disk_target_path) : 0;
         $src_bytes_baseline = ($orig_path && is_file($orig_path)) ? (int) filesize($orig_path) : $src_bytes_on_disk;
-
 
         $intentional_skip_count = 0;
 
@@ -778,13 +663,11 @@ class WPS_LocalV2
                 wpc_v2_variant_identity_grid_complete($imageID, wpc_v2_variant_claim($entry));
             }
 
-            
             if (isset($entry['ok']) && $entry['ok'] === false) {
                 $reason = isset($entry['reason']) ? (string) $entry['reason'] : 'no_improvement';
                 $this->record_no_improvement_variant($imageID, $parent_size_label, $fmt, $reason, $entry);
                 continue;
             }
-
 
             if (isset($entry['bumped']) && (string) $entry['bumped'] === 'source_already_optimal') {
                 error_log(sprintf(
@@ -798,7 +681,6 @@ class WPS_LocalV2
 
             $b64 = isset($entry['bytesB64']) ? (string) $entry['bytesB64'] : '';
 
-
             $filename = isset($entry['filename']) ? basename((string) $entry['filename']) : '';
             if ($filename === '') {
                 $filename = $this->derive_variant_filename($abs_path, $parent_size_label, $fmt, $imageID);
@@ -808,15 +690,11 @@ class WPS_LocalV2
             $raw = base64_decode($b64, true);
             if ($raw === false) continue;
 
-
             if (function_exists('wpc_is_valid_image_bytes')
                 && !wpc_is_valid_image_bytes($raw, $fmt === 'jpeg' ? 'jpeg' : $fmt, $imageID, 'phase_a_v2', ['size_label' => $parent_size_label])) {
                 continue;
             }
 
-            
-            
-            
             $dest = $dest_dir . '/' . $filename;
             $put = wpc_v2_store_bytes($raw, $dest, ['variant' => ['id' => $imageID, 'size' => $parent_size_label, 'fmt' => $fmt, 'src' => 'phase_a', 'job' => (string) $jobId, 'claim' => wpc_v2_variant_claim($entry)]]);
             if (!empty($put['settled'])) {
@@ -835,9 +713,6 @@ class WPS_LocalV2
                 continue;
             }
 
-            
-
-
             $entry_orig = isset($entry['originalSize']) ? (int) $entry['originalSize'] : 0;
             if ($entry_orig <= 0) $entry_orig = $src_bytes_baseline;
             $savings = ($entry_orig > 0)
@@ -845,7 +720,6 @@ class WPS_LocalV2
                 : 0;
 
             $variant_key = $this->variant_key($parent_size_label, $fmt);
-
 
             $t0_ms      = (int) get_transient('wpc_v2_t0_ms_' . $imageID);
             $now_ms     = (int) round(microtime(true) * 1000);
@@ -860,7 +734,6 @@ class WPS_LocalV2
                 'savings'      => $savings,
                 'phaseA_v2'    => true,
 
-
                 'bg_upgraded'    => time(),
                 'bg_upgraded_ms' => (int) round(microtime(true) * 1000),
                 'bg_t_from_click_ms' => $from_click,
@@ -872,15 +745,13 @@ class WPS_LocalV2
 
         if (empty($written) && !$async_only_pending) {
 
-
             if ($intentional_skip_count > 0 && !empty($async_pending)) {
                 error_log(sprintf(
                     '[WPC V2Client] phase_a_parents_all_skipped intentional_skips=%d asyncPending=%d — proceeding with Phase B drain only',
                     $intentional_skip_count, count($async_pending)
                 ));
                 $this->record_pending_variants($imageID, $async_pending, $jobId);
-                
-                
+
                 wps_ic_image_variants::mark_compressed($imageID, 'phase-a', false);
                 $this->promote_to_compressed($imageID);
                 return ['ok' => true, 'variants_written' => [], 'jobId' => $jobId, 'parents_skipped' => $intentional_skip_count];
@@ -899,7 +770,6 @@ class WPS_LocalV2
                 ];
             }
             error_log('[WPC V2Client] WRITE_FAIL_REASON no_bytes — ' . wp_json_encode($diag));
-
 
             if (function_exists('wpc_v2_ic_compressing_set_status')) {
                 wpc_v2_ic_compressing_set_status($imageID, 'failed');
@@ -920,16 +790,13 @@ class WPS_LocalV2
             $this->record_pending_variants($imageID, $async_pending, $jobId);
             $this->promote_to_compressed($imageID);
 
-
             if (function_exists('wpc_v2_purge_html_for_attachment_deferred')) {
                 wpc_v2_purge_html_for_attachment_deferred($imageID, 'v2-client-phaseA');
             }
         }
 
-
         if (!empty($async_pending) && function_exists('wpc_v2_pull_drain_fire')) {
             $now_ms = (int) (microtime(true) * 1000);
-
 
             $target_deadline = $now_ms + 60000;
             wp_cache_delete('wpc_v2_drain_alive_until_ms', 'options');
@@ -942,7 +809,6 @@ class WPS_LocalV2
 
         return ['ok' => true, 'variants_written' => array_keys($written), 'jobId' => $jobId];
     }
-
 
     public function get_status($imageID, $jobId = '')
     {
@@ -965,8 +831,7 @@ class WPS_LocalV2
         if ($code === 410) {
             return ['ok' => false, 'error' => 'gc_expired', 'http_code' => 410];
         }
-        
-        
+
         if ($code === 403) {
             return ['ok' => false, 'error' => 'apikey_mismatch', 'http_code' => 403];
         }
@@ -977,11 +842,6 @@ class WPS_LocalV2
         return ['ok' => true, 'parsed' => $parsed];
     }
 
-    
-
-
-
-
     public static function get_stored_job_id($imageID)
     {
         $imageID = (int) $imageID;
@@ -990,7 +850,6 @@ class WPS_LocalV2
         if (isset($pending['jobId'])) return (string) $pending['jobId'];
         return '';
     }
-
 
     private function derive_variant_filename($abs_path, $size_label, $format, $imageID = 0)
     {
@@ -1001,12 +860,9 @@ class WPS_LocalV2
 
         $ext = ($format === 'jpeg' || $format === 'jpg') ? 'jpg' : strtolower($format);
 
-        
-        
         if ($size_label === 'scaled' || $size_label === '') {
             return $name . '.' . $ext;
         }
-
 
         if ($size_label === 'original') {
             $orig_path = ($imageID > 0 && function_exists('wp_get_original_image_path'))
@@ -1019,15 +875,9 @@ class WPS_LocalV2
             return substr($orig_base, 0, $orig_dot) . '.' . $ext;
         }
 
-
         $name_clean = preg_replace('/-scaled$/', '', $name);
         return $name_clean . '-' . $size_label . '.' . $ext;
     }
-
-    
-
-
-
 
     private function variant_key($size_label, $format)
     {
@@ -1040,8 +890,6 @@ class WPS_LocalV2
 
     private function record_pending_variants($imageID, array $async_pending, $jobId = '', $async_only = false)
     {
-        
-
 
         wp_cache_delete($imageID, 'post_meta');
         $existing = get_post_meta($imageID, 'ic_local_variants', true);
@@ -1055,7 +903,6 @@ class WPS_LocalV2
             if ($size === '' || empty($fmts)) continue;
             foreach ($fmts as $f) {
                 $key = $this->variant_key($size, $f);
-
 
                 if (isset($existing[$key])) {
                     $ev = $existing[$key];
@@ -1072,8 +919,7 @@ class WPS_LocalV2
             delete_transient('wpc_v2_pending_' . $imageID);
             return;
         }
-        
-        
+
         if (empty($pending)) {
             delete_transient('wpc_v2_pending_' . $imageID);
             return;
@@ -1087,15 +933,11 @@ class WPS_LocalV2
             $payload['async_only'] = true;
         }
         set_transient('wpc_v2_pending_' . $imageID, $payload, self::PENDING_TRANSIENT_TTL);
-        
+
         if (function_exists('wpc_v2_status_watch_add')) {
             wpc_v2_status_watch_add($imageID);
         }
     }
-
-    
-
-
 
     private function record_no_improvement_variant($imageID, $size_label, $format, $reason, array $entry)
     {
@@ -1109,18 +951,15 @@ class WPS_LocalV2
         ]], 'phase-a-no-improvement');
     }
 
-
-    
     private function promote_to_compressed($imageID)
     {
-        
+
         if (function_exists('wpc_v2_ic_compressing_set_status')) {
             wpc_v2_ic_compressing_set_status($imageID, 'compressed');
         } else {
             update_post_meta($imageID, 'ic_compressing', ['status' => 'compressed']);
         }
         delete_transient('wps_ic_compress_' . $imageID);
-
 
         set_transient('wpc_v2_phase_a_done_' . $imageID, time(), 3600);
         set_transient('wps_ic_heartbeat_' . $imageID, [
@@ -1129,9 +968,7 @@ class WPS_LocalV2
             'time'    => time(),
         ], 60);
 
-
         delete_transient('wpc_lazy_v2_trigger_' . $imageID);
-
 
         if ((string) get_option('wpc_envelope_ideal_widths', '1') !== '1'
             && function_exists('wpc_v2_sized_trigger_queue')) {

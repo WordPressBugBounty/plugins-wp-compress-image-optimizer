@@ -4,10 +4,8 @@
  * File: classes/visitor_mode.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_visitor_mode {
 
 	public function __construct() {
@@ -18,10 +16,8 @@ class wps_ic_visitor_mode {
 			return $headers;
 		} );
 
-
 	}
 }
-
 
 if ( ! function_exists( 'wp_set_current_user' ) ) {
 	function wp_set_current_user( $id, $name = '' ) {

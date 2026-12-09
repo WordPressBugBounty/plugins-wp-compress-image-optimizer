@@ -4,10 +4,8 @@
  * File: traits/excludes.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_excludes extends wps_ic
 {
 
@@ -29,8 +27,6 @@ class wps_ic_excludes extends wps_ic
     private static $userLastLoadScript;
     private static $userDeferScript;
 
-
-    
     private static $excludesCriticalCSSOption;
     private static $excludesOption;
 
@@ -55,8 +51,7 @@ class wps_ic_excludes extends wps_ic
         if (!empty($id)) {
             self::$pageExcludesFiles = !empty(self::$excludesOption['page_excludes_files'][$id]) ? self::$excludesOption['page_excludes_files'][$id] : [];
             self::$excludesDelayJSOption = !empty(self::$excludesOption['delay_js']) ? self::$excludesOption['delay_js'] : [];
-            
-            
+
             $delayExcludes = function_exists('wpc_delay_excludes_fold') ? wpc_delay_excludes_fold(self::$excludesOption) : self::$excludesOption;
             self::$excludesDelayJSOptionV3 = !empty($delayExcludes['delay_js_v3']) ? $delayExcludes['delay_js_v3'] : [];
             self::$excludesCombineJSOption = !empty(self::$excludesOption['combine_js']) ? self::$excludesOption['combine_js'] : [];
@@ -87,7 +82,6 @@ class wps_ic_excludes extends wps_ic
 
         self::$defaultDelayJSExcludes = ['gtranslate', 'gformRedirect()', 'wpgb_settings', 'latepoint_helper', 'wc-order-attribution-js-extra', 'mailchimp_public_data', 'porto-theme-js-extra', 'porto-live-search-js-extra', 'yith-wcan-shortcodes-js-extra', 'jqueryParams', '/plugins/elementor-pro/assets/js/page-transitions', 'hbspt.forms', 'js.hsforms', 'var directorist', 'g5plus_variable', 'mhcookie', 'must-have-cookie/assets/js/script.js', 'application/ld+json', 'wpforms_settings', 'var jnewsoption', 'var VPData', 'onecdn.static.microsoft'];
 
-
         self::$defaultCombineJSExcludes = ['visitor_mode.min.js', 'jquery.min.js', 'jquery.js', 'jquery-migrate', 'lazy.min.js', 'wp-i18', 'wp.i18', 'dashicon', 'i18', 'hooks', 'lazy', 'all', 'optimizer', 'delay-js', 'application/ld+json'];
 
         self::$defaultCombineCSSExcludes = [
@@ -99,19 +93,13 @@ class wps_ic_excludes extends wps_ic
             'media="print"', 'media=\'print\''
         ];
 
-
-        
-
-
         self::$defaultCriticalCSSExcludes = ['frontend-layer', 'xlink=css'
         ];
-
 
         if (apply_filters('wpc_defer_frontend_layer', get_option('wpc_defer_frontend_layer', '1') === '1')) {
             self::$defaultCriticalCSSExcludes = ['xlink=css'];
         }
 
-        
         if (!empty(self::$excludesOption['delay_js_default_excludes_disabled']) && self::$excludesOption['delay_js_default_excludes_disabled'] == '1') {
             self::$defaultDelayJSExcludes = [];
         }
@@ -192,7 +180,6 @@ class wps_ic_excludes extends wps_ic
 
         self::$defaultCriticalCSSExcludes = array_merge(isset(self::$defaultCriticalCSSExcludes) ? self::$defaultCriticalCSSExcludes : [], isset(self::$excludesCriticalCSSOption) ? self::$excludesCriticalCSSOption : [], isset(self::$pageExcludesFiles['critical_css']) ? self::$pageExcludesFiles['critical_css'] : []);
 
-
         if (!empty(self::$excludesOption['critical_css_exclude_themes']) && self::$excludesOption['critical_css_exclude_themes'] == '1') {
             self::$defaultCriticalCSSExcludes[] = 'wp-content/themes';
         }
@@ -237,12 +224,10 @@ class wps_ic_excludes extends wps_ic
             return true;
         }
 
-
         if ($this->strInArray($class, self::$defaultAdaptiveExcludes)) {
 
             return true;
         }
-
 
         if ($this->strInArray($class, self::$defaultAdaptiveExcludes)) {
 
@@ -253,7 +238,6 @@ class wps_ic_excludes extends wps_ic
 
             return true;
         }
-
 
         if (!empty(self::$excludesAdaptiveOption)) {
             foreach (self::$excludesAdaptiveOption as $exclude) {
@@ -297,7 +281,6 @@ class wps_ic_excludes extends wps_ic
             return true;
         }
 
-
         if ($this->strInArray($class, self::$defaultWebpExcludes)) {
 
             return true;
@@ -314,7 +297,6 @@ class wps_ic_excludes extends wps_ic
 
         return false;
     }
-
 
     public function excludedFromDelay($tag)
     {
@@ -366,18 +348,17 @@ class wps_ic_excludes extends wps_ic
         $site_url = str_replace(['https://', 'http://'], '', $site_url);
 
         if (strpos($url, '/') === 0 && strpos($url, '//') === false) {
-            
+
             return false;
         } else if ((strpos($url, $site_url) === false || strpos($url, '//') === 0) || (strpos($url, $site_url) !== false && strpos($url, $site_url) >= strpos($url, '?'))) {
-            
+
             return true;
         } else {
-            
+
             return false;
         }
     }
 
-    
     public function excludedFromDelayV2($tag)
     {
         return $this->strInArray($tag, $this->delayJSExcludesV3());
@@ -388,11 +369,6 @@ class wps_ic_excludes extends wps_ic
         return $this->strInArray($tag, $this->delayJSExcludesV3());
     }
 
-    
-    
-    
-    
-    
     public function delayJSExcludesV3()
     {
         self::$defaultDelayJSExcludesV3 = array_merge(

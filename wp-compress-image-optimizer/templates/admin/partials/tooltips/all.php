@@ -70,7 +70,6 @@
     </div>
 </div>
 
-
 <div class="" id="wpc-locked-tooltip" style="display: none;">
     <div class="wpc-tooltip-html">
         <span class="pop-text"></span>

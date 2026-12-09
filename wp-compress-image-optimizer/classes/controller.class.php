@@ -4,30 +4,19 @@
  * File: classes/controller.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
 class wps_ic_controller {
 
 	public $options;
-
 
 	public function __construct() {
 		if ( ! is_admin() ) {
 			return;
 		}
 
-
-		
-
-
 		if ( get_option( 'wpc_errors' ) ) {
-			
+
 		}
 
 	}
@@ -54,10 +43,6 @@ class wps_ic_controller {
 		}
 	}
 
-	
-
-
-
 	public static function get_conflicts() {
 
 		$conflict_plugins = [
@@ -78,7 +63,6 @@ class wps_ic_controller {
 
 		$found = [];
 
-		
 		foreach ( $conflict_plugins as $name => $path ) {
 			if ( is_plugin_active( $path ) ) {
 				$found[] = ['name' => $name, 'path' => $path];
@@ -111,6 +95,5 @@ class wps_ic_controller {
 			return false;
 		}
 	}
-
 
 }

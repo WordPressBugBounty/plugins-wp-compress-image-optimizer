@@ -4,30 +4,26 @@
  * File: classes/modes.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 class wps_ic_modes extends wps_ic {
 
   public $wpc_filesystem;
 
   public function __construct()
   {
-    
+
   }
 
-
   public function getFile($filePath) {
-    
+
     $fileContent = $this->wpc_filesystem->get_contents($filePath);
     return $fileContent;
   }
 
-
   public function showPopup() {
     include WPS_IC_TEMPLATES . '/admin/selectModes/popup.php';
   }
-
 
   public function triggerPopup() {
     echo "<script type='text/javascript'>";
@@ -55,6 +51,5 @@ class wps_ic_modes extends wps_ic {
         });";
     echo '</script>';
   }
-
 
 }

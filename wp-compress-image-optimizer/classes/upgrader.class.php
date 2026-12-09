@@ -4,12 +4,9 @@
  * File: classes/upgrader.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../addons/cache/wpc-shim.php';
-
-
 
 class wps_ic_upgrader extends wps_ic
 {
@@ -19,8 +16,6 @@ class wps_ic_upgrader extends wps_ic
     {
         if (!$this->is_latest() || !empty($_GET['force_update'])) {
 
-
-            
             if (empty($_GET['force_update'])) {
                 if (get_transient('wpc_legacy_upgrade_lock')) {
                     return;
@@ -30,9 +25,7 @@ class wps_ic_upgrader extends wps_ic
                 $wpc_tries_key = 'wpc_legacy_upgrade_tries_' . md5((string) parent::$version);
                 $wpc_tries = (int) get_option($wpc_tries_key, 0);
                 if ($wpc_tries >= 3) {
-                    
-                    
-                    
+
                     $edge_purge = function () {
                         if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'cfPurgeAllHtml')) {
                             wps_ic_cache::cfPurgeAllHtml(true, true);
@@ -50,10 +43,6 @@ class wps_ic_upgrader extends wps_ic
                 update_option($wpc_tries_key, $wpc_tries + 1, false);
             }
 
-            
-            
-            
-            
             if (!empty($_GET['force_update'])) {
                 if ((function_exists('current_user_can') && current_user_can('manage_options')
                         && isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'POST'
@@ -64,12 +53,7 @@ class wps_ic_upgrader extends wps_ic
                 }
                 return;
             }
-            
-            
-            
-            
-            
-            
+
             if ((function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) {
                 register_shutdown_function(function () {
                     wpc_finish_request();
@@ -93,11 +77,7 @@ class wps_ic_upgrader extends wps_ic
 
     public function run_upgrade_work()
     {
-        
-        
-        
-        
-        
+
         $work = function () {
             $this->run_upgrade_work_inner();
         };
@@ -125,9 +105,7 @@ class wps_ic_upgrader extends wps_ic
 
     public function run_upgrade_work_inner()
     {
-        
-        
-        
+
         wpc_opcache_refresh('upgrade');
 
         $this->refresh_after_update();
@@ -155,23 +133,17 @@ class wps_ic_upgrader extends wps_ic
             }
         }
 
-        
         $this->purge_cdn();
 
-        
         $this->update_to_latest();
 
-        
         $this->api_notify();
-
 
         delete_option('wpc_legacy_upgrade_tries_' . md5((string) parent::$version));
     }
 
-
     public function api_notify()
     {
-
 
         if (get_transient('wpc_api_notify_done')) {
             return;
@@ -183,10 +155,8 @@ class wps_ic_upgrader extends wps_ic
         $zone_name = get_option('ic_cdn_zone_name');
         $site_type = is_multisite() ? 'multisite' : 'single';
 
-        
         $uri = WPS_IC_KEYSURL . '?action=upgrade_notify&apikey=' . $apikey . '&site_type=' . $site_type . '&domain=' . $siteurl . '&zone_name=' . $zone_name
             . '&plugin_version=' . self::$version . '&hash=' . md5(time()) . '&time_hash=' . time();
-
 
         $get = wpc_tls_request('wp_remote_get', $uri, ['timeout' => 3, 'sslverify' => wpc_service_sslverify(WPS_IC_KEYSURL), 'user-agent' => WPS_IC_API_USERAGENT]);
 
@@ -202,12 +172,11 @@ class wps_ic_upgrader extends wps_ic
 
             if ($body->success) {
                 if (!empty($zonename) && $zonename != '') {
-                    
+
                 }
             }
         }
     }
-
 
     public function upgrade()
     {
@@ -244,7 +213,6 @@ class wps_ic_upgrader extends wps_ic
         update_option(WPS_IC_SETTINGS, $old_settings);
     }
 
-
     public function update_to_latest()
     {
         $oldOptions = $options = get_option(WPS_IC_OPTIONS);
@@ -263,23 +231,10 @@ class wps_ic_upgrader extends wps_ic
 
         update_option(WPS_IC_OPTIONS, $options);
 
-        
-        
-        
-        
-        
-        
         if (class_exists('wps_ic_cache_integrations')) {
             wps_ic_cache_integrations::purgeAll(false, true, false, true, true, true);
         }
 
-        
-        
-        
-        
-        
-        
-        
         if (apply_filters('wpc_purge_cf_on_upgrade', true)
             && class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'cfPurgeAllHtml')) {
             try {
@@ -298,10 +253,8 @@ class wps_ic_upgrader extends wps_ic
         update_option('wpc_version', parent::$version);
     }
 
-
     public function is_latest()
     {
-
 
         $running = (string) parent::$version;
         if (!preg_match('/^\d+\.\d+/', $running)) {
@@ -311,39 +264,30 @@ class wps_ic_upgrader extends wps_ic
         $plugin_version = get_option('wpc_version');
 
         if (empty($plugin_version) || version_compare($plugin_version, $running, '<')) {
-            
+
             return false;
         } else {
             return true;
         }
     }
 
-
     public function purge_cdn()
     {
-        
-        
-        
-        
+
         self::purgeBreeze();
 
-
-        
         if (function_exists('rocket_clean_domain')) {
             rocket_clean_domain();
         }
 
-        
         if (defined('LSCWP_V')) {
             do_action('litespeed_purge_all');
         }
 
-        
         if (defined('WPHB_VERSION')) {
             do_action('wphb_clear_page_cache');
         }
     }
-
 
     public static function purgeBreeze()
     {
@@ -356,7 +300,6 @@ class wps_ic_upgrader extends wps_ic
         }
     }
 
-
     public function upgrade_cdn()
     {
         $url = 'https://keys.wpmediacompress.com/?action=updateCDN&apikey=' . self::$options['api_key'] . '&site=' . site_url();
@@ -367,10 +310,7 @@ class wps_ic_upgrader extends wps_ic
         ]);
     }
 
-
 }
-
-
 
 add_action('wpc_legacy_upgrade_lane', function () {
     try {

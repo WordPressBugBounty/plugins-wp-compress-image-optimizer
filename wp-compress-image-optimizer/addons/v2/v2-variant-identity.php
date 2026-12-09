@@ -4,88 +4,13 @@
  * File: addons/v2/v2-variant-identity.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_v2_variant_identity')) {
-
-    
-
-
-
-
 
     function wpc_v2_variant_identity_threshold()
     {
@@ -93,38 +18,27 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return function_exists('apply_filters') ? (float) apply_filters('wpc_variant_identity_threshold', $t) : $t;
     }
 
-    
-
-
-
-
-
-
     function wpc_v2_variant_identity_size_threshold()
     {
         $t = 6.0;
         return function_exists('apply_filters') ? (float) apply_filters('wpc_variant_identity_size_threshold', $t) : $t;
     }
 
-    
     function wpc_v2_variant_identity_size_slack()
     {
         return 1;
     }
 
-    
     function wpc_v2_variant_identity_max_pixels()
     {
         return 25000000;
     }
 
-    
     function wpc_v2_variant_identity_exts()
     {
         return ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'];
     }
 
-    
     function wpc_v2_variant_identity_on()
     {
         if (defined('WPC_VARIANT_IDENTITY_OFF') && WPC_VARIANT_IDENTITY_OFF) {
@@ -132,14 +46,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         }
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_variant_identity_on', true) : true;
     }
-
-    
-
-
-
-
-
-
 
     function wpc_v2_variant_identity_sweep_mode($deep = true)
     {
@@ -167,7 +73,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return 'dry';
     }
 
-    
     function wpc_v2_variant_identity_sweep_dry($set = null)
     {
         static $dry = false;
@@ -177,23 +82,15 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $dry;
     }
 
-    
     function wpc_v2_variant_identity_sweep_state_key()
     {
         return wpc_v2_variant_identity_sweep_dry() ? 'wpc_variant_identity_sweep_dry' : 'wpc_variant_identity_sweep';
     }
 
-    
     function wpc_v2_variant_identity_sweep_part_key()
     {
         return wpc_v2_variant_identity_sweep_dry() ? 'wpc_variant_identity_sweep_dry_part' : 'wpc_variant_identity_sweep_part';
     }
-
-    
-
-
-
-
 
     function wpc_v2_variant_identity_decoders()
     {
@@ -242,14 +139,12 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $caps;
     }
 
-    
     function wpc_v2_variant_identity_decoders_seen()
     {
         $caps = wpc_v2_variant_identity_decoders();
         return function_exists('apply_filters') ? (array) apply_filters('wpc_variant_identity_decoders', $caps) + $caps : $caps;
     }
 
-    
     function wpc_v2_variant_identity_free(&$image)
     {
         if (PHP_VERSION_ID < 80000 && is_resource($image) && function_exists('imagedestroy')) {
@@ -258,7 +153,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         $image = null;
     }
 
-    
     function wpc_v2_variant_identity_format($bytes)
     {
         $head = substr((string) $bytes, 0, 16);
@@ -280,14 +174,12 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return '';
     }
 
-    
     function wpc_v2_variant_identity_gd_fatal()
     {
         $fatal = defined('GD_BUNDLED') && GD_BUNDLED && PHP_VERSION_ID < 80100;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_variant_identity_gd_fatal', $fatal) : $fatal;
     }
 
-    
     function wpc_v2_variant_identity_can_verify($format)
     {
         $caps = wpc_v2_variant_identity_decoders_seen();
@@ -298,7 +190,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return in_array($format, ['jpeg', 'jpg', 'png', 'gif', 'jpeg_png'], true) && (!empty($caps['gd']) || !empty($caps['imagick']));
     }
 
-    
     function wpc_v2_variant_identity_grid_complete($id, array $claim)
     {
         if (($claim['grid_complete'] ?? null) !== 336 || (int) $id <= 0 || !class_exists('wps_ic_image_variants')) {
@@ -307,14 +198,12 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return wps_ic_image_variants::clear_identity_mismatches((int) $id);
     }
 
-    
     function wpc_v2_variant_identity_gd_may_decode($bytes, $format = null)
     {
         $format = $format === null ? wpc_v2_variant_identity_format($bytes) : $format;
         return !(($format === 'webp' || $format === 'avif') && wpc_v2_variant_identity_gd_fatal());
     }
 
-    
     function wpc_v2_variant_identity_memory_limit()
     {
         $raw = trim((string) @ini_get('memory_limit'));
@@ -333,7 +222,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return (int) $n;
     }
 
-    
     function wpc_v2_variant_identity_fits($w, $h)
     {
         $limit = wpc_v2_variant_identity_memory_limit();
@@ -344,7 +232,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $need <= ($limit - (int) memory_get_usage());
     }
 
-    
     function wpc_v2_variant_identity_gd_grid($image, $background)
     {
         $cell = @imagecreatetruecolor(16, 16);
@@ -365,7 +252,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $grid;
     }
 
-    
     function wpc_v2_variant_identity_gd_print($image)
     {
         if (!imageistruecolor($image) && function_exists('imagepalettetotruecolor')) {
@@ -384,7 +270,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['w' => $w, 'h' => $h, 'g' => $grids];
     }
 
-    
     function wpc_v2_variant_identity_imagick_print($bytes)
     {
         $im = new Imagick();
@@ -433,10 +318,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         }
     }
 
-    
-
-
-
     function wpc_v2_variant_identity_print($bytes)
     {
         $bytes = (string) $bytes;
@@ -476,7 +357,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['ok' => false, 'reason' => ($format === 'avif' || $format === 'webp') && !$caps[$format] ? 'no-decoder' : 'undecodable'];
     }
 
-    
     function wpc_v2_variant_identity_orient(array $grid, $k)
     {
         $rows = [];
@@ -513,19 +393,10 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $sum / count($a);
     }
 
-    
     function wpc_v2_variant_identity_has_alpha(array $print)
     {
         return wpc_v2_variant_identity_mad($print['g'][255], $print['g'][0]) > 1.5;
     }
-
-    
-
-
-
-
-
-
 
     function wpc_v2_variant_identity_compare(array $source, array $variant, $strict, $size = false)
     {
@@ -571,14 +442,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['verdict' => 'mismatch', 'reason' => $size ? 'size-crop' : 'picture', 'distance' => $best];
     }
 
-    
-
-
-
-
-
-
-
     function wpc_v2_variant_identity_wp_size($dest)
     {
         $dest = (string) $dest;
@@ -623,7 +486,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return null;
     }
 
-    
     function wpc_v2_aspect_is_crop($w, $h, $image_w, $image_h)
     {
         $w = (int) $w; $h = (int) $h; $image_w = (int) $image_w; $image_h = (int) $image_h;
@@ -634,7 +496,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return abs($h - (int) round($w * $image_h / $image_w)) > $slack && abs($w - (int) round($h * $image_w / $image_h)) > $slack;
     }
 
-    
     function wpc_v2_variant_identity_jpeg_orientation($path)
     {
         $fh = @fopen((string) $path, 'rb');
@@ -675,7 +536,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return 1;
     }
 
-    
     function wpc_v2_variant_identity_is_crop($w, $h, $parent)
     {
         $info = @getimagesize((string) $parent);
@@ -690,7 +550,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return wpc_v2_aspect_is_crop($w, $h, $pw, $ph);
     }
 
-    
     function wpc_v2_variant_identity_avif_dims($bytes)
     {
         $head = substr((string) $bytes, 0, 65536);
@@ -711,12 +570,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $dims;
     }
 
-    
-
-
-
-
-
     function wpc_v2_variant_identity_shape($bytes, array $size)
     {
         $info = @getimagesizefromstring((string) $bytes);
@@ -733,13 +586,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['verdict' => 'mismatch', 'reason' => 'size-shape', 'distance' => null];
     }
 
-    
-
-
-
-
-
-
     function wpc_v2_subsize_crop($label, array $info, $meta)
     {
         $registered = function_exists('wp_get_registered_image_subsizes') ? (array) wp_get_registered_image_subsizes() : [];
@@ -755,13 +601,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         }
         return wpc_v2_aspect_is_crop($w, $h, $image_w, $image_h);
     }
-
-    
-
-
-
-
-
 
     function wpc_v2_variant_identity_source($dest)
     {
@@ -788,7 +627,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return empty($parents) ? null : ['path' => $parents[0], 'strict' => false];
     }
 
-    
     function wpc_v2_variant_identity_parents($dest)
     {
         $dest = (string) $dest;
@@ -808,7 +646,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $found;
     }
 
-    
     function wpc_v2_variant_identity_claim_hit(array $claim, $dest, $source)
     {
         static $hashes = [];
@@ -842,7 +679,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return '';
     }
 
-    
     function wpc_v2_variant_claim_field($from, array $names)
     {
         foreach ([$from, isset($from['tags']) && is_array($from['tags']) ? $from['tags'] : []] as $where) {
@@ -855,7 +691,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return null;
     }
 
-    
     function wpc_v2_variant_grid_bytes($encoded)
     {
         if (!is_string($encoded) || $encoded === '' || strlen($encoded) > 400) {
@@ -868,7 +703,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return array_values(unpack('C*', $raw));
     }
 
-    
     function wpc_v2_variant_claim_parse($from)
     {
         if (!is_array($from)) {
@@ -892,7 +726,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $claim;
     }
 
-    
     function wpc_v2_variant_claim_wire_fields($from)
     {
         $claim = wpc_v2_variant_claim_parse($from);
@@ -909,15 +742,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         }
         return $wire;
     }
-
-    
-
-
-
-
-
-
-
 
     function wpc_v2_variant_identity_grid_verdict(array $source, array $grid, $strict, $dest, $size = false)
     {
@@ -947,21 +771,18 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['verdict' => 'mismatch', 'reason' => $size ? 'size-crop' : 'grid', 'distance' => $best];
     }
 
-    
     function wpc_v2_variant_identity_persist_pixels()
     {
         $n = 2000000;
         return function_exists('apply_filters') ? (int) apply_filters('wpc_variant_identity_persist_pixels', $n) : $n;
     }
 
-    
     function wpc_v2_variant_identity_fp_key($path)
     {
         clearstatcache(true, $path);
         return 'wpc_vi_fp_' . md5($path . '|' . (int) @filesize($path) . '|' . (int) @filemtime($path));
     }
 
-    
     function wpc_v2_variant_identity_fp_pack(array $print)
     {
         $bytes = [];
@@ -973,7 +794,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return ['w' => (int) $print['w'], 'h' => (int) $print['h'], 'g' => base64_encode(pack('C*', ...$bytes))];
     }
 
-    
     function wpc_v2_variant_identity_fp_unpack($stored)
     {
         if (!is_array($stored) || empty($stored['w']) || empty($stored['h']) || !isset($stored['g']) || !is_string($stored['g'])) {
@@ -988,13 +808,11 @@ if (!function_exists('wpc_v2_variant_identity')) {
             'g' => [255 => array_slice($all, 0, 256), 0 => array_slice($all, 256, 256), 128 => array_slice($all, 512, 256)]];
     }
 
-    
     function wpc_v2_variant_identity_fp_cap()
     {
         return 24;
     }
 
-    
     function wpc_v2_variant_identity_fp_get($path)
     {
         if (!function_exists('get_option')) {
@@ -1008,7 +826,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return wpc_v2_variant_identity_fp_unpack($store[$key]);
     }
 
-    
     function wpc_v2_variant_identity_fp_put($path, array $print)
     {
         if (!function_exists('get_option') || !function_exists('update_option')) {
@@ -1031,13 +848,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         }
         update_option('wpc_variant_identity_fp', $store, false);
     }
-
-    
-
-
-
-
-
 
     function wpc_v2_variant_identity_file_print($path, $persist = true)
     {
@@ -1066,17 +876,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         $memo[$key] = $print;
         return $print;
     }
-
-    
-
-
-
-
-
-
-
-
-
 
     function wpc_v2_variant_identity($bytes, $dest, array $claim = [], $persist_source = true, $size_rule = true)
     {
@@ -1162,10 +961,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         }
     }
 
-    
-
-
-
     function wpc_v2_variant_identity_refused(array $identity, $foreign_host = '')
     {
         if (($identity['verdict'] ?? '') === 'mismatch') {
@@ -1173,12 +968,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         }
         return $foreign_host !== '' && ($identity['verdict'] ?? '') !== 'match';
     }
-
-    
-
-
-
-
 
     function wpc_v2_variant_identity_belt($event, array $fields, $key)
     {
@@ -1190,10 +979,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         }
         return true;
     }
-
-    
-
-
 
     function wpc_v2_variant_identity_refuse(array $identity, $dest, $via, array $extra = [])
     {
@@ -1216,19 +1001,10 @@ if (!function_exists('wpc_v2_variant_identity')) {
         ]);
     }
 
-    
-
-
-
     function wpc_v2_variant_identity_sweep_save(array $state, $dry = null)
     {
         update_option($dry === null ? wpc_v2_variant_identity_sweep_state_key() : ($dry ? 'wpc_variant_identity_sweep_dry' : 'wpc_variant_identity_sweep'), $state, true);
     }
-
-    
-
-
-
 
     function wpc_v2_variant_identity_sweep_part_save($part)
     {
@@ -1239,16 +1015,11 @@ if (!function_exists('wpc_v2_variant_identity')) {
         update_option(wpc_v2_variant_identity_sweep_part_key(), $part, false);
     }
 
-    
-
-
-
     function wpc_v2_variant_identity_purge_save(array $state)
     {
         update_option('wpc_variant_identity_purge', $state, false);
     }
 
-    
     function wpc_v2_variant_identity_window(array $stats, $now)
     {
         $window = [];
@@ -1272,7 +1043,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return $window;
     }
 
-    
     function wpc_v2_variant_identity_stats()
     {
         global $wpdb;
@@ -1289,7 +1059,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         return is_array($stats) ? $stats : [];
     }
 
-    
     function wpc_v2_variant_identity_count($counter, $via = '', array $last = [], $by = 1)
     {
         if (!function_exists('get_option') || !function_exists('update_option')) {
@@ -1321,10 +1090,6 @@ if (!function_exists('wpc_v2_variant_identity')) {
         $stats['_window'] = $window;
         update_option('wpc_variant_identity', $stats, false);
     }
-
-    
-
-
 
     function wpc_v2_variant_identity_report()
     {
@@ -1368,24 +1133,15 @@ if (!function_exists('wpc_v2_variant_identity')) {
 
 if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
 
-    
     function wpc_v2_variant_identity_sweep_hook()
     {
         return 'wpc_variant_identity_sweep';
     }
 
-    
     function wpc_v2_variant_identity_purge_hook()
     {
         return 'wpc_variant_identity_purge';
     }
-
-    
-
-
-
-
-
 
     function wpc_v2_variant_identity_sweep_threshold()
     {
@@ -1393,13 +1149,11 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return function_exists('apply_filters') ? (float) apply_filters('wpc_variant_identity_sweep_threshold', $t) : $t;
     }
 
-    
     function wpc_v2_variant_identity_sweep_mimes()
     {
         return ['image/jpeg', 'image/png', 'image/gif'];
     }
 
-    
     function wpc_v2_variant_identity_hist_bucket($distance)
     {
         foreach ([1 => '<1', 5 => '1-5', 10 => '5-10', 15 => '10-15', 20 => '15-20', 30 => '20-30', 45 => '30-45'] as $edge => $name) {
@@ -1409,12 +1163,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
         return '45+';
     }
-
-    
-
-
-
-
 
     function wpc_v2_variant_identity_sweep_candidates($attachment_id)
     {
@@ -1467,11 +1215,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return array_keys($found);
     }
 
-    
-
-
-
-
     function wpc_v2_variant_identity_double_ext_owner($path)
     {
         $path = (string) $path;
@@ -1480,11 +1223,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
         return @is_file($m[1]) ? $m[1] : '';
     }
-
-    
-
-
-
 
     function wpc_v2_variant_identity_sweep_referenced($path)
     {
@@ -1516,19 +1254,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return !empty($hit);
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
     function wpc_v2_variant_identity_sweep_attachment($attachment_id, &$decoded, $spent = null, array $resume = [])
     {
         if (function_exists('get_post_mime_type') && !in_array((string) get_post_mime_type($attachment_id), wpc_v2_variant_identity_sweep_mimes(), true)) {
@@ -1536,13 +1261,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
         return wpc_v2_variant_identity_sweep_files((int) $attachment_id, wpc_v2_variant_identity_sweep_candidates($attachment_id), $decoded, $spent, $resume);
     }
-
-    
-
-
-
-
-
 
     function wpc_v2_variant_identity_sweep_files($owner_id, array $candidates, &$decoded, $spent = null, array $resume = [])
     {
@@ -1625,28 +1343,16 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return $result;
     }
 
-    
-
-
-
-
-
-
     function wpc_v2_variant_identity_quarantine_dir()
     {
         $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : [];
         return !empty($up['basedir']) ? rtrim(str_replace('\\', '/', (string) $up['basedir']), '/') . '/wpc-variant-quarantine' : '';
     }
 
-    
     function wpc_v2_variant_identity_quarantine_guard_names()
     {
         return ['.htaccess', 'index.html'];
     }
-
-    
-
-
 
     function wpc_v2_variant_identity_quarantine_guard($root)
     {
@@ -1669,21 +1375,10 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    
     function wpc_v2_variant_identity_quarantine_days()
     {
         return 30;
     }
-
-    
-
-
-
-
-
-
-
-
 
     function wpc_v2_variant_identity_quarantine_move($path)
     {
@@ -1718,12 +1413,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return true;
     }
 
-    
-
-
-
-
-
     function wpc_v2_variant_identity_quarantine_prune($cap = 200)
     {
         $root = wpc_v2_variant_identity_quarantine_dir();
@@ -1754,7 +1443,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return $pruned;
     }
 
-    
     function wpc_v2_variant_identity_quarantine_is_guard($root, $path)
     {
         $root = rtrim(str_replace('\\', '/', (string) $root), '/');
@@ -1767,7 +1455,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return false;
     }
 
-    
     function wpc_v2_variant_identity_quarantine_has_files()
     {
         $root = wpc_v2_variant_identity_quarantine_dir();
@@ -1786,19 +1473,10 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return false;
     }
 
-    
     function wpc_v2_variant_identity_quarantine_hook()
     {
         return 'wpc_variant_identity_quarantine';
     }
-
-    
-
-
-
-
-
-
 
     function wpc_v2_variant_identity_quarantine_tick()
     {
@@ -1826,11 +1504,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
         wpc_v2_variant_identity_sweep_save($state);
     }
-
-    
-
-
-
 
     function wpc_v2_variant_identity_sweep_remove($attachment_id, $path, array $identity, $size)
     {
@@ -1873,7 +1546,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return true;
     }
 
-    
     function wpc_v2_variant_identity_sweep_forget($attachment_id, array $paths)
     {
         if (wpc_v2_variant_identity_sweep_dry()) {
@@ -1899,13 +1571,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
             wpc_v2_forget_variants_queue((int) $attachment_id, 'variant-identity');
         }
     }
-
-    
-
-
-
-
-
 
     function wpc_v2_variant_identity_purge_note($deleted)
     {
@@ -1941,7 +1606,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    
     function wpc_v2_variant_identity_sweep_tally(array &$state, array $one)
     {
         foreach (['checked', 'reported', 'unverified', 'protected'] as $key) {
@@ -1958,15 +1622,10 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    
     function wpc_v2_variant_identity_sweep_walk_depth()
     {
         return 4;
     }
-
-    
-
-
 
     function wpc_v2_variant_identity_sweep_subdirs($base, $rel)
     {
@@ -1988,7 +1647,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return $out;
     }
 
-    
     function wpc_v2_variant_identity_sweep_next_dir($base, $rel)
     {
         $children = wpc_v2_variant_identity_sweep_subdirs($base, $rel);
@@ -2009,7 +1667,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return null;
     }
 
-    
     function wpc_v2_variant_identity_bare_stem($name)
     {
         $name = (string) $name;
@@ -2017,13 +1674,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         $stem = $dot === false ? $name : substr($name, 0, $dot);
         return (string) preg_replace('/(-\d+x\d+)?(-scaled)?$/', '', $stem);
     }
-
-    
-
-
-
-
-
 
     function wpc_v2_variant_identity_sweep_owned_stems($rel)
     {
@@ -2051,19 +1701,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
         return $stems;
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
 
     function wpc_v2_variant_identity_sweep_walk(array &$state, &$decoded, $spent, $time_spent)
     {
@@ -2145,21 +1782,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         return $summary;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     function wpc_v2_variant_identity_sweep_run()
     {
         $mode = wpc_v2_variant_identity_sweep_mode();
@@ -2174,7 +1796,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    
     function wpc_v2_variant_identity_sweep_pass()
     {
         global $wpdb;
@@ -2305,23 +1926,9 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    
-
-
-
-
     if (!defined('WPC_V2_VARIANT_IDENTITY_SWEEP_VERSION')) {
         define('WPC_V2_VARIANT_IDENTITY_SWEEP_VERSION', 1);
     }
-
-    
-
-
-
-
-
-
-
 
     function wpc_v2_variant_identity_sweep_arm()
     {
@@ -2367,10 +1974,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         wp_schedule_single_event(max(time() + 60, (int) (is_array($state) ? ($state['qdue'] ?? 0) : 0)), wpc_v2_variant_identity_quarantine_hook());
     }
 
-    
-
-
-
     function wpc_v2_variant_identity_sweep_arm_action($mode)
     {
         $state = get_option($mode === 'dry' ? 'wpc_variant_identity_sweep_dry' : 'wpc_variant_identity_sweep', null);
@@ -2386,15 +1989,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
         return '';
     }
-
-    
-
-
-
-
-
-
-
 
     function wpc_v2_variant_identity_sweep_rearm()
     {
@@ -2417,11 +2011,6 @@ if (!function_exists('wpc_v2_variant_identity_sweep_run')) {
         }
     }
 
-    
-    
-    
-    
-    
     if (function_exists('add_action') && !(defined('SHORTINIT') && SHORTINIT)) {
         add_action(wpc_v2_variant_identity_sweep_hook(), 'wpc_v2_variant_identity_sweep_run');
         add_action(wpc_v2_variant_identity_purge_hook(), 'wpc_v2_variant_identity_purge_flush');

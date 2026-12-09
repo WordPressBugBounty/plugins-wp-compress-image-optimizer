@@ -1,16 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/mu/tabs/bulk-connect.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 switch_to_blog(1);
 
 $multisiteDefaultSettings = get_option('multisite_default_settings');
@@ -21,15 +16,11 @@ if (empty($multisiteDefaultSettings)) {
 
 $settings = $multisiteDefaultSettings;
 
-
-
-
 $wps_ic_active_settings['live-cdn']['local'] = '';
 $wps_ic_active_settings['live-cdn']['live'] = '';
 $wps_ic_active_settings['optimization']['lossless'] = '';
 $wps_ic_active_settings['optimization']['intelligent'] = '';
 $wps_ic_active_settings['optimization']['ultra'] = '';
-
 
 if (empty($settings['live-cdn'])) {
     $wps_ic_active_settings['live-cdn']['local'] = 'class="current"';
@@ -42,9 +33,6 @@ if (empty($settings['live-cdn'])) {
         $wps_ic_active_settings['live-cdn']['local'] = 'class="current"';
     }
 }
-
-
-
 
 if (!empty($settings['optimization'])) {
     if ($settings['optimization'] == 'lossless') {

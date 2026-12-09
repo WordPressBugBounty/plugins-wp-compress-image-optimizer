@@ -1,21 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/doctor.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 if (!defined('ABSPATH')) {
     exit;
 }

@@ -1,13 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/v4/optimize-advisory.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 if (function_exists('apply_filters') && !apply_filters('wpc_optimize_advisory_card', true)) {
     return;
 }
@@ -17,10 +15,8 @@ if (!function_exists('current_user_can') || !current_user_can('manage_wpc_settin
 $wpc_oa_nonce   = wp_create_nonce('wps_ic_nonce_action');
 $wpc_oa_ajaxurl = admin_url('admin-ajax.php');
 
-
 $wpc_oa_apikey = '';
 if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
-
 
     if (function_exists('get_query_var')) {
         $wpc_oa_apikey = (string) sanitize_text_field(get_query_var('apikey'));
@@ -31,7 +27,6 @@ if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
             $wpc_oa_apikey = (string) $wps_ic->extractApiKey();
         }
     }
-
 
     if ($wpc_oa_apikey === '') {
         return;
@@ -218,12 +213,10 @@ if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
         ajaxurl: <?php echo wp_json_encode($wpc_oa_ajaxurl); ?>,
         nonce:   <?php echo wp_json_encode($wpc_oa_nonce); ?>,
 
-
         apikey:  <?php echo wp_json_encode($wpc_oa_apikey); ?>,
         pollMs: 4000,
         maxPolls: 30 // ~2 min ceiling; a real run finishes in ~15-20s
     };
-
 
     var RULE_SETTING = { R2: 'used-css', R3: 'replace-fonts' };
 
@@ -325,7 +318,6 @@ if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
         var notes = report.notes || [];
         var html = '';
 
-
         var sc = scoreColors(scores.mobile);
         html += '<div class="wpc-oa-scorewrap">';
         html += '<div class="wpc-oa-score" style="background:' + sc.bg + ';border:3px solid ' + sc.bd + ';color:' + sc.fg + '">'
@@ -343,7 +335,6 @@ if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
         if (m.si   != null) html += chip('SI',   ms(m.si),   band(m.si,3400,5800));
         if (m.ttfb != null) html += chip('TTFB', ms(m.ttfb), band(m.ttfb,800,1800));
         html += '</div></div>';
-
 
         html += '<div class="wpc-oa-sechead">Recommendations</div>';
         if (!recs.length){
@@ -366,7 +357,6 @@ if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
                 html += '</div>';
             });
         }
-
 
         if (resids.length){
             html += '<div class="wpc-oa-sechead">Residuals — owned, not one-click</div>';
@@ -392,7 +382,6 @@ if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
         idle.style.display = 'none'; statusEl.style.display = 'none';
         results.innerHTML = html; results.style.display = 'block';
     }
-
 
     function applyRule(rule, action){
         var name = RULE_SETTING[rule];
@@ -423,7 +412,6 @@ if (defined('WPS_IC_AGENCY') && WPS_IC_AGENCY) {
         var b = e.target.closest ? e.target.closest('.wpc-oa-apply') : null;
         if (b) applyRule(b.getAttribute('data-rule'), b.getAttribute('data-action') || '');
     });
-
 
     var autoCb   = document.getElementById('wpc-oa-auto');
     var strip    = document.getElementById('wpc-oa-auto-strip');

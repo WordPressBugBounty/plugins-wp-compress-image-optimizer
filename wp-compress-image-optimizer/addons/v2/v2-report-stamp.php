@@ -4,22 +4,13 @@
  * File: addons/v2/v2-report-stamp.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_report_stamp_door_key')) {
-    
-
-
-
-
-
-
-
 
     function wpc_report_stamp_door_key($create = false)
     {
@@ -54,12 +45,6 @@ if (!function_exists('wpc_report_stamp_door_key')) {
 }
 
 if (!function_exists('wpc_report_stamp_mac')) {
-    
-
-
-
-
-
 
     function wpc_report_stamp_mac($label, $door = false)
     {
@@ -77,7 +62,7 @@ if (!function_exists('wpc_report_stamp_mac')) {
 }
 
 if (!function_exists('wpc_url_path_decode')) {
-    
+
     function wpc_url_path_decode($s)
     {
         return rawurldecode($s);
@@ -85,7 +70,7 @@ if (!function_exists('wpc_url_path_decode')) {
 }
 
 if (!function_exists('wpc_b64_decode_strict')) {
-    
+
     function wpc_b64_decode_strict($s)
     {
         return base64_decode($s, true);
@@ -93,7 +78,7 @@ if (!function_exists('wpc_b64_decode_strict')) {
 }
 
 if (!function_exists('wpc_b64_encode')) {
-    
+
     function wpc_b64_encode($s)
     {
         return base64_encode($s);

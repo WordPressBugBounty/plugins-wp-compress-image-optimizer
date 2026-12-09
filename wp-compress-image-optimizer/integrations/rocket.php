@@ -4,9 +4,8 @@
  * File: integrations/rocket.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -36,7 +35,7 @@ class wps_ic_rocket extends wps_ic_integrations
 
   public function do_checks()
   {
-    
+
     $rocket_settings = get_option('wp_rocket_settings');
     $updated = false;
 
@@ -45,13 +44,11 @@ class wps_ic_rocket extends wps_ic_integrations
       $rocket_settings['delay_js'] = 0;
       $updated = true;
 
-
     }
 
     if (!empty($this->wps_settings['lazy']) && $this->wps_settings['lazy'] == 1 && !empty($rocket_settings['lazyload']) && $rocket_settings['lazyload']) {
       $rocket_settings['lazyload'] = 0;
       $updated = true;
-
 
     }
 
@@ -97,6 +94,5 @@ class wps_ic_rocket extends wps_ic_integrations
       rocket_clean_domain();
     }
   }
-
 
 }

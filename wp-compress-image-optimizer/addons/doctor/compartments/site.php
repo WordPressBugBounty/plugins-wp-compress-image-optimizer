@@ -4,22 +4,8 @@
  * File: addons/doctor/compartments/site.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!class_exists('wps_ic_doctor_site')) {
     class wps_ic_doctor_site extends wps_ic_doctor_compartment
     {
@@ -28,7 +14,6 @@ if (!class_exists('wps_ic_doctor_site')) {
         const SYMPTOMS = 'which build and host; is the page cache wired in; can the plugin write its folders; is the box under load';
         const EVENTS = ['plugin-file-gutted', 'opcache-full', 'meta-write-fail', 'mc-breaker-trip', 'pressure-', 'rail-', 'wpcache-verdict', 'selfcheck-'];
 
-        
         const DROPIN_MARKER = 'WP_COMPRESS_ADVANCED_CACHE';
 
         public function collect(wps_ic_doctor_context $ctx)
@@ -56,7 +41,6 @@ if (!class_exists('wps_ic_doctor_site')) {
                 $facts[] = self::fact('active plugins', $siteFacts['active_plugins'], 'fn:wpc_site_facts (option:active_plugins)');
             }
 
-            
             $cacheOn = !empty($ctx->settings['cache']['advanced']) && (string) $ctx->settings['cache']['advanced'] !== '0';
             $wpCacheRuntime = defined('WP_CACHE') && WP_CACHE;
             $configPath = function_exists('wpc_wp_config_path') ? wpc_wp_config_path() : null;
@@ -83,7 +67,6 @@ if (!class_exists('wps_ic_doctor_site')) {
                 'loaded' => defined(self::DROPIN_MARKER),
             ], 'file:advanced-cache.php (ours = defines ' . self::DROPIN_MARKER . ')');
 
-            
             $folders = [];
             $unwritable = [];
             foreach (['cache' => defined('WPS_IC_CACHE') ? WPS_IC_CACHE : '', 'critical' => defined('WPS_IC_CRITICAL') ? WPS_IC_CRITICAL : ''] as $name => $dir) {
@@ -97,7 +80,6 @@ if (!class_exists('wps_ic_doctor_site')) {
             }
             $facts[] = self::fact('plugin folders', $folders, 'const:WPS_IC_CACHE, WPS_IC_CRITICAL; fn:is_writable');
 
-            
             $safeMode = function_exists('wpc_safe_mode') ? wpc_safe_mode() : (bool) get_option('wpc_safe_mode', 0);
             $safeSince = (int) get_option('wpc_safe_mode_at', 0);
             $facts[] = self::fact('safe mode (every background lane stands down, every render is shed)', $safeMode ? ['on' => true, 'since' => self::at($safeSince), 'source' => function_exists('wpc_safe_mode_source') ? wpc_safe_mode_source() : ''] : false, 'fn:wpc_safe_mode, wpc_safe_mode_source; option:wpc_safe_mode_at');
@@ -122,7 +104,6 @@ if (!class_exists('wps_ic_doctor_site')) {
             $warmOn = (bool) get_option('wpc_url_warm_on_purge', 1);
             $facts[] = self::fact('warm scheduler', $warmOn ? 'enabled' : ['paused' => true, 'since' => self::at((int) get_option('wpc_warm_paused_at', 0))], 'option:wpc_url_warm_on_purge, wpc_warm_paused_at');
 
-            
             $box = self::box($now);
             $facts[] = self::fact('box', $box['box'], 'fn:wpc_cpu_capacity, wpc_load_average, wpc_cpu_throttle_ratio, wpc_memory_pressure');
             $facts[] = self::fact('opcache', $box['opcache'], 'ini:opcache.*; fn:opcache_get_status');
@@ -152,10 +133,6 @@ if (!class_exists('wps_ic_doctor_site')) {
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => array_values(array_filter([$dropin]))];
         }
 
-        
-
-
-
         private static function config_says($path)
         {
             if ((string) $path === '' || !@is_file($path)) {
@@ -170,11 +147,6 @@ if (!class_exists('wps_ic_doctor_site')) {
             }
             return strtolower($m[1]);
         }
-
-        
-
-
-
 
         private static function box($now)
         {

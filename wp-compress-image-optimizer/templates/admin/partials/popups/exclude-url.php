@@ -1,12 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/popups/exclude-url.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 if ($option = 'exclude-url-from-all'){
 	$current_option = 'exclude-url-from-all';
 } else {
@@ -41,7 +40,7 @@ if ($option = 'exclude-url-from-all'){
 
             <?php
             if ($configure == 'exclude-url-from-all'){
-                
+
                 echo '<form></form>';
             }
             ?>

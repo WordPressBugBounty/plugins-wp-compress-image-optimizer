@@ -4,18 +4,13 @@
  * File: addons/bgLazy/bgLazy.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 class wps_ic_bgLazy {
 
-
   public function __construct() {
-    
-  }
 
+  }
 
   public function Elementor_addBgLazy( $element ) {
     $element->add_render_attribute(

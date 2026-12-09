@@ -4,11 +4,9 @@
  * File: classes/combine_js.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../addons/cache/wpc-shim.php';
-
 
 include_once WPS_IC_DIR . 'traits/url_key.php';
 
@@ -42,10 +40,6 @@ class wps_ic_combine_js
     const DEPENDENCY_FILE_PREFIX = 'wpc-dependencies-';
     const DEPENDENCY_MANIFEST = 'wpc-dependencies.json';
 
-    
-
-
-
     public function __construct()
     {
         $this->url_key_class = new wps_ic_url_key();
@@ -63,14 +57,12 @@ class wps_ic_combine_js
         $this->all_excludes = self::$excludes->combineJSExcludes();
 
         if (!empty($this->settings['delay-js']) && $this->settings['delay-js'] == '1') {
-            
+
             $this->all_excludes = array_merge($this->all_excludes, self::$excludes->delayJSExcludes());
         }
 
-
         $this->zone_name = wpc_cdn_host();
 
-        
         $this->hmwpReplace = false;
         if (class_exists('HMWP_Classes_ObjController')) {
             $this->hmwpReplace = true;
@@ -131,7 +123,6 @@ class wps_ic_combine_js
         $this->current_file = '';
     }
 
-    
     public $wpc_written_files = [];
     public function wpc_sweep_unwritten_combined_files()
     {
@@ -145,10 +136,6 @@ class wps_ic_combine_js
         }
     }
 
-    
-    
-    
-    
     private function wpc_combine_is_stale()
     {
         try {
@@ -177,7 +164,6 @@ class wps_ic_combine_js
         return rtrim(WPS_IC_COMBINE . $this->urlKey, '/') . '/no-content-excludes.json';
     }
 
-    
     private function read_no_content_excludes()
     {
         $stored = json_decode((string) @file_get_contents($this->no_content_excludes_file()), true);
@@ -495,18 +481,12 @@ class wps_ic_combine_js
         return preg_replace('/<\/body>/', $footer_links . '</body>', $html);
     }
 
-    
-    
-    
     public function wpc_looks_like_html_doc($s)
     {
         if (!is_string($s) || $s === '') {
             return false;
         }
-        
-        
-        
-        
+
         $head = strtolower(ltrim($s));
         return strncmp($head, '<!doctype html', 14) === 0
             || strncmp($head, '<html', 5) === 0
@@ -523,17 +503,10 @@ class wps_ic_combine_js
 
         $data = wpc_asset_fetch_get($url, ['timeout' => (int) apply_filters('wpc_combine_fetch_timeout', 3)]);
 
-
         if (is_wp_error($data)) {
             return false;
         }
 
-        
-        
-        
-        
-        
-        
         if ((int) wp_remote_retrieve_response_code($data) !== 200) {
             return false;
         }
@@ -584,13 +557,6 @@ class wps_ic_combine_js
             preg_match('/a:(.*?)(\?|$)/', $url, $match);
             $url = $match[1];
         }
-
-
-        
-
-        
-        
-
 
         if (strpos($url, '?') !== false) {
             $url = explode('?', $url);

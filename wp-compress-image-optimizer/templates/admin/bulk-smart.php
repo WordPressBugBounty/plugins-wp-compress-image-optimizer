@@ -1,13 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/bulk-smart.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 $wpc_sd_paused = wpc_sd_state() === 'paused';
 $wpc_sd_data = wpc_sd_page_data();
 $wpc_sd_totals = $wpc_sd_data['totals'];

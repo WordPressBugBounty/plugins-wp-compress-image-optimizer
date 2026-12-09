@@ -4,52 +4,20 @@
  * File: classes/image_library.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 class wps_ic_image_library
 {
-    
+
     const MISSING_SINCE = 'wpc_source_missing_since';
 
-    
     const DELETED_LOG = 'wpc_file_deleted_log';
 
-    
     public static function population()
     {
         return self::scan()['population'];
     }
 
-    
     public static function unviewed_ids()
     {
         $population = self::population();
@@ -61,22 +29,11 @@ class wps_ic_image_library
         return array_values(array_diff($population, $restored));
     }
 
-    
     public static function counts()
     {
         $scan = self::scan();
         return ['population' => count($scan['population']), 'compressed' => $scan['compressed'], 'missing' => $scan['missing']];
     }
-
-    
-
-
-
-
-
-
-
-
 
     public static function progress()
     {
@@ -125,17 +82,6 @@ class wps_ic_image_library
         return $out;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
     public static function completion()
     {
         $run = self::progress();
@@ -159,18 +105,6 @@ class wps_ic_image_library
             'variants'     => $variants,
         ];
     }
-
-    
-
-
-
-
-
-
-
-
-
-
 
     public static function source_state($id, $attached_file = null)
     {
@@ -198,7 +132,6 @@ class wps_ic_image_library
         return ($original !== '' && @is_file($original)) ? 'present' : 'missing';
     }
 
-    
     private static function scan()
     {
         global $wpdb;
@@ -258,18 +191,10 @@ class wps_ic_image_library
         return ['population' => $population, 'compressed' => $compressed, 'missing' => count($missing_ids), 'missing_ids' => $missing_ids];
     }
 
-    
     public static function missing_ids()
     {
         return self::scan()['missing_ids'];
     }
-
-    
-
-
-
-
-
 
     public static function seen_source($id, $state, $stamped = null)
     {
@@ -284,14 +209,6 @@ class wps_ic_image_library
             delete_post_meta($id, self::MISSING_SINCE);
         }
     }
-
-    
-
-
-
-
-
-
 
     public static function file_deleted($id, $file, $op)
     {

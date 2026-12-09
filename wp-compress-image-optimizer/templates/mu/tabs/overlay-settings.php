@@ -6,13 +6,13 @@
         <div class="wpc-ic-mu-site-name">
           <span class="wpc-ic-mu-site-status-circle"></span>
           <h3><?php
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/mu/tabs/overlay-settings.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
  echo 'Default Settings'; ?></h3>
           <h5><?php echo 'setup your default configuration'; ?></h5>
         </div>
@@ -313,7 +313,6 @@
       </div>
     </div>
 
-
     <div class="wpc-ic-mu-settings">
       <div class="settings-container-flex-outer">
         <div class="settings-container-third" style="margin-bottom:25px;margin-right:10px;">
@@ -415,6 +414,5 @@
       </div>
     </div>
   </div>
-
 
 </form>

@@ -1,18 +1,21 @@
 <?php
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/pages/multisite-setup.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wps_ic, $wpdb;
-
 
 $tab = '';
 if ( ! empty($_GET['tab'])) {
 	$tab = $_GET['tab'];
 }
 
-
 $menu_items   = [];
 $menu_items[] = ['url' => network_admin_url('admin.php?page=' . $wps_ic::$slug . '-mu&tab=default-settings'), 'tab' => 'default-settings', 'title' => 'Default Settings', 'class' => 'wp-mu-default-settings'];
 $menu_items[] = ['url' => network_admin_url('admin.php?page=' . $wps_ic::$slug . '-mu&tab=manage-websites'), 'tab' => 'manage-websites', 'title' => 'Manage Websites', 'class' => 'wp-mu-manage-websites'];
-
 
 ?>
 <div class="wrap">
@@ -106,7 +109,7 @@ $menu_items[] = ['url' => network_admin_url('admin.php?page=' . $wps_ic::$slug .
 								case 'default-settings':
 									include WPS_IC_TEMPLATES . '/mu/tabs/default-settings.php';
 									break;
-                                case 'bulk-configure-settings':
+								case 'bulk-configure-settings':
 									include WPS_IC_TEMPLATES . '/mu/tabs/bulk-configure-settings.php';
 									break;
 								case 'bulk-connect':
@@ -125,6 +128,5 @@ $menu_items[] = ['url' => network_admin_url('admin.php?page=' . $wps_ic::$slug .
       </div>
 
     </div>
-
 
   </div>

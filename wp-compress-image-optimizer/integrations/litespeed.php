@@ -4,9 +4,8 @@
  * File: integrations/litespeed.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -14,7 +13,7 @@ if (!defined('ABSPATH')) {
 class wps_ic_litespeed extends wps_ic_integrations {
 
 	public function is_active() {
-		
+
 		if (!function_exists('is_plugin_active')) {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
@@ -23,12 +22,8 @@ class wps_ic_litespeed extends wps_ic_integrations {
 			return true;
 		}
 
-		
 		return self::is_litespeed_server();
 	}
-
-	
-
 
 	public static function is_litespeed_server() {
 		$software = isset($_SERVER['SERVER_SOFTWARE']) ? $_SERVER['SERVER_SOFTWARE'] : '';
@@ -42,19 +37,17 @@ class wps_ic_litespeed extends wps_ic_integrations {
 	}
 
 	public function do_checks() {
-		
+
 		if (!defined('LSCWP_V')) {
 			return;
 		}
 
-		
-		
 		$ls_js_excludes_option = 'litespeed.conf.optm-js_exc';
 		$ls_js_excludes_string = get_option($ls_js_excludes_option);
 		if (is_string($ls_js_excludes_string)) {
 			$ls_js_excludes = json_decode( $ls_js_excludes_string, true );
 		}
-		
+
 		if (!is_array($ls_js_excludes)) {
 			$ls_js_excludes = [];
 		}
@@ -64,14 +57,12 @@ class wps_ic_litespeed extends wps_ic_integrations {
 			update_option($ls_js_excludes_option, json_encode($ls_js_excludes));
 		}
 
-
-		
 		$ls_js_delay_option = 'litespeed.conf.optm-js_defer_exc';
 		$ls_js_delay_excludes_string = get_option($ls_js_delay_option);
 		if (is_string($ls_js_delay_excludes_string)) {
 			$ls_js_delay_excludes = json_decode( $ls_js_delay_excludes_string, true );
 		}
-		
+
 		if (!is_array($ls_js_delay_excludes)) {
 			$ls_js_delay_excludes = [];
 		}
@@ -98,14 +89,12 @@ class wps_ic_litespeed extends wps_ic_integrations {
 	}
 
 	public function purge_cache($url_key = false) {
-		
+
 		if (defined('LSCWP_V')) {
 			do_action('litespeed_purge_all');
 			return;
 		}
-		
-		
-		
+
 		if (self::is_litespeed_server() && !headers_sent()) {
 			header('X-LiteSpeed-Purge: *', false);
 		}

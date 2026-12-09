@@ -4,9 +4,8 @@
  * File: addons/criticalCss/criticalCss.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
@@ -55,7 +54,6 @@ class wps_criticalCss
         }
     }
 
-
     public function maxRetries()
     {
         $running = get_transient('wpc_critical_ajax_' . md5(self::$url));
@@ -65,7 +63,6 @@ class wps_criticalCss
             return false;
         }
     }
-
 
     public function criticalRunning()
     {
@@ -99,13 +96,11 @@ class wps_criticalCss
             $CSS = new WP_Error('wpc_critical_download_failed', 'Critical CSS download failed.');
         }
         if (is_wp_error($CSS)) {
-            
+
             $error_message = $CSS->get_error_message();
 
-            
             $error_code = $CSS->get_error_code();
 
-            
             wp_send_json_error([
                 'msg' => 'Error downloading css file: ' . $error_message,
                 'code' => $error_code, 
@@ -126,7 +121,6 @@ class wps_criticalCss
         }
 
         $cache::purgeAll($urlKey, false, false, false);
-
 
         $files = scandir(WPS_IC_COMBINE . $urlKey);
         foreach ($files as $file) {
@@ -305,13 +299,11 @@ class wps_criticalCss
         return $pages;
     }
 
-
     public function sendCriticalUrl($realUrl = '', $postID = 0, $timeout = 120)
     {
         wpc_close_output_buffers(false);
         ob_start();
         $type = 'meta';
-
 
         if (empty($realUrl)) {
             if ($postID === 'home' || !$postID || $postID == 0) {
@@ -447,12 +439,10 @@ class wps_criticalCss
         }
     }
 
-
     public function isJson($string) {
         json_decode($string);
         return (json_last_error() === JSON_ERROR_NONE);
     }
-
 
     public function saveCriticalCssText($urlKey, $cssContent, $device = 'desktop', $type = 'meta')
     {
@@ -465,14 +455,12 @@ class wps_criticalCss
             $criticalCSSPath = 'critical_mobile.css';
         }
 
-
         if (!function_exists('download_url')) {
             require_once(ABSPATH . 'wp-admin/includes/file.php');
         }
 
         if (is_wp_error($cssContent) || empty($cssContent)) {
 
-            
             wp_send_json_error([
                 'msg' => 'Error downloading css content - empty API response',
             ]);
@@ -486,7 +474,6 @@ class wps_criticalCss
         }
         fwrite($fp, $cssContent);
         fclose($fp);
-
 
         $files = scandir(WPS_IC_COMBINE . $urlKey);
         foreach ($files as $file) {
@@ -507,7 +494,6 @@ class wps_criticalCss
         $cache::purgeAll($urlKey, false, false, false);
     }
 
-
     public function saveCriticalCss($urlKey, $CSS, $type = 'meta')
     {
         $critical_path = WPS_IC_CRITICAL . $urlKey . '/';
@@ -518,7 +504,6 @@ class wps_criticalCss
         } else {
             $json = json_decode($CSS, true);
         }
-
 
         if (!function_exists('download_url')) {
             require_once(ABSPATH . 'wp-admin/includes/file.php');
@@ -545,13 +530,11 @@ class wps_criticalCss
         ]);
 
         if (is_wp_error($desktop)) {
-            
+
             $error_message = $desktop->get_error_message();
 
-            
             $error_code = $desktop->get_error_code();
 
-            
             wp_send_json_error([
                 'msg' => 'Error downloading css file: ' . $error_message,
                 'code' => $error_code, 
@@ -576,7 +559,6 @@ class wps_criticalCss
         }
         fwrite($fp, wp_remote_retrieve_body($mobile));
         fclose($fp);
-
 
         $files = scandir(WPS_IC_COMBINE . $urlKey);
         foreach ($files as $file) {
@@ -621,7 +603,6 @@ class wps_criticalCss
             wp_send_json_error(['code' => $call, 'api' => $criticalAPI]);
         }
     }
-
 
     public function criticalExistsAjax($url = '')
     {
@@ -668,13 +649,8 @@ class wps_criticalCss
             $url = get_permalink($postID);
         }
 
-
         $args = ['url' => $url];
-        
-        
-        
-        
-        
+
         if (get_transient('wpc_v1_assets_down515')) {
             return 0;
         }

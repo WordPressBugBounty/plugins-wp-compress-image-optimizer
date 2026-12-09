@@ -1,22 +1,18 @@
 <?php
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/delivery-status.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 if (!defined('ABSPATH')) exit;
 if (!class_exists('WPC_Delivery_Resolver')) return;
 
 $rv = WPC_Delivery_Resolver::resolve_verbose();
 
-
 $wpc_ngd_pending = is_array($rv['warnings'] ?? null)
     && (in_array('cdn_pending_verify', $rv['warnings'], true) || in_array('htaccess_pending_verify', $rv['warnings'], true));
-
 
 $wpc_ngd_just_enabled = (function_exists('get_transient') && get_transient('wpc_ngd_just_enabled'));
 if (($wpc_ngd_pending || $wpc_ngd_just_enabled) && !get_transient('wpc_delivery_card_verify_rl')) {
@@ -30,7 +26,6 @@ $override = isset($rv['override']) ? $rv['override'] : 'auto';
 $warnings = isset($rv['warnings']) && is_array($rv['warnings']) ? $rv['warnings'] : [];
 $caps     = isset($rv['capabilities']) && is_array($rv['capabilities']) ? $rv['capabilities'] : [];
 
-
 $images_on = !class_exists('WPC_Negotiated_Delivery') || WPC_Negotiated_Delivery::cdn_images_enabled();
 
 $has = function ($needle) use ($warnings) {
@@ -38,14 +33,11 @@ $has = function ($needle) use ($warnings) {
     return false;
 };
 
-
 $pending    = $has('cdn_pending_verify') || $has('htaccess_pending_verify');
 $optimizing = $has('cdn_pending_orch');
 $degraded   = $has('cdn_verify_failed') || $has('htaccess_verify_failed') || $has('override_');
 $jpeg_forced_off = $has('next_gen_disabled_jpeg_only');
 $wpc_ngd_cf_closed = in_array('cdn_edge_cloudflare_unkeyed', $warnings, true);
-
-
 
 if ($ceiling === 'off') {
     $state = 'off';   $badge = 'Off';        $method = 'Next-gen images are off'; $sub = 'Delivering optimized JPEG/PNG to every visitor.';
@@ -53,10 +45,8 @@ if ($ceiling === 'off') {
     $rt = isset($rv['redirect_target']) ? (string) $rv['redirect_target'] : 'samehost';
     if (!$images_on) {
 
-        
         $state = 'ok';    $badge = '✓ Active';   $method = 'Served from origin';   $sub = 'Images delivery is off — next-gen images are served from your origin, not the CDN.';
     } elseif ($rt === 'origin') {
-
 
         $wpc_cf_fronted = !empty($_SERVER['HTTP_CF_RAY']) || !empty($_SERVER['HTTP_CF_VISITOR']);
         $state = 'ok';    $badge = '✓ Verified'; $method = 'Edge negotiate';
@@ -65,7 +55,6 @@ if ($ceiling === 'off') {
             : 'Next-gen on clean URLs, no picture tags — the edge picks the format, your origin serves the bytes.';
     } elseif ($override === 'edge') {
 
-        
         $state = 'ok';    $badge = '✓ Verified'; $method = 'Edge negotiate';
         $sub = 'Next-gen on clean URLs, no picture tags — delivered & cached at the edge.';
     } else {
@@ -74,7 +63,6 @@ if ($ceiling === 'off') {
 } elseif ($tier === WPC_Delivery_Resolver::TIER_HTACCESS) {
     $state = 'ok';    $badge = '✓ Verified'; $method = 'Automatic (server-level)'; $sub = 'Served by your server on clean URLs.';
 } elseif ($tier === WPC_Delivery_Resolver::TIER_PICTURE) {
-
 
     $state  = 'ok';
     $badge  = '✓ Active';
@@ -90,12 +78,7 @@ if ($ceiling === 'off') {
                                : 'No next-gen variants yet — they appear as images are optimized.';
 }
 
-
-
-
-
 $formats = ($ceiling === 'off') ? ['JPEG'] : (($ceiling === 'webp') ? ['WebP', 'JPEG'] : ['AVIF', 'WebP', 'JPEG']);
-
 
 $sel = ($ceiling === 'off') ? 'off' : 'on';
 $nonce = wp_create_nonce('wps_ic_nonce_action');
@@ -357,7 +340,6 @@ ob_start();
         .catch(function () { if (sp) sp.hidden = true; });
     }
 
-
     function mirror(mode) {
       var f = card.querySelector('.wpc-ngd-fields');
       if (!f) return;
@@ -372,9 +354,6 @@ ob_start();
       if (dot) dot.classList.toggle('active', mode !== 'off');
     }
     var sw = card.querySelector('.wpc-ngd-switch-input');
-
-
-
 
     var ngdInit = sw ? {
       on:   sw.checked,
@@ -400,7 +379,6 @@ ob_start();
       }
       if (hero) hero.style.display = on ? '' : 'none';
 
-
       if (on && fmts) {
         fmts.innerHTML = '<span class="wpc-ngd-fmt is-primary">AVIF</span>'
           + '<span class="wpc-ngd-arrow" aria-hidden="true">→</span><span class="wpc-ngd-fmt">WebP</span>'
@@ -413,7 +391,6 @@ ob_start();
         : 'Click Save to apply — visitors will get optimized JPEG/PNG.';
     }
 
-
     function cascade() {
       var f = st.querySelector('.wpc-ngd-formats');
       if (!f) return;
@@ -424,8 +401,6 @@ ob_start();
     if (sw && sw.checked) cascade();
     if (sw) sw.addEventListener('change', function () {
 
-
-
       var mode = sw.checked ? 'auto' : 'off';
       mirror(mode);
       preview(sw.checked);
@@ -434,20 +409,8 @@ ob_start();
       else if (window.showSaveButton) window.showSaveButton();
     });
 
-
-
-
-
-
     var ovField = card.querySelector('input[name="options[wpc_delivery_override]"]');
     var ovInit  = ovField ? ovField.value : 'auto';
-
-
-
-
-
-
-
 
     function refreshOverridePreview() {
       var meth  = st.querySelector('.wpc-ngd-method');
@@ -462,7 +425,6 @@ ob_start();
         badge.textContent = ngdInit ? ngdInit.b : badge.textContent;
         return;
       }
-
 
       if (ovDirty) {
         var selLab = st.querySelector('.wpc-ngd-ov.is-active');

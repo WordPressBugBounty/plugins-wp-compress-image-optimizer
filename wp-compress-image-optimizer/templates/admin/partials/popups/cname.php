@@ -4,14 +4,13 @@
         <div style="padding-bottom:30px;">
             <div class="wps-ic-mu-popup-select-sites">
                 <img src="<?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/popups/cname.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
                 echo WPS_IC_URI; ?>assets/images/projected-alert.svg" style="width:160px;"/>
             </div>
             <h3><?php echo esc_html__('You need to insert your CNAME!', WPS_IC_TEXTDOMAIN); ?></h3>
@@ -36,9 +35,7 @@
                     </div>
                   <?php
                   $zone_name = get_option('ic_cdn_zone_name');
-                  
-                  
-                  
+
                   $cf_settings     = get_option(WPS_IC_CF);
                   $cf_linked  = is_array($cf_settings) && !empty($cf_settings['token']) && !empty($cf_settings['zone']);
                   $cname_target = $cf_linked
@@ -96,9 +93,7 @@
                     </div>
                   <?php
                   $zone_name = get_option('ic_cdn_zone_name');
-                  
-                  
-                  
+
                   $cf_settings     = get_option(WPS_IC_CF);
                   $cf_linked  = is_array($cf_settings) && !empty($cf_settings['token']) && !empty($cf_settings['zone']);
                   $cname_target = $cf_linked

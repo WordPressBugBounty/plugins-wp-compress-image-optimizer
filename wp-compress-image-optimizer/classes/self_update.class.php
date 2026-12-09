@@ -4,10 +4,8 @@
  * File: classes/self_update.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_self_update
 {
     const CONSENT = 'wpc_self_update_allowed';

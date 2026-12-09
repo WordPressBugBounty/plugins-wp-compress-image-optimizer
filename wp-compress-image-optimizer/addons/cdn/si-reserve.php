@@ -4,32 +4,8 @@
  * File: addons/cdn/si-reserve.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!defined('ABSPATH')) { exit; }
 
 final class wps_ic_si_reserve
@@ -47,7 +23,6 @@ final class wps_ic_si_reserve
     const DRAIN_DELAY = 20;
     const MAX_PIXELS = 36000000;
 
-    
     public static function on()
     {
         return function_exists('wpc_policy_cohort')
@@ -55,7 +30,6 @@ final class wps_ic_si_reserve
             && (int) wpc_policy_cohort('off_si_reserve') !== 1;
     }
 
-    
     public static function gate($ctx, $headers = null)
     {
         if (!self::on()) {
@@ -70,7 +44,6 @@ final class wps_ic_si_reserve
         return true;
     }
 
-    
     public static function key($file)
     {
         clearstatcache(true, $file);
@@ -84,7 +57,6 @@ final class wps_ic_si_reserve
         return md5($rel . '|' . (int) $size . '|' . (int) $time);
     }
 
-    
     public static function get($key)
     {
         $store = get_option(self::STORE, []);
@@ -95,7 +67,6 @@ final class wps_ic_si_reserve
         return $cells === '' || preg_match('/^[0-9a-f]{' . (self::COLS * self::ROWS * 3) . '}$/', $cells) ? $cells : null;
     }
 
-    
     public static function put($key, $cells)
     {
         $store = get_option(self::STORE, []);
@@ -109,7 +80,6 @@ final class wps_ic_si_reserve
         update_option(self::STORE, $store, false);
     }
 
-    
     public static function declarations($cells)
     {
         $layers = [];
@@ -127,13 +97,11 @@ final class wps_ic_si_reserve
         return strlen($text) <= self::MAX_BYTES ? $text : '';
     }
 
-    
     private static function attr($tag, $name)
     {
         return preg_match('/\s' . $name . '\s*=\s*(?:"([^"]*)"|\'([^\']*)\')/i', $tag, $m) ? html_entity_decode($m[1] !== '' ? $m[1] : (isset($m[2]) ? $m[2] : ''), ENT_QUOTES) : '';
     }
 
-    
     private static function address($tag)
     {
         foreach (['src', 'data-wpc-qw-src', 'data-src', 'data-wpc-src'] as $name) {
@@ -145,14 +113,12 @@ final class wps_ic_si_reserve
         return '';
     }
 
-    
     private static function reserved($tag)
     {
         return (preg_match('/\swidth\s*=\s*["\']?\d/i', $tag) && preg_match('/\sheight\s*=\s*["\']?\d/i', $tag))
             || stripos(self::attr($tag, 'style'), 'aspect-ratio') !== false;
     }
 
-    
     private static function withStyle($tag, $declarations)
     {
         if (preg_match('/\sstyle\s*=\s*(["\'])(.*?)\1/is', $tag, $m, PREG_OFFSET_CAPTURE)) {
@@ -163,7 +129,6 @@ final class wps_ic_si_reserve
         return (string) preg_replace('/(\s*\/?>)$/', ' style="' . $declarations . '"$1', $tag, 1);
     }
 
-    
     public static function stage($html, $ctx)
     {
         if (!is_string($html) || $html === '' || stripos($html, '<img') === false || !class_exists('wps_ic_atf_observation')) {
@@ -242,7 +207,6 @@ final class wps_ic_si_reserve
         return $html;
     }
 
-    
     public static function enqueue(array $files)
     {
         $spool = get_option(self::SPOOL, []);
@@ -264,7 +228,6 @@ final class wps_ic_si_reserve
         }
     }
 
-    
     public static function drain()
     {
         if (!self::on()) {
@@ -292,7 +255,6 @@ final class wps_ic_si_reserve
         }
     }
 
-    
     public static function colors($file)
     {
         $size = @getimagesize($file);
@@ -331,7 +293,6 @@ final class wps_ic_si_reserve
         return $cells;
     }
 
-    
     private static function sampleGd($file, $w, $h)
     {
         if (!function_exists('imagecreatefromstring') || !function_exists('imagecreatetruecolor')) {
@@ -366,7 +327,6 @@ final class wps_ic_si_reserve
         return $pixels;
     }
 
-    
     private static function sampleImagick($file, $w, $h)
     {
         if (!class_exists('Imagick')) {

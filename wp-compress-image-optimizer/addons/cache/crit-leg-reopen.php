@@ -4,23 +4,8 @@
  * File: addons/cache/crit-leg-reopen.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!defined('WPC_CRIT_LEG_OPTION')) {
     define('WPC_CRIT_LEG_OPTION', 'wpc_crit_leg');
 }
@@ -34,7 +19,7 @@ if (!function_exists('wpc_crit_leg_on')) {
         if (function_exists('wpc_policy_cohort')) {
             $on = (int) wpc_policy_cohort('crit_leg_reopen') === 1;
         } else {
-            
+
             $on = function_exists('wpc_policy_cohort_stored') && wpc_policy_cohort_stored('crit_leg_reopen');
         }
         if (!$on) {
@@ -82,7 +67,7 @@ if (!function_exists('wpc_crit_leg_dir')) {
 }
 
 if (!function_exists('wpc_crit_leg_ladder')) {
-    
+
     function wpc_crit_leg_ladder()
     {
         $base = max(60, (int) apply_filters('wpc_crit_leg_404_ttl_s', 1800));
@@ -90,7 +75,6 @@ if (!function_exists('wpc_crit_leg_ladder')) {
         return [$base, $max];
     }
 
-    
     function wpc_crit_leg_retry_read($dir)
     {
         $state = function_exists('wpc_latest_miss_state') ? wpc_latest_miss_state($dir) : '';
@@ -101,7 +85,6 @@ if (!function_exists('wpc_crit_leg_ladder')) {
         return ['n' => (int) $parts[0], 't' => (int) $parts[1], 'state' => $state];
     }
 
-    
     function wpc_crit_leg_ttl($n)
     {
         list($base) = wpc_crit_leg_ladder();
@@ -110,7 +93,7 @@ if (!function_exists('wpc_crit_leg_ladder')) {
 }
 
 if (!function_exists('wpc_crit_leg_miss_expired')) {
-    
+
     function wpc_crit_leg_miss_expired($dir)
     {
         if (!wpc_crit_leg_on()) {
@@ -119,8 +102,7 @@ if (!function_exists('wpc_crit_leg_miss_expired')) {
         $r = wpc_crit_leg_retry_read($dir);
         list(, $max) = wpc_crit_leg_ladder();
         if ($r['n'] <= 0) {
-            
-            
+
             $at = (int) @filemtime($dir . 'latest_404.txt');
             return $at > 0 && (time() - $at) >= wpc_crit_leg_ttl(1);
         }
@@ -132,7 +114,7 @@ if (!function_exists('wpc_crit_leg_miss_expired')) {
 }
 
 if (!function_exists('wpc_crit_leg_note')) {
-    
+
     function wpc_crit_leg_note($urlKey, $field, $reason, array $extra = [])
     {
         $urlKey = ltrim((string) $urlKey, '/');
@@ -164,7 +146,7 @@ if (!function_exists('wpc_crit_leg_note')) {
         if ($row === $old && isset($all[$urlKey])) {
             return;
         }
-        
+
         foreach ($all as $k => $r) {
             $last = max((int) ($r['closed_at'] ?? 0), (int) ($r['fail_at'] ?? 0));
             if ($now - $last > 7 * 86400) {
@@ -192,9 +174,6 @@ if (!function_exists('wpc_crit_leg_note')) {
 }
 
 if (!function_exists('wpc_crit_leg_on_announce')) {
-    
-
-
 
     function wpc_crit_leg_on_announce($urlKey, $via, $landed, $why = '')
     {
@@ -216,7 +195,7 @@ if (!function_exists('wpc_crit_leg_on_announce')) {
                 delete_transient('wpc_v2l_' . md5((string) $urlKey));
             }
             $missing = wpc_crit_leg_pair_missing($dir);
-            
+
             if (!$landed && !$missing && ((string) $why === 'superseded' || strpos((string) $why, 'manifest-stale-gen') === 0)) {
                 $landed = true;
             }
@@ -243,7 +222,7 @@ if (!function_exists('wpc_crit_leg_on_announce')) {
 }
 
 if (!function_exists('wpc_crit_leg_owed')) {
-    
+
     function wpc_crit_leg_owed($dir)
     {
         return wpc_crit_leg_on() && @is_readable($dir . 'dispatch_ts.txt') && wpc_crit_leg_pair_missing($dir);
@@ -251,7 +230,7 @@ if (!function_exists('wpc_crit_leg_owed')) {
 }
 
 if (!function_exists('wpc_crit_leg_gate_note')) {
-    
+
     function wpc_crit_leg_gate_note($urlKey, $dir)
     {
         if (!wpc_crit_leg_on()) {
@@ -267,8 +246,7 @@ if (!function_exists('wpc_crit_leg_gate_note')) {
             $final = $r['n'] > $max;
             $next = $final ? 0 : ($r['n'] > 0 ? $r['t'] + wpc_crit_leg_ttl($r['n']) : (int) @filemtime($dir . 'latest_404.txt') + wpc_crit_leg_ttl(1));
             wpc_crit_leg_note($urlKey, 'closed', $final ? 'latest-404-final' : 'latest-404', ['n' => $r['n'], 'next' => $next]);
-            
-            
+
             if (!$final) {
                 wpc_crit_leg_sched(max(time() + 5, $next + 5), $urlKey, 1);
             }
@@ -277,9 +255,6 @@ if (!function_exists('wpc_crit_leg_gate_note')) {
 }
 
 if (!function_exists('wpc_crit_leg_latest_answer')) {
-    
-
-
 
     function wpc_crit_leg_latest_answer($urlKey, $dir, $code, $json = null)
     {
@@ -317,7 +292,7 @@ if (!function_exists('wpc_crit_leg_latest_answer')) {
                     return 'landed';
                 }
                 wpc_crit_leg_note($urlKey, 'fail', 'latest-pull-failed', ['uuid' => substr($uuid, 0, 8)]);
-                
+
             }
             $r = wpc_crit_leg_retry_read($dir);
             list(, $max) = wpc_crit_leg_ladder();
@@ -343,7 +318,7 @@ if (!function_exists('wpc_crit_leg_latest_answer')) {
 }
 
 if (!function_exists('wpc_crit_leg_mutex_skipped')) {
-    
+
     function wpc_crit_leg_mutex_skipped($urlKey, $attempt)
     {
         if (!wpc_crit_leg_on()) {
@@ -359,7 +334,7 @@ if (!function_exists('wpc_crit_leg_mutex_skipped')) {
 }
 
 if (!function_exists('wpc_crit_leg_echo')) {
-    
+
     function wpc_crit_leg_echo()
     {
         if (!wpc_crit_leg_on()) {

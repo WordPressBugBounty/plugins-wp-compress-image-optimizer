@@ -4,20 +4,13 @@
  * File: addons/rail/rail.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../cache/wpc-shim.php';
 
 if (!defined('ABSPATH')) {
     exit;
 }
-
-
-
-
-
-
 
 if (!function_exists('wpc_rail_on')) {
     function wpc_rail_on()
@@ -58,7 +51,6 @@ if (!function_exists('wpc_rail_on')) {
         update_option('wpc_rail_schema_v', '1', false);
     }
 
-    
     function wpc_rail_priority($hook)
     {
         $map = ['wpc_lcp_repull' => 10, 'wpc_land_finalize' => 15, 'wpc_url_warm' => 30,
@@ -113,11 +105,6 @@ if (!function_exists('wpc_rail_on')) {
         return (int) $wpdb->get_var("SELECT COUNT(*) FROM {$t}");
     }
 
-    
-
-
-
-
     function wpc_rail_claim($claim_id)
     {
         global $wpdb;
@@ -154,7 +141,7 @@ if (!function_exists('wpc_rail_on')) {
             update_option('wpc_rail_parked28', (int) get_option('wpc_rail_parked28', 0) + 1, false);
             return;
         }
-        
+
         $wpdb->update($t, [
             'attempts'     => $attempts,
             'claimed_at'   => 0,
@@ -162,10 +149,6 @@ if (!function_exists('wpc_rail_on')) {
             'dedupe'       => substr(md5($job['hook'] . '|' . $job['args'] . '|r'), 0, 40),
         ], ['id' => (int) $job['id']]);
     }
-
-    
-
-
 
     function wpc_rail_is_warm_hook($hook)
     {
@@ -205,14 +188,11 @@ if (!function_exists('wpc_rail_on')) {
             }
             return 0;
         }
-        
-        
-        
-        
+
         if (function_exists('wpc_safe_mode') && wpc_safe_mode()) {
             return 0;
         }
-        
+
         $lk = (int) get_option('wpc_rail_consuming');
         if (time() - $lk < 30) {
             return 0;
@@ -246,16 +226,12 @@ if (!function_exists('wpc_rail_on')) {
         if ($done > 0 && function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('rail-slice', '', '', ['jobs' => $done, 'ms' => (int) round((microtime(true) - $t0) * 1000), 'engine' => (string) get_option('wpc_rail_engine', 'loopback')]);
         }
-        
+
         if ($done >= $max && wpc_rail_depth() > 0) {
             wpc_rail_nudge(true);
         }
         return $done;
     }
-
-    
-
-
 
     function wpc_rail_detect_engine()
     {
@@ -268,7 +244,6 @@ if (!function_exists('wpc_rail_on')) {
         return $engine;
     }
 
-    
     function wpc_rail_nudge($chain = false)
     {
         static $nudged = false;
@@ -276,8 +251,7 @@ if (!function_exists('wpc_rail_on')) {
             return;
         }
         $nudged = true;
-        
-        
+
         $secret = get_option('wpc_rail_key', '');
         if (is_string($secret) && $secret !== ''
             && class_exists('wps_ic_ajax') && method_exists('wps_ic_ajax', 'wpc_loopback_open_socket')) {
@@ -296,14 +270,13 @@ if (!function_exists('wpc_rail_on')) {
                 }
             }
         }
-        
+
         if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')
             && !wp_next_scheduled('wpc_rail_tick')) {
             wp_schedule_single_event(time() + 30, 'wpc_rail_tick');
         }
     }
 
-    
     add_action('wp_ajax_wpc_rail_run', 'wpc_rail_run_endpoint');
     add_action('wp_ajax_nopriv_wpc_rail_run', 'wpc_rail_run_endpoint');
     function wpc_rail_run_endpoint()
@@ -315,7 +288,7 @@ if (!function_exists('wpc_rail_on')) {
                 || hash_equals(substr(md5('wpc-rail:' . $secret), 0, 20), $k))) {
             wp_die('', '', ['response' => 403]);
         }
-        
+
         if (!empty($_SERVER['HTTP_X_WPC_SYSCRON'])) {
             update_option('wpc_rail_engine', 'syscron', false);
         }
@@ -331,7 +304,6 @@ if (!function_exists('wpc_rail_on')) {
     }
     add_action('wpc_rail_tick', 'wpc_rail_consume');
 
-    
     add_action('shutdown', function () {
         if (!wpc_rail_on() || wp_doing_ajax() || (defined('DOING_CRON') && DOING_CRON)) {
             return;
@@ -346,7 +318,6 @@ if (!function_exists('wpc_rail_on')) {
         }
     }, 99);
 
-    
     add_action('wpc_v2_postupdate_purge', function () {
         try {
             if (!get_option('wpc_rail_key')) {

@@ -4,11 +4,9 @@
  * File: classes/preload_warmup.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../addons/cache/wpc-shim.php';
-
 
 if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/cache/wpc-fs.php', 'callable', 'wpc_crit_mode_pending')) {
     return;
@@ -16,7 +14,6 @@ if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_loa
 
 class wps_ic_preload_warmup
 {
-
 
     public static $standaloneWarmup;
     public static $apiUrl;
@@ -37,12 +34,10 @@ class wps_ic_preload_warmup
         self::$warmupVersion = 'v4/';
         $this->getApiUrl();
         $this->logFilePath = WPS_IC_LOG . 'warmup-log.txt';
-        
-        
+
         $this->logFile = null;
         $this->get_filesystem();
     }
-
 
     private function authorize_callback($apikey)
     {
@@ -67,7 +62,6 @@ class wps_ic_preload_warmup
         if (is_object($location)) {
             $location = (array)$location;
         }
-
 
         if (isset($location) && !empty($location)) {
             if (is_array($location) && !empty($location['server'])) {
@@ -97,7 +91,6 @@ class wps_ic_preload_warmup
         self::$apiUrl .= self::$warmupVersion;
 
     }
-
 
     public function geoLocate()
     {
@@ -164,7 +157,7 @@ class wps_ic_preload_warmup
 
     public static function isFeatureEnabled($featureName)
     {
-        
+
         if (function_exists('wpc_caps_enabled')) {
             return wpc_caps_enabled($featureName);
         }
@@ -177,8 +170,6 @@ class wps_ic_preload_warmup
         $call = wpc_tls_request('wp_remote_post', self::$apiUrl, ['method' => 'POST', 'sslverify' => wpc_service_sslverify(self::$apiUrl), 'user-agent' => WPS_IC_API_USERAGENT, 'body' => ['action' => 'preloadPage', 'apikey' => get_option(WPS_IC_OPTIONS)['api_key'], 'single_url' => $url], 'timeout' => 10]);
     }
 
-    
-
     public function getPagesForFiltering($post_type, $post_status, $page_number, $offset, $search = '')
     {
         $pages = $this->getPages($post_type, 1, 0, -1, $search);
@@ -190,7 +181,6 @@ class wps_ic_preload_warmup
         $start_index = ($page_number - 1) * 10;
         $end_index = $start_index + 10;
 	    $criticalCss = new wps_criticalCss();
-
 
         $local = get_option('wpc-connectivity-status');
 
@@ -231,19 +221,17 @@ class wps_ic_preload_warmup
                 $doNotCache = in_array('DONOTCACHEPAGE', $page['errors']['notice']);
             }
 
-
             if (!empty($local) && $local == 'failed' && ($cacheGenerated == '1' || $doNotCache)) {
                 $preloaded = '1';
             } else {
                 $preloaded = '1';
 
-
                 if (function_exists('wpc_crit_generation_off') && wpc_crit_generation_off($urlKey, $url)) {
-                    
+
                 } else {
                     if (!file_exists($critPath)) {
                         $critGenerated = '0';
-                        
+
                     }
                 }
 
@@ -271,7 +259,6 @@ class wps_ic_preload_warmup
             }
         }
 
-        
         $return = ['total' => $total_count, 'pages' => $filtered_pages];
 
         return $return;
@@ -290,13 +277,9 @@ class wps_ic_preload_warmup
             $post_type = array_keys(get_post_types(['public' => true]));
             $post_type = array_diff($post_type, ['attachment']);
         } elseif (is_array($post_type)) {
-            
-            
-            
-            
+
             $post_type = array_diff($post_type, ['attachment']);
         }
-
 
         if (!empty($homePage)) {
             if ($page == 1 && (in_array('page', $post_type)) && (empty($search) || stripos('Home Page', $search) !== false)) {
@@ -338,20 +321,16 @@ class wps_ic_preload_warmup
             $exclude_id[] = $postsPage;
         }
 
-
         $args = ['post_type' => $post_type, 'posts_per_page' => $limit, 'paged' => $page, 'offset' => $offset, 'orderby' => 'ID', 'order' => 'DESC', 'post_status' => 'publish', 'post__not_in' => $exclude_id, 'fields' => 'ids'];
 
         if (!empty($search)) {
             $args = array_merge($args, ['s' => $search]);
 
-
             add_filter('posts_search', [$this, 'search_filter_by_title_only'], 10, 2);
         }
 
-
         $query = new WP_Query($args);
 
-        
         if (!empty($search)) {
             remove_filter('posts_search', [$this, 'search_filter_by_title_only'], 10);
         }
@@ -368,14 +347,12 @@ class wps_ic_preload_warmup
 
             $available_pages[] = $post_info[$post_id];
 
-            
             if (isset($warmup_errors[$post_id])) {
                 $available_pages[count($available_pages) - 1]['errors'] = $warmup_errors[$post_id];
             }
 
             $post_counter++;
 
-            
             if ($post_counter >= 2000 && $update_transient) {
                 set_transient('wpc-post-info', $post_info, 3600);
                 $post_counter = 0; 
@@ -405,7 +382,7 @@ class wps_ic_preload_warmup
 
             foreach ((array)$q['search_terms'] as $term) {
                 $term = esc_sql($wpdb->esc_like($term));
-                
+
                 $search[] = "{$searchand}($wpdb->posts.post_title LIKE '{$n}{$term}{$n}' OR $wpdb->posts.post_name LIKE '{$n}{$term}{$n}')";
                 $searchand = ' AND ';
             }
@@ -434,9 +411,7 @@ class wps_ic_preload_warmup
         $wpc_excludes = get_option('wpc-excludes', []);
         $settings = get_option(WPS_IC_SETTINGS);
 
-
         $local = get_option('wpc-connectivity-status');
-
 
         foreach ($pages as &$page) {
             if ($page['id'] == 'home') {
@@ -469,19 +444,17 @@ class wps_ic_preload_warmup
                 $doNotCache = in_array('DONOTCACHEPAGE', $page['errors']['notice']);
             }
 
-
             if (!empty($local) && $local == 'failed' && ($cacheGenerated == '1' || $doNotCache)) {
                 $preloaded = '1';
             } else {
                 $preloaded = '1';
 
-
                 if (function_exists('wpc_crit_generation_off') && wpc_crit_generation_off($urlKey, $url)) {
-                    
+
                 } else {
                     if (!file_exists($critPath)) {
                         $critGenerated = '0';
-                        
+
                     }
                 }
 
@@ -519,7 +492,6 @@ class wps_ic_preload_warmup
                 $value = get_transient($key);
             }
 
-
             if (!empty($transient_keys)) {
                 if ($key === 'wpc_test_' . $page['id']) {
                     $running = '1';
@@ -529,7 +501,6 @@ class wps_ic_preload_warmup
             }
 
 	        $critGenerating = $criticalCss->criticalRunning($page['id']) ? '1' : '0';
-
 
             $page = array_merge($page, ['cacheGenerated' => $cacheGenerated, 'critGenerated' => $critGenerated, 'critGenerating' => $critGenerating, 'preloaded' => $preloaded, 'test' => $test, 'running' => $running, 'runningOther' => $runningOther,], $exclude_array);
         }
@@ -559,9 +530,6 @@ class wps_ic_preload_warmup
                 die();
             }
 
-            
-            
-            
             $page_links = [];
             foreach ($pages['pages'] as $page) {
                 $page_links[$page['id']] = ['url' => $page['link'], 'critical' => 'false', 'test' => 'false'];
@@ -595,7 +563,6 @@ class wps_ic_preload_warmup
         $wpc_excludes = get_option('wpc-excludes');
         $url_key_class = new wps_ic_url_key();
         $settings = get_option(WPS_IC_SETTINGS);
-
 
         $local = get_option('wpc-connectivity-status');
 
@@ -649,33 +616,28 @@ class wps_ic_preload_warmup
                 $doNotCache = in_array('DONOTCACHEPAGE', $page['errors']['notice']);
             }
 
-
             if (!empty($local) && $local == 'failed' && ($cacheGenerated == '1' || $doNotCache)) {
                 $preloaded = '1';
             } else {
                 $preloaded = '1';
 
-
                 $criticalActive = !(function_exists('wpc_crit_generation_off') && wpc_crit_generation_off($urlKey, $url));
 
                 if ($criticalActive && !file_exists($critPath)) {
                     $critGenerated = '0';
-                    
-                }
 
+                }
 
                 if (($cacheGenerated == '0' && !$doNotCache) && $cacheActive) {
                     $preloaded = '0';
                 }
             }
 
-
             $pages[$key]['critGenerated'] = $critGenerated;
 
             if (!empty($page['home'])) {
                 $pages[$key]['home'] = true;
             }
-
 
             if ($preloaded == '1') {
                 unset($pages[$key]);
@@ -684,7 +646,6 @@ class wps_ic_preload_warmup
 
         $return['unoptimized'] = count($pages);
         $return['pages'] = $pages;
-
 
         return $return;
     }
@@ -802,13 +763,11 @@ class wps_ic_preload_warmup
             die();
         }
 
-
         if ($this->authorize_callback($apikey)) {
 
             $oldPageStatus = null;
             $localCacheResponse = null;
 
-            
             $oldStatus = get_transient('wpc-page-optimizations-status');
 
             if (!empty($oldStatus['id'])) {
@@ -819,16 +778,13 @@ class wps_ic_preload_warmup
                         $localCacheResponse = $this->cacheLocally($oldStatus['id']);
                     }
                     if ($oldPageStatus['critGenerated'] == 0) {
-                        
+
                     }
                 }
             }
 
-
             set_transient('wpc-page-optimizations-status', ['id' => $id, 'status' => 'warmup'], 60 * 5);
 
-
-            
             $status = $this->isOptimized($id, true);
             $status = array_merge($status, ['oldPageIsOptimized' => $oldPageStatus, 'oldStatus' => $oldStatus, 'cacheLocal' => $localCacheResponse]);
             echo json_encode($status);
@@ -845,9 +801,7 @@ class wps_ic_preload_warmup
         $settings = get_option(WPS_IC_SETTINGS);
         $errors = get_option('wpc-warmup-errors', []);
 
-
         $local = get_option('wpc-connectivity-status');
-
 
         if ($id == 'home') {
             $url = home_url();
@@ -874,7 +828,6 @@ class wps_ic_preload_warmup
             }
         }
 
-
         $doNotCache = false;
         if (!empty($page['errors']['notice'])) {
             $doNotCache = in_array('DONOTCACHEPAGE', $page['errors']['notice']);
@@ -889,15 +842,13 @@ class wps_ic_preload_warmup
             }
         }
 
-
         if (!empty($local) && $local == 'failed' && ($cacheGenerated == '1' || $doNotCache || !$cacheActive)) {
             $preloaded = '1';
         } else {
             $preloaded = '1';
 
-
             if (function_exists('wpc_crit_generation_off') && wpc_crit_generation_off($urlKey, $url)) {
-                
+
             } else {
                 if (!file_exists($critPath)) {
                     $critGenerated = '0';
@@ -930,13 +881,6 @@ class wps_ic_preload_warmup
             $url = get_permalink($id);
         }
 
-        
-        
-        
-        
-        
-        
-        
         if (!is_string($url) || $url === '') {
             if (function_exists('wpc_belt_receipt')) {
                 wpc_belt_receipt('preload-refused', ['why' => 'no-url', 'id' => substr(is_scalar($id) ? (string) $id : gettype($id), 0, 40)], false, '');
@@ -974,7 +918,6 @@ class wps_ic_preload_warmup
 
                     $url .= '/';
                 }
-
 
                 $get = wp_remote_get($url, $args);
                 if (is_wp_error($get)) {
@@ -1030,7 +973,6 @@ class wps_ic_preload_warmup
             mkdir(rtrim($cachePath, '/'), 0777, true);
         }
 
-
         if (function_exists('gzencode')) {
             $saved = $this->saveGzCacheLocal($cachePath, $body, $cohort, $started, class_exists('wps_ic_url_key') && (string) $url !== '' ? wps_ic_url_key::pageIdentity((string) $url, []) : '', $plan, $reason, (string) $url);
             return $saved ? 'saved' : 'save-failed';
@@ -1061,12 +1003,6 @@ class wps_ic_preload_warmup
 
         update_option($option_key, $current_errors);
     }
-
-    
-
-
-
-
 
     private static function responseIsPublicCopy($response, $url)
     {
@@ -1189,7 +1125,6 @@ class wps_ic_preload_warmup
       }
       wp_send_json_success();
 
-
     }
 
     public function deliverError()
@@ -1219,7 +1154,6 @@ class wps_ic_preload_warmup
             die();
         }
 
-
         if ($this->authorize_callback($apikey)) {
 
             $this->addError($id, $errorCode, 'skip');
@@ -1230,7 +1164,6 @@ class wps_ic_preload_warmup
             echo json_encode('wrong-apikey');
         }
     }
-
 
     public function optimizeSingle($id, $test = true, $dash = false, $reply = true)
     {
@@ -1266,7 +1199,6 @@ class wps_ic_preload_warmup
 
             $errors = get_option('wpc-warmup-errors', []);
 
-
             if (isset($errors[$id])) {
                 unset($errors[$id]);
                 update_option('wpc-warmup-errors', $errors);
@@ -1291,10 +1223,8 @@ class wps_ic_preload_warmup
             if (($response_body['success'] ?? false) == 'true') {
                 $transient = set_transient('wpc-page-optimizations-status', ['id' => $id, 'status' => 'warmup'], 60 * 5);
 
-
                 set_transient('wpc_test_' . $id, 'started', 60);
                 set_transient('wpc_initial_test', 'running', 5 * 60);
-                
 
             } else {
 
@@ -1393,7 +1323,7 @@ class wps_ic_preload_warmup
             $decodedBody = json_decode($body, true);
 
             if (!empty($decodedBody['success']) && $decodedBody['success'] == 'true') {
-                
+
                 $results = get_option(WPS_IC_TESTS, []);
                 $results[$urlKey] = $decodedBody['data'];
                 update_option(WPS_IC_TESTS, $results);
@@ -1444,7 +1374,7 @@ class wps_ic_preload_warmup
             $body = wp_remote_retrieve_body($call);
             $decodedBody = json_decode($body, true);
             if (!empty($decodedBody['success']) && $decodedBody['success'] == 'true') {
-                
+
                 $results = get_option(WPS_IC_TESTS, []);
                 $results[$urlKey] = $decodedBody['data'];
 
@@ -1452,42 +1382,32 @@ class wps_ic_preload_warmup
                     $cache = new wps_ic_cache_integrations();
                     $cache::purgeAll($urlKey);
 
-                    
                     $preloads = get_option('wps_ic_preloads', []);
                     unset($preloads['lcp']);
 
                     $desktopPreload = stripslashes($results[$urlKey]['preloads']['desktop']);
 
-                    
-                    
                     if (!empty($desktopPreload) && $desktopPreload !== 'none') {
                         $preloads['lcp'] = $desktopPreload;
                     }
-                    
 
-                    
-                    
                     foreach ($preloads as $key => $value) {
                         if (empty($value)) unset($preloads[$key]);
                         $preloads[$key] = trim($value); 
                     }
                     update_option('wps_ic_preloads', $preloads);
 
-                    
                     $preloadsMobile = get_option('wps_ic_preloadsMobile', []);
                     unset($preloadsMobile['lcp']);
 
                     $mobilePreload = stripslashes($results[$urlKey]['preloads']['mobile']);
 
                     $preloadsMobile = array_map('stripslashes', $preloadsMobile);
-                    
+
                     if (!empty($mobilePreload) && $mobilePreload !== 'none') {
                         $preloadsMobile['lcp'] = $mobilePreload;
                     }
-                    
 
-                    
-                    
                     foreach ($preloadsMobile as $key => $value) {
                         if (empty($value)) unset($preloadsMobile[$key]);
                         $preloadsMobile[$key] = trim($value); 
@@ -1521,8 +1441,7 @@ class wps_ic_preload_warmup
     {
         $run = function_exists('wpc_warm_run_status') ? wpc_warm_run_status() : ['live' => false];
         if (!empty($run['live'])) {
-            
-            
+
             return [
                 'id'        => 'warm-run-' . $run['done'],
                 'status'    => 'warmup',
@@ -1546,7 +1465,6 @@ class wps_ic_preload_warmup
 
     }
 
-    
     public static function cronPreloadArmed()
     {
         $options = get_option(WPS_IC_OPTIONS);
@@ -1573,10 +1491,7 @@ class wps_ic_preload_warmup
 
     public function startOptimizationsCron()
     {
-        
-        
-        
-        
+
         if (!apply_filters('wpc_cron_preload_warm', true)) {
             return;
         }
@@ -1590,11 +1505,6 @@ class wps_ic_preload_warmup
             wpc_warm_home_dispatch_queue('cron-preload');
         }
     }
-
-    
-
-
-
 
     public function startOptimizations()
     {
@@ -1621,7 +1531,6 @@ class wps_ic_preload_warmup
             die();
         }
 
-
         if ($this->authorize_callback($apikey)) {
             if (file_exists($this->logFilePath)) {
                 $logContents = file_get_contents($this->logFilePath);
@@ -1638,7 +1547,7 @@ class wps_ic_preload_warmup
 
     public function isWarmupFailing()
     {
-        
+
         $warmupFailing = false;
         $warmupLog = get_option(WPC_WARMUP_LOG_SETTING, []);
         $fiveMinutesAgo = date('Y-m-d H:i:s', strtotime('-5 minutes'));
@@ -1656,7 +1565,6 @@ class wps_ic_preload_warmup
 
             $current = $warmupLog[$currentKey];
             $next = $warmupLog[$nextKey];
-
 
             if (isset($current['started'], $next['started']) &&
                 !isset($current['ended']) && !isset($next['ended']) &&
@@ -1677,7 +1585,6 @@ class wps_ic_preload_warmup
                 }
             }
         }
-
 
         return $warmupFailing;
     }

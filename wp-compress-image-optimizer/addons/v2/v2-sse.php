@@ -4,22 +4,15 @@
  * File: addons/v2/v2-sse.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../cache/wpc-shim.php';
-
-
 
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_v2_use_sse_events')) {
-
-
-
-
 
 function wpc_v2_use_sse_events()
 {
@@ -32,7 +25,6 @@ function wpc_v2_register_sse_route()
     register_rest_route('wpc/v2', '/events/(?P<imageID>\d+)', [
         'methods'             => 'GET',
         'callback'            => 'wpc_v2_sse_stream',
-
 
         'permission_callback' => function ($request) {
             return current_user_can('upload_files')
@@ -57,7 +49,6 @@ function wpc_v2_sse_claim_slot($user_id)
     return '';
 }
 
-
 function wpc_v2_sse_stream($request)
 {
     $imageID = (int) $request->get_param('imageID');
@@ -65,7 +56,6 @@ function wpc_v2_sse_stream($request)
         status_header(400);
         exit;
     }
-
 
     if (!wpc_v2_use_sse_events()) {
         status_header(503);
@@ -78,29 +68,23 @@ function wpc_v2_sse_stream($request)
     }
     register_shutdown_function('wpc_worker_unlock', $slot);
 
-    
     @ini_set('output_buffering', 'off');
     @ini_set('zlib.output_compression', false);
     wpc_close_output_buffers(true);
 
-    
     header('Content-Type: text/event-stream; charset=UTF-8');
     header('Cache-Control: no-cache, no-store, must-revalidate');
     header('Pragma: no-cache');
     header('Expires: 0');
-    
-
 
     header('X-Accel-Buffering: no');
     header('Connection: keep-alive');
-    
-    
+
     header('Content-Encoding: identity');
     if (function_exists('apache_setenv')) {
         @apache_setenv('no-gzip', '1');
     }
 
-    
     @wpc_host_call('set_time_limit', 75);
     @wpc_host_call('ignore_user_abort', current_user_can('manage_options'));
 
@@ -112,21 +96,17 @@ function wpc_v2_sse_stream($request)
     $last_count    = -1;
     $last_change_t = $start;
 
-
     echo ": " . str_repeat(' ', 16384) . "\n\n";
     @flush();
-    
-    
+
     echo ":\n\n";
     @flush();
 
-    
     echo "event: ready\ndata: {\"imageID\":" . $imageID . "}\n\n";
     @flush();
 
     while ((time() - $start) < $max_seconds) {
         if (connection_aborted()) break;
-
 
         wp_cache_delete($imageID, 'post_meta');
         $variants = get_post_meta($imageID, 'ic_local_variants', true);
@@ -134,7 +114,7 @@ function wpc_v2_sse_stream($request)
         $count = 0; $jpeg = 0; $webp = 0; $avif = 0;
         if (is_array($variants)) {
             foreach ($variants as $vkey => $ventry) {
-                
+
                 if (!empty($ventry['bg_no_improvement'])) continue;
                 if (empty($ventry['size'])) continue;
                 $count++;
@@ -144,8 +124,6 @@ function wpc_v2_sse_stream($request)
             }
         }
 
-        
-        
         $ic_compressing = get_post_meta($imageID, 'ic_compressing', true);
         $status = (is_array($ic_compressing) && !empty($ic_compressing['status']))
             ? (string) $ic_compressing['status']
@@ -153,9 +131,7 @@ function wpc_v2_sse_stream($request)
 
         $changed = ($count !== $last_count);
 
-
         $warming = (bool) get_transient('wpc_v2_warming_' . $imageID);
-
 
         static $last_warming = -1;
         if ($warming !== ($last_warming === 1)) {
@@ -174,7 +150,6 @@ function wpc_v2_sse_stream($request)
                 't'       => time(),
             ];
 
-
             static $sent_compressed_html = false;
             if (!$sent_compressed_html && $status === 'compressed') {
                 global $wps_ic;
@@ -189,16 +164,13 @@ function wpc_v2_sse_stream($request)
             $last_count    = $count;
             $last_change_t = time();
         } else {
-            
-            
+
             if ((time() - $last_change_t) % 5 === 0) {
                 echo ": ping " . time() . "\n\n";
                 @flush();
             }
         }
 
-        
-        
         if ($status === 'compressed' && (time() - $last_change_t) >= $idle_close_s) {
             echo "event: done\ndata: {\"count\":" . $count . "}\n\n";
             @flush();

@@ -4,13 +4,13 @@
 			<ul>
 				<li>
 					<h3><?php
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/v4/CFChart.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
  echo esc_html__('Cloudflare Traffic Report', WPS_IC_TEXTDOMAIN); ?> <span class="wpc-sample-badge" style="display:none;"><?php echo esc_html__('SAMPLE DATA', WPS_IC_TEXTDOMAIN); ?><span class="wpc-sample-tooltip"><?php echo esc_html__('Currently showing sample data, live stats will appear automatically within 1–2 hours.', WPS_IC_TEXTDOMAIN); ?></span></span></h3>
 				</li>
 			</ul>

@@ -4,9 +4,8 @@
  * File: addons/cache/callbacks.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 class WPC_Callbacks
 {
     public static function startOutput($owner, $method)

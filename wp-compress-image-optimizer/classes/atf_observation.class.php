@@ -4,125 +4,8 @@
  * File: classes/atf_observation.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 class wps_ic_atf_observation
 {
     private static $planEnvelope = null;
@@ -194,13 +77,11 @@ class wps_ic_atf_observation
     const CV_IDENT = '-?[A-Za-z_][A-Za-z0-9_-]*';
     const CV_SELECTOR = '/\A(?:#' . self::CV_IDENT . '|(?:body|#' . self::CV_IDENT . '|\.' . self::CV_IDENT . ') ?> ?\.' . self::CV_IDENT . '(?:\.' . self::CV_IDENT . ')*)\z/';
 
-    
     private static $documents = [];
     private static $documentMtimes = [];
     private static $foreignSources = [];
     private static $foreignLast = [];
 
-    
     private static $rows = [];
     private static $widths = [];
     private static $imgBoxes = false;
@@ -215,13 +96,6 @@ class wps_ic_atf_observation
     private static $heroLqip = [];
     private static $imgLqip = [];
     private static $bgDerived = [];
-
-    
-
-
-
-
-
 
     public static function rows($scope, $device)
     {
@@ -261,9 +135,7 @@ class wps_ic_atf_observation
             }
             $out[] = self::with_proven_selector($entry);
         }
-        
-        
-        
+
         if ($notLaidOut > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('atf-entry-not-laid-out', [(string) $device => $notLaidOut]);
         }
@@ -271,7 +143,6 @@ class wps_ic_atf_observation
         return self::$rows[$cache_key];
     }
 
-    
     public static function stemJoinOn()
     {
         if (defined('WPC_STEM_STRIP_RUNG_OFF') && WPC_STEM_STRIP_RUNG_OFF) {
@@ -280,12 +151,6 @@ class wps_ic_atf_observation
         $on = function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('stem_strip_rung') === 1;
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_stem_strip_rung', $on) : $on;
     }
-
-    
-
-
-
-
 
     public static function joinStem($value, $rotated = null)
     {
@@ -304,16 +169,11 @@ class wps_ic_atf_observation
         return $name;
     }
 
-    
-
-
-
     public static function critStem($value)
     {
         return self::joinStem($value, true);
     }
 
-    
     private static function entryFileKey($entry)
     {
         if (!is_array($entry) || empty($entry['url']) || !is_string($entry['url'])) {
@@ -321,11 +181,6 @@ class wps_ic_atf_observation
         }
         return wps_ic_image_sizing::fileStem($entry['url']);
     }
-
-    
-
-
-
 
     private static function collidedJoinStems($page = false)
     {
@@ -362,11 +217,6 @@ class wps_ic_atf_observation
         return self::$collided[$memoKey];
     }
 
-    
-
-
-
-
     public static function rowKey($stem, $page = false, $entry = null)
     {
         $own = strtolower((string) $stem);
@@ -384,11 +234,6 @@ class wps_ic_atf_observation
         return $joined;
     }
 
-    
-
-
-
-
     public static function joinKey($file, $legacy, $page = false)
     {
         if (!self::stemJoinOn()) {
@@ -398,24 +243,13 @@ class wps_ic_atf_observation
         return ($joined === '' || isset(self::collidedJoinStems($page)[$joined])) ? (string) $legacy : $joined;
     }
 
-    
-
-
-
-
     public static function widths($scope)
     {
         $memoKey = $scope . '|' . (int) self::stemJoinOn();
         if (isset(self::$widths[$memoKey])) {
             return self::$widths[$memoKey];
         }
-        
-        
-        
-        
-        
-        
-        
+
         $multi_use = self::multiUseStems($scope);
 
         $map = [];
@@ -444,12 +278,6 @@ class wps_ic_atf_observation
         self::$widths[$memoKey] = $map;
         return self::$widths[$memoKey];
     }
-
-    
-
-
-
-
 
     public static function naturalSizes()
     {
@@ -488,10 +316,6 @@ class wps_ic_atf_observation
         return self::$naturalSizes;
     }
 
-    
-
-
-
     public static function multiUseStems($scope)
     {
         $memoKey = $scope . '|' . (int) self::stemJoinOn();
@@ -509,11 +333,6 @@ class wps_ic_atf_observation
         self::$multiUse[$memoKey] = $multi_use;
         return $multi_use;
     }
-
-    
-
-
-
 
     public static function entry_is_laid_out($entry)
     {
@@ -537,17 +356,11 @@ class wps_ic_atf_observation
         return true;
     }
 
-    
-
-
-
-
     private static function reports_multiple_uses($entry)
     {
         return isset($entry['dom_n']) && (int) $entry['dom_n'] > 1;
     }
 
-    
     private static function clamp_shrunken_desktop($record)
     {
         if ($record['m'] >= 24 && $record['d'] >= 24 && $record['d'] * 4 < $record['m'] * 3) {
@@ -556,21 +369,6 @@ class wps_ic_atf_observation
         }
         return $record;
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function lcpElement($device, $page = false, $exact = false, $firstScreen = false)
     {
@@ -608,8 +406,7 @@ class wps_ic_atf_observation
         $element = [];
         $isVideo = false;
         foreach ($containers as $container) {
-            
-            
+
             $container = self::with_proven_selector($container);
             $isVideo = $isVideo || (isset($container['type']) && $container['type'] === 'video')
                 || (isset($container['tag']) && is_string($container['tag']) && strtolower($container['tag']) === 'video');
@@ -620,13 +417,7 @@ class wps_ic_atf_observation
                 }
             }
         }
-        
-        
-        
-        
-        
-        
-        
+
         if (!$isVideo && ((isset($element['url']) && is_string($element['url']) && self::names_video_file($element['url']))
             || (isset($element['stem']) && is_string($element['stem']) && self::names_video_file($element['stem'])))) {
             $isVideo = true;
@@ -635,7 +426,7 @@ class wps_ic_atf_observation
         if ($isVideo) {
             $element['type'] = 'video';
         }
-        
+
         if (self::heroFold() && self::documentHolds($document, $device)) {
             unset($element['url'], $element['net_url']);
         }
@@ -644,13 +435,6 @@ class wps_ic_atf_observation
         }
         return $element;
     }
-
-    
-
-
-
-
-
 
     public static function lcpBackgroundUrl($device)
     {
@@ -727,12 +511,6 @@ class wps_ic_atf_observation
         return false;
     }
 
-    
-
-
-
-
-
     public static function lcpPaintedUrl($device)
     {
         $document = self::document(true);
@@ -756,11 +534,6 @@ class wps_ic_atf_observation
         return $src;
     }
 
-    
-
-
-
-
     public static function paintedUrl($device)
     {
         $document = self::document(false);
@@ -782,18 +555,6 @@ class wps_ic_atf_observation
         return $painted;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
     private static function with_proven_selector($node)
     {
         if (!is_array($node) || !isset($node['sel'])) {
@@ -806,13 +567,11 @@ class wps_ic_atf_observation
         return $node;
     }
 
-    
     public static function heroRecordExactOn()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('hero_record_exact') === 1;
     }
 
-    
     public static function heroRecordWhy($document)
     {
         return self::heroRecordExactOn() && self::census_fallback($document, true) ? 'unconfirmed-record' : '';
@@ -821,7 +580,6 @@ class wps_ic_atf_observation
     const PHONE_CSS_WIDTH = 412;
     const PHONE_RATIO = 1.75;
 
-    
     public static function phoneServedAddress(array $row)
     {
         $type = isset($row['type']) && is_string($row['type']) ? strtolower(trim($row['type'])) : '';
@@ -854,7 +612,6 @@ class wps_ic_atf_observation
         return strlen($picked) < 2048 ? trim($picked) : '';
     }
 
-    
     public static function heroAddresses(array $row, $scope = false)
     {
         $exact = self::heroRecordExactOn();
@@ -869,23 +626,15 @@ class wps_ic_atf_observation
         return $out;
     }
 
-    
     private static function heroPseudoWhy(array $row)
     {
         return array_key_exists('pseudo', $row) && !in_array($row['pseudo'], ['::before', '::after'], true) ? 'sheet-pseudo' : '';
     }
 
-    
     private static function names_video_file($url)
     {
         return (bool) preg_match('/\.(?:mp4|webm|ogv|ogg|mov|m4v|m3u8)(?:[?#]|$)/i', (string) $url);
     }
-
-    
-
-
-
-
 
     public static function lcpPreloadHints($device = null)
     {
@@ -902,8 +651,7 @@ class wps_ic_atf_observation
             if (!is_array($hint) || empty($hint['url']) || !is_string($hint['url'])) {
                 continue;
             }
-            
-            
+
             if (self::names_video_file($hint['url'])) {
                 if (function_exists('wpc_cache_first_log')) {
                     wpc_cache_first_log('lcp-preload-skip-video', '', '', ['dev' => isset($hint['device']) ? (string) $hint['device'] : 'both']);
@@ -1040,25 +788,12 @@ class wps_ic_atf_observation
             && self::ownHost((string) wp_parse_url($url, PHP_URL_HOST));
     }
 
-    
-
-
-
-
-
     public static function observedPageKey()
     {
         $document = self::document();
         return (is_array($document) && isset($document['page']['url_key']) && is_string($document['page']['url_key']))
             ? $document['page']['url_key'] : '';
     }
-
-    
-
-
-
-
-
 
     public static function measuredDpr($device)
     {
@@ -1070,12 +805,6 @@ class wps_ic_atf_observation
         $dpr = (float) $document['meta'][$key];
         return ($dpr > 0 && $dpr <= 4) ? $dpr : 0.0;
     }
-
-    
-
-
-
-
 
     public static function preconnectOrigins()
     {
@@ -1103,15 +832,6 @@ class wps_ic_atf_observation
         }
         return array_values($origins);
     }
-
-    
-
-
-
-
-
-
-
 
     public static function topsByStem($device)
     {
@@ -1142,13 +862,6 @@ class wps_ic_atf_observation
         return $tops;
     }
 
-    
-
-
-
-
-
-
     public static function measuredTops($device)
     {
         $device = $device === 'mobile' ? 'mobile' : 'desktop';
@@ -1176,18 +889,6 @@ class wps_ic_atf_observation
         }
         return $out;
     }
-
-    
-
-
-
-
-
-
-
-
-
-
 
     public static function revealRules($device)
     {
@@ -1248,14 +949,6 @@ class wps_ic_atf_observation
         return $rules;
     }
 
-    
-
-
-
-
-
-
-
     public static function concealedBoxes($device)
     {
         $document = self::document(true);
@@ -1299,12 +992,6 @@ class wps_ic_atf_observation
         return $boxes;
     }
 
-    
-
-
-
-
-
     public static function selectorVerdicts()
     {
         $document = self::document(true);
@@ -1319,12 +1006,6 @@ class wps_ic_atf_observation
         }
         return $verdicts;
     }
-
-    
-
-
-
-
 
     public static function census_fallback($decoded, $hero = false)
     {
@@ -1349,12 +1030,6 @@ class wps_ic_atf_observation
             }
         }
     }
-
-    
-
-
-
-
 
     public static function aboveFoldSelectors()
     {
@@ -1387,10 +1062,6 @@ class wps_ic_atf_observation
         }
         return $selectors;
     }
-
-    
-
-
 
     public static function heroFold()
     {
@@ -1437,7 +1108,6 @@ class wps_ic_atf_observation
         return (function_exists('wpc_policy_cohort') && wpc_policy_cohort('lcp_hint_preload') === 1) || self::discoverOn();
     }
 
-    
     public static function bgRungFitOn()
     {
         if (defined('WPC_BG_RUNG_FIT_OFF') && WPC_BG_RUNG_FIT_OFF) {
@@ -1446,7 +1116,6 @@ class wps_ic_atf_observation
         return !(function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_bg_rung_fit') === 1);
     }
 
-    
     public static function bgRungPairOn()
     {
         if (defined('WPC_BG_RUNG_PAIR_OFF') && WPC_BG_RUNG_PAIR_OFF) {
@@ -1454,10 +1123,6 @@ class wps_ic_atf_observation
         }
         return !(function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_bg_rung_pair') === 1);
     }
-
-    
-
-
 
     public static function lcpBoxWidth($device, $url)
     {
@@ -1488,36 +1153,15 @@ class wps_ic_atf_observation
         return 0;
     }
 
-    
     public static function atfCompleteLazyOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('atf_complete_lazy') === 1;
     }
 
-    
-
-
-
     public static function phoneHeroOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('phone_hero') === 1;
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function phoneHero($device)
     {
@@ -1551,10 +1195,6 @@ class wps_ic_atf_observation
         return ['src' => $rendition['src'], 'w' => $width, 'fit' => 'width'];
     }
 
-    
-
-
-
     public static function bgMobileSourceOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('bg_mobile_src') === 1;
@@ -1569,7 +1209,6 @@ class wps_ic_atf_observation
             && function_exists('wpc_cdn_drives_images') && wpc_cdn_drives_images();
     }
 
-    
     public static function bgMobileCdnOn()
     {
         if (class_exists('wps_cdn_rewrite') && isset(wps_cdn_rewrite::$cdnEnabled)) {
@@ -1621,18 +1260,10 @@ class wps_ic_atf_observation
         return '';
     }
 
-    
-
-
-
     public static function bgDeriveOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('phone_bg_derive') === 1;
     }
-
-    
-
-
 
     public static function setBgDerived(array $record)
     {
@@ -1640,17 +1271,10 @@ class wps_ic_atf_observation
         unset(self::$hero['one']);
     }
 
-    
     public static function bgDerived()
     {
         return self::$bgDerived;
     }
-
-    
-
-
-
-
 
     public static function bgMobileSource($device)
     {
@@ -1664,31 +1288,19 @@ class wps_ic_atf_observation
         return self::$bgDerived;
     }
 
-    
     public static function bgMobileSourceStands(array $crit)
     {
         return $crit !== [] && !(isset($crit['state'], $crit['why']) && $crit['state'] === 'refused' && $crit['why'] === 'lane');
     }
 
-    
-
-
-
-
-
     const LCP_READ_SKIPPED_REASON = 'completeness_only';
 
-    
     const BG_DERIVE_WIDTH = 768;
 
     public static function bgDeriveNeed()
     {
         return self::BG_DERIVE_WIDTH;
     }
-
-    
-
-
 
     public static function bgMobileAddressWhy($to, $was)
     {
@@ -1702,25 +1314,17 @@ class wps_ic_atf_observation
         return '';
     }
 
-    
     public static function uploadFileExists($url)
     {
         $file = is_string($url) ? self::installFile($url) : '';
         return $file !== '' && @is_file($file);
     }
 
-    
     public static function uploadFilePath($url)
     {
         $file = is_string($url) ? self::installFile($url) : '';
         return $file !== '' && @is_file($file) ? $file : '';
     }
-
-    
-
-
-
-
 
     public static function bgMobileSizeWhy($to, $was, $need, &$found)
     {
@@ -1756,22 +1360,6 @@ class wps_ic_atf_observation
         $found = ['w' => $w, 'h' => $h, 'file' => $toFile];
         return '';
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function bgMobileSourceCrit($device, $given = null)
     {
@@ -1826,11 +1414,6 @@ class wps_ic_atf_observation
         return $ok;
     }
 
-    
-
-
-
-
     public static function bgMobileSourceNamed($device)
     {
         if ($device !== 'mobile') {
@@ -1844,19 +1427,10 @@ class wps_ic_atf_observation
             && is_string($record['to']) && is_string($record['was']['url']) && $element['url'] === $record['to'];
     }
 
-    
-
-
-
-
     public static function heroLqipOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_lqip') === 1;
     }
-
-    
-
-
 
     public static function heroLqipEarlyOn()
     {
@@ -1882,26 +1456,6 @@ class wps_ic_atf_observation
         return class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_combined_crit_on')
             && wps_rewriteLogic::wpc_combined_crit_on() && self::heroLqipCombinedOn();
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function heroLqip($device)
     {
@@ -2057,13 +1611,6 @@ class wps_ic_atf_observation
         return is_string($out) ? $out : $media;
     }
 
-    
-
-
-
-
-
-
     public static function heroLqipFile($url, $picture = false)
     {
         $u = html_entity_decode((string) $url, ENT_QUOTES);
@@ -2089,11 +1636,6 @@ class wps_ic_atf_observation
         }
         return strlen($id) > 1 ? strtolower($id) : '';
     }
-
-    
-
-
-
 
     private static function heroLqipImage($uri, $format)
     {
@@ -2272,7 +1814,6 @@ class wps_ic_atf_observation
         return (substr($bytes, 0, 4) === 'RIFF' && substr($bytes, 8, 4) === 'WEBP') ? $bytes : null;
     }
 
-    
     private static function installFile($url)
     {
         if (!function_exists('wpc_install_file_real') || !defined('ABSPATH')) {
@@ -2294,23 +1835,10 @@ class wps_ic_atf_observation
         return wpc_install_file_real(rtrim((string) ABSPATH, '/') . $relative);
     }
 
-    
-
-
-
     public static function heroOneUrlOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('hero_one_url') === 1;
     }
-
-    
-
-
-
-
-
-
-
 
     public static function heroPhoneUrl($device = 'mobile')
     {
@@ -2385,13 +1913,6 @@ class wps_ic_atf_observation
         return self::$hero['one'] = ['source' => 'crit', 'url' => $cheapest, 'key' => $key];
     }
 
-    
-
-
-
-
-
-
     private static function heroCheapestRung($sample, array $element)
     {
         $inner = self::heroInner($sample);
@@ -2459,7 +1980,6 @@ class wps_ic_atf_observation
         return '';
     }
 
-    
     private static function heroNeed(array $element)
     {
         $phone = self::phoneHero('mobile');
@@ -2476,7 +1996,6 @@ class wps_ic_atf_observation
         return $box > 0 ? (int) ceil($box * ($dpr > 0 ? $dpr : 2)) : 0;
     }
 
-    
     private static function heroAspect($url)
     {
         $name = self::heroName($url);
@@ -2500,7 +2019,6 @@ class wps_ic_atf_observation
         return 0.0;
     }
 
-    
     private static function heroRename($url, $name, $target)
     {
         foreach (array_unique([$name, rawurlencode($name)]) as $spelling) {
@@ -2511,12 +2029,6 @@ class wps_ic_atf_observation
         }
         return '';
     }
-
-    
-
-
-
-
 
     public static function heroOwnForm($url, $only = '')
     {
@@ -2544,11 +2056,6 @@ class wps_ic_atf_observation
         return self::heroRename($url, $name, $target);
     }
 
-    
-
-
-
-
     public static function heroCostsMore($url, $reference)
     {
         if (!is_string($url) || !is_string($reference) || $url === '' || $reference === '') {
@@ -2566,7 +2073,6 @@ class wps_ic_atf_observation
         return $width > 0 && $other > 0 && $width > $other;
     }
 
-    
     private static function heroName($url)
     {
         $inner = self::heroInner($url);
@@ -2582,7 +2088,6 @@ class wps_ic_atf_observation
         return $wrapped === false ? $inner : substr($inner, $wrapped + 3);
     }
 
-    
     private static function heroFileBytes($url)
     {
         $inner = self::heroInner($url);
@@ -2607,7 +2112,6 @@ class wps_ic_atf_observation
         return self::$hero['bytes'][$memo] = $found;
     }
 
-    
     private static function heroWidth($url)
     {
         $name = self::heroName($url);
@@ -2632,7 +2136,6 @@ class wps_ic_atf_observation
         return 0;
     }
 
-    
     public static function ownHost($host)
     {
         $strip = function ($name) {
@@ -2656,9 +2159,6 @@ class wps_ic_atf_observation
         return false;
     }
 
-    
-
-
     private static function lcpContainers($document, $device)
     {
         $containers = [];
@@ -2681,7 +2181,6 @@ class wps_ic_atf_observation
         return $containers;
     }
 
-    
     public static function backgroundScopeOf(array $document, $device)
     {
         $why = 'sheet-selector';
@@ -2707,11 +2206,6 @@ class wps_ic_atf_observation
         return ['selector' => '', 'url' => '', 'why' => $why];
     }
 
-    
-
-
-
-
     public static function paintSelector($device, $page = false)
     {
         $document = self::document($page);
@@ -2731,19 +2225,10 @@ class wps_ic_atf_observation
         return '';
     }
 
-    
-
-
-
     public static function lcpHeld($device, $page = false)
     {
         return self::documentHolds(self::document($page), $device);
     }
-
-    
-
-
-
 
     public static function preloadHeld(array $devices = [])
     {
@@ -2764,21 +2249,12 @@ class wps_ic_atf_observation
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_lcp_preload_honour_hold', true) : true;
     }
 
-    
     public static function documentHolds($document, $device)
     {
         return is_array($document)
             && isset($document['lcp_element'][$device]['lever_view']) && is_array($document['lcp_element'][$device]['lever_view'])
             && ($document['lcp_element'][$device]['lever_view']['action'] ?? '') === 'hold';
     }
-
-    
-
-
-
-
-
-
 
     public static function lcpUnknown($device)
     {
@@ -2793,11 +2269,7 @@ class wps_ic_atf_observation
             }
         }
         $leg = (isset($document['leg_status'][$device]) && is_array($document['leg_status'][$device])) ? $document['leg_status'][$device] : null;
-        
-        
-        
-        
-        
+
         if ($leg !== null && ($leg['lcp_read_reason'] ?? null) === self::LCP_READ_SKIPPED_REASON) {
             return false;
         }
@@ -2811,7 +2283,6 @@ class wps_ic_atf_observation
             && array_key_exists($device, $document['lcp_element']) && $document['lcp_element'][$device] === null;
     }
 
-    
     public static function freshFirstScreen($device, $strict = false)
     {
         $facts = self::foldFacts($device, false, $strict);
@@ -2852,32 +2323,6 @@ class wps_ic_atf_observation
         }
         return $facts;
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function foldFacts($device, $trustComplete = false, $exact = false)
     {
@@ -3028,7 +2473,6 @@ class wps_ic_atf_observation
         return array_diff_key($posters, $refused);
     }
 
-    
     public static function viewportHeight($device)
     {
         $document = self::document(true);
@@ -3036,11 +2480,6 @@ class wps_ic_atf_observation
         $height = isset($document['meta'][$key]) && is_numeric($document['meta'][$key]) ? (float) $document['meta'][$key] : 0;
         return is_finite($height) && $height >= 200 && $height <= 20000 ? $height : 0;
     }
-
-    
-
-
-
 
     private static function atfComplete($document, $device, $leg)
     {
@@ -3050,10 +2489,6 @@ class wps_ic_atf_observation
         return self::atfCompleteStamped($document, $device, $leg);
     }
 
-    
-
-
-
     private static function atfCompleteTrusted($document, $device, $leg)
     {
         return is_array($leg) && !empty($leg['measured'])
@@ -3061,7 +2496,6 @@ class wps_ic_atf_observation
             && self::atfCompleteStamped($document, $device, $leg);
     }
 
-    
     private static function atfCompleteStamped($document, $device, $leg)
     {
         if (is_array($leg) && ((array_key_exists('measured', $leg) && empty($leg['measured']))
@@ -3086,11 +2520,6 @@ class wps_ic_atf_observation
         return true;
     }
 
-    
-
-
-
-
     public static function completeDevices($document)
     {
         $devices = [];
@@ -3106,10 +2535,6 @@ class wps_ic_atf_observation
         return $devices;
     }
 
-    
-
-
-
     private static function serviceAtLeast($document, $minimum)
     {
         if (!is_array($document) || !isset($document['svc']) || !is_string($document['svc'])
@@ -3118,14 +2543,6 @@ class wps_ic_atf_observation
         }
         return version_compare($document['svc'], (string) $minimum, '>=');
     }
-
-    
-
-
-
-
-
-
 
     private static function cutCouldHideAnImage($row)
     {
@@ -3145,12 +2562,6 @@ class wps_ic_atf_observation
         return (int) $row['by_max_n'] + (int) $row['no_url'];
     }
 
-    
-
-
-
-
-
     public static function lcpKind($device)
     {
         if (!is_array(self::document(true))) {
@@ -3160,7 +2571,6 @@ class wps_ic_atf_observation
         return (isset($element['type']) && $element['type'] === 'img' && !empty($element['stem']) && is_string($element['stem'])) ? 'img' : 'other';
     }
 
-    
     public static function planOn($device = null)
     {
         if ($device === null) {
@@ -3185,7 +2595,6 @@ class wps_ic_atf_observation
         return false;
     }
 
-    
     public static function planReportsOn()
     {
         if (!function_exists('wpc_policy_cohort')) { return false; }
@@ -3195,7 +2604,6 @@ class wps_ic_atf_observation
         return false;
     }
 
-    
     public static function planPreloadOwns($device, $combined = false)
     {
         if (!self::planOn()) { return false; }
@@ -3205,7 +2613,6 @@ class wps_ic_atf_observation
         return false;
     }
 
-    
     public static function planV2()
     {
         if (!self::planOn() || !class_exists('wps_ic_plan_envelope')) { return false; }
@@ -3213,7 +2620,6 @@ class wps_ic_atf_observation
         return wps_ic_plan_envelope::carried();
     }
 
-    
     public static function plan($device)
     {
         $absent = ['state' => 'absent', 'seen' => 0, 'why' => '', 'value' => null];
@@ -3268,6 +2674,10 @@ class wps_ic_atf_observation
                     if (function_exists('wpc_plan_killed') && wpc_plan_killed($verb)) {
                         if ($verb === 'own_host' && $verbs[$verb]['state'] === 'obj') { $verbs[$verb]['why'] = 'killed'; }
                         else { $verbs[$verb] = ['state' => 'absent', 'seen' => $seen ? 1 : 0, 'why' => 'killed', 'value' => null]; }
+                    }
+                    if ($v2 && $state === 'absent' && $seen && in_array($verb, wps_ic_plan_envelope::ROUTED, true) && $read['st'] === 'ok'
+                        && !(function_exists('wpc_plan_killed') && wpc_plan_killed($verb)) && wps_ic_plan_envelope::routedSame($verb)) {
+                        $verbs[$verb] = self::planVerb($verb, $leg->$verb);
                     }
                     if ($verb === 'preload') {
                         $verbs[$verb]['directive'] = $verbs[$verb]['state'] === 'absent' || !$seen ? 'absent' : self::preloadDirectiveShape($leg->$verb);
@@ -3349,7 +2759,6 @@ class wps_ic_atf_observation
         return $rules;
     }
 
-    
     private static function preloadDirectiveShape($value)
     {
         if ($value === null) { return 'null'; }
@@ -3358,7 +2767,6 @@ class wps_ic_atf_observation
         return 'null';
     }
 
-    
     private static function planVerb($verb, $value)
     {
         $out = ['state' => 'invalid', 'seen' => 1, 'why' => 'invalid', 'value' => null];
@@ -3410,7 +2818,6 @@ class wps_ic_atf_observation
         return $out;
     }
 
-    
     public static function planHeroPhone(array $document)
     {
         $plan = $document['plan'] ?? null;
@@ -3420,7 +2827,6 @@ class wps_ic_atf_observation
         return $list === null ? [] : $list;
     }
 
-    
     public static function planImgSwap(array $document, $device)
     {
         $plan = $document['plan'] ?? null;
@@ -3528,7 +2934,6 @@ class wps_ic_atf_observation
         return $rules;
     }
 
-    
     public static function planUrl($url, &$why = null, $ownHost = true)
     {
         $why = 'invalid';
@@ -3554,7 +2959,6 @@ class wps_ic_atf_observation
         return false;
     }
 
-    
     public static function planFileExists($url, &$file = null)
     {
         $file = '';
@@ -3571,7 +2975,6 @@ class wps_ic_atf_observation
         return true;
     }
 
-    
     public static function planReceipt(array $verb, $applied = 0, $skipped = 0, $why = null)
     {
         $reason = $why === null ? ($verb['why'] ?? '') : $why;
@@ -3604,7 +3007,6 @@ class wps_ic_atf_observation
         return $file === '' ? '' : dirname($file);
     }
 
-    
     public static function planProof()
     {
         if (!self::planOn()) { return null; }
@@ -3623,7 +3025,6 @@ class wps_ic_atf_observation
         return self::$planProof;
     }
 
-    
     public static function planHeaderSend($body = null)
     {
         $proof = self::planProof();
@@ -3637,7 +3038,6 @@ class wps_ic_atf_observation
         header('X-WPC-Plan: ' . $proof['line'], true);
     }
 
-    
     public static function kitReserve($leg)
     {
         $out = ['gen' => '', 'h' => ''];
@@ -3659,7 +3059,6 @@ class wps_ic_atf_observation
         return self::$planGen;
     }
 
-    
     public static function preloadLcp($device, $html = '')
     {
         $document = self::document(true);
@@ -3746,11 +3145,6 @@ class wps_ic_atf_observation
         return null;
     }
 
-    
-
-
-
-
     public static function cssBox($stem, array $devices, $file = '')
     {
         $slots = self::widths(self::SCOPE_ALL);
@@ -3776,10 +3170,6 @@ class wps_ic_atf_observation
         }
         return $box;
     }
-
-    
-
-
 
     private static function imgBoxes()
     {
@@ -3828,11 +3218,6 @@ class wps_ic_atf_observation
         return (is_int($value) || (is_float($value) && is_finite($value) && $value === floor($value))) && $value > 0;
     }
 
-    
-
-
-
-
     private static function critBox($stem, array $devices)
     {
         $legs = self::imgBoxes();
@@ -3854,7 +3239,6 @@ class wps_ic_atf_observation
         return $box === null ? false : $box;
     }
 
-    
     public static function lcpImageStem($device)
     {
         if (self::lcpKind($device) !== 'img') {
@@ -3876,18 +3260,11 @@ class wps_ic_atf_observation
         return !empty($element['bg']);
     }
 
-    
-
-
-
-
-
     public static function needPx($device, $page = false)
     {
         return self::needPxOf(self::document($page), $device);
     }
 
-    
     public static function heroNeedPx($device)
     {
         if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('hero_need_px') !== 1) {
@@ -3896,10 +3273,6 @@ class wps_ic_atf_observation
         $document = self::document(true);
         return self::heroRecordWhy($document) === '' ? self::needPxOf($document, $device, true) : 0;
     }
-
-    
-
-
 
     public static function needPxOf($document, $device, $keyed = false)
     {
@@ -3924,26 +3297,6 @@ class wps_ic_atf_observation
         }
         return 0;
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function cvContainers($device)
     {
@@ -3989,7 +3342,6 @@ class wps_ic_atf_observation
         return self::$cvContainers[$device] = ['state' => 'measured', 'entries' => $entries];
     }
 
-    
     private static function cv_container_entry($raw)
     {
         if (!is_array($raw) || !isset($raw['sel'], $raw['top'], $raw['height'], $raw['contain_intrinsic_size'])
@@ -4008,26 +3360,6 @@ class wps_ic_atf_observation
             'size' => rtrim(rtrim(number_format(round($size, 2), 2, '.', ''), '0'), '.'),
         ];
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function interactive($device)
     {
@@ -4093,7 +3425,6 @@ class wps_ic_atf_observation
         return self::$interactive[$device] = ['state' => 'measured', 'entries' => $entries, 'home' => $home, 'dropped' => $dropped];
     }
 
-    
     private static function interactive_entry(array $raw)
     {
         if (!isset($raw['sel'], $raw['attrib'], $raw['binders']) || !is_string($raw['sel']) || $raw['sel'] === '' || strlen($raw['sel']) > 240
@@ -4141,23 +3472,6 @@ class wps_ic_atf_observation
         return $entry;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function fontPreloadUnused($device)
     {
         $device = $device === 'mobile' ? 'mobile' : 'desktop';
@@ -4201,21 +3515,6 @@ class wps_ic_atf_observation
         return self::$fontPreloadUnused[$device] = ['state' => 'measured', 'entries' => $entries];
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function atfHandover()
     {
         if (self::$atfHandover !== null) {
@@ -4246,7 +3545,6 @@ class wps_ic_atf_observation
         return self::$atfHandover = ['state' => 'valid', 'v' => $field['v'], 'js' => $field['js']];
     }
 
-    
     public static function heroDocument($key = null, $unstripped = false)
     {
         if ($key === null) {
@@ -4297,7 +3595,6 @@ class wps_ic_atf_observation
         return $document;
     }
 
-    
     public static function folderDocument($dir, &$foreign = null)
     {
         $foreign = false;
@@ -4318,7 +3615,6 @@ class wps_ic_atf_observation
         return $document;
     }
 
-    
     public static function foreignPageRows()
     {
         self::document(true);
@@ -4409,11 +3705,6 @@ class wps_ic_atf_observation
         return $document;
     }
 
-    
-
-
-
-
     private static function document($page = false, $exact = false, &$modified = null)
     {
         $source = $exact ? 'page-exact' : ($page ? 'page' : 'page-or-home');
@@ -4453,16 +3744,6 @@ class wps_ic_atf_observation
         return self::$documents[$source];
     }
 
-    
-
-
-
-
-
-
-
-
-
     private static function file($page = false, $exact = false)
     {
         $resolver = $page ? 'wpc_page_lcp_json_file' : 'wpc_lcp_json_file';
@@ -4486,21 +3767,6 @@ class wps_ic_atf_observation
         return rtrim(WPS_IC_CRITICAL, '/') . '/' . $key . '/lcp.json';
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function fallback_sizes($width_attr, $srcset = '')
     {
         $width = preg_match('/^\s*(\d+)\s*(?:px)?\s*$/i', (string) $width_attr, $wm) ? (int) $wm[1] : 0;
@@ -4510,18 +3776,7 @@ class wps_ic_atf_observation
         return $width > 0 ? '(max-width: ' . $width . 'px) 100vw, ' . $width . 'px' : '';
     }
 
-    
-
     public static $retiredLaddersReplaced = 0;
-
-    
-
-
-
-
-
-
-
 
     public static function replace_retired_capped_ladder($sizes, $width_attr, $srcset = '')
     {
@@ -4533,7 +3788,7 @@ class wps_ic_atf_observation
         $ownWidthSizes = self::fallback_sizes($width_attr, $srcset);
         return ($ownWidthSizes !== '' && !empty($lm[1])) ? 'auto, ' . $ownWidthSizes : $ownWidthSizes;
     }
-    
+
     public static function reset()
     {
         self::$documents = [];

@@ -4,11 +4,8 @@
  * File: addons/v2/v2-rendered-width-beacon.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -100,7 +97,6 @@ if (!function_exists('wpc_v2_rw_beacon_receive')) {
             }
         }
 
-        
         if (count($store) > 500) {
             $store = array_slice($store, -500);
         }
@@ -109,7 +105,6 @@ if (!function_exists('wpc_v2_rw_beacon_receive')) {
         wp_send_json_success(['stored' => $added]);
     }
 }
-
 
 if (wpc_v2_rendered_width_beacon_enabled()) {
     add_action('wp_ajax_wpc_v2_rw_beacon',        'wpc_v2_rw_beacon_receive');

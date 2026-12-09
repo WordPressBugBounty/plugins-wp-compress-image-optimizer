@@ -4,34 +4,8 @@
  * File: addons/cache/html-br-land.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -85,8 +59,7 @@ if (!function_exists('wpc_land_html_brotli_copy')) {
             if (!function_exists('wpc_v2_store_bytes')) {
                 wp_send_json_error('write');
             }
-            
-            
+
             @unlink($copy['br'] . 'tail');
             $store_result = wpc_v2_store_bytes($brotli_bytes, $copy['br'], [
                 'root' => WPS_IC_CACHE,
@@ -95,8 +68,7 @@ if (!function_exists('wpc_land_html_brotli_copy')) {
             if (empty($store_result['ok'])) {
                 wp_send_json_error('write');
             }
-            
-            
+
             $gzip = wpc_current_gzip_copy($copy['gzip']);
             if ($gzip === null || $gzip['until'] !== 0 || strtolower(trim((string) @file_get_contents($copy['md5']))) !== $html_md5) {
                 @unlink($copy['br']);

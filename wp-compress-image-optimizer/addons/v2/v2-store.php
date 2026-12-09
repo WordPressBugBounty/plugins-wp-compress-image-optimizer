@@ -4,42 +4,8 @@
  * File: addons/v2/v2-store.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -55,7 +21,6 @@ if (@is_file(__DIR__ . '/v2-landed.php') && @is_readable(__DIR__ . '/v2-landed.p
 
 if (!function_exists('wpc_v2_landing_refused')) {
 
-    
     function wpc_v2_landing_meta($id, $key)
     {
         $id = (int) $id;
@@ -77,13 +42,11 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return $value === null ? '' : (string) $value;
     }
 
-    
     function wpc_v2_restore_cooloff()
     {
         return 300;
     }
 
-    
     function wpc_v2_restore_reoptimizes()
     {
         if (defined('WPC_SD_RESTORE_REOPTIMIZE_OFF') && WPC_SD_RESTORE_REOPTIMIZE_OFF) {
@@ -92,7 +55,6 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_sd_restore_reoptimize', true) : true;
     }
 
-    
     function wpc_v2_restore_sd_on()
     {
         if (function_exists('wpc_get_optimization_mode')) {
@@ -103,7 +65,6 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return $mode === 'lazy_cdn' || $mode === 'lazy_full' || $mode === 'lazy_smart';
     }
 
-    
     function wpc_v2_restore_stamp($id)
     {
         $id = (int) $id;
@@ -115,13 +76,11 @@ if (!function_exists('wpc_v2_landing_refused')) {
         wpc_v2_restore_release_note($id, $at);
     }
 
-    
     function wpc_v2_restore_release_max()
     {
         return 50;
     }
 
-    
     function wpc_v2_restore_release_note($id, $at)
     {
         $id = (int) $id;
@@ -151,7 +110,6 @@ if (!function_exists('wpc_v2_landing_refused')) {
         wp_schedule_single_event($due, 'wpc_sd_restore_release');
     }
 
-    
     function wpc_v2_restore_release_page($post_id)
     {
         $post_id = (int) $post_id;
@@ -166,7 +124,6 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return function_exists('wpc_v2_purge_page_within_budget') ? wpc_v2_purge_page_within_budget($post_id, null) === 'purged' : false;
     }
 
-    
     function wpc_v2_restore_release_run()
     {
         $pending = get_option('wpc_sd_restore_release_pending', []);
@@ -215,7 +172,6 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return 'pages';
     }
 
-    
     function wpc_v2_restore_held($id)
     {
         $id = (int) $id;
@@ -229,7 +185,6 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return $at > 0 && (time() - $at) < wpc_v2_restore_cooloff();
     }
 
-    
     function wpc_v2_landing_refused($id)
     {
         $id = (int) $id;
@@ -256,7 +211,6 @@ if (!function_exists('wpc_v2_landing_refused')) {
         return false;
     }
 
-    
     function wpc_v2_landing_refused_receipt($id, $src)
     {
         if (function_exists('wpc_cache_first_log')) {
@@ -270,48 +224,20 @@ if (function_exists('add_action')) {
 
 if (!function_exists('wpc_v2_store_bytes')) {
 
-    
-
-
     function wpc_v2_store_default_exts()
     {
         return ['jpg', 'jpeg', 'webp', 'avif', 'png', 'gif'];
     }
-
-    
-
-
-
-
 
     function wpc_v2_variant_claim($from)
     {
         return function_exists('wpc_v2_variant_claim_parse') ? wpc_v2_variant_claim_parse($from) : [];
     }
 
-    
-
-
-
     function wpc_v2_variant_claim_wire($from)
     {
         return function_exists('wpc_v2_variant_claim_wire_fields') ? wpc_v2_variant_claim_wire_fields($from) : [];
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     function wpc_v2_store_bytes($bytes, $dest, $opts = [])
     {
@@ -329,17 +255,12 @@ if (!function_exists('wpc_v2_store_bytes')) {
             return ['ok' => false, 'error' => 'image_restored', 'msg' => ''];
         }
 
-        
-        
         $exts = isset($opts['exts']) && is_array($opts['exts']) ? $opts['exts'] : wpc_v2_store_default_exts();
         $ext  = strtolower((string) pathinfo($dest, PATHINFO_EXTENSION));
         if ($ext === '' || !in_array($ext, $exts, true)) {
             return ['ok' => false, 'error' => 'bad_extension', 'msg' => $ext];
         }
 
-        
-        
-        
         $root = isset($opts['root']) ? (string) $opts['root'] : '';
         if ($root === '' && function_exists('wp_get_upload_dir')) {
             $ud = wp_get_upload_dir();
@@ -376,8 +297,6 @@ if (!function_exists('wpc_v2_store_bytes')) {
             ];
         }
 
-        
-        
         if (isset($opts['variant']) && is_array($opts['variant'])) {
             $refused = wpc_v2_variant_larger_than_disk($bytes, $dest, $opts['variant']);
             if ($refused !== null) {
@@ -397,7 +316,6 @@ if (!function_exists('wpc_v2_store_bytes')) {
             }
         }
 
-        
         $tmp = $dest . '.wpc_v2_tmp_' . (function_exists('wp_generate_password')
             ? wp_generate_password(8, false)
             : substr(md5(uniqid('', true)), 0, 8));
@@ -440,13 +358,6 @@ if (!function_exists('wpc_v2_store_bytes')) {
         return ['ok' => true, 'error' => '', 'msg' => '', 'bytes' => strlen($bytes)];
     }
 
-    
-
-
-
-
-
-
     function wpc_v2_uploads_relative($path)
     {
         $path = (string) $path;
@@ -481,23 +392,6 @@ if (!function_exists('wpc_v2_store_bytes')) {
         return '';
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     function wpc_v2_source_beside($path)
     {
         $path = (string) $path;
@@ -513,14 +407,6 @@ if (!function_exists('wpc_v2_store_bytes')) {
         }
         return '';
     }
-
-    
-
-
-
-
-
-
 
     function wpc_v2_twin_collides($dest, $id)
     {
@@ -554,13 +440,6 @@ if (!function_exists('wpc_v2_store_bytes')) {
         return !empty($hit);
     }
 
-    
-
-
-
-
-
-
     function wpc_v2_variant_disk_rival($dest)
     {
         $ext = strtolower((string) pathinfo($dest, PATHINFO_EXTENSION));
@@ -569,21 +448,6 @@ if (!function_exists('wpc_v2_store_bytes')) {
         }
         return wpc_v2_source_beside($dest);
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     function wpc_v2_variant_larger_than_disk($bytes, $dest, array $variant)
     {
@@ -624,12 +488,6 @@ if (!function_exists('wpc_v2_store_bytes')) {
             'drain_complete' => $settled['drain_complete'],
         ];
     }
-
-    
-
-
-
-
 
     function wpc_v2_variant_settle(array $variant, $reason, $identity_reason = '')
     {
@@ -737,15 +595,6 @@ if (!function_exists('wpc_v2_store_bytes')) {
         }
         return false;
     }
-
-    
-
-
-
-
-
-
-
 
     function wpc_v2_variant_identity_refusal($bytes, $dest, $ext, array $variant)
     {

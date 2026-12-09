@@ -4,23 +4,18 @@
  * File: classes/oEmbed.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 class wps_ic_oEmbed
 {
 
   public function __construct() {}
 
-
   public function run()
   {
-    
+
     global $wp;
 
-    
     $wp->public_query_vars = array_diff($wp->public_query_vars, [
         'embed',
     ]);
@@ -39,7 +34,6 @@ class wps_ic_oEmbed
     add_action('wp_default_scripts', [$this, 'removeScriptDeps']);
   }
 
-
   public function embedsRewrites($rules)
   {
     foreach ($rules as $rule => $rewrite) {
@@ -51,7 +45,6 @@ class wps_ic_oEmbed
     return $rules;
   }
 
-
   public function removeScriptDeps($scripts)
   {
     if ( ! empty($scripts->registered['wp-edit-post'])) {
@@ -62,12 +55,10 @@ class wps_ic_oEmbed
     }
   }
 
-
   public function tineMceRemove($plugins)
   {
     return array_diff($plugins, ['wpembed']);
   }
-
 
   public function removeEndpoint($endpoints)
   {
@@ -75,7 +66,6 @@ class wps_ic_oEmbed
 
     return $endpoints;
   }
-
 
   public function filterResponseData($data)
   {

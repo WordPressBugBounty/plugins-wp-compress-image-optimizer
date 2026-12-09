@@ -4,9 +4,8 @@
  * File: integrations/themes/divi.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -17,10 +16,8 @@ class wpc_divi {
 
   }
 
-
   public function runIntegration($html) {
     return $html;
   }
-
 
 }

@@ -4,9 +4,8 @@
  * File: classes/crit_snapshot.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
@@ -40,7 +39,6 @@ class wps_ic_crit_snapshot
     const SITE_STOPS = ['rate_limited', 'snapshot_off', 'net', 'no_key', 'no_gzip', 'no_uploads', 'no_temp'];
     const PRIVATE_DIRS = ['wpci-journal', 'wpc-variant-quarantine', 'wpc-vitals', 'wpc-snapshot-*'];
     const DENIED_DIRS = ['woocommerce_uploads', 'wc-logs', 'edd', 'private', 'backup*', '*-backup*', 'ai1wm-backups', 'updraft', 'wpcf7_uploads', 'gravity_forms'];
-
 
     public static function route()
     {

@@ -4,10 +4,8 @@
  * File: classes/plan_envelope.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_plan_envelope
 {
     const CV = 1;
@@ -22,6 +20,7 @@ class wps_ic_plan_envelope
     const VERBS = ['swap' => 1, 'copy' => 2, 'asset' => 3, 'when' => 4, 'attr' => 5, 'head' => 6, 'css' => 7, 'loader' => 8, 'first_frame' => 9];
     const ROUTED = ['preload', 'priority'];
     const SHARED = ['when', 'attr', 'head', 'loader'];
+    const SAME_VERBS = ['css'];
     const LOADER_STEPS = ['font_scan', 'grid_probe', 'swap_late'];
     const FAMILY_CAPS = ['script' => 96, 'font' => 24, 'media' => 64, 'css' => 32, 'head' => 24, 'copy' => 20, 'asset' => 32];
     const OVERRIDABLE = ['module', 'setting_off', 'ads', 'kept', 'dependency'];
@@ -50,7 +49,6 @@ class wps_ic_plan_envelope
     private static $entries = [];
     private static $sharedHero = null;
 
-    
     public static function carries($typed)
     {
         return is_object($typed) && ((isset($typed->plan_raw) && is_string($typed->plan_raw) && trim($typed->plan_raw) !== '')
@@ -73,7 +71,6 @@ class wps_ic_plan_envelope
         return self::$carrier !== null;
     }
 
-    
     public static function folder()
     {
         return self::$carrier !== null && self::$carrier['file'] !== '' ? dirname(self::$carrier['file']) : '';
@@ -364,8 +361,10 @@ class wps_ic_plan_envelope
                 }
                 $entry = $d;
             }
+            $sameOnly = $m !== null && in_array($m['verb'], self::SAME_VERBS, true);
             if ($m === null || $d === null || $m['verb'] !== $d['verb'] || !self::sameValue($m['item'], $d['item'])
                 || in_array($m['w'], ['invalid', 'device_scope'], true) || in_array($d['w'], ['invalid', 'device_scope'], true)
+                || ($sameOnly && (isset($m['item']->add) || ($m['item']->same ?? null) !== true || ($d['item']->same ?? null) !== true || $m['w'] === 'unsupported' || $d['w'] === 'unsupported'))
                 || self::sharedRefused($entry['verb'], $entry['item'])) {
                 foreach ([$m['g'] ?? '', $d['g'] ?? ''] as $g) {
                     if ($g !== '' && !isset($groups[$g])) { $groups[$g] = (string) $id; }
@@ -399,9 +398,29 @@ class wps_ic_plan_envelope
         return $out;
     }
 
+    public static function routedSame($verb)
+    {
+        if (!self::combined() || !in_array($verb, self::ROUTED, true) || !function_exists('wpc_policy_cohort')
+            || !in_array($verb, self::verbs(true), true)
+            || wpc_policy_cohort('off_plan_combined_shared') === 1 || self::scoped('off_plan_combined_shared')
+            || self::scoped('plan_obey') || self::scoped('plan_' . $verb) || self::scoped('off_plan_' . $verb)) { return false; }
+        $read = self::read();
+        if ($read['st'] !== 'ok' || !property_exists($read['plan'], 'm') || !property_exists($read['plan'], 'd')
+            || !is_object($read['plan']->m) || !is_object($read['plan']->d)
+            || !property_exists($read['plan']->m, $verb) || !property_exists($read['plan']->d, $verb)) { return false; }
+        $m = $read['plan']->m->$verb;
+        $d = $read['plan']->d->$verb;
+        $list = is_array($m) ? $m : [$m];
+        if (!is_object($m) && !is_array($m) || $list === [] || !self::sameValue($m, $d)) { return false; }
+        foreach ($list as $one) {
+            if (!is_object($one) || ($one->same ?? null) !== true) { return false; }
+        }
+        return true;
+    }
+
     private static function sharedRefused($verb, $item)
     {
-        if (!in_array($verb, self::SHARED, true) || !function_exists('wpc_policy_cohort')
+        if ((!in_array($verb, self::SHARED, true) && !in_array($verb, self::SAME_VERBS, true)) || !function_exists('wpc_policy_cohort')
             || wpc_policy_cohort('off_plan_combined_shared') === 1 || self::scoped('off_plan_combined_shared')
             || self::scoped('plan_obey') || self::scoped('plan_' . $verb) || self::scoped('off_plan_' . $verb)) { return true; }
         if (in_array($verb, ['attr', 'head'], true) && wpc_policy_cohort('off_plan_' . $verb) === 1) { return true; }
@@ -412,9 +431,15 @@ class wps_ic_plan_envelope
                 || ($kill !== '' && self::scoped('off_plan_' . $kill))) { return true; }
             if ($at === 'after_lcp' && self::sharedHero() === '') { return true; }
         }
+        if ($verb === 'css') {
+            $mode = $item->mode ?? null;
+            if (($mode === 'drop' && self::scoped('plan_css_drop'))
+                || (in_array($mode, ['inline', 'defer'], true) && self::scoped('plan_css_swap_compose'))
+                || (($item->match->t ?? null) === 'style' && !empty(self::read()['plan']->mask) && self::scoped('off_plan_mask'))) { return true; }
+        }
         $class = wps_ic_plan_dispatch::REGISTRY[$verb];
         $shape = $class::shape($item);
-        return is_string($shape) || isset($shape['code']);
+        return is_string($shape) || isset($shape['code']) || (is_array($shape) && isset($shape[1]) && $shape[1] !== null);
     }
 
     public static function nonceLanded()
@@ -434,6 +459,7 @@ class wps_ic_plan_envelope
             'consent_delay_allowed' => self::consentAllowed(),
             'plan_override_allowed' => false,
             'device_split'          => !self::combined(),
+            'same_items'            => true,
             'csp_nonce'             => self::nonceLanded(),
             'store_prefix'          => self::storePrefix($verbs),
             'loader_steps'          => self::LOADER_STEPS,
@@ -441,6 +467,10 @@ class wps_ic_plan_envelope
             'per_view_scope'        => $verbs,
             'kids'                  => array_keys(self::kids()),
         ];
+        $pullPoll = function_exists('wpc_policy_pull_poll_s') ? wpc_policy_pull_poll_s() : 0;
+        if ($pullPoll > 0) {
+            $caps['pull_poll'] = $pullPoll;
+        }
         if (function_exists('wpc_cf_devkey_proof')) {
             $proof = wpc_cf_devkey_proof();
             if ($proof['why'] !== 'no-integration' || wpc_cf_fronted_html()) {
@@ -603,7 +633,6 @@ class wps_ic_plan_envelope
         return array_merge([$verb, 'id:' . $item->id], $sub !== '' ? [$verb . ':' . $sub] : []);
     }
 
-    
     public static function entries($device)
     {
         $short = $device === 'mobile' ? 'm' : 'd';
@@ -736,7 +765,6 @@ class wps_ic_plan_envelope
         return $entries;
     }
 
-    
     public static function refuse(array $entry, $code, $r = '', $closed = false)
     {
         if (!in_array($code, self::CODES, true)) { $r = is_string($code) ? $code : ''; $code = 'invalid'; }
@@ -756,7 +784,6 @@ class wps_ic_plan_envelope
         return $row;
     }
 
-    
     public static function codeOf($why)
     {
         $map = ['not_in_page' => 'not_on_page', 'no_element' => 'not_on_page', 'map_failed' => 'not_on_page', 'ambiguous_source' => 'ambiguous',
@@ -771,7 +798,6 @@ class wps_ic_plan_envelope
         return $map[$why] ?? (in_array($why, self::CODES, true) ? $why : '');
     }
 
-    
     public static function keepReason($raw)
     {
         $raw = str_replace('-', '_', strtolower((string) $raw));
@@ -779,7 +805,6 @@ class wps_ic_plan_envelope
         return $raw === 'render_critical' || in_array($raw, self::KEEP_REASONS, true) ? $raw : '';
     }
 
-    
     public static function evidenceOf($item)
     {
         if (!is_object($item) || !property_exists($item, 'ev') || !is_object($item->ev)) { return null; }
@@ -794,7 +819,7 @@ class wps_ic_plan_envelope
 
     private static function routedRow($verb, $row, $combined)
     {
-        if ($combined) { return ['id' => $verb, 'a' => 0, 'w' => 'device_scope', 'h' => (object) []]; }
+        if ($combined && !self::routedSame($verb)) { return ['id' => $verb, 'a' => 0, 'w' => 'device_scope', 'h' => (object) []]; }
         $why = is_array($row) && isset($row['why']) && is_string($row['why']) ? $row['why'] : '';
         $applied = is_array($row) && !empty($row['applied']);
         $w = $applied && $why === '' ? '' : self::codeOf($why);
@@ -805,7 +830,6 @@ class wps_ic_plan_envelope
         return $out;
     }
 
-    
     public static function document(array $rows, array $routed, $device)
     {
         $read = self::read();
@@ -816,7 +840,9 @@ class wps_ic_plan_envelope
                 $leg = property_exists($read['plan'], $short) && is_object($read['plan']->$short) ? $read['plan']->$short : (object) [];
                 foreach (self::ROUTED as $verb) {
                     if (property_exists($leg, $verb) && !isset($items[$verb])) {
-                        $items[$verb] = self::routedRow($verb, $routed[$short === 'm' ? 'mobile' : 'desktop'][$verb] ?? null, $combined);
+                        $row = $routed[$short === 'm' ? 'mobile' : 'desktop'][$verb] ?? null;
+                        if ($combined && empty($row['applied']) === false) { $row = $routed['desktop'][$verb] ?? $row; }
+                        $items[$verb] = self::routedRow($verb, $row, $combined);
                     }
                 }
             }
@@ -854,7 +880,6 @@ class wps_ic_plan_envelope
         }
     }
 
-    
     public static function shapeRum($doc)
     {
         if (!is_array($doc) || ($doc['ex'] ?? null) !== 'wp' || !isset($doc['st']) || !in_array($doc['st'], self::STATES, true)) { return null; }
@@ -875,7 +900,7 @@ class wps_ic_plan_envelope
         if (isset($doc['caps']) && is_array($doc['caps'])) {
             $caps = $doc['caps'];
             $out['caps'] = [];
-            foreach (['consent_delay_allowed', 'plan_override_allowed', 'device_split', 'csp_nonce', 'headers'] as $flag) { $out['caps'][$flag] = ($caps[$flag] ?? null) === true; }
+            foreach (['consent_delay_allowed', 'plan_override_allowed', 'device_split', 'csp_nonce', 'headers', 'same_items'] as $flag) { $out['caps'][$flag] = ($caps[$flag] ?? null) === true; }
             $out['caps']['store_prefix'] = $token($caps['store_prefix'] ?? null, '#^(?!.*//)(?!.*(?:^|/)\.\.(?:/|$))/[A-Za-z0-9_./-]{1,120}$#D');
             $out['caps']['loader_steps'] = $tokens($caps['loader_steps'] ?? null, '/^[a-z_]{1,24}$/D');
             $out['caps']['per_view_scope'] = $tokens($caps['per_view_scope'] ?? null, $verbPattern);

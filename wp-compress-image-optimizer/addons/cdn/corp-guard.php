@@ -4,30 +4,14 @@
  * File: addons/cdn/corp-guard.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
 if (!defined('ABSPATH')) {
     exit;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 if (!function_exists('wpc_corp_guard_active')) {
     function wpc_corp_guard_active()
@@ -75,7 +59,7 @@ if (!function_exists('wpc_corp_guard_sample_url')) {
 }
 
 if (!function_exists('wpc_corp_probe_header')) {
-    
+
     function wpc_corp_probe_header($url, $bust)
     {
         if (!function_exists('wp_remote_head')) { return null; }
@@ -120,8 +104,7 @@ if (!function_exists('wpc_corp_guard_tick')) {
 
             $corp = wpc_corp_probe_header($url, 'a' . time());
             if ($corp === null) { return null; }
-            
-            
+
             $hazard = in_array($corp, ['same-origin', 'same-site'], true);
 
             if (!$hazard) {

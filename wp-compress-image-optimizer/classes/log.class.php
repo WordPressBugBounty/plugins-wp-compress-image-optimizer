@@ -4,21 +4,16 @@
  * File: classes/log.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 class wps_ic_log {
 
 	public static $log_path;
 	public static $debug;
 
-
 	public function __construct($log_file = 'log') {
 		$this::$log_path = WPS_IC_LOG . $log_file . '.txt';
 	}
-
 
 	public function write($log_file, $event, $message, $force = false) {
 
@@ -48,7 +43,6 @@ class wps_ic_log {
 
 	}
 
-
     public function logCachePurging($oldOptions, $newOptions, $message, $file = 'cachePurging') {
         if (!defined('WPS_IC_DEBUG_LOG') || !WPS_IC_DEBUG_LOG) {
             return;
@@ -57,6 +51,5 @@ class wps_ic_log {
         $mask = function_exists('wpc_cflog_mask') ? 'wpc_cflog_mask' : function ($v) { return $v; };
         $this->write(WPS_IC_LOG . $file . '.txt', 'Cache Purged: ' . $message, 'Old Options: ' . print_r($mask($oldOptions), true) . ' - New Options: ' . print_r($mask($newOptions), true));
     }
-
 
 }

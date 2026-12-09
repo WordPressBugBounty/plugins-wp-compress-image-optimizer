@@ -4,45 +4,15 @@
  * File: addons/cdn/css-url-zoneify.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!class_exists('WPC_Css_Url_Zoneify')) {
     class WPC_Css_Url_Zoneify
     {
         const DEFAULT_DIRS = ['/wp-content/themes/', '/wp-content/plugins/'];
-        
-        
+
         const DECL_RE = '/(?<![\w-])((?:-webkit-)?(?:background-image|background|border-image-source|border-image|list-style-image|list-style))(\s*:\s*)((?:[^;{}"\'()]|"[^"]*"|\'[^\']*\'|(?<paren>\((?:[^()"\']|"[^"]*"|\'[^\']*\'|(?&paren))*\)))*)/i';
         const URL_RE = '/url\(\s*(["\']?)([^"\')]*?)\1\s*\)/i';
-
-        
-
-
-
-
-
-
 
         public static function rewrite($css, array $o, &$count = 0)
         {
@@ -59,7 +29,7 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
             if (function_exists('wpc_image_extra_extensions')) {
                 $exts = array_values(array_unique(array_merge($exts, wpc_image_extra_extensions())));
             }
-            
+
             $exts = array_values(array_diff($exts, ['woff2', 'woff', 'ttf', 'otf', 'eot', 'svg', 'gif']));
             if ($exts === []) {
                 return $css;
@@ -84,7 +54,6 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
                 'excluded' => isset($o['excluded']) && is_callable($o['excluded']) ? $o['excluded'] : null,
             ];
 
-            
             $parked = [];
             $masked = preg_replace_callback('#/\*.*?\*/|@font-face\s*\{[^}]*\}#is', function ($m) use (&$parked) {
                 $k = "\x01WPCTB" . count($parked) . "\x01";
@@ -120,7 +89,6 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
             return $n > 0 ? $out : $css;
         }
 
-        
         public static function has_candidate($css, array $exts = ['png', 'jpg', 'jpeg', 'webp', 'avif'])
         {
             if (!is_string($css) || stripos($css, 'url(') === false) {
@@ -133,7 +101,6 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
             return $alt !== '' && (bool) preg_match('#url\(\s*["\']?[^"\')]*\.(?:' . $alt . ')(?:[?\#][^"\')]*)?["\']?\s*\)#i', $css);
         }
 
-        
         public static function zone_url($ref, array $ctx)
         {
             $ref = trim((string) $ref);
@@ -194,7 +161,6 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
             return 'https://' . $ctx['zone'] . $path . $tail;
         }
 
-        
         public static function resolve($ref, $base)
         {
             if (!preg_match('#^(https?:)?//([^/?\#]+)([^?\#]*)#i', (string) $base, $b)) {
@@ -208,7 +174,6 @@ if (!class_exists('WPC_Css_Url_Zoneify')) {
             return $merged === null ? null : $scheme . '//' . $b[2] . $merged . $tail;
         }
 
-        
         public static function remove_dots($path)
         {
             if (preg_match('#%2e#i', $path)) {

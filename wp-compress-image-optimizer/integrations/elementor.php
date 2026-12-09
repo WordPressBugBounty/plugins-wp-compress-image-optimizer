@@ -4,9 +4,8 @@
  * File: integrations/elementor.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -79,9 +78,7 @@ class wps_ic_elementor
 
     public function filter_url_key($url_key, $critSave)
     {
-        
-        
-        
+
         if (defined('ELEMENTOR_VERSION') && !$critSave) {
             return false;
         }
@@ -97,9 +94,6 @@ class wps_ic_elementor
     public function runIntegration($html, $imageReader = null)
     {
 
-        
-        
-        
         if (!(function_exists('is_user_logged_in') && is_user_logged_in())) {
 
             $html = $this->delayBackgrounds($html, $imageReader);
@@ -111,16 +105,7 @@ class wps_ic_elementor
 
     public function delayBackgrounds($html, $imageReader = null)
     {
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         $skip = (int) apply_filters('wpc_delay_overlay_skip', 1);
         $n = 0;
         $overlay = '<([a-z][a-z0-9-]*)\b[^>]*class="[^"]*\belementor-background-overlay\b[^"]*"[^>]*>';
@@ -151,21 +136,16 @@ class wps_ic_elementor
         return is_string($out) ? $out : $html;
     }
 
-    
-
-
     public function intercept_css_404() {
-        
+
         if ( ! is_404() ) {
             return;
         }
 
-        
         if ( ! did_action( 'elementor/loaded' ) ) {
             return;
         }
 
-        
         $request_uri = $_SERVER['REQUEST_URI'] ?? '';
 
         if ( strpos( $request_uri, '/elementor/css/' ) === false ) {
@@ -178,15 +158,8 @@ class wps_ic_elementor
             return;
         }
 
-        
         $this->regenerate_and_serve_css( $css_details );
     }
-
-    
-
-
-
-
 
     private function parse_css_filename( $uri ) {
         $uploads = wp_upload_dir( null, false );
@@ -211,11 +184,6 @@ class wps_ic_elementor
         return false;
     }
 
-    
-
-
-
-
     private function regenerate_and_serve_css( $css_details ) {
         $type = $css_details['type'];
         $id   = $css_details['id'];
@@ -227,8 +195,7 @@ class wps_ic_elementor
 
         $lock_key = "elementor_css_regen_{$id}";
         if ( get_transient( $lock_key ) ) {
-            
-            
+
             $this->serve_css_file( $type, $id );
             return;
         }
@@ -250,12 +217,6 @@ class wps_ic_elementor
         }
     }
 
-    
-
-
-
-
-
     private function is_built_with_elementor( $post_id ) {
         if ( ! class_exists( \Elementor\Plugin::class ) || ! isset( \Elementor\Plugin::$instance->documents ) ) {
             return false;
@@ -264,31 +225,27 @@ class wps_ic_elementor
         return $document && $document->is_built_with_elementor();
     }
 
-
     private function regenerate_css_file( $type, $id ) {
         try {
-            
+
             $document = \Elementor\Plugin::$instance->documents->get_doc_for_frontend( $id );
 
             if ( ! $document ) {
                 return false;
             }
 
-            
-            
             $css_file = \Elementor\Core\Files\CSS\Post::create( $id );
 
             if ( ! $css_file ) {
                 return false;
             }
 
-            
             $css_file->update();
 
             return true;
 
         } catch ( \Throwable $e ) {
-            
+
             if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
                 error_log( sprintf(
                     'Elementor CSS Regenerator: Failed to regenerate %s-%d.css - %s',
@@ -301,14 +258,8 @@ class wps_ic_elementor
         }
     }
 
-    
-
-
-
-
-
     private function serve_css_file( $type, $id ) {
-        
+
         $upload_dir = wp_upload_dir();
         $css_file_path = sprintf(
             '%s/elementor/css/%s-%d.css',
@@ -317,28 +268,23 @@ class wps_ic_elementor
             $id
         );
 
-        
         if ( ! file_exists( $css_file_path ) ) {
             return;
         }
 
-        
         status_header( 200 );
 
-        
         header( 'Content-Type: text/css; charset=UTF-8' );
         header( 'Cache-Control: public, max-age=31536000' );
         header( 'Expires: ' . gmdate( 'D, d M Y H:i:s', time() + 31536000 ) . ' GMT' );
         header( 'Content-Length: ' . filesize( $css_file_path ) );
 
-        
         if ( function_exists( 'wpc_send_file' ) ) {
             wpc_send_file( $css_file_path );
         } else {
             @readfile( $css_file_path );
         }
 
-        
         exit;
     }
 

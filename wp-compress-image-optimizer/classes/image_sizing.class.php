@@ -4,97 +4,41 @@
  * File: classes/image_sizing.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 final class wps_ic_image_sizing
 {
-    
+
     const BREAKPOINT = '(max-width: 767.98px)';
 
-    
-    const DESKTOP_BREAKPOINT = '(min-width: 768px)';
-
-    
     const MEASURE_LIMIT = 40;
 
     const SVG_PLACEHOLDER = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxMDAwIiBoZWlnaHQ9IjEwMCI+PHBhdGggZD0iTTIgMmgxMDAwdjEwMEgyeiIgZmlsbD0iI2ZmZiIgb3BhY2l0eT0iMCIvPjwvc3ZnPg==';
 
-    
     const CROP_PROBE_LIMIT = 400;
 
     const SIZES_MEMORY_OPTION = 'wpc_measured_sizes';
     const SIZES_MEMORY_PAGES = 64;
     const SIZES_MEMORY_IMAGES = 128;
 
-    
     private static $measuredDocument = [];
-    
+
     private static $measuredPending = [];
 
-    
     const WITHHELD_REASONS = ['multi-use', 'no-observation', 'one-leg', 'aspect', 'crop-candidate', 'tiny-measurement'];
 
-    
     const CROP_TOLERANCE_PERCENT = 2;
 
-    
     private $device;
-    
+
     private $combined;
 
-    
     private $sizesAnswers = [];
-    
+
     private $sizesCounted = [];
-    
+
     private $dimsAnswers = [];
 
-    
     private $sizesCounts = ['written' => 0, 'withheld' => ['multi-use' => 0, 'no-observation' => 0, 'one-leg' => 0, 'aspect' => 0, 'crop-candidate' => 0, 'tiny-measurement' => 0]];
     private $dimsCounts = ['suffix' => 0, 'meta' => 0, 'observed' => 0, 'measured' => 0, 'withheld' => 0];
     private $pinCount = 0;
@@ -103,21 +47,13 @@ final class wps_ic_image_sizing
     private $sameUrlLadders = 0;
     private $receiptWritten = false;
 
-    
-
     private static $fileFacts = [];
-    
+
     private static $filesMeasured = 0;
 
-    
     private static $cropProbes = 0;
 
     private static $cropFacts = [];
-
-    
-
-
-
 
     public function __construct($device = null, $combined = null)
     {
@@ -147,11 +83,6 @@ final class wps_ic_image_sizing
         return $this->combined;
     }
 
-    
-
-
-
-
     public static function fileStem($url)
     {
         $base = basename((string) preg_replace('/[?#].*$/', '', html_entity_decode((string) $url, ENT_QUOTES)));
@@ -160,18 +91,6 @@ final class wps_ic_image_sizing
         $base = (string) preg_replace('/-scaled$/i', '', $base);
         return strtolower($base);
     }
-
-    
-
-    
-
-
-
-
-
-
-
-
 
     public function sizesFor($src, $tagWidth = 0, $tagHeight = 0, $pageSizes = null, $srcset = null)
     {
@@ -194,10 +113,8 @@ final class wps_ic_image_sizing
             $legs = [];
             if ($raw['why'] === 'one-leg' && isset($raw['leg'])) {
                 $legs[$raw['leg'][0]] = (int) $raw['leg'][1];
-            } elseif ($this->combined() && preg_match('/\) (\d+)px, (\d+)px$/', $raw['sizes'], $pair)) {
-                $legs = ['mobile' => (int) $pair[1], 'desktop' => (int) $pair[2]];
             } elseif (preg_match('/^(\d+)px$/', $raw['sizes'], $single)) {
-                $legs = $this->combined() ? ['mobile' => (int) $single[1], 'desktop' => (int) $single[1]] : [$this->device() => (int) $single[1]];
+                $legs = [$this->device() => (int) $single[1]];
             }
             foreach ($legs as $legDevice => $width) {
                 $guarded = self::measuredWidth($src, $width, $legDevice, $tagWidth, $tagHeight, $srcset, false);
@@ -213,8 +130,6 @@ final class wps_ic_image_sizing
                 }
                 if ($raw['why'] === 'one-leg') {
                     $answer['sizes'] = self::mergeOneLeg(key($legs), reset($legs), $pageSizes, $tagWidth);
-                } elseif (isset($legs['mobile'], $legs['desktop']) && $legs['mobile'] !== $legs['desktop']) {
-                    $answer['sizes'] = self::BREAKPOINT . ' ' . $legs['mobile'] . 'px, ' . $legs['desktop'] . 'px';
                 } else {
                     $answer['sizes'] = reset($legs) . 'px';
                 }
@@ -242,13 +157,11 @@ final class wps_ic_image_sizing
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('sizes_no_shrink') === 1;
     }
 
-    
     private static function measuredPage()
     {
         return function_exists('wpc_crit_push_url_key') ? (string) wpc_crit_push_url_key() : '';
     }
 
-    
     public static function noteRenderDocument($html)
     {
         if (!self::noShrink() || self::measuredOff()) {
@@ -286,7 +199,6 @@ final class wps_ic_image_sizing
         }
     }
 
-    
     public static function measuredWidth($image, $width, $device, $tagWidth = 0, $tagHeight = 0, $srcset = null, $remember = true)
     {
         if (self::measuredOff()) {
@@ -347,10 +259,9 @@ final class wps_ic_image_sizing
         return $width;
     }
 
-    
     public static function measuredSizes($image, $value, $device, $tagWidth = 0, $tagHeight = 0, $srcset = null)
     {
-        if (self::measuredOff()) {
+        if (self::measuredOff() || $device === 'desktop') {
             return '';
         }
         if (!self::noShrink()) {
@@ -375,7 +286,6 @@ final class wps_ic_image_sizing
         return implode(',', $parts);
     }
 
-    
     public static function flushMeasuredSizes()
     {
         $pending = self::$measuredPending;
@@ -404,7 +314,6 @@ final class wps_ic_image_sizing
         update_option(self::SIZES_MEMORY_OPTION, $store, false);
     }
 
-    
     public static function tagSrcsets($tag)
     {
         $tag = (string) $tag;
@@ -420,15 +329,6 @@ final class wps_ic_image_sizing
         }
         return implode(', ', $values);
     }
-
-    
-
-
-
-
-
-
-
 
     public static function srcsetOffersCrop($src, $srcset, $tagWidth = 0, $tagHeight = 0)
     {
@@ -469,14 +369,12 @@ final class wps_ic_image_sizing
         return false;
     }
 
-    
     private static function candidateName($url)
     {
         $path = (string) preg_replace('/[?#].*$/', '', html_entity_decode((string) $url, ENT_QUOTES));
         return (string) preg_replace('/(\.(?:jpe?g|png|gif|webp|avif|svg|bmp|tiff?))+$/i', '', basename($path));
     }
 
-    
     private static function candidateId($url)
     {
         $path = (string) preg_replace('/[?#].*$/', '', html_entity_decode((string) $url, ENT_QUOTES));
@@ -484,7 +382,6 @@ final class wps_ic_image_sizing
         return strtolower($folder . '/' . self::candidateName($path));
     }
 
-    
     private static function withPageLeg($answer, $pageSizes, $tagWidth)
     {
         if ($pageSizes === null || $answer['why'] !== 'one-leg' || !isset($answer['leg'])) {
@@ -493,7 +390,6 @@ final class wps_ic_image_sizing
         return ['sizes' => self::mergeOneLeg($answer['leg'][0], $answer['leg'][1], $pageSizes, $tagWidth), 'why' => 'one-leg-merged'];
     }
 
-    
     public static function observedSizes($stem, $tagWidth, $tagHeight, $device, $combined, $pageSizes = null)
     {
         $withheld = function ($why) { return ['sizes' => '', 'why' => $why]; };
@@ -518,12 +414,7 @@ final class wps_ic_image_sizing
             if ($width < 24 || $width > 2000) {
                 continue;
             }
-            
-            
-            
-            
-            
-            
+
             $height = isset($slot[$leg . 'h']) ? (int) $slot[$leg . 'h'] : 0;
             if ($tagWidth > 0 && $tagHeight > 0 && $height > 0
                 && abs(($width / $height) / ($tagWidth / $tagHeight) - 1) > 0.34) {
@@ -532,13 +423,8 @@ final class wps_ic_image_sizing
             }
             $legs[$legDevice] = $width;
         }
+        unset($legs['desktop']);
         if ($combined) {
-            if (isset($legs['mobile'], $legs['desktop'])) {
-                $value = ($legs['mobile'] === $legs['desktop'])
-                    ? $legs['desktop'] . 'px'
-                    : self::BREAKPOINT . ' ' . $legs['mobile'] . 'px, ' . $legs['desktop'] . 'px';
-                return ['sizes' => $value, 'why' => 'observed'];
-            }
             if (!$aspectDropped && count($legs) === 1) {
                 return self::withPageLeg(['sizes' => '', 'why' => 'one-leg', 'leg' => [key($legs), reset($legs)]], $pageSizes, $tagWidth);
             }
@@ -549,19 +435,6 @@ final class wps_ic_image_sizing
         }
         return $withheld($aspectDropped ? 'aspect' : 'no-observation');
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
 
     public static function mergeOneLeg($legDevice, $width, $pageSizes, $tagWidth = 0)
     {
@@ -575,18 +448,8 @@ final class wps_ic_image_sizing
         if ($other === '') {
             $other = ((int) $tagWidth > 0) ? (int) $tagWidth . 'px' : '100vw';
         }
-        $breakpoint = ($legDevice === 'mobile') ? self::BREAKPOINT : self::DESKTOP_BREAKPOINT;
-        return ($auto ? 'auto, ' : '') . $breakpoint . ' ' . (int) $width . 'px, ' . $other;
+        return ($auto ? 'auto, ' : '') . self::BREAKPOINT . ' ' . (int) $width . 'px, ' . $other;
     }
-
-    
-
-    
-
-
-
-
-
 
     public function dimsFor($src, $classAttr = '', $offersOtherRungs = false, $styleAttr = '')
     {
@@ -603,7 +466,6 @@ final class wps_ic_image_sizing
         return $this->dimsAnswers[$key];
     }
 
-    
     public static function fileDims($src, $classAttr = '', $offersOtherRungs = false, $styleAttr = '')
     {
         if (self::off() || self::styleSetsSize($styleAttr)) {
@@ -617,23 +479,15 @@ final class wps_ic_image_sizing
         $file = basename($path);
         $name = (string) preg_replace('/(\.(?:jpe?g|png|gif|webp|avif|svg|bmp|tiff?))+$/i', '', $file);
 
-        
         if (preg_match('/-(\d{1,5})x(\d{1,5})$/', $name, $suffix) && (int) $suffix[1] > 0 && (int) $suffix[2] > 0) {
             return ['w' => (int) $suffix[1], 'h' => (int) $suffix[2], 'source' => 'suffix'];
         }
 
-        
         $metadata = self::metadataDims($file, $classAttr);
         if ($metadata !== null) {
             return $metadata;
         }
 
-        
-        
-        
-        
-        
-        
         if (!$offersOtherRungs && class_exists('wps_ic_atf_observation')) {
             $naturalByStem = wps_ic_atf_observation::naturalSizes();
             $natural = isset($naturalByStem[self::fileStem($src)]) ? $naturalByStem[self::fileStem($src)] : [];
@@ -645,11 +499,9 @@ final class wps_ic_image_sizing
             }
         }
 
-        
         return self::measure($src);
     }
 
-    
     private static function metadataDims($file, $classAttr)
     {
         if (preg_match('/\bwp-image-(\d+)\b/', (string) $classAttr, $id) && function_exists('wp_get_attachment_metadata')) {
@@ -674,7 +526,6 @@ final class wps_ic_image_sizing
         return null;
     }
 
-    
     public static function sourcePixelWidth($src, $classAttr = '')
     {
         $file = basename((string) parse_url(self::fileKey($src), PHP_URL_PATH));
@@ -697,11 +548,6 @@ final class wps_ic_image_sizing
         }
         return isset($sizes[(int) $width . 'x' . (int) $height]);
     }
-
-    
-
-
-
 
     public static function hardCropSrc($src, $meta)
     {
@@ -783,18 +629,11 @@ final class wps_ic_image_sizing
         return $srcset;
     }
 
-    
-
-
-
-
-
     public static function pixelValue($attributeValue)
     {
         return preg_match('/^\s*(\d{1,5})(?:px)?\s*$/i', (string) $attributeValue, $m) ? (int) $m[1] : 0;
     }
 
-    
     public static function tagPixels($tag, $attribute)
     {
         $pattern = '/\s' . preg_quote((string) $attribute, '/') . '\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i';
@@ -808,15 +647,6 @@ final class wps_ic_image_sizing
         }
         return 0;
     }
-
-    
-
-
-
-
-
-
-
 
     public static function styleSetsSize($styleAttr)
     {
@@ -837,11 +667,6 @@ final class wps_ic_image_sizing
         return false;
     }
 
-    
-
-
-
-
     public static function measuredRaster($url)
     {
         if (preg_match('/\.svg$/i', self::fileKey($url))) {
@@ -851,13 +676,11 @@ final class wps_ic_image_sizing
         return $dims === null ? null : ['width' => (int) $dims['w'], 'height' => (int) $dims['h']];
     }
 
-    
     private static function fileKey($src)
     {
         return (string) preg_replace('/[?#].*$/', '', html_entity_decode((string) $src, ENT_QUOTES));
     }
 
-    
     private static function diskPath($key)
     {
         if (!defined('ABSPATH') || !function_exists('site_url')) {
@@ -883,7 +706,6 @@ final class wps_ic_image_sizing
         return rtrim((string) ABSPATH, '/') . '/' . ltrim($relative, '/');
     }
 
-    
     private static function measure($src)
     {
         $key = self::fileKey($src);
@@ -905,11 +727,6 @@ final class wps_ic_image_sizing
         }
         return self::$fileFacts[$key];
     }
-
-    
-
-
-
 
     public static function cropProbe($url)
     {
@@ -938,11 +755,6 @@ final class wps_ic_image_sizing
         return self::$cropFacts[$path];
     }
 
-    
-
-    
-
-
     public function pinned($kind = '')
     {
         $this->pinCount++;
@@ -951,7 +763,6 @@ final class wps_ic_image_sizing
         }
     }
 
-    
     public function holdBox(array $addresses, array $devices)
     {
         if (self::off() || !class_exists('wps_ic_atf_observation')) {
@@ -968,8 +779,6 @@ final class wps_ic_image_sizing
         return null;
     }
 
-    
-
     public function aspectOverridden()
     {
         $this->aspectOverrides++;
@@ -980,7 +789,6 @@ final class wps_ic_image_sizing
         $this->sameUrlLadders++;
     }
 
-    
     public function receipt($uri = '')
     {
         if ($this->receiptWritten || !function_exists('wpc_cache_first_log')) {
@@ -988,10 +796,7 @@ final class wps_ic_image_sizing
         }
         $this->receiptWritten = true;
         $uri = (string) $uri;
-        
-        
-        
-        
+
         wpc_cache_first_log('img-sizing', '', $uri, [
             'dev'   => $this->combined() ? 'combined' : $this->device(),
             'sizes' => $this->sizesCounts,
@@ -1012,7 +817,6 @@ final class wps_ic_image_sizing
         }
     }
 
-    
     public function counts()
     {
         return ['sizes' => $this->sizesCounts, 'dims' => $this->dimsCounts, 'pins' => $this->pinCount,

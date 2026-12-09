@@ -4,16 +4,13 @@
  * File: addons/v2/v2-lcp-nocache.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit;
 }
 
-
 add_action('send_headers', function () {
-
 
     if (function_exists('wpc_cache_first_enabled') && wpc_cache_first_enabled()) {
         return;
@@ -38,13 +35,11 @@ add_action('send_headers', function () {
         return;
     }
 
-
     $wpc_shared_cache = apply_filters('wpc_has_shared_cache', !(defined('WPC_NO_SHARED_CACHE') && WPC_NO_SHARED_CACHE));
     if (!$wpc_shared_cache) {
         return;
     }
 
-    
     $url = (is_ssl() ? 'https://' : 'http://')
         . (isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '')
         . strtok((string) (isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '/'), '?');
@@ -54,18 +49,13 @@ add_action('send_headers', function () {
     }
     $dir = rtrim(WPS_IC_CRITICAL, '/') . '/' . $key . '/';
 
-    
-    
-
-
     if (!@file_exists($dir . 'critical_desktop.css')) {
         $wpc_crit_pending = function_exists('get_transient') && (
             get_transient('wpc_crit_regen_pending')
             || get_transient('wpc_critical_key_' . $key)
         );
         if ($wpc_crit_pending) {
-            
-            
+
             $wpc_pin0 = (int) get_option('wpc_crit_pin_started');
             if ($wpc_pin0 && (time() - $wpc_pin0) > 3600) {
                 delete_option('wpc_crit_pin_started');
@@ -90,7 +80,6 @@ add_action('send_headers', function () {
         return;
     }
 
-
     if (apply_filters('wpc_lcp_async', true)) {
         return;
     }
@@ -108,14 +97,12 @@ add_action('send_headers', function () {
         return;
     }
 
-
     $wpc_crit_age_cap = (int) apply_filters('wpc_lcp_nocache_max_seconds', 120);
     $wpc_crit_mtime   = @filemtime($dir . 'critical_desktop.css');
     if ($wpc_crit_age_cap > 0 && $wpc_crit_mtime && (time() - $wpc_crit_mtime) > $wpc_crit_age_cap) {
         return;
     }
 
-    
     if (!defined('DONOTCACHEPAGE')) {
         if (function_exists('wpc_cache_only_mark')) {
             wpc_cache_only_mark('crit-pending');

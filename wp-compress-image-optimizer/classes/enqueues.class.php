@@ -4,14 +4,8 @@
  * File: classes/enqueues.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
 class wps_ic_enqueues extends wps_ic
 {
 
@@ -82,7 +76,6 @@ class wps_ic_enqueues extends wps_ic
             }
         }
 
-        
         if (function_exists('get_rocket_option')) {
             $rocket_settings = get_option('wp_rocket_settings');
 
@@ -111,15 +104,11 @@ class wps_ic_enqueues extends wps_ic
         }
 
         if (!empty($_GET['trp-edit-translation']) || (!empty($_GET['action']) && $_GET['action'] == 'in-front-editor') || !empty($_GET['elementor-preview']) || !empty($_GET['preview']) || !empty($_GET['tatsu']) || (!empty($_GET['fl_builder']) || isset($_GET['fl_builder'])) || !empty($_GET['PageSpeed']) || !empty($_GET['et_fb']) || !empty($_GET['is-editor-iframe']) || !empty($_GET['tve']) || !empty($_GET['fb-edit']) || !empty($_GET['bricks']) || !empty($_GET['ct_builder']) || (!empty($_SERVER['SCRIPT_URL']) && $_SERVER['SCRIPT_URL'] == "/wp-admin/customize.php" || strpos($_SERVER['REQUEST_URI'], 'wp-login.php') !== false)) {
-            
+
         } else {
 
             if ($this->isAgencyPortal()) {
 
-                
-                
-                
-                
                 if ($this->extractApiKey() || preg_match('#^/bulk-settings/?#', $_SERVER['REQUEST_URI'] ?? '')) {
                     add_action('wp_enqueue_scripts', [$this, 'agencyScripts']);
                 }
@@ -133,13 +122,12 @@ class wps_ic_enqueues extends wps_ic
 
             add_action('wp_enqueue_scripts', [$this, 'enqueueFrontend'], 1);
 
-
             add_action('wp_enqueue_scripts', [$this, 'gfNonceRefresh'], 20);
 
             if (is_admin()) {
 
                 if (!empty($_GET['page']) && ($_GET['page'] == 'wpcompress-mu')) {
-                    
+
                     add_action('admin_enqueue_scripts', [$this, 'enqueue_all_scripts']);
                     add_action('admin_enqueue_scripts', [$this, 'enqueue_v4']);
                 } elseif (!empty($_GET['view']) && ($_GET['view'] == 'advanced_settings_v4')) {
@@ -165,15 +153,11 @@ class wps_ic_enqueues extends wps_ic
                 add_action('wp_print_scripts', [$this, 'inlineFrontend'], 1);
                 add_action('wp_footer', [$this, 'inline_delay_v2_placeholder'], PHP_INT_MAX);
                 if (!self::$isAmp->isAmp()) {
-                    
-
-
-
 
                     if (!is_user_logged_in() && !$this->isAgencyPortal()) {
                         if (empty($_GET['disableDelay2'])) {
                             if ((!empty(self::$settings['delay-js']) && self::$settings['delay-js'] == '1' && !self::$delay_js_override && !self::$preloaderAPI) || (isset(self::$page_excludes['delay_js']) && self::$page_excludes['delay_js'] == '1')) {
-                                
+
                             } elseif (!empty(self::$settings['defer-js']) && self::$settings['defer-js'] == '1' && !self::$preloaderAPI) {
                                 add_filter('script_loader_tag', [$this, 'deferJS'], 10, 3);
                             }
@@ -183,20 +167,18 @@ class wps_ic_enqueues extends wps_ic
             }
         }
 
-        
         if ($this->isPluginActive('woocommerce/woocommerce.php') && !empty(self::$settings['disable-cart-fragments']) && self::$settings['disable-cart-fragments'] == 1) {
             add_action('wp_enqueue_scripts', [$this, 'disableCartFragments'], 999);
         }
 
     }
 
-
     public function gfNonceRefresh()
     {
         if (!apply_filters('wpc_gf_nonce_refresh', true)) {
             return;
         }
-        
+
         if (!class_exists('GFForms') && !class_exists('GFCommon') && !function_exists('gravity_form')) {
             return;
         }
@@ -272,13 +254,7 @@ JS;
         if (isset($wp_scripts->registered[$slug]) && $wp_scripts->registered[$slug]) {
             $load_cart_fragments_path = $wp_scripts->registered[$slug]->src;
             $wp_scripts->registered[$slug]->src = null;
-            
-            
-            
-            
-            
-            
-            
+
             wp_add_inline_script('jquery', 'function wpc_getCookie(name) {
 					var c = document.cookie.match("(^|;) ?" + name + "=([^;]*)(;|$)");
 					return c ? c[2] : null;
@@ -315,7 +291,7 @@ JS;
     public function removeVersion($src)
     {
         if (!empty(self::$settings['css']) && self::$settings['css'] == '1') {
-            
+
             if (strpos($src, '.css')) {
                 if (strpos($src, '?ver=')) {
                     $src = remove_query_arg('ver', $src);
@@ -324,7 +300,7 @@ JS;
         }
 
         if (!empty(self::$settings['js']) && self::$settings['js'] == '1') {
-            
+
             if (strpos($src, '.js')) {
                 $verPosition = strpos($src, '?ver=');
                 if ($verPosition !== false) {
@@ -337,21 +313,8 @@ JS;
         return $src;
     }
 
-
     public function inlineFrontend()
     {
-        
-        
-        
-        
-        
-        
-        
-
-        
-        
-        
-        
 
         if (!empty(self::$settings['lazy']) && self::$settings['lazy'] == '1') {
             echo '<style type="text/css">';
@@ -359,7 +322,6 @@ JS;
             echo '</style>';
         }
     }
-
 
     public function deferJS($tag, $handle, $src)
     {
@@ -388,10 +350,6 @@ JS;
         return $tag;
     }
 
-
-    
-
-
     private function enqueue_optimizer_script($file)
     {
         $src = WPS_IC_URI . 'assets/js/dist/' . $this->wpc_optimizer_filename($file);
@@ -402,7 +360,6 @@ JS;
         wp_enqueue_script($this::$slug . '-aio', $src, [], $this::$version);
     }
 
-    
     private function wpc_optimizer_filename($file)
     {
         self::$adaptive_enqueued = (bool) preg_match('/^(optimizer\.adaptive(?:\.pixel)?)(\.min)?\.js$/D', $file, $parts);
@@ -415,24 +372,20 @@ JS;
         return $file;
     }
 
-    
     private function wpc_lazy_lane_vars()
     {
         return function_exists('wpc_lazy_lane_after_lcp_on') && wpc_lazy_lane_after_lcp_on() ? ['lazy_lane_after_lcp' => '1'] : [];
     }
 
-    
     public static function wpc_adaptive_enqueued()
     {
         return self::$adaptive_enqueued && wp_script_is(self::$slug . '-aio', 'enqueued');
     }
 
-
     public function enqueueFrontend()
     {
         self::$adaptive_enqueued = false;
         $options = self::$settings;
-
 
         $lazy = 'false';
         if (!empty($options['lazy']) && $options['lazy'] == '1') {
@@ -468,12 +421,10 @@ JS;
         }
 
         if (is_user_logged_in() && (current_user_can('manage_wpc_settings') || current_user_can('manage_wpc_purge'))) {
-            
-            $this->enqueue_toolbar();
-            
-            
-        }
 
+            $this->enqueue_toolbar();
+
+        }
 
         if (function_exists('wpc_v2_rendered_width_beacon_enabled') && wpc_v2_rendered_width_beacon_enabled()
             && !(function_exists('wpc_lever_test_active') && wpc_lever_test_active())) {
@@ -492,7 +443,6 @@ JS;
         }
 
         $optimizeRemove = get_option('wps_optimizejs_remove');
-
 
         $wpc_cdn_off = (function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed());
         if (empty($optimizeRemove)) {
@@ -539,10 +489,6 @@ JS;
                     }
                 }
 
-                
-                
-                
-                
                 if (!empty($_GET['dbg']) && $_GET['dbg'] == 'direct'
                     && function_exists('wpc_cdn_debug_is_allowed') && wpc_cdn_debug_is_allowed()) {
                     if (!empty($_GET['webp']) && $_GET['webp'] == 'true') {
@@ -558,18 +504,12 @@ JS;
                     }
                 }
 
-                
                 $force_retina = '0';
                 if (!empty($_GET['force_retina'])) {
                     $retina = 'true';
                     $force_retina = 'true';
                 }
 
-
-                
-                
-                
-                
                 $zone_off = true;
                 if (class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::cdn_images_enabled(self::$settings)) { $zone_off = false; }
                 wp_localize_script($this::$slug . '-aio', 'ngf298gh738qwbdh0s87v_vars', ['zoneName' => $zone_off ? '' : get_option('ic_cdn_zone_name'), 'siteurl' => site_url(), 'api_url' => $zone_off ? '' : ('https://' . self::$zone_name . '/'), 'quality' => self::$quality, 'lazyMargin' => (int) apply_filters('wpc_lazy_margin_px', 120), 'ajaxurl' => admin_url('admin-ajax.php'), 'spinner' => WPS_IC_URI . 'assets/images/spinner.svg', 'background_sizing' => $background_sizing, 'lazy_enabled' => $lazy, 'webp_enabled' => $webp, 'retina_enabled' => $retina, 'force_retina' => $force_retina, 'exif_enabled' => $exif, 'adaptive_enabled' => $adaptive, 'js_debug' => self::$js_debug, 'slider_compatibility' => self::$slider_compatibility, 'triggerDomEvent' => self::$settings['disable-trigger-dom-event']] + $this->wpc_lazy_lane_vars());
@@ -583,7 +523,7 @@ JS;
                         $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/optimizer.local' . $retinaJS . WPS_IC_MIN . '.js');
                         wp_add_inline_script($this::$slug . '-aio', $scriptContent);
                     } else {
-                        
+
                         $this->enqueue_optimizer_script('optimizer.local' . $retinaJS . WPS_IC_MIN . '.js');
                     }
 
@@ -596,7 +536,7 @@ JS;
                             $scriptContent = file_get_contents(WPS_IC_DIR . 'assets/js/dist/' . $this->wpc_optimizer_filename('optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js'));
                             wp_add_inline_script($this::$slug . '-aio', $scriptContent);
                         } else {
-                            
+
                             $this->enqueue_optimizer_script('optimizer.adaptive' . $retinaJS . WPS_IC_MIN . '.js');
                         }
                     } else {
@@ -611,7 +551,6 @@ JS;
                     }
                 }
 
-                
                 $force_retina = 'false';
                 if (!empty($_GET['force_retina'])) {
                     $retina = 'true';
@@ -622,33 +561,27 @@ JS;
             }
         }
 
-
         if ($wpc_cdn_off) {
             wp_dequeue_script($this::$slug . '-aio');
             wp_deregister_script($this::$slug . '-aio');
 
-
             $this->wpc_inline_vars_shim(true);
         }
-
 
         if (class_exists('WPC_Negotiated_Delivery')
             && (WPC_Negotiated_Delivery::is_active() || WPC_Negotiated_Delivery::is_active_jpeg())) {
             wp_dequeue_script($this::$slug . '-aio');
             wp_deregister_script($this::$slug . '-aio');
 
-
             $this->wpc_inline_vars_shim(false);
         }
 
-        
         add_action('wp_footer', [$this, 'enqueueIntegration'], 9999);
     }
 
     private function get_ajax_var_data()
     {
         $data = ['ajaxurl' => admin_url('admin-ajax.php'), 'nonce' => wp_create_nonce('wps_ic_nonce_action'), 'deselectAll' => __('Deselect All', WPS_IC_TEXTDOMAIN), 'selectAll' => __('Select All', WPS_IC_TEXTDOMAIN), 'scanning' => __('Scanning…', WPS_IC_TEXTDOMAIN), 'statusQueued' => __('Queued', WPS_IC_TEXTDOMAIN), 'statusOptimizing' => __('Optimizing', WPS_IC_TEXTDOMAIN), 'statusRestoring' => __('Restoring', WPS_IC_TEXTDOMAIN), 'statusTakingLonger' => __('Taking longer than expected', WPS_IC_TEXTDOMAIN), 'statusTimedOut' => __('Timed out', WPS_IC_TEXTDOMAIN), 'statusRetry' => __('Retry', WPS_IC_TEXTDOMAIN), 'noFontsDetected' => __('No Google Fonts detected on this page.', WPS_IC_TEXTDOMAIN), 'scanFailed' => __('Scan failed. Please try again.', WPS_IC_TEXTDOMAIN), 'active' => __('Active', WPS_IC_TEXTDOMAIN), 'disabled' => __('Disabled', WPS_IC_TEXTDOMAIN), 'updating' => __('Updating...', WPS_IC_TEXTDOMAIN), 'errorLoadingResults' => __('Error loading test results.', WPS_IC_TEXTDOMAIN), 'preparingOptimization' => __('Preparing optimization...', WPS_IC_TEXTDOMAIN), 'statusScanning' => __('Scanning for optimization opportunities...', WPS_IC_TEXTDOMAIN), 'statusWarmingCache' => __('Warming up the Cache...', WPS_IC_TEXTDOMAIN), 'statusFinalizing' => __('Finalizing Performance Optimizations...', WPS_IC_TEXTDOMAIN), 'statusVerifyingImages' => __('Verifying Real-Time Image Optimization...', WPS_IC_TEXTDOMAIN), 'statusAdaptive' => __('Analyzing Adaptive Performance...', WPS_IC_TEXTDOMAIN), 'statusMinifyHtml' => __('Minifying HTML...', WPS_IC_TEXTDOMAIN), 'statusServerResponse' => __('Enhancing Server Response time...', WPS_IC_TEXTDOMAIN), 'statusOptimizeCss' => __('Optimizing CSS Files...', WPS_IC_TEXTDOMAIN), 'statusOptimizeJs' => __('Optimizing JavaScript Files...', WPS_IC_TEXTDOMAIN), 'saving' => __('Saving...', WPS_IC_TEXTDOMAIN), 'saved' => __('Saved', WPS_IC_TEXTDOMAIN), 'refreshRequired' => __('Refresh required', WPS_IC_TEXTDOMAIN), 'purging_html' => __('Purging HTML Cache...', WPS_IC_TEXTDOMAIN), 'purging_critical' => __('Purging Critical CSS...', WPS_IC_TEXTDOMAIN), 'purging_cdn' => __('Purging CDN Cache...', WPS_IC_TEXTDOMAIN),
-
 
             'pullEnabled' => function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled(),
             'settingsSaveRetry' => __('Save incomplete. Retry', WPS_IC_TEXTDOMAIN),
@@ -668,7 +601,6 @@ JS;
 
         $theme = wp_get_theme(); 
 
-        
         if ($theme->get('Name') === 'BuddyBoss Theme' || $theme->get('Template') === 'buddyboss-theme') {
             if (!empty(self::$settings['delay-js']) && self::$settings['delay-js'] == '1') { ?>
                 <script type="wpc-delay-last-script">
@@ -699,6 +631,11 @@ JS;
         $screens = ['toplevel_page_' . $slug, 'settings_page_' . $slug, 'toplevel_page_' . $slug . '-mu',
             'toplevel_page_' . $slug . '-mu-network', 'media_page_' . $slug . '_optimize', 'media_page_' . $slug . '_restore',
             'media_page_wp_hard_restore_bulk'];
+
+        $whiteLabelSlug = function_exists('wpc_whitelabel_menu_slug') ? wpc_whitelabel_menu_slug() : '';
+        if ($whiteLabelSlug !== '') {
+            $screens[] = 'settings_page_' . $whiteLabelSlug;
+        }
         return current_user_can('manage_wpc_settings')
             && in_array($base, apply_filters('add_whitelabel_page_to_enqueue', $screens), true);
     }
@@ -731,14 +668,11 @@ JS;
 
         wp_enqueue_script($this::$slug . '-circle', WPS_IC_URI . 'assets/js/circle-progress/circle-progress.min.js?ver=' . $this::$version, ['jquery'], '1.0.0');
 
-        
         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-        
         $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
         $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-        
         $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
         $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
 
@@ -748,7 +682,6 @@ JS;
         $this->script('admin-settings-live', 'admin/live-settings.admin' . WPS_IC_MIN . '.js?ver=' . $this::$version);
         wp_localize_script($this::$slug . '-admin-settings-live', 'wpc_ajaxVar', $this->get_ajax_var_data());
 
-        
         $gui = get_option(WPS_IC_GUI);
         if (!empty($gui) && $gui == 'lite') {
             $this->lite();
@@ -795,7 +728,6 @@ JS;
         $color = sanitize_hex_color(WPC_BRAND_COLOR);
         if (empty($color)) return;
 
-        
         $r = hexdec(substr($color, 1, 2));
         $g = hexdec(substr($color, 3, 2));
         $b = hexdec(substr($color, 5, 2));
@@ -813,10 +745,9 @@ JS;
         wp_add_inline_style($this::$slug . '-v4-style-css', $css);
     }
 
-
     public function agencyScripts()
     {
-        
+
         $ui = $GLOBALS['wpc_agency_ui'] ?? '';
         if ($ui !== '' && $ui !== 'new') {
             return;
@@ -825,11 +756,9 @@ JS;
         wp_enqueue_style($this::$slug . '-tooltip-bundle-wcio', WPS_IC_URI . 'assets/tooltip/css/tooltipster.bundle.min.css', [], $this::$version);
         wp_enqueue_script($this::$slug . '-admin-tooltip-wcio', WPS_IC_URI . 'assets/tooltip/js/tooltipster.bundle.min.js', ['jquery'], $this::$version);
 
-        
         $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
         $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
 
-        
         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
         wp_enqueue_style($this::$slug . '-v4-style-css', WPS_IC_URI . 'assets/v4/css/style.css', [], $this::$version);
@@ -851,7 +780,6 @@ JS;
 
             wp_enqueue_script($this::$slug . '-circle', WPS_IC_URI . 'assets/js/circle-progress/circle-progress.min.js?ver=' . $this::$version, ['jquery'], '1.0.0');
 
-            
             $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
             $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
@@ -862,7 +790,6 @@ JS;
             wp_localize_script($this::$slug . '-admin-settings-live', 'wpc_ajaxVar', $this->get_ajax_var_data());
         }
     }
-
 
     public function v4()
     {
@@ -905,36 +832,28 @@ JS;
                 if ($screen->base == 'toplevel_page_' . $this::$slug . '-mu-network') {
                     $this->script('admin-mu-connect', 'mu.connect' . WPS_IC_MIN . '.js');
 
-                    
                     $this->style('admin', 'admin.styles.css');
                     $this->style('admin-media-library', 'admin.media-library.css');
                     $this->style('admin-settings-page', 'settings_page.css');
                     $this->style('admin-checkboxes', 'checkbox.css');
 
-                    
                     $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-                    
                     $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
                     $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-                    
                     $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
                     $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
 
-                    
                     $this->style('admin-mu', 'multisite.style.css');
 
-                    
                     wp_localize_script($this::$slug . '-admin-mu-connect', 'wpc_ajaxVar', $this->get_ajax_var_data());
                 }
 
                 if ($screen->base == 'toplevel_page_' . $this::$slug || $screen->base == 'settings_page_' . $this::$slug) {
 
-                    
                     $this->script('admin-select-modes', 'admin/select-modes' . WPS_IC_MIN . '.js');
 
-                    
                     $this->script('admin-settings', 'admin/settings.admin' . WPS_IC_MIN . '.js');
                     $this->script('admin-lottie-player', 'admin/lottie/lottie-player.min.js');
                     $this->script('admin-settings-live', 'admin/live-settings.admin' . WPS_IC_MIN . '.js');
@@ -949,15 +868,13 @@ JS;
 
                 if (!empty($apikey)) {
                     if (($screen->base == 'settings_page_' . $this::$slug || $screen->base == 'toplevel_page_' . $this::$slug) && (!empty($_GET['view']) && $_GET['view'] == 'bulk')) {
-                        
-                        
+
                         $this->script('bulk-ui', 'admin/bulk-ui' . WPS_IC_MIN . '.js');
                         $this->script('media-library-bulk', 'admin/media-library-bulk' . WPS_IC_MIN . '.js');
                         wp_localize_script($this::$slug . '-media-library-bulk', 'ajaxVar', $this->get_ajax_var_data());
                         $this->script('check-bulk-running', 'admin/check-bulk-running' . WPS_IC_MIN . '.js');
                         $this->sd_page_script();
 
-                        
                         if ((function_exists('wpc_v2_head_poll_enabled') && wpc_v2_head_poll_enabled())
                             || (function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled())) {
                             wp_enqueue_script($this::$slug . '-v2-head-poll', WPS_IC_URI . 'addons/v2/v2-head-poll.js', ['jquery'], $this::$version, true);
@@ -965,12 +882,10 @@ JS;
                         }
                     }
 
-                    
                     if ($screen->base == 'upload' || $screen->base == 'media_page_' . $this::$slug . '_optimize' || $screen->base == 'plugins' || $screen->base == 'media_page_' . $this::$slug . '_restore' || $screen->base == 'media_page_wp_hard_restore_bulk') {
-                        
+
                         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-                        
                         $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.css');
                         $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
@@ -979,8 +894,7 @@ JS;
                     }
 
                     if ($screen->base == 'toplevel_page_' . $this::$slug || $screen->base == 'upload' || $screen->base == 'media_page_' . $this::$slug . '_optimize' || $screen->base == 'plugins' || $screen->base == 'media_page_' . $this::$slug . '_restore' || $screen->base == 'media_page_wp_hard_restore_bulk' || $screen->base == 'settings_page_' . $this::$slug) {
-                        
-                        
+
                     }
                 }
 
@@ -988,7 +902,6 @@ JS;
                     $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
                     $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-                    
                     $this->asset_style('admin-fontello', 'icons/css/fontello.css');
                 }
 
@@ -999,12 +912,10 @@ JS;
                     $this->style('admin-checkboxes', 'checkbox.css');
                     $this->asset_script('admin-settings-page-charts', 'js/admin/charts/chartsjs.min.js');
 
-                    
                     $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
                     $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
                 }
 
-                
                 wp_localize_script('wps_ic-admin', 'wps_ic', ['uri' => WPS_IC_URI]);
             }
         }
@@ -1023,17 +934,13 @@ JS;
         $this->enqueue_toolbar();
         wp_enqueue_script($this::$slug . '-circle', WPS_IC_URI . 'assets/js/circle-progress/circle-progress.min.js', ['jquery'], '1.0.0');
 
-        
         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-        
         $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
         $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-        
         $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
         $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
-
 
         $this->script('admin-settings-live', 'admin/live-settings.admin' . WPS_IC_MIN . '.js');
         wp_localize_script($this::$slug . '-admin-settings-live', 'wpc_ajaxVar', $this->get_ajax_var_data());
@@ -1068,14 +975,11 @@ JS;
 
         wp_enqueue_script($this::$slug . '-circle', WPS_IC_URI . 'assets/js/circle-progress/circle-progress.min.js', ['jquery'], '1.0.0');
 
-        
         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-        
         $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
         $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-        
         $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
         $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
 
@@ -1110,7 +1014,7 @@ JS;
                 wp_enqueue_script($this::$slug . '-circle', WPS_IC_URI . 'assets/js/circle-progress/circle-progress.min.js', ['jquery'], '1.0.0');
 
                 if ($screen->base == 'toplevel_page_' . $this::$slug || in_array($screen->base, $page_array)) {
-                    
+
                     $this->script('admin-settings', 'admin/settings.admin' . WPS_IC_MIN . '.js');
                     $this->script('admin-lottie-player', 'admin/lottie/lottie-player.min.js');
                     $this->script('admin-settings-live', 'admin/live-settings.admin' . WPS_IC_MIN . '.js');
@@ -1123,15 +1027,13 @@ JS;
 
                 if (!empty($apikey)) {
                     if (in_array($screen->base, $page_array) && (!empty($_GET['view']) && $_GET['view'] == 'bulk')) {
-                        
-                        
+
                         $this->script('bulk-ui', 'admin/bulk-ui' . WPS_IC_MIN . '.js');
                         $this->script('media-library-bulk', 'admin/media-library-bulk' . WPS_IC_MIN . '.js');
                         wp_localize_script($this::$slug . '-media-library-bulk', 'ajaxVar', $this->get_ajax_var_data());
                         $this->script('check-bulk-running', 'admin/check-bulk-running' . WPS_IC_MIN . '.js');
                         $this->sd_page_script();
 
-                        
                         if ((function_exists('wpc_v2_head_poll_enabled') && wpc_v2_head_poll_enabled())
                             || (function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled())) {
                             wp_enqueue_script($this::$slug . '-v2-head-poll', WPS_IC_URI . 'addons/v2/v2-head-poll.js', ['jquery'], $this::$version, true);
@@ -1139,12 +1041,10 @@ JS;
                         }
                     }
 
-                    
                     if ($screen->base == 'upload' || $screen->base == 'media_page_' . $this::$slug . '_optimize' || $screen->base == 'plugins' || $screen->base == 'media_page_' . $this::$slug . '_restore' || $screen->base == 'media_page_wp_hard_restore_bulk') {
-                        
+
                         $this->asset_style('admin-fontello', 'icons/css/fontello.min.css');
 
-                        
                         $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.css');
                         $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
@@ -1152,14 +1052,12 @@ JS;
                         wp_localize_script($this::$slug . '-media-library', 'wpc_ajaxVar', $this->get_ajax_var_data());
                     }
 
-
                 }
 
                 if ($screen->base == 'toplevel_page_' . $this::$slug || $screen->base == 'settings_page_' . $this::$slug) {
                     $this->asset_style('admin-tooltip-bundle-wcio', 'tooltip/css/tooltipster.bundle.min.css');
                     $this->asset_script('admin-tooltip', 'tooltip/js/tooltipster.bundle.min.js');
 
-                    
                     $this->asset_style('admin-fontello', 'icons/css/fontello.css');
                 }
 
@@ -1170,17 +1068,14 @@ JS;
                     $this->style('admin-checkboxes', 'checkbox.css');
                     $this->asset_script('admin-settings-page-charts', 'js/admin/charts/chartsjs.min.js');
 
-                    
                     $this->asset_style('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.min.css');
                     $this->asset_script('admin-sweetalert', 'js/admin/sweetalert/sweetalert2.all.min.js');
                 }
 
-                
                 wp_localize_script('wps_ic-admin', 'wps_ic', ['uri' => WPS_IC_URI]);
             }
         }
     }
-
 
     private function wpc_inline_vars_shim($strip_zone)
     {
@@ -1204,7 +1099,6 @@ JS;
             'retina_enabled'     => wpc_retina_on($s) ? 'true' : 'false',
             'force_retina'       => '0',
             'exif_enabled'       => $flag('preserve-exif'),
-
 
             'adaptive_enabled'   => 'false',
             'js_debug'           => self::$js_debug,

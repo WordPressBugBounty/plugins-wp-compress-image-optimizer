@@ -4,10 +4,8 @@
  * File: classes/plan/verb_loader.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_plan_verb_loader
 {
     const MIN_MS = 8;
@@ -122,7 +120,6 @@ class wps_ic_plan_verb_loader
         return substr($body, 0, -1) . ($body === '{}' ? '' : ',') . '"' . $key . '":' . $encoded . '}';
     }
 
-    
     private static function configs($html)
     {
         $out = [];

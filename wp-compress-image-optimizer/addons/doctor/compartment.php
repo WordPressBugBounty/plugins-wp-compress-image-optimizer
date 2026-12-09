@@ -4,49 +4,29 @@
  * File: addons/doctor/compartment.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!class_exists('wps_ic_doctor_compartment')) {
     abstract class wps_ic_doctor_compartment
     {
-        
+
         const NAME = '';
-        
+
         const TITLE = '';
-        
+
         const SYMPTOMS = '';
-        
+
         const EVENTS = [];
-        
+
         const UNCLAIMED = false;
-
-        
-
-
 
         abstract public function collect(wps_ic_doctor_context $ctx);
 
-        
         public function probe(wps_ic_doctor_context $ctx)
         {
             return [];
         }
 
-        
         protected static function fact($label, $value, $source)
         {
             return ['label' => (string) $label, 'value' => $value, 'source' => (string) $source];
@@ -57,13 +37,11 @@ if (!class_exists('wps_ic_doctor_compartment')) {
             return ['level' => (string) $level, 'code' => (string) $code, 'line' => (string) $line];
         }
 
-        
         protected static function unavailable($owner)
         {
             return 'unavailable: ' . $owner . ' not loaded';
         }
 
-        
         protected static function relative($path)
         {
             $path = str_replace('\\', '/', (string) $path);
@@ -71,7 +49,6 @@ if (!class_exists('wps_ic_doctor_compartment')) {
             return ($root !== '' && strpos($path, $root) === 0) ? substr($path, strlen($root)) : $path;
         }
 
-        
         protected static function file_state($path, $now)
         {
             if ((string) $path === '' || !@is_file($path)) {
@@ -81,7 +58,6 @@ if (!class_exists('wps_ic_doctor_compartment')) {
             return ['path' => self::relative($path), 'bytes' => (int) @filesize($path), 'mtime' => $mtime, 'age_s' => max(0, (int) $now - $mtime)];
         }
 
-        
         protected static function read_text($path, $max = 256)
         {
             if ((string) $path === '' || !@is_file($path)) {
@@ -90,7 +66,6 @@ if (!class_exists('wps_ic_doctor_compartment')) {
             return trim((string) @file_get_contents($path, false, null, 0, (int) $max));
         }
 
-        
         protected static function read_json($path)
         {
             if ((string) $path === '' || !@is_file($path) || (int) @filesize($path) > 1048576) {
@@ -100,7 +75,6 @@ if (!class_exists('wps_ic_doctor_compartment')) {
             return is_array($decoded) ? $decoded : null;
         }
 
-        
         protected static function list_dir($dir, $now)
         {
             $out = [];
@@ -117,7 +91,6 @@ if (!class_exists('wps_ic_doctor_compartment')) {
             return $out;
         }
 
-        
         protected static function last_entry(wps_ic_doctor_context $ctx, $event)
         {
             $found = null;
@@ -129,7 +102,6 @@ if (!class_exists('wps_ic_doctor_compartment')) {
             return $found;
         }
 
-        
         protected static function count_entries(wps_ic_doctor_context $ctx, $event)
         {
             $n = 0;
@@ -141,7 +113,6 @@ if (!class_exists('wps_ic_doctor_compartment')) {
             return $n;
         }
 
-        
         protected static function at($time)
         {
             return (int) $time > 0 ? gmdate('Y-m-d H:i:s', (int) $time) . 'Z' : '-';

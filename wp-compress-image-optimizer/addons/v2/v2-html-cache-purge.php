@@ -4,20 +4,13 @@
  * File: addons/v2/v2-html-cache-purge.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_v2_should_purge_html')) {
-    
-
-
-
 
     function wpc_v2_should_purge_html($image_id)
     {
@@ -28,7 +21,6 @@ if (!function_exists('wpc_v2_should_purge_html')) {
         $picture_active = (!empty($settings['picture_avif']) && $settings['picture_avif'] == '1')
                        || (!empty($settings['picture_webp']) && $settings['picture_webp'] == '1');
 
-        
         if (!$picture_active) return false;
 
         return (bool) apply_filters('wpc_v2_html_purge_enabled', true, $image_id);
@@ -51,7 +43,6 @@ if (!function_exists('wpc_v2_discover_referencing_posts')) {
         global $wpdb;
         $post_ids = [];
 
-
         $like = '%' . $wpdb->esc_like('wp-image-' . $image_id) . '%';
         $content_ids = $wpdb->get_col($wpdb->prepare(
             "SELECT ID FROM {$wpdb->posts}
@@ -67,7 +58,6 @@ if (!function_exists('wpc_v2_discover_referencing_posts')) {
             }
         }
 
-        
         $thumb_ids = $wpdb->get_col($wpdb->prepare(
             "SELECT post_id FROM {$wpdb->postmeta}
               WHERE meta_key = '_thumbnail_id'
@@ -152,11 +142,8 @@ if (!function_exists('wpc_v2_discover_referencing_posts')) {
 
         $post_ids = array_keys($post_ids);
 
-        
-        
         $post_ids = apply_filters('wpc_v2_referencing_posts', $post_ids, $image_id);
 
-        
         $post_ids = array_values(array_unique(array_filter(array_map('intval', (array) $post_ids))));
 
         set_transient($cache_key, $post_ids, 300);
@@ -165,15 +152,11 @@ if (!function_exists('wpc_v2_discover_referencing_posts')) {
 }
 
 if (!function_exists('wpc_v2_fire_clean_post_cache_cascade')) {
-    
-
-
 
     function wpc_v2_fire_clean_post_cache_cascade($post_id, $mode = null)
     {
         $post_id = (int) $post_id;
         if ($post_id <= 0) return;
-
 
         if ($mode !== 'hard' && function_exists('wpc_p2_land_post') && wpc_p2_land_post($post_id)) {
             return;
@@ -189,10 +172,9 @@ if (!function_exists('wpc_v2_fire_clean_post_cache_cascade')) {
                     '[WPC HtmlPurge] wps_ic_cache::removeHtmlCacheFiles failed post_id=%d msg=%s',
                     $post_id, $e->getMessage()
                 ));
-                
+
             }
         }
-
 
         if (function_exists('clean_post_cache')) {
             clean_post_cache($post_id);
@@ -202,10 +184,6 @@ if (!function_exists('wpc_v2_fire_clean_post_cache_cascade')) {
 }
 
 if (!function_exists('wpc_v2_purge_page_within_budget')) {
-    
-
-
-
 
     function wpc_v2_purge_page_within_budget($post_id, $mode = null)
     {
@@ -239,10 +217,8 @@ if (!function_exists('wpc_v2_purge_html_for_attachment')) {
             return null;
         }
 
-
         $bulk = get_option('wps_ic_bulk_process');
         if (is_array($bulk) && !empty($bulk['status']) && in_array($bulk['status'], ['restoring', 'optimizing', 'running'], true)) {
-
 
             $wpc_bulk_hard = ($mode === 'hard' || $bulk['status'] === 'restoring') ? 'hard' : '1';
             if ($wpc_bulk_hard === 'hard' || get_option('wpc_v2_html_purge_pending_bulk') !== 'hard') {
@@ -250,7 +226,6 @@ if (!function_exists('wpc_v2_purge_html_for_attachment')) {
             }
             return false;
         }
-
 
         $throttle_seconds = (int) apply_filters('wpc_v2_html_purge_throttle_seconds', 10, $image_id);
         if ($throttle_seconds < 1) $throttle_seconds = 1;
@@ -263,12 +238,11 @@ if (!function_exists('wpc_v2_purge_html_for_attachment')) {
         if (get_transient($throttle_key)) {
             return false;
         }
-        
+
         set_transient($throttle_key, 1, $throttle_seconds);
 
         $post_ids = wpc_v2_discover_referencing_posts($image_id);
         if (empty($post_ids)) {
-
 
             wpc_trace_log(sprintf(
                 '[WPC HtmlPurge] source=%s image_id=%d no_referencing_posts',
@@ -292,8 +266,6 @@ if (!function_exists('wpc_v2_purge_html_for_attachment')) {
             }
         }
 
-        
-        
         do_action('wpc_variant_landed_purge_html', $image_id, $post_ids, $source);
 
         wpc_trace_log(sprintf(
@@ -306,17 +278,12 @@ if (!function_exists('wpc_v2_purge_html_for_attachment')) {
 }
 
 if (!function_exists('wpc_v2_purge_html_for_attachment_deferred')) {
-    
-
-
-
 
     function wpc_v2_purge_html_for_attachment_deferred($image_id, $source = 'unknown')
     {
         $image_id = (int) $image_id;
         if ($image_id <= 0) return;
 
-        
         $captured_id = $image_id;
         $captured_src = (string) $source;
 
@@ -328,11 +295,6 @@ if (!function_exists('wpc_v2_purge_html_for_attachment_deferred')) {
         }, 5);
     }
 }
-
-
-
-
-
 
 if (!function_exists('wpc_v2_ajax_lazy_test_purge_html')) {
     function wpc_v2_ajax_lazy_test_purge_html()
@@ -346,7 +308,6 @@ if (!function_exists('wpc_v2_ajax_lazy_test_purge_html')) {
             wp_send_json_error(['msg' => 'image_id required'], 400);
         }
 
-        
         delete_transient('wpc_html_purge_throttle_' . $image_id);
         delete_transient('wpc_html_purge_posts_' . $image_id);
 
@@ -362,14 +323,11 @@ if (!function_exists('wpc_v2_ajax_lazy_test_purge_html')) {
     }
 }
 
-
-
 if ((defined('WPC_LAZY_TEST_ENDPOINTS') && WPC_LAZY_TEST_ENDPOINTS)
     || (function_exists('apply_filters') && apply_filters('wpc_lazy_test_endpoints', false))) {
     add_action('wp_ajax_wpc_v2_lazy_test_purge_html',        'wpc_v2_ajax_lazy_test_purge_html');
     add_action('wp_ajax_nopriv_wpc_v2_lazy_test_purge_html', 'wpc_v2_ajax_lazy_test_purge_html');
 }
-
 
 add_action('delete_option', function ($option_name) {
     if ($option_name !== 'wps_ic_bulk_process') return;

@@ -4,11 +4,8 @@
  * File: addons/v2/v2-telemetry.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -19,7 +16,6 @@ if (!defined('WPC_V2_TELEMETRY_MAX_ENTRIES')) {
 if (!defined('WPC_V2_TELEMETRY_TTL')) {
     define('WPC_V2_TELEMETRY_TTL', 3600);
 }
-
 
 function wpc_v2_telemetry_record($type, $ms, array $meta = [])
 {
@@ -36,13 +32,12 @@ function wpc_v2_telemetry_record($type, $ms, array $meta = [])
         'ms'   => $ms,
         'meta' => $meta,
     ];
-    
+
     if (count($buf) > WPC_V2_TELEMETRY_MAX_ENTRIES) {
         $buf = array_slice($buf, -WPC_V2_TELEMETRY_MAX_ENTRIES);
     }
     set_transient('wpc_v2_fpm_telemetry', $buf, WPC_V2_TELEMETRY_TTL);
 }
-
 
 function wpc_v2_telemetry_stats()
 {
@@ -64,7 +59,6 @@ function wpc_v2_telemetry_stats()
     $oldest_t = PHP_INT_MAX;
     $newest_t = 0;
 
-    
     $buckets = [];
     foreach ($buf as $e) {
         if (!is_array($e) || empty($e['type']) || !isset($e['ms'])) continue;
@@ -114,9 +108,6 @@ function wpc_v2_telemetry_stats()
     return $out;
 }
 
-
-
-
 function wpc_v2_telemetry_format_stats(array $stats)
 {
     $lines = [];
@@ -140,9 +131,6 @@ function wpc_v2_telemetry_format_stats(array $stats)
     }
     return implode("\n", $lines);
 }
-
-
-
 
 function wpc_v2_telemetry_clear()
 {

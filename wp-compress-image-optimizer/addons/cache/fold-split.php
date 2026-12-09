@@ -4,55 +4,24 @@
  * File: addons/cache/fold-split.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_fs_stamper_js')) {
 
-    
     function wpc_fs_open_tag_regex()
     {
         return '/<(section|main|article|div|aside|nav|footer|header)\b([^>]*?)(\/?)>|<\/(section|main|article|div|aside|nav|footer|header)>/i';
     }
 
-    
     function wpc_fs_container_regex()
     {
         return '/<(section|main|article|div|aside|nav|footer|header)\b[^>]*?(\/?)>|<\/(section|main|article|div|aside|nav|footer|header)>/i';
     }
 
-    
-    
-    
-    
-    
-    
-    
     function wpc_fs_stamper_js()
     {
         $report = 'try{navigator.sendBeacon&&navigator.sendBeacon("/wpc-fs-beacon",new Blob(["stamp="+encodeURIComponent(btoa(unescape(encodeURIComponent(String(e&&e.message||e).slice(0,300)))))],{type:"application/x-www-form-urlencoded"}))}catch(_){}';
@@ -77,7 +46,6 @@ WPCFS;
         return str_replace('%REPORT%', $report, $script);
     }
 
-    
     function wpc_fs_is_inside_range($pos, $ranges)
     {
         foreach ($ranges as $r) {
@@ -88,7 +56,6 @@ WPCFS;
         return false;
     }
 
-    
     function wpc_fs_forbidden_ranges($html)
     {
         $out = [];
@@ -110,7 +77,6 @@ WPCFS;
         return $out;
     }
 
-    
     function wpc_fs_fragment_balance($fragment)
     {
         $forbidden = wpc_fs_forbidden_ranges($fragment);
@@ -137,7 +103,6 @@ WPCFS;
         return ['depth' => $depth, 'minDepth' => $minDepth, 'balanced' => ($depth === 0 && $minDepth === 0)];
     }
 
-    
     function wpc_fs_template_segments($fragment)
     {
         if (!is_string($fragment) || $fragment === '') {
@@ -194,8 +159,6 @@ WPCFS;
         return ['ok' => true, 'parts' => $parts, 'orphan_count' => count($orphans)];
     }
 
-    
-    
     function wpc_fs_build_template_document($html, $plan)
     {
         if (!is_string($html) || empty($plan) || empty($plan['ok']) || ($plan['mode'] ?? '') !== 'template') {
@@ -241,14 +204,9 @@ WPCFS;
         ];
     }
 
-    
-    
-    
-
     function wpc_fs_artifact_key()
     {
-        
-        
+
         $host = strtolower((string) preg_replace('/:\d+$/', '', isset($_SERVER['HTTP_HOST']) ? (string) $_SERVER['HTTP_HOST'] : ''));
         if (strpos($host, 'www.') === 0) {
             $host = substr($host, 4);
@@ -286,11 +244,6 @@ WPCFS;
         return $art;
     }
 
-    
-    
-    
-    
-    
     function wpc_fs_is_enabled()
     {
         $opt = false;

@@ -4,9 +4,8 @@
  * File: integrations/hosting/kinsta.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -18,11 +17,11 @@ class wps_ic_kinsta extends wps_ic_integrations {
     }
 
     public function do_checks() {
-        
+
     }
 
     public function fix_setting($setting) {
-        
+
     }
 
     public function add_admin_hooks() {
@@ -39,7 +38,7 @@ class wps_ic_kinsta extends wps_ic_integrations {
         global $kinsta_cache;
 
         if (!empty($kinsta_cache) && !empty($kinsta_cache->kinsta_cache_purge)) {
-            
+
             $kinsta_cache->kinsta_cache_purge->purge_complete_caches();
         }
     }

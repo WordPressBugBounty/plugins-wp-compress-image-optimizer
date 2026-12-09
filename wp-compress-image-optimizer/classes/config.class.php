@@ -4,15 +4,8 @@
  * File: classes/config.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
 class wps_ic_config
 {
 
@@ -25,11 +18,9 @@ class wps_ic_config
     $this->cacheConfigFile = $this->configPath . '/cache.config.php';
   }
 
-
   public function getConfigPath() {
     return $this->cacheConfigFile;
   }
-
 
   public function generateConfigContent() {
     $output  = "<?php\n";
@@ -39,7 +30,6 @@ class wps_ic_config
     $output .= '$wpcio_logged_in_cookie = \'' . LOGGED_IN_COOKIE . "';\n";
     return $output;
   }
-
 
   public function generateCacheConfig(){
     if (!$this->exists($this->configPath)) {
@@ -53,7 +43,6 @@ class wps_ic_config
       return $this->fileSystem()->put_contents($this->cacheConfigFile, $this->generateConfigContent(), 0644);
     }
   }
-
 
   public function fileSystem()
   {
@@ -88,6 +77,5 @@ class wps_ic_config
 
     return false;
   }
-
 
 }

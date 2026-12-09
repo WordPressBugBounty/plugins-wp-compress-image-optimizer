@@ -4,15 +4,12 @@
  * File: classes/delay_v7_atf.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 trait WpcDelayV7Atf
 {
     protected $wpc_v7_widget_ids = [];
 
-    
     public static function wpc_v7_widget_tag(array $attributes, $content = '')
     {
         $type = strtolower(trim((string) ($attributes['type'] ?? '')));
@@ -32,7 +29,6 @@ trait WpcDelayV7Atf
         return '<script' . $attrs . ' defer src="' . htmlspecialchars($src, ENT_QUOTES, 'UTF-8', false) . '" data-wpc-v7-atf="1"></script>';
     }
 
-    
     public static function wpc_v7_widget_plan(array $scripts, $manifest, array $registered)
     {
         $byId = [];
@@ -68,7 +64,7 @@ trait WpcDelayV7Atf
                     $node = $byId[$handle . '-js'] ?? [];
                     if (!empty($node['blocked'])) { $valid = false; break; }
                     $type = strtolower(trim((string) ($node['type'] ?? '')));
-                    
+
                     if ($type !== '' && !in_array($type, ['text/javascript', 'application/javascript'], true)) { $valid = false; break; }
                     foreach ((array) $registered[$handle] as $dep) {
                         if (!is_string($dep) || $dep === '') { $valid = false; break 2; }
@@ -108,7 +104,7 @@ trait WpcDelayV7Atf
                 $src = html_entity_decode((string) ($attrs['src'] ?? ''));
                 $blocked = !empty($this->userForceDelay)
                     && ($this->checkKeyword($src, $this->userForceDelay) || $this->checkKeyword($match[1], $this->userForceDelay));
-                
+
                 if (function_exists('wpc_script_opted_out') && wpc_script_opted_out($attrs)) { $blocked = true; }
                 if ($src !== '') {
                     $blocked = $blocked || (!empty($this->wpc_src_force_delay) && $this->checkKeyword(strtolower($src), $this->wpc_src_force_delay))

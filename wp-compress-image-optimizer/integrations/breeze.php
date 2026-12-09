@@ -4,9 +4,8 @@
  * File: integrations/breeze.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -18,11 +17,11 @@ class wps_ic_breeze extends wps_ic_integrations {
     }
 
     public function do_checks() {
-        
+
     }
 
     public function fix_setting($setting) {
-        
+
     }
 
     public function add_admin_hooks() {
@@ -36,15 +35,13 @@ class wps_ic_breeze extends wps_ic_integrations {
     }
 
     public function purge_cache($url_key = false) {
-        
+
         do_action('breeze_clear_all_cache');
 
-        
         if (class_exists('Breeze_PurgeCache') && is_callable(['Breeze_PurgeCache', 'breeze_cache_flush'])) {
             call_user_func(['Breeze_PurgeCache', 'breeze_cache_flush']);
         }
 
-        
         if (defined('BREEZE_VERSION')) {
             wpc_fs_remove_tree(breeze_get_cache_base_path(is_network_admin(), true), true);
 

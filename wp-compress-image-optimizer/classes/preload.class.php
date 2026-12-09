@@ -4,10 +4,8 @@
  * File: classes/preload.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_preload
 {
 
@@ -25,9 +23,6 @@ class wps_ic_preload
 
     }
 
-    
-
-
     public function find_files()
     {
 
@@ -35,7 +30,6 @@ class wps_ic_preload
         $css_size = 0;
         $scripts = [];
         $styles = [];
-
 
         $plugins = new RecursiveDirectoryIterator(WP_CONTENT_DIR . '/plugins');
         foreach (new RecursiveIteratorIterator($plugins) as $filename => $file) {
@@ -59,7 +53,6 @@ class wps_ic_preload
 
         }
 
-
         $plugins = new RecursiveDirectoryIterator(get_template_directory());
         foreach (new RecursiveIteratorIterator($plugins) as $filename => $file) {
             if ($file->isDir()) {
@@ -82,7 +75,6 @@ class wps_ic_preload
 
         }
 
-        
         update_option('wps_ic_found_scripts', ['files' => $scripts, 'size' => $js_size, 'count' => count($scripts)]);
         update_option('wps_ic_found_styles', ['files' => $styles, 'size' => $css_size, 'count' => count($styles)]);
 
@@ -90,9 +82,6 @@ class wps_ic_preload
         wpc_own_html_get(get_home_url() . "/pricing?action=get_registered&apikey=$this->apikey");
 
     }
-
-    
-
 
     public function get_registered()
     {
@@ -104,12 +93,11 @@ class wps_ic_preload
             foreach ($wp_scripts->registered as $script) {
                 $src = (string) $script->src;
 
-                
                 if (filter_var($src, FILTER_VALIDATE_URL)) {
                     $url = $src;
                     $path = '';
                 } else {
-                    
+
                     $url = trailingslashit(get_home_url()) . ltrim($src, '/');
                     $path = $src;
                 }
@@ -133,12 +121,11 @@ class wps_ic_preload
             foreach ($wp_styles->registered as $style) {
                 $src = (string) $style->src;
 
-                
                 if (filter_var($src, FILTER_VALIDATE_URL)) {
                     $url = $src;
                     $path = '';
                 } else {
-                    
+
                     $url = trailingslashit(get_home_url()) . ltrim($src, '/');
                     $path = $src;
                 }
@@ -156,9 +143,6 @@ class wps_ic_preload
         }, PHP_INT_MAX);
     }
 
-    
-
-
     public function get_enqueued()
     {
 
@@ -171,7 +155,6 @@ class wps_ic_preload
                     if ( $group > 0 || $wp_scripts->registered[$handle]->src === false){
                         continue;
                     }
-
 
                     $check = wp_http_validate_url($wp_scripts->registered[$handle]->src);
                     if ($check || strpos($wp_scripts->registered[$handle]->src, '//') === 0) {
@@ -204,7 +187,6 @@ class wps_ic_preload
                         continue;
                     }
 
-
                     $check = wp_http_validate_url($wp_scripts->registered[$handle]->src);
                     if ($check || strpos($wp_scripts->registered[$handle]->src, '//') === 0) {
                         $url = $wp_scripts->registered[$handle]->src;
@@ -235,7 +217,6 @@ class wps_ic_preload
                     if ($wp_styles->registered[$handle]->src === false){
                         continue;
                     }
-
 
                     $check = wp_http_validate_url($wp_styles->registered[$handle]->src);
                     if ($check || strpos($wp_styles->registered[$handle]->src, '//') === 0) {
@@ -372,6 +353,5 @@ class wps_ic_preload
     {
         return get_site_url() . '/' . str_replace(ABSPATH, '', $path);
     }
-
 
 }

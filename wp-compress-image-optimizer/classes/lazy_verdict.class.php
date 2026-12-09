@@ -4,86 +4,28 @@
  * File: classes/lazy_verdict.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 final class wps_ic_lazy_verdict
 {
-    
+
     const TEASER_AREA_DIVISOR = 4;
 
-    
     const MARKER_CLASS_WORDS = ['skip-lazy', 'notlazy', 'nolazy', 'show-on-hover'];
 
-    
     const LIBRARY_CLASS_WORDS = ['lazyload', 'b-lazy', 'jet-image', 'breakdance', 'data-lazy'];
 
-    
     const SPACER_SRC_PATTERN = '/(?:spacer|pixel|1x1)[^\/]*\.(?:gif|png)$/i';
-
-    
 
     const NEGOTIATION_OPT_OUT_PATTERN = '/\b(skip-lazy|notlazy|nolazy|breakdance|jet-image|data-lazy)\b/i';
 
-    
-
     const SLIDER_ENGINE_PATTERN = '/(?:^|[^a-z0-9])rs[-_]|rs-lazyload|revslider|rev_slider|lgx_app|dynamic-image/';
 
-    
     public static function sliderImgVerbatimOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('slider_img_verbatim') === 1;
     }
 
-    
     public static function sliderImgOwned($tag, $inModule = false)
     {
         if (!preg_match('/^<img(?=[\s\/>])/i', (string) $tag)) { return false; }
@@ -92,7 +34,6 @@ final class wps_ic_lazy_verdict
                 html_entity_decode(self::attributeValue($tag, 'class'), ENT_QUOTES));
     }
 
-    
     public static function sliderImgTags($html, &$scanError = null)
     {
         $scanError = false;
@@ -137,7 +78,6 @@ final class wps_ic_lazy_verdict
         return $tags;
     }
 
-    
     public static function parkSliderImages($html, array &$stash, &$scanError = null)
     {
         $stash = [];
@@ -155,7 +95,6 @@ final class wps_ic_lazy_verdict
         return $html;
     }
 
-    
     private $sliderImages = [];
     private $excludedImages = [];
     private $imageReadMarkup = [];
@@ -163,7 +102,6 @@ final class wps_ic_lazy_verdict
     private $excludedTokenPattern = '';
     private $sliderNegotiated = [];
 
-    
     public function setSliderImages(array $images)
     {
         $this->sliderImages = $images;
@@ -188,13 +126,11 @@ final class wps_ic_lazy_verdict
         return $this->excludedImages !== [];
     }
 
-    
     public function imageTag($tag)
     {
         return $this->sliderImages[$tag] ?? $this->excludedImages[$tag] ?? $tag;
     }
 
-    
     public function imageReaderTag($tag)
     {
         if (!isset($this->imageReadMarkup[$tag])) {
@@ -207,7 +143,6 @@ final class wps_ic_lazy_verdict
         return $markup;
     }
 
-    
     public function noteImageRead($token, $facts)
     {
         if (isset($this->excludedImages[$token])) {
@@ -236,7 +171,6 @@ final class wps_ic_lazy_verdict
         $this->noteImageReadTag($token, $tag);
     }
 
-    
     public function noteImageReadTag($token, $tag)
     {
         if ($this->imageTag($token) !== $token && is_string($tag) && preg_match('/^<img\b/i', $tag)) {
@@ -247,7 +181,6 @@ final class wps_ic_lazy_verdict
         }
     }
 
-    
     public function imageScanPattern($pattern, $includeSliderImages = true)
     {
         if ($includeSliderImages && $this->sliderTokenPattern !== '') {
@@ -256,7 +189,6 @@ final class wps_ic_lazy_verdict
         return $this->excludedTokenPattern === '' ? $pattern : '(?:' . $this->excludedTokenPattern . '|' . $pattern . ')';
     }
 
-    
     public function imageReadDocument($html, $includeSliderImages = true)
     {
         if (!$includeSliderImages) {
@@ -284,20 +216,17 @@ final class wps_ic_lazy_verdict
         }
     }
 
-    
     public function noteSliderNegotiated($token, $position)
     {
         $this->sliderNegotiated[$token] = true;
         $this->noteNegotiatedImage($position);
     }
 
-    
     public function sliderWasNegotiated($token)
     {
         return isset($this->sliderNegotiated[$token]);
     }
 
-    
     public static function sliderImgUrls($tag, array $attributes = [])
     {
         $urls = [];
@@ -323,39 +252,33 @@ final class wps_ic_lazy_verdict
         return array_keys($urls);
     }
 
-    
     const REASONS = ['list', 'marker', 'logo', 'theme-priority', 'measured-lcp', 'theme-eager', 'slot',
         'past-count', 'device-hidden', 'below-fold', 'lib-owned', 'off', 'override', 'measured-above', 'fold-below', 'hidden-slide', 'slide-below', 'listing-img-lazy', 'loading-fill-lazy', 'measured-first-screen', 'wc-gallery-main'];
 
     const SLIDE_LAZY_MARK = 'data-wpc-slide-lazy';
 
-    
     const CARRIED_MAX_AGE = 604800;
 
-    
     private $lane;
-    
+
     private $viewportLazy;
-    
-
-
 
     private $parksViewport;
-    
+
     private $nativeLazy;
-    
+
     private $overridden;
-    
+
     private $leadingCount;
-    
+
     private $deviceHiddenImages;
-    
+
     private $excludeList;
-    
+
     private $countPinned = null;
-    
+
     private $foldMemo = [];
-    
+
     private $trustedBelowMemo = [];
     private $negotiatedTookFirst = false;
     private $foldCounts = ['above' => 0, 'below' => 0, 'unknown' => 0];
@@ -364,34 +287,22 @@ final class wps_ic_lazy_verdict
     private $reasonCounts = [];
     private $duplicatesStripped = 0;
     private $receiptWritten = false;
-    
+
     private $listingProtected = [];
     private $listingEnabled = false;
     private $listingProtectionFull = false;
-    
+
     private $fillExcludes = null;
-    
 
     private $pageDataSrcKept = 0;
 
-    
     private $documentWalked = false;
-    
+
     private $documentPosition = 0;
-    
+
     private $negotiatedLeadingSlots = 0;
 
-    
-
-
     private static $preBufferTally = null;
-
-
-    
-
-
-
-
 
     public function __construct(array $seed = [])
     {
@@ -411,16 +322,9 @@ final class wps_ic_lazy_verdict
         $this->listingEnabled = self::listingImgLazyOn();
     }
 
-    
-
-
-
-
     public static function forRequest()
     {
-        
-        
-        
+
         static $memo = [];
         $settings = function_exists('get_option') && defined('WPS_IC_SETTINGS') ? get_option(WPS_IC_SETTINGS) : [];
         $settings = is_array($settings) ? $settings : [];
@@ -455,7 +359,6 @@ final class wps_ic_lazy_verdict
         ]);
     }
 
-    
     private $planTargets = [];
     private $planAuthorHigh = [];
     private $planPriorityReceipts = [];
@@ -470,11 +373,10 @@ final class wps_ic_lazy_verdict
     private $recordElements = [];
     private $planRenderedHtml = null;
     private $planRenderedElements = [];
-    
+
     private static $planBuiltPriorities = [];
     private static $planBuiltPrioritiesUsed = false;
 
-    
     public static function notePlanBuiltPriority($markup, $original)
     {
         if ((!wps_ic_atf_observation::planOn() && (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('preload_lcp_only') !== 1))
@@ -485,7 +387,6 @@ final class wps_ic_lazy_verdict
         self::$planBuiltPriorities[$image[0]][] = strtolower(self::listingAttribute($original, 'fetchpriority')) === 'high';
     }
 
-    
     private static function planRenderOwner()
     {
         if (!class_exists('wps_ic_atf_observation') || (!wps_ic_atf_observation::planOn()
@@ -495,7 +396,6 @@ final class wps_ic_lazy_verdict
         return $ctx !== null && $ctx->lazyVerdict instanceof self ? $ctx->lazyVerdict : null;
     }
 
-    
     public static function planPriority($device)
     {
         $verbs = wps_ic_atf_observation::plan($device);
@@ -508,7 +408,6 @@ final class wps_ic_lazy_verdict
         return $priority;
     }
 
-    
     private static function planImages($html, &$nodes = null)
     {
         if (function_exists('do_action')) { do_action('wpc_plan_document_scan'); }
@@ -563,14 +462,12 @@ final class wps_ic_lazy_verdict
         return $images;
     }
 
-    
     public static function originalNodes($html)
     {
         $owner = self::planRenderOwner();
         return $owner !== null && $owner->planOriginal === $html ? $owner->planOriginalNodes : null;
     }
 
-    
     public static function noteMatchScan($html)
     {
         $ctx = class_exists('wps_ic_render_pipeline', false) ? wps_ic_render_pipeline::currentContext() : null;
@@ -578,7 +475,6 @@ final class wps_ic_lazy_verdict
             && stripos($html, '<html') !== false && function_exists('do_action')) { do_action('wpc_plan_document_scan'); }
     }
 
-    
     public static function renderedFileMarkup($html, $url)
     {
         $ctx = class_exists('wps_ic_render_pipeline', false) ? wps_ic_render_pipeline::currentContext() : null;
@@ -586,14 +482,12 @@ final class wps_ic_lazy_verdict
         return $owner === null || $owner->planOriginal === null ? null : self::backgroundElementMarkup($html, $owner->planOriginal, $url);
     }
 
-    
     public static function hasMatchDocument()
     {
         $ctx = class_exists('wps_ic_render_pipeline', false) ? wps_ic_render_pipeline::currentContext() : null;
         return $ctx !== null && $ctx->lazyVerdict instanceof self && $ctx->lazyVerdict->planOriginal !== null;
     }
 
-    
     private static function matchHead($html)
     {
         $at = stripos($html, '<head');
@@ -602,7 +496,6 @@ final class wps_ic_lazy_verdict
         return preg_replace('/<!--.*?-->|<(script|noscript|template)\b[^>]*>.*?<\/\1\s*>/is', '', substr($html, $at, $end - $at));
     }
 
-    
     public static function preloadMarkup($html, array $keys, $readImages)
     {
         $ctx = wps_ic_render_pipeline::currentContext();
@@ -639,7 +532,6 @@ final class wps_ic_lazy_verdict
         return implode('', array_keys($pieces));
     }
 
-    
     private static function renderedNode($html, array $node)
     {
         $at = self::markedOffset($html, 'data-wpc-plan-node="node_' . $node['index'] . '"');
@@ -648,7 +540,6 @@ final class wps_ic_lazy_verdict
         return $start !== false && preg_match('/\G(?:<style\b[^>]*>.*?<\/style\s*>|<[a-z][\w:-]*\b' . wps_rewriteLogic::TAG_TAIL . ')/is', $html, $tag, 0, $start) ? $tag[0] : '';
     }
 
-    
     public static function originalLaterSlide($url, $selector)
     {
         $owner = self::planRenderOwner();
@@ -672,7 +563,6 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    
     public static function backgroundElementMarkup($html, $original, $url, $selector = '')
     {
         $nodes = self::originalNodes($original);
@@ -698,7 +588,6 @@ final class wps_ic_lazy_verdict
         return $head . implode('', $fragments);
     }
 
-    
     private static function planNames($tag, $url)
     {
         $sources = [self::listingAttribute($tag, 'src')];
@@ -720,7 +609,6 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    
     public static function planElement($html, array $entry, &$why = null)
     {
         $owner = self::planRenderOwner();
@@ -748,7 +636,6 @@ final class wps_ic_lazy_verdict
         return $element;
     }
 
-    
     public static function recordElement($html, array $entry, &$why = null)
     {
         $owner = self::planRenderOwner();
@@ -790,7 +677,6 @@ final class wps_ic_lazy_verdict
         return $element;
     }
 
-    
     private static function imageAddresses($tag)
     {
         $urls = [];
@@ -809,7 +695,6 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    
     private static function liveMarkupAt($html, $at)
     {
         $before = substr($html, 0, $at);
@@ -823,7 +708,6 @@ final class wps_ic_lazy_verdict
         return $open === false || ($close !== false && $close > $open);
     }
 
-    
     private static function markedOffset($html, $token)
     {
         $from = 0;
@@ -835,7 +719,6 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    
     public static function planElementMarkup($html, array $element, array $entry)
     {
         $owner = self::planRenderOwner();
@@ -872,7 +755,6 @@ final class wps_ic_lazy_verdict
         return $tag;
     }
 
-    
     public function startPlanPriority($html, array $devices)
     {
         $preloadOnly = function_exists('wpc_policy_cohort') && wpc_policy_cohort('preload_lcp_only') === 1;
@@ -973,7 +855,6 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    
     public function planHighAllowed($tag)
     {
         $owner = self::planRenderOwner();
@@ -996,7 +877,6 @@ final class wps_ic_lazy_verdict
         return preg_replace('/^<img\b/i', '<img fetchpriority="high"' . ($owned ? '' : ' loading="eager"'), $tag, 1);
     }
 
-    
     public static function planJsOwned($tag)
     {
         foreach (['data-src', 'data-lazy-src', 'data-srcset', 'data-lazy-srcset'] as $field) {
@@ -1009,14 +889,12 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    
     public function planKeepsLoading($tag)
     {
         $owner = self::planRenderOwner() ?? $this;
         return $owner->planTagChosen($tag, true) && self::planJsOwned($tag);
     }
 
-    
     public static function stripPlanIdentity($html)
     {
         if (!is_string($html) || stripos($html, 'data-wpc-plan-') === false) { return $html; }
@@ -1033,14 +911,12 @@ final class wps_ic_lazy_verdict
         return is_string($out) ? $out : $html;
     }
 
-    
     private static function planTagIndex($tag)
     {
         $value = self::listingAttribute($tag, 'data-wpc-plan-image');
         return preg_match('/^image_([0-9]+)$/D', $value, $index) ? (int) $index[1] : null;
     }
 
-    
     public function finishPlanPriority($html, array $devices)
     {
         $applied = []; $jsOwned = []; $skipped = $this->planPrioritySkipped; $passthrough = 0;
@@ -1179,7 +1055,6 @@ final class wps_ic_lazy_verdict
         return wps_ic_plan_rules::edit($html, $edits);
     }
 
-    
     public function squashViewportLazy()
     {
         $this->viewportLazy = false;
@@ -1192,34 +1067,16 @@ final class wps_ic_lazy_verdict
         return self::listMatches($tag, (string) $url, $this->excludeList) || self::carriesMarker($tag) || self::elementNoLazy($tag) ? 'excluded' : '';
     }
 
-    
     public function lazyLoadingOn()
     {
         return ($this->viewportLazy || $this->nativeLazy) && !$this->overridden;
     }
 
-    
     public function leadingCount()
     {
         return $this->leadingCount;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    
     public function startDocumentWalk()
     {
         $this->documentWalked = true;
@@ -1227,18 +1084,12 @@ final class wps_ic_lazy_verdict
         $this->negotiatedLeadingSlots = 0;
     }
 
-    
     public function abandonDocumentWalk()
     {
         $this->documentWalked = false;
         $this->documentPosition = 0;
         $this->negotiatedLeadingSlots = 0;
     }
-
-    
-
-
-
 
     public function takeDocumentPosition($tag, $hiddenReason)
     {
@@ -1248,7 +1099,6 @@ final class wps_ic_lazy_verdict
         return ++$this->documentPosition;
     }
 
-    
     public function noteNegotiatedImage($position)
     {
         if ($position > 0 && $position <= $this->leadingCount) {
@@ -1259,7 +1109,6 @@ final class wps_ic_lazy_verdict
         }
     }
 
-    
     public function firstSlotFree()
     {
         if (self::firstNTrimOn() && class_exists('wps_rewriteLogic') && property_exists('wps_rewriteLogic', 'firstNHighGiven')) {
@@ -1268,28 +1117,16 @@ final class wps_ic_lazy_verdict
         return !$this->negotiatedTookFirst;
     }
 
-    
-
-
-
-
     public function firstImageOpen($laneCount)
     {
         return self::firstNTrimOn() ? $this->firstSlotFree() : ((int) $laneCount === 1 && $this->firstSlotFree());
     }
 
-    
     public function namesFile($tag, $stemOrFile)
     {
         $key = self::fileKey((string) $stemOrFile);
         return $key !== '' && self::fileKey($this->tagUrl((string) $tag)) === $key;
     }
-
-    
-
-
-
-
 
     public function leadingCountAfterNegotiated($laneLeadingCount)
     {
@@ -1299,29 +1136,16 @@ final class wps_ic_lazy_verdict
         return max(0, (int) $laneLeadingCount - $this->negotiatedLeadingSlots);
     }
 
-    
-
-
-
-
-
     public static function slotCandidate($tag)
     {
         return !self::alreadyBuilt($tag) && !self::isPlaceholderTag($tag) && !self::namesNoImage($tag);
     }
 
-    
     public static function isImageAddress($address)
     {
         $address = trim((string) $address);
         return $address !== '' && !preg_match('/^(?:#|about:|javascript:)/i', $address);
     }
-
-    
-
-
-
-
 
     public static function namesNoImage($tag)
     {
@@ -1357,7 +1181,6 @@ final class wps_ic_lazy_verdict
         return isset($match[3]) ? $match[3] : (isset($match[2]) && $match[2] !== '' ? $match[2] : $match[1]);
     }
 
-    
     public static function alreadyBuilt($tag)
     {
         $tag = (string) $tag;
@@ -1367,7 +1190,6 @@ final class wps_ic_lazy_verdict
             || strpos($tag, 'wps-ic-lazy-image') !== false;
     }
 
-    
     public static function isPlaceholderTag($tag)
     {
         $tag = (string) $tag;
@@ -1375,18 +1197,6 @@ final class wps_ic_lazy_verdict
             || strpos($tag, 'gform_ajax_spinner') !== false || strpos($tag, 'spinner.svg') !== false
             || preg_match('#/placeholder\.(?:png|gif|jpe?g|webp|svg)(?:[?"\']|$)#i', $tag);
     }
-
-
-    
-
-
-
-
-
-
-
-
-
 
     public function forTag($tag, $imageUrl, $withinLeadingCount, $hiddenReason = null, $boxReserved = false, $listingContext = null)
     {
@@ -1397,8 +1207,7 @@ final class wps_ic_lazy_verdict
         $tag = (string) $tag;
         $imageUrl = (string) $imageUrl;
         if ($this->listingEnabled && $listingContext === null) { $this->rememberListingImage($tag, $imageUrl); }
-        
-        
+
         $priority = $this->priorityReason($tag, $imageUrl);
         $verdict = $this->decide($tag, $imageUrl, $withinLeadingCount, $hiddenReason, $priority, $boxReserved);
         if ($this->listingEnabled && $listingContext !== null) {
@@ -1455,12 +1264,6 @@ final class wps_ic_lazy_verdict
         return self::isLogo($class, $imageUrl) ? self::verdict('keep', 'logo') : self::verdict('lazy', 'past-count');
     }
 
-    
-
-
-
-
-
     public static function forTagPreBuffer($tag, $imageUrl)
     {
         $owner = self::forRequest();
@@ -1483,16 +1286,6 @@ final class wps_ic_lazy_verdict
         return self::isLogo($class, (string) $imageUrl) ? self::verdict('keep', 'logo') : self::verdict('lazy', 'past-count');
     }
 
-    
-
-
-
-
-
-
-
-
-
     public static function applyPreBufferLoading($tag, $imageUrl, $lazyAllowed)
     {
         $verdict = self::forTagPreBuffer($tag, $imageUrl);
@@ -1507,11 +1300,6 @@ final class wps_ic_lazy_verdict
         return $tag;
     }
 
-    
-
-
-
-
     private static function tallyPreBuffer(array $verdict)
     {
         if (self::$preBufferTally === null) {
@@ -1522,7 +1310,6 @@ final class wps_ic_lazy_verdict
         self::$preBufferTally['why'][$verdict['why']] = (isset(self::$preBufferTally['why'][$verdict['why']]) ? self::$preBufferTally['why'][$verdict['why']] : 0) + 1;
     }
 
-    
     private function ownershipVerdict($tag, $class)
     {
         if (!$this->viewportLazy && !$this->nativeLazy) {
@@ -1539,15 +1326,6 @@ final class wps_ic_lazy_verdict
         }
         return null;
     }
-
-    
-
-
-
-
-
-
-
 
     private function libraryOwner($tag, $class)
     {
@@ -1567,19 +1345,16 @@ final class wps_ic_lazy_verdict
         return '';
     }
 
-    
     public static function listingImgLazyOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('listing_img_lazy') === 1;
     }
 
-    
     public static function listingImgGate($ctx)
     {
         return !self::listingImgLazyOn() ? 'cohort-off' : (!empty($ctx->isAmp) ? 'amp' : true);
     }
 
-    
     public static function listingImgStage($html, $ctx)
     {
         if (!self::listingImgLazyOn() || !($ctx->lazyVerdict instanceof self)) {
@@ -1600,19 +1375,16 @@ final class wps_ic_lazy_verdict
         return $out;
     }
 
-    
     public static function loadingFillOn()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('loading_fill_lazy') === 1;
     }
 
-    
     public static function loadingFillGate($ctx)
     {
         return !self::loadingFillOn() ? 'cohort-off' : (!empty($ctx->isAmp) ? 'amp' : true);
     }
 
-    
     public static function loadingFillStage($html, $ctx)
     {
         if (!self::loadingFillOn() || !($ctx->lazyVerdict instanceof self)) { return $html; }
@@ -1633,7 +1405,6 @@ final class wps_ic_lazy_verdict
         return $out;
     }
 
-    
     private function loadingFillImages($html, $pristine, $overrideWp)
     {
         $counts = ['made' => 0, 'kept' => array_fill_keys(['slider', 'masonry', 'loadmore', 'first_screen', 'no_measure', 'changed', 'unverified_bg',
@@ -1723,7 +1494,6 @@ final class wps_ic_lazy_verdict
         return [implode('', $parts), $counts];
     }
 
-    
     private function loadingFillImageKey($tag, array $attrs)
     {
         $url = isset($attrs['src']) ? (string) $attrs['src'] : '';
@@ -1758,7 +1528,6 @@ final class wps_ic_lazy_verdict
         return $keys;
     }
 
-    
     private function loadingFillExcluded(array $attrs)
     {
         $class = isset($attrs['class']) ? (string) $attrs['class'] : '';
@@ -1787,13 +1556,6 @@ final class wps_ic_lazy_verdict
         }
         return false;
     }
-
-    
-
-
-
-
-
 
     private function loadingFillKeep($tag, array $image, array $scan, array $evidence, $intent)
     {
@@ -1875,13 +1637,11 @@ final class wps_ic_lazy_verdict
         return $style === null || preg_match('/(?:^|;)\s*position\s*:\s*(?:(?:fixed|(?:-webkit-)?sticky|absolute|inherit|revert(?:-layer)?)\s*(?=[!;]|$)|var\()/i', $style) !== 0;
     }
 
-    
     private static function listingAttribute($tag, $name)
     {
         return html_entity_decode(self::attributeValue($tag, $name), ENT_QUOTES, 'UTF-8');
     }
 
-    
     public function rememberListingImage($tag, $url = '')
     {
         if (!$this->listingEnabled || stripos(self::listingAttribute($tag, 'class'), 'dynamic-image') === false) {
@@ -1910,7 +1670,6 @@ final class wps_ic_lazy_verdict
         $this->listingProtected[$key] = $why;
     }
 
-    
     private function listingImageKey($tag, $url)
     {
         $id = self::listingAttribute($tag, 'id');
@@ -1919,7 +1678,6 @@ final class wps_ic_lazy_verdict
         return $file === '' ? '' : 'file:' . sha1($file);
     }
 
-    
     private function listingVerdict($tag, $imageUrl, array $kept, array $context)
     {
         if (!$this->viewportLazy || !$this->nativeLazy || $this->overridden || $this->countPinned()) {
@@ -1997,7 +1755,6 @@ final class wps_ic_lazy_verdict
         return self::verdict('lazy', 'listing-img-lazy');
     }
 
-    
     private function listingImages($html)
     {
         $counts = ['made' => 0, 'kept' => array_fill_keys(['slider', 'masonry', 'loadmore', 'first_screen', 'no_measure', 'changed', 'unverified_bg', 'no_container',
@@ -2059,7 +1816,6 @@ final class wps_ic_lazy_verdict
         return [implode('', $parts), $counts];
     }
 
-    
     private function firstScreenEvidence(array $scan, $strict)
     {
         $out = ['measured' => true, 'changed' => false, 'unverified_bg' => false, 'first_screen' => [], 'known' => null, 'mark' => -1];
@@ -2097,7 +1853,6 @@ final class wps_ic_lazy_verdict
         return $out;
     }
 
-    
     private static function listingFileKey($address)
     {
         $address = strtolower(trim((string) $address));
@@ -2110,7 +1865,6 @@ final class wps_ic_lazy_verdict
         return preg_match('/[a-z0-9\x80-\xff]/', $key) ? $key : '';
     }
 
-    
     private static function listingBackgroundKeys($css)
     {
         $keys = [];
@@ -2128,11 +1882,6 @@ final class wps_ic_lazy_verdict
         }
         return array_keys($keys);
     }
-
-    
-
-
-
 
     private function listingContainers($html, $fill = false, $overrodeWp = false)
     {
@@ -2472,7 +2221,6 @@ final class wps_ic_lazy_verdict
         return $out;
     }
 
-    
     public function carrierTags($html, &$why = null, &$count = null)
     {
         $scan = $this->listingContainers($html, true);
@@ -2492,7 +2240,6 @@ final class wps_ic_lazy_verdict
         return $set;
     }
 
-    
     private static function carrierContainer($name, array $attrs, $inTablist)
     {
         if ($name === 'html' || $name === 'head' || $name === 'body') {
@@ -2528,7 +2275,6 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    
     private static function sliderContainer($name, array $attrs, $inTablist)
     {
         foreach (['data-slider_options', 'data-flickity', 'data-slick', 'data-splide', 'data-bs-ride', 'data-ride', 'data-glide-el', 'data-swiper', 'data-carousel', 'data-slider'] as $attribute) {
@@ -2546,7 +2292,6 @@ final class wps_ic_lazy_verdict
             || (bool) preg_match('/(?:^|\s)(?:owl(?:[-_][a-z0-9_-]+)?|splide(?:__[a-z-]+)?|(?:js-)?flickity(?:[-_][a-z0-9_-]+)?|carousel-cell|swiper(?:[-_][a-z0-9_-]+)?|slick(?:[-_][a-z0-9_-]+)?|n2-ss(?:[-_][a-z0-9_-]+)?|(?:rs|sr7)[-_][a-z0-9_-]+|(?:tp-)?rev[-_]?slider(?:[-_][a-z0-9_-]+)?|elementor-(?:image-carousel|carousel|main-swiper|swiper|widget-(?:image-carousel|media-carousel|slides|nested-carousel|loop-carousel))(?:[-_][a-z0-9_-]+)?|jet-listing-grid__slider|flexslider|flex-viewport|et_pb_slider|et_pb_slides|tns-[^\s]+)(?=\s|$)/i', isset($attrs['class']) ? (string) $attrs['class'] : '');
     }
 
-    
     private static function gridContainer($class, array $attrs)
     {
         $masonry = (bool) preg_match('/(?:masonry|isotope)/i', $class);
@@ -2560,19 +2305,6 @@ final class wps_ic_lazy_verdict
         if (is_array($nav) && (in_array($nav['type'] ?? '', ['scroll', 'click'], true) || !empty($nav['more_el']))) { $loadmore = true; }
         return ['masonry' => $masonry, 'loadmore' => $loadmore];
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
 
     public static function dataSrcIsLazySlot($tag)
     {
@@ -2588,7 +2320,6 @@ final class wps_ic_lazy_verdict
             || self::srcIsSpacerFile($src);
     }
 
-    
     public static function loaderOwnsSlot($tag)
     {
         $tag = (string) $tag;
@@ -2605,28 +2336,16 @@ final class wps_ic_lazy_verdict
             && !preg_match('/-(?!1x1\.)\d+x\d+\.(?:gif|png)$/i', $path);
     }
 
-    
     private static function libraryMarked($tag, $class)
     {
         return (bool) array_intersect(self::classWords($class), self::LIBRARY_CLASS_WORDS)
             || (bool) preg_match('/\sdata-lazy[a-z-]*(?:\s*=|[\s>\/])/i', (string) $tag);
     }
 
-    
-
-
-
-
     public static function classOptsOutOfNegotiation($class)
     {
         return (bool) preg_match(self::NEGOTIATION_OPT_OUT_PATTERN, (string) $class);
     }
-
-    
-
-
-
-
 
     public function hiddenReason($tag, $deviceHiddenImages)
     {
@@ -2674,7 +2393,6 @@ final class wps_ic_lazy_verdict
         return class_exists('wps_ic_atf_observation') && wps_ic_atf_observation::heroFold();
     }
 
-    
     private function heroEagerOn()
     {
         if ($this->foldOn()) {
@@ -2684,7 +2402,6 @@ final class wps_ic_lazy_verdict
         return $lever === 'on' || $lever === 1 || $lever === '1' || $lever === true;
     }
 
-    
     private function tagUrl($tag)
     {
         foreach (['src', 'data-src', 'data-cp-src'] as $attribute) {
@@ -2715,7 +2432,6 @@ final class wps_ic_lazy_verdict
     public const IMAGE_ZONE_SOURCE = '^/(?:[a-z][a-z0-9_-]*:[^/?#]*/)*?(?:u|a):((?:https?:)?//[^/?#]+(?:[/?#].*)?)$';
     public const DEFERRED_IMAGE_SRC = ['data-wpc-qw-src', 'data-src', 'data-lazy-src', 'data-cp-src'];
 
-    
     private static function fileKey($address)
     {
         $key = self::stemOf($address);
@@ -2762,12 +2478,6 @@ final class wps_ic_lazy_verdict
             && ((!$a[2] && !$b[2]) || $a[1] === '' || $b[1] === '' || $a[1] === $b[1]);
     }
 
-    
-
-
-
-
-
     public function foldVerdict($tag, $imageUrl = '')
     {
         if (!$this->foldOn() || $this->countPinned()) {
@@ -2801,21 +2511,10 @@ final class wps_ic_lazy_verdict
         return $answer;
     }
 
-    
     public function heroPriorityOn()
     {
         return (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('fetchpriority_hero') === 1);
     }
-
-    
-
-
-
-
-
-
-
-
 
     public function priorityFor($tag, $imageUrl, $firstImage, array $verdict, $withPlan = true)
     {
@@ -2833,20 +2532,17 @@ final class wps_ic_lazy_verdict
         return $this->keepsHigh($tag, $imageUrl, !$firstImage, $withPlan) ? 'high' : '';
     }
 
-    
     public function measuredBelow($tag, $imageUrl = '')
     {
         return $this->foldVerdict($tag, $imageUrl) === 'below';
     }
 
-    
     private static function servedDevices()
     {
         return (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_combined_crit_on') && wps_rewriteLogic::wpc_combined_crit_on())
             ? ['mobile', 'desktop'] : [(function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile()) ? 'mobile' : 'desktop'];
     }
 
-    
     public function aboveOnServedDevice($tag, $imageUrl = '', $exact = false)
     {
         $url = (string) $imageUrl;
@@ -2864,13 +2560,6 @@ final class wps_ic_lazy_verdict
         }
         return false;
     }
-
-    
-
-
-
-
-
 
     public function belowFirstScreen($tag, $imageUrl = '', $exact = false)
     {
@@ -2890,11 +2579,6 @@ final class wps_ic_lazy_verdict
         }
         return true;
     }
-
-    
-
-
-
 
     public function listedFirstScreen($tag, $imageUrl = '')
     {
@@ -2941,11 +2625,6 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    
-
-
-
-
     public function teaserBelowHero($tag, $imageUrl = '')
     {
         if (!$this->listedFirstScreen($tag, $imageUrl)) {
@@ -2988,7 +2667,6 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    
     private static function heroBoxTop(array $element, array $rows, $heroW, $heroH)
     {
         $name = isset($element['stem']) && is_string($element['stem']) && $element['stem'] !== '' ? $element['stem'] : (isset($element['url']) && is_string($element['url']) ? $element['url'] : '');
@@ -3038,7 +2716,6 @@ final class wps_ic_lazy_verdict
         return 'below';
     }
 
-    
     public static function elementNoLazy($tag)
     {
         $entries = function_exists('wpc_element_list') ? wpc_element_list('no_lazy_sel') : [];
@@ -3062,7 +2739,6 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    
     private function authorEagerReason($tag, $class, $imageUrl)
     {
         if (self::listMatches($tag, $imageUrl, $this->excludeList) || self::elementNoLazy($tag)) {
@@ -3079,24 +2755,12 @@ final class wps_ic_lazy_verdict
         return (bool) array_intersect(self::classWords(self::classOf($tag)), self::MARKER_CLASS_WORDS);
     }
 
-    
-
-
-
-
-
-
     private static function isLogo($class, $imageUrl)
     {
         $lowerUrl = strtolower((string) $imageUrl);
         return (strpos($lowerUrl, 'logo') !== false || strpos(strtolower((string) $class), 'logo') !== false)
             && strpos($lowerUrl, 'wordpress') === false;
     }
-
-    
-
-
-
 
     public function priorityReason($tag, $imageUrl)
     {
@@ -3122,10 +2786,8 @@ final class wps_ic_lazy_verdict
 
     const WC_GALLERY_SLOT = '~<[a-z][^>]*\bclass\s*=\s*(["\'])[^"\']*(?<![\w-])woocommerce-product-gallery__image(?![\w-])[^"\']*\1[^>]*>~i';
 
-    
     private static $wcMainMemo = null;
 
-    
     private static function wcGalleryMainOf($document)
     {
         if (self::$wcMainMemo !== null && self::$wcMainMemo[0] === $document) {
@@ -3155,7 +2817,6 @@ final class wps_ic_lazy_verdict
         return $main;
     }
 
-    
     public function wcGalleryMainTag($tag)
     {
         $document = self::$identityDocument;
@@ -3179,7 +2840,6 @@ final class wps_ic_lazy_verdict
         return !$identity['known'] || array_intersect($this->tagKeys($main, ''), $identity['keys']) !== [];
     }
 
-    
     public static function pageWroteEager($tag)
     {
         return (bool) preg_match('/\sloading\s*=\s*(["\']?)eager\1/i', (string) $tag);
@@ -3267,7 +2927,6 @@ final class wps_ic_lazy_verdict
         return !function_exists('apply_filters') || apply_filters('wpc_lcp_copy_low', true) !== false;
     }
 
-    
     public static function hiddenSlideDeferOn()
     {
         if (defined('WPC_HIDDEN_SLIDE_DEFER_OFF') && WPC_HIDDEN_SLIDE_DEFER_OFF) {
@@ -3279,7 +2938,6 @@ final class wps_ic_lazy_verdict
         return !function_exists('apply_filters') || apply_filters('wpc_hidden_slide_defer', true) !== false;
     }
 
-    
     public static function firstNMeasuredFoldOn()
     {
         if (defined('WPC_FIRST_N_MEASURED_FOLD_OFF') && WPC_FIRST_N_MEASURED_FOLD_OFF) {
@@ -3290,12 +2948,6 @@ final class wps_ic_lazy_verdict
         }
         return !function_exists('apply_filters') || apply_filters('wpc_first_n_measured_fold', true) !== false;
     }
-
-    
-
-
-
-
 
     private function trustedFoldBelow($tag, $imageUrl)
     {
@@ -3323,13 +2975,11 @@ final class wps_ic_lazy_verdict
         return $this->trustedBelowMemo[$key];
     }
 
-    
     public function slotTrimmed($tag, $imageUrl = '')
     {
         return $this->trustedFoldBelow($tag, $imageUrl);
     }
 
-    
     public static function firstNTrimOn()
     {
         if (defined('WPC_FIRST_N_TRIM_OFF') && WPC_FIRST_N_TRIM_OFF) {
@@ -3338,25 +2988,10 @@ final class wps_ic_lazy_verdict
         return !(function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_first_n_trim') === 1);
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-    
     private static $identityDocument = null;
-    
+
     private static $identityMemo = null;
 
-    
     public static function noteRenderDocument($html)
     {
         self::$identityDocument = (is_string($html) && $html !== '') ? $html : null;
@@ -3367,20 +3002,6 @@ final class wps_ic_lazy_verdict
             self::$planBuiltPrioritiesUsed = false;
         }
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
 
     public function lcpIdentity($document = null)
     {
@@ -3408,12 +3029,7 @@ final class wps_ic_lazy_verdict
             if (empty($element)) {
                 continue;
             }
-            
-            
-            
-            
-            
-            
+
             if (!empty($withheldByService[$device])) {
                 $placed = false;
                 break;
@@ -3449,7 +3065,6 @@ final class wps_ic_lazy_verdict
         return $identity;
     }
 
-    
     private function documentCarries($key)
     {
         foreach ($this->sliderImages as $tag) {
@@ -3472,7 +3087,6 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    
     private function tagKeys($tag, $url, $listing = false)
     {
         $addresses = [(string) $url];
@@ -3500,20 +3114,7 @@ final class wps_ic_lazy_verdict
         return array_keys($keys);
     }
 
-    
     private static $grantedKey = '';
-
-    
-
-
-
-
-
-
-
-
-
-
 
     public function keepsHigh($tag, $url = '', $anotherHigh = false, $withPlan = true)
     {
@@ -3522,7 +3123,6 @@ final class wps_ic_lazy_verdict
         return $this->highGrant($tag, $url, $anotherHigh, true);
     }
 
-    
     public function highFree($tag, $url = '')
     {
         return $this->highGrant($tag, $url, false, false);
@@ -3562,7 +3162,6 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    
     public function highAllowed($tag, $imageUrl, $alreadyGiven, $withPlan = true)
     {
         $plan = $withPlan ? $this->planHighAllowed($tag) : null;
@@ -3575,10 +3174,6 @@ final class wps_ic_lazy_verdict
         }
         return $this->keepsHigh($tag, $imageUrl, $alreadyGiven, $withPlan);
     }
-
-    
-
-
 
     public function backgroundHighAllowed($address, $anotherHigh, $logo = false)
     {
@@ -3599,7 +3194,6 @@ final class wps_ic_lazy_verdict
         return true;
     }
 
-    
     private static function iconSized($tag, $url)
     {
         if (preg_match('/\.svg(?:[?#]|$)/i', (string) $url)) {
@@ -3617,20 +3211,11 @@ final class wps_ic_lazy_verdict
         return $declared > 0;
     }
 
-    
     private function renderDevices()
     {
         return (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_combined_crit_on') && wps_rewriteLogic::wpc_combined_crit_on())
             ? ['mobile', 'desktop'] : [(function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile()) ? 'mobile' : 'desktop'];
     }
-
-
-    
-
-
-
-
-
 
     public function applyLoading($tag, array $verdict)
     {
@@ -3691,7 +3276,6 @@ final class wps_ic_lazy_verdict
         return is_string($written) ? $written : $tag;
     }
 
-    
     public function record(array $verdict)
     {
         $side = $verdict['loading'] === 'keep' ? 'kept' : $verdict['loading'];
@@ -3702,13 +3286,6 @@ final class wps_ic_lazy_verdict
             $this->reasonCounts[$verdict['why']]++;
         }
     }
-
-    
-
-
-
-
-
 
     public static function listMatches($tag, $imageUrl, $list = null)
     {
@@ -3744,7 +3321,6 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    
     public static function listMatchesMarkup($markup, $class)
     {
         $markup = strtolower((string) $markup);
@@ -3766,10 +3342,9 @@ final class wps_ic_lazy_verdict
         return $className !== '' && $class !== '' && strpos($class, $className) !== false;
     }
 
-    
     public static function excludeList()
     {
-        
+
         static $memoRaw = null, $memoList = [];
         $excludes = function_exists('get_option') ? get_option('wpc-excludes') : [];
         $raw = is_array($excludes) && isset($excludes['lazy']) ? $excludes['lazy'] : [];
@@ -3780,7 +3355,6 @@ final class wps_ic_lazy_verdict
         return $memoList;
     }
 
-    
     public static function normaliseList($list)
     {
         if (is_string($list)) {
@@ -3795,14 +3369,6 @@ final class wps_ic_lazy_verdict
         }
         return array_keys($normalised);
     }
-
-    
-
-
-
-
-
-
 
     public function receipt($uri = '')
     {
@@ -3840,22 +3406,15 @@ final class wps_ic_lazy_verdict
             'why' => array_filter($this->reasonCounts),
             'dup_stripped' => $this->duplicatesStripped,
             'pre_buffer' => $preBufferCount,
-            
-            
+
             'nd_slots' => $this->documentWalked ? $this->negotiatedLeadingSlots : null,
         ]);
     }
 
-    
     public function notePageDataSrcKept()
     {
         $this->pageDataSrcKept++;
     }
-
-    
-
-
-
 
     private function pageDataSrcReceipt($uri)
     {
@@ -3875,7 +3434,6 @@ final class wps_ic_lazy_verdict
         wpc_cache_first_log('page-data-src-kept', '', $uri, $fields);
     }
 
-    
     public function counts()
     {
         return $this->verdictCounts + ['why' => array_filter($this->reasonCounts), 'dup_stripped' => $this->duplicatesStripped];

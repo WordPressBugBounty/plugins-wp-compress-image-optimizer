@@ -4,14 +4,8 @@
  * File: classes/options.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
 class wps_ic_options
 {
 
@@ -27,7 +21,6 @@ class wps_ic_options
 
     public function __construct()
     {
-
 
         $this->purgeList = [
             'live-cdn' => ['critical', 'html'],
@@ -48,7 +41,6 @@ class wps_ic_options
             'font-subsetting' => ['cdn','critical'],
             'imagesPreset' => ['cdn','critical', 'html'],
             'cdnAll' => ['cdn','critical', 'html'],
-
 
             'fetchpriority-high' => ['html'],
             'speculation-rules'  => ['html'], 
@@ -91,14 +83,12 @@ class wps_ic_options
             'retina' => 1,
             'retina-in-srcset' => 1,
 
-
             'avif-natural-source' => 1,
             'single-url-image-format' => 'auto', 
             'lazy' => 1,
             'nativeLazy' => 1,
             'remove-srcset' => 0,
             'background-sizing' => 0,
-
 
             'optimize-lcp' => '1',
             'qualityLevel' => 2,
@@ -155,7 +145,7 @@ class wps_ic_options
             'htaccess-webp-replace' => '0',
             'disable-logged-in-opt' => '0',
             'eu-routing' => '0',
-            
+
             'picture_avif' => 1,
             'backup' => 'local',
             'maxWidth' => '2560',
@@ -181,7 +171,6 @@ class wps_ic_options
             'picture_avif' => '1',
             'retina' => '0',
             'retina-in-srcset' => '0',
-
 
             'avif-natural-source' => '0',
             'single-url-image-format' => 'same-ext', 
@@ -243,7 +232,7 @@ class wps_ic_options
             'htaccess-webp-replace' => '0',
             'disable-logged-in-opt' => '0',
             'eu-routing' => '0',
-            
+
             'backup' => 'local',
             'maxWidth' => '2560',
             'local_qualityLevel' => '0',
@@ -330,7 +319,7 @@ class wps_ic_options
             'htaccess-webp-replace' => '0',
             'disable-logged-in-opt' => '0',
             'eu-routing' => '0',
-            
+
             'picture_avif' => 0,
             'backup' => 'local',
             'maxWidth' => '2560',
@@ -421,7 +410,7 @@ class wps_ic_options
             'htaccess-webp-replace' => '0',
             'disable-logged-in-opt' => '0',
             'eu-routing' => '0',
-            
+
             'picture_avif' => 1,
             'backup' => 'local',
             'maxWidth' => '2560',
@@ -478,7 +467,6 @@ class wps_ic_options
         return $this;
     }
 
-
     public function get_preset($preset)
     {
         $settings = '';
@@ -520,7 +508,6 @@ class wps_ic_options
         $preloadSettings['delay-js-v2'] = 0;
         $preloadSettings['inline-js'] = 0;
 
-
         return $preloadSettings;
     }
 
@@ -542,13 +529,6 @@ class wps_ic_options
 
         return $settings;
     }
-
-
-    
-
-
-
-
 
     public function criticalPurgeKeys()
     {
@@ -577,16 +557,16 @@ class wps_ic_options
         foreach ($settings as $option_key => $option_value) {
             if (is_array($option_value)) {
                 foreach ($option_value as $sub_key => $sub_value) {
-                    
+
                     if (isset($currentSettings[$option_key][$sub_key]) && $currentSettings[$option_key][$sub_key] != $sub_value) {
-                        
+
                         if (isset($this->purgeList[$option_key][$sub_key])) {
                             $whatToPurge = array_merge($whatToPurge, $this->purgeList[$option_key][$sub_key]);
                         }
                     }
                 }
             } else {
-                
+
                 if (isset($currentSettings[$option_key]) && $currentSettings[$option_key] != $option_value && isset($this->purgeList[$option_key])) {
                     $whatToPurge = array_merge($whatToPurge, $this->purgeList[$option_key]);
                 }
@@ -594,10 +574,6 @@ class wps_ic_options
         }
         return $whatToPurge;
     }
-
-
-    
-
 
     public function save_settings()
     {
@@ -671,7 +647,6 @@ class wps_ic_options
                 }
             }
 
-            
             foreach ($_POST['wp-ic-setting'] as $key => $value) {
                 $_POST['wp-ic-setting'][$key] = $value;
             }
@@ -679,11 +654,6 @@ class wps_ic_options
             update_option(WPS_IC_SETTINGS, $_POST['wp-ic-setting']);
         }
     }
-
-
-    
-
-
 
     public function get_stats()
     {
@@ -694,10 +664,6 @@ class wps_ic_options
 
         return ['images' => $query[0]->images, 'saved' => $query[0]->saved];
     }
-
-
-    
-
 
     public function update_stats($attachment_ID = 1, $saved = '', $action = 'add')
     {
@@ -710,14 +676,9 @@ class wps_ic_options
             $query = $wpdb->prepare("INSERT INTO " . $wpdb->prefix . "ic_compressed (created, attachment_ID, saved, count) VALUES (%s, %s, %s, %s) ON DUPLICATE KEY UPDATE created=%s, count=count+1, restored=0", current_time('mysql'), $attachment_ID, $saved, current_time('mysql'), '1');
             $wpdb->query($query);
         } else {
-            
+
         }
     }
-
-
-    
-
-
 
     public function get_settings()
     {
@@ -731,10 +692,6 @@ class wps_ic_options
         return $settings;
     }
 
-
-    
-
-
     public function set_recommended_options()
     {
         $recommended = self::$recommendedSettings;
@@ -743,10 +700,8 @@ class wps_ic_options
         }
         update_option(WPS_IC_SETTINGS, $recommended);
 
-
         update_option('wpc_settings_initialized', '1', false);
     }
-
 
     public function get_option($key = null)
     {
@@ -767,22 +722,12 @@ class wps_ic_options
         }
     }
 
-
-    
-
-
-
-
-
     public function set_option($key, $value)
     {
         $options = get_option(WPS_IC_OPTIONS);
         $options[$key] = $value;
         update_option(WPS_IC_OPTIONS, $options);
     }
-
-    
-
 
     public function set_defaults()
     {
@@ -793,7 +738,6 @@ class wps_ic_options
     {
         return self::$recommendedSettings;
     }
-
 
     public function getSafe()
     {

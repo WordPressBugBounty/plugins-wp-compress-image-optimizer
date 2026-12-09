@@ -4,19 +4,8 @@
  * File: addons/doctor/compartments/crit.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
 if (!class_exists('wps_ic_doctor_crit')) {
     class wps_ic_doctor_crit extends wps_ic_doctor_compartment
     {
@@ -44,7 +33,6 @@ if (!class_exists('wps_ic_doctor_crit')) {
             $facts[] = self::fact('generation off for this page', $generationOff === null ? self::unavailable('wpc_crit_generation_off') : $generationOff, 'fn:wpc_crit_generation_off');
             $facts[] = self::fact('crit folder', is_dir($dir) ? self::relative($dir) : 'none', 'file:' . self::relative($dir));
 
-            
             $files = [];
             foreach ($ctx->devices as $device) {
                 $path = $dir . 'critical_' . $device . '.css';
@@ -81,7 +69,6 @@ if (!class_exists('wps_ic_doctor_crit')) {
                 : ['state' => $bypass['state'], 'scope' => $bypass['scope'], 'armed' => self::at($bypass['armed_at']), 'age_s' => $bypass['armed_at'] > 0 ? $now - $bypass['armed_at'] : 0],
                 'fn:wpc_crit_bypass_read');
 
-            
             $landless = function_exists('wpc_gen_landless_read') ? wpc_gen_landless_read($key, false) : null;
             $parkUntil = 0;
             $pending = [];
@@ -107,13 +94,12 @@ if (!class_exists('wps_ic_doctor_crit')) {
             $deadUntil = function_exists('wpc_kick_dead_until') ? (int) wpc_kick_dead_until($key) : 0;
             $facts[] = self::fact('kick dead mark until', self::at($deadUntil), 'fn:wpc_kick_dead_until');
 
-            
             $saved = [];
             if (function_exists('wpc_saved_page_file')) {
                 foreach ($ctx->devices as $device) {
                     $state = self::file_state(wpc_saved_page_file($key, $device === 'mobile'), $now);
                     if ($state !== null) {
-                        
+
                         $state['current'] = function_exists('wpc_saved_page_current') ? wpc_saved_page_current($state['mtime']) : self::unavailable('wpc_saved_page_current');
                     }
                     $saved[$device] = $state === null ? 'none' : $state;
@@ -142,7 +128,6 @@ if (!class_exists('wps_ic_doctor_crit')) {
             $facts[] = self::fact('saved page absent why', function_exists('wpc_saved_page_absent_why') ? $absentWhy : self::unavailable('wpc_saved_page_absent_why'), 'fn:wpc_saved_page_absent_why');
             $facts[] = self::fact('saved page dropped', $dropNotes === [] ? 'none' : $dropNotes, 'fn:wpc_saved_page_dropped_note');
 
-            
             $siteAcked = get_option('wpc_crit_site_epoch_acked', null);
             $facts[] = self::fact('epochs', [
                 'site_epoch'       => (int) get_option('wpc_crit_site_epoch', 0),
@@ -156,13 +141,20 @@ if (!class_exists('wps_ic_doctor_crit')) {
             $admitFile = function_exists('wpc_kick_admit_counter_file') ? wpc_kick_admit_counter_file(false) : '';
             $admitted = ($admitFile !== '' && function_exists('wpc_kick_admit_window')) ? count(wpc_kick_admit_window((string) @file_get_contents($admitFile))) : '-';
             $facts[] = self::fact('kick admissions in the last minute', $admitted, 'fn:wpc_kick_admit_window');
+            $pointerFile = function_exists('wpc_kick_admit_counter_file') ? wpc_kick_admit_counter_file(false, 'pointer') : '';
+            $pointerAdmitted = ($pointerFile !== '' && function_exists('wpc_kick_admit_window')) ? count(wpc_kick_admit_window((string) @file_get_contents($pointerFile))) : '-';
+            $facts[] = self::fact('pointer kick admissions in the last minute', $pointerAdmitted, 'fn:wpc_kick_admit_window');
+            foreach (['unsigned', 'proof'] as $admitLane) {
+                $laneFile = function_exists('wpc_kick_admit_counter_file') ? wpc_kick_admit_counter_file(false, $admitLane) : '';
+                $laneAdmitted = ($laneFile !== '' && function_exists('wpc_kick_admit_window')) ? count(wpc_kick_admit_window((string) @file_get_contents($laneFile))) : '-';
+                $facts[] = self::fact($admitLane . ' kick admissions in the last minute', $laneAdmitted, 'fn:wpc_kick_admit_window');
+            }
             $backoffFile = function_exists('wpc_gen_backoff_file') ? wpc_gen_backoff_file(false) : '';
             $backoff = self::read_json($backoffFile);
             $facts[] = self::fact('site failure back-off', $backoff === null ? 'none' : ['fails' => (int) ($backoff['fails'] ?? 0), 'until' => self::at((int) ($backoff['until'] ?? 0)), 'why' => (string) ($backoff['why'] ?? '')], 'file:critical/.kicklocks/genfail.json');
             $cooldownFile = function_exists('wpc_land_cooldown_file') ? wpc_land_cooldown_file($key, false) : '';
             $facts[] = self::fact('last land cooldown stamp', self::at((int) self::read_text($cooldownFile, 32)), 'file:critical/.kicklocks/land_<md5>.txt');
 
-            
             $landedAt = max($landTs, isset($files['desktop']['mtime']) ? (int) $files['desktop']['mtime'] : 0);
             $haveCrit = !empty($files['desktop']) || !empty($files['mobile']);
             $newestPending = $pending ? max(array_map('intval', $pending)) : 0;

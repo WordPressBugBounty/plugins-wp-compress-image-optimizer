@@ -1,14 +1,13 @@
 <script type="text/javascript">
 
     <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/v4/footer-scripts.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
     $labels = [];
     $in_traffic_sum = '';
     $in_traffic = '';
@@ -29,28 +28,24 @@
     $labels_dates = [];
     $limit = 10;
 
-    
     $item = 0;
 
-    
     $statsclass = new wps_ic_stats();
     $stats = false;
     $use_cloudflare = false;
     $data_source = 'none'; 
     $is_sample_data = false;
 
-    
     $cf = get_option(WPS_IC_CF);
     $use_cloudflare = !empty($cf) && !empty($cf['token']);
 
     if ($use_cloudflare) {
 
-        
         $statsclass = new wps_ic_stats();
         $stats = $statsclass->fetch_cloudflare_stats(7);
 
         if (!$stats) {
-            
+
             $use_cloudflare = false;
             if (empty($gui::$stats_live)) {
                 $stats = $statsclass->fetch_sample_stats();
@@ -60,21 +55,19 @@
             }
         }
     } elseif (empty($gui::$stats_live)) {
-        
+
         $statsclass = new wps_ic_stats();
         $stats = $statsclass->fetch_sample_stats();
         $is_sample_data = true;
     } else {
-        
+
         $stats = $gui::$stats_live;
     }
 
-    
     if ($stats && isset($stats->data) && is_object($stats->data)) {
         $stats = $stats->data;
     }
 
-    
     if (empty($stats) || (is_object($stats) && count((array)$stats) === 0)) {
         $statsclass = new wps_ic_stats();
         $stats = $statsclass->fetch_sample_stats();
@@ -100,13 +93,11 @@
             }
         }
 
-        
         if (!$has_nonzero) {
             $labels = [];
         }
     }
 
-    
     if (empty($labels)) {
         $statsclass = new wps_ic_stats();
         $stats = $statsclass->fetch_sample_stats();
@@ -139,7 +130,6 @@
         $catpercentage = 0.55;
     }
 
-    
     $labels_js = '';
     $biggestY = 0;
     if ($labels) {
@@ -164,7 +154,6 @@
         }
     }
 
-    
     $biggestY = ceil($biggestY);
     $fig = (int)str_pad('1', 2, '0');
     $maxY = ceil((ceil($biggestY * $fig) / $fig));
@@ -200,8 +189,6 @@
     <?php endif; ?>
 
 
-
-
     var chartLabels = [];
     var dataBottom  = []; // Bottom stack (darker blue)
     var dataTop     = []; // Top stack (lighter blue)
@@ -228,7 +215,7 @@
 
     if ($stats) {
         foreach ($stats as $date => $value) {
-            
+
             $formatted_date = date('m/d', strtotime($date));
             $chart_labels[] = $formatted_date;
 
@@ -256,13 +243,8 @@
     <?php } ?>
 
 
-
-
-
-
     var wpcBrandRaw = getComputedStyle(document.documentElement).getPropertyValue('--wpc-brand-primary').trim();
     if (wpcBrandRaw === '#3b82f6') wpcBrandRaw = '';
-
 
     function hexToRgb(hex) {
         hex = hex.replace('#', '');
@@ -281,7 +263,6 @@
             Math.round((t - c.b) * p + c.b) + ')';
     }
 
-
     var chartDarkBase  = wpcBrandRaw ? wpcBrandRaw : '#2e3caa';
     var chartDarkLight = wpcBrandRaw ? shadeColor(wpcBrandRaw, -0.15) : '#2e3caa';
     var chartDarkMid   = wpcBrandRaw ? wpcBrandRaw : '#2e3caa';
@@ -289,16 +270,12 @@
     var chartDarkHover1= wpcBrandRaw ? shadeColor(wpcBrandRaw, -0.25) : '#232e88';
     var chartDarkHover2= wpcBrandRaw ? shadeColor(wpcBrandRaw, -0.05) : '#232e88';
 
-
     var chartLightBase = wpcBrandRaw ? shadeColor(wpcBrandRaw, 0.45) : '#51acf6';
     var chartLight1    = wpcBrandRaw ? shadeColor(wpcBrandRaw, 0.40) : '#51acf6';
     var chartLightMid  = wpcBrandRaw ? shadeColor(wpcBrandRaw, 0.45) : '#51acf6';
     var chartLightBright=wpcBrandRaw ? shadeColor(wpcBrandRaw, 0.50) : '#51acf6';
     var chartLightHov1 = wpcBrandRaw ? shadeColor(wpcBrandRaw, 0.35) : '#3d9be8';
     var chartLightHov2 = wpcBrandRaw ? shadeColor(wpcBrandRaw, 0.45) : '#3d9be8';
-
-
-
 
     var config = {
         type: 'bar',
@@ -430,13 +407,11 @@
 
                         const tooltipModel = context.tooltip;
 
-
                         if (tooltipModel.opacity === 0) {
                             tooltipEl.style.opacity = 0;
                             tooltipEl.style.transform = 'translateY(-8px) scale(0.95)';
                             return;
                         }
-
 
                         const dataIndex = tooltipModel.dataPoints[0].dataIndex;
                         const trafficTotal = trafficSum.split(',');
@@ -609,7 +584,6 @@
     <?php } ?>
 </script>
 
-
 <script type="text/javascript">
     jQuery(document).ready(function ($) {
         <?php if (!empty($labels) && !empty($stats)) { ?>
@@ -621,7 +595,6 @@
 
             var $tab = $canvas.closest('.wpc-tab-content');
             if ($tab.length && !$tab.is(':visible')) return;
-
 
             if (forceRecreate && window.myLine) {
                 window.myLine.destroy();
@@ -643,10 +616,6 @@
 
 <style>
 
-
-
-
-
     .wpc-data-notice {
         display: flex;
         align-items: center;
@@ -664,7 +633,6 @@
             transform: translateY(0);
         }
     }
-
 
     #wpc-chartjs-tooltip {
         background: linear-gradient(145deg, #ffffff 0%, #fafbfc 100%);
@@ -692,7 +660,6 @@
         width: 240px;
     }
 
-
     .wpc-tooltip-header {
         padding: 14px 16px 12px;
         border-bottom: 1px solid rgba(226, 232, 240, 0.5);
@@ -710,7 +677,6 @@
         margin: 0 !important;
     }
 
-
     .wpc-tooltip-body {
         padding: 12px 16px;
         background: rgba(255, 255, 255, 0.5);
@@ -726,7 +692,6 @@
     .wpc-tooltip-row:last-child {
         margin-bottom: 0;
     }
-
 
     .wpc-tooltip-badge {
         width: 10px;
@@ -749,7 +714,6 @@
     .wpc-badge-light {
         background: var(--wpc-brand-primary-light, linear-gradient(135deg, #42a5f5 0%, #64b5f6 50%, #81c9fa 100%));
     }
-
 
     .wpc-tooltip-content {
         display: flex;
@@ -777,7 +741,6 @@
         letter-spacing: -0.01em;
     }
 
-
     .wpc-tooltip-divider {
         height: 1px;
         background: linear-gradient(90deg,
@@ -788,7 +751,6 @@
         );
         margin: 0 16px;
     }
-
 
     .wpc-tooltip-footer {
         padding: 12px 16px 14px;
@@ -832,7 +794,6 @@
         font-feature-settings: 'tnum';
     }
 
-
     #wpc-canvas {
         filter: drop-shadow(0 1px 4px rgba(60, 76, 223, 0.06));
         transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
@@ -841,7 +802,6 @@
     #wpc-canvas:hover {
         filter: drop-shadow(0 3px 8px rgba(60, 76, 223, 0.1));
     }
-
 
     .wp-compress-chart {
         background: #ffffff;
@@ -869,7 +829,6 @@
         left: 100%;
     }
 
-
     .wp-compress-pre-wrapper-v4 {
         animation: fadeInChart 0.6s cubic-bezier(0.16, 1, 0.3, 1);
     }
@@ -884,7 +843,6 @@
             transform: translateY(0) scale(1);
         }
     }
-
 
     .wp-compress-pre-subheader {
         margin-bottom: 24px;
@@ -939,7 +897,6 @@
     .wp-compress-pre-subheader .col-6.last ul li:hover {
         color: #475569 !important;
     }
-
 
     @media (max-width: 768px) {
         .wp-compress-chart {

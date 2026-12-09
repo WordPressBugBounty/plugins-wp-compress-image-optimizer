@@ -1,11 +1,11 @@
 <?php
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/selectModes/popup.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
  if (!defined('WPS_IC_TEXTDOMAIN')) return; ?>
 <div id="select-mode" style="display: none;">
     <div id="select-mode-popup-inner" class="ajax-settings-popup bottom-border">

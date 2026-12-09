@@ -4,9 +4,8 @@
  * File: integrations/themes/theme.integrations.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -22,12 +21,10 @@ class ThemeIntegrations extends wps_cdn_rewrite
     self::$theme = $this->getThemeName();
   }
 
-
   public function getThemeName() {
     $current_theme = wp_get_theme();
     return strtolower($current_theme->get('Name'));
   }
-
 
   public function getIntegration($html, $imageReader = null) {
 
@@ -52,6 +49,5 @@ class ThemeIntegrations extends wps_cdn_rewrite
       return $html;
     }
   }
-
 
 }

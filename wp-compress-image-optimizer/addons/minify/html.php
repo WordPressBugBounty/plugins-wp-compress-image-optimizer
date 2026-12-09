@@ -4,23 +4,18 @@
  * File: addons/minify/html.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 class wps_minifyHtml
 {
 
   public function __construct() {
   }
 
-
   public function minifyCSS($css) {
-    
+
     $css = str_replace(': ', ':', $css);
 
-    
     $css = str_replace(["\r\n", "\r", "\n", "\t", '  ', '    ', '    '], '', $css);
 
     $css = preg_replace('/\/\*(.*?)\*\//s', '', $css); 
@@ -30,7 +25,6 @@ class wps_minifyHtml
 
     return $css;
   }
-
 
   public function minify($buffer)
   {
@@ -50,10 +44,7 @@ class wps_minifyHtml
 
     $buffer = preg_replace($search, $replace, $buffer);
 
-    
-
     return $buffer;
   }
-
 
 }

@@ -1,12 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/mu/tabs/bulk-connect-list.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 switch_to_blog(1);
 $mu_settings = get_option(WPS_IC_MU_SETTINGS);
 
@@ -85,7 +84,6 @@ if (empty($mu_settings['autoconnect'])) {
                       <td class="wpc-ic-mu-list-checkbox">';
 
 							echo '<div class="setting-option wpc-checkbox">';
-							
 
 							if ( ! empty($options['api_key']) && ! empty($options['response_key'])) {
 								echo '<input type="checkbox" class="wpc-ic-mu-sites-checkbox" name="wpc-ic-mu-sites[]" data-status="connected" value="' . $site->blog_id . '" />';
@@ -103,7 +101,6 @@ if (empty($mu_settings['autoconnect'])) {
                       <a href="' . get_admin_url($site->blog_id) . 'wp-admin/options-general.php?page=wpcompress&showAdvanced=true" class="wpc-ic-mu-ignore ' . $connected_class . '" data-site-id="' . $site->blog_id . '" target="_blank">' . esc_html($current_blog_details->siteurl) . '</a>
                       </td>
                       <td class="wps-ic-mu-list-change-status">';
-
 
 							echo '<div class="wps-ic-mu-status-actions">';
 							if ( ! empty($options['api_key']) && ! empty($options['response_key'])) {

@@ -4,9 +4,8 @@
  * File: integrations/hosting/savvii.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -18,11 +17,11 @@ class wps_ic_savvii extends wps_ic_integrations {
     }
 
     public function do_checks() {
-        
+
     }
 
     public function fix_setting($setting) {
-        
+
     }
 
     public function add_admin_hooks() {
@@ -36,7 +35,7 @@ class wps_ic_savvii extends wps_ic_integrations {
     }
 
     public function purge_cache($url_key = false) {
-        
+
         do_action('warpdrive_domain_flush');
     }
 

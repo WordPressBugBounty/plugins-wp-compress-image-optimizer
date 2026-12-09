@@ -4,12 +4,9 @@
  * File: addons/v2/v2-wake.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../cache/wpc-shim.php';
-
-
 
 if (!defined('ABSPATH')) {
     exit;
@@ -27,7 +24,6 @@ if (!function_exists('wpc_v2_wake_register_route')) {
 }
 add_action('rest_api_init', 'wpc_v2_wake_register_route');
 
-
 if (!function_exists('wpc_v2_wake_bad_spent')) {
     function wpc_v2_wake_bad_spent()
     {
@@ -44,12 +40,7 @@ if (!function_exists('wpc_v2_wake_bad_note')) {
     }
 }
 
-
 if (!function_exists('wpc_v2_wake_failed')) {
-    
-
-
-
 
     function wpc_v2_wake_failed($reason)
     {
@@ -58,8 +49,6 @@ if (!function_exists('wpc_v2_wake_failed')) {
 }
 
 if (!function_exists('wpc_v2_wake_note')) {
-    
-
 
     function wpc_v2_wake_note($outcome, $extra = [])
     {
@@ -160,10 +149,6 @@ if (!function_exists('wpc_v2_wake_refused_note')) {
 }
 
 if (!function_exists('wpc_v2_wake_policy_drain')) {
-    
-
-
-
 
     function wpc_v2_wake_policy_drain()
     {
@@ -190,7 +175,6 @@ if (!function_exists('wpc_v2_wake_prepare')) {
         if (function_exists('wpc_v2_pull_breaker_reset')) {
             wpc_v2_pull_breaker_reset();
         }
-
 
         if (function_exists('wpc_v2_pull_enabled')
             && !wpc_v2_pull_enabled()
@@ -298,7 +282,6 @@ if (!function_exists('wpc_v2_wake_handler')) {
             return wpc_v2_wake_seal(new WP_REST_Response(['error' => 'hmac_fail', 'reason' => $reason, 'server_time' => time()], 401), 'auth_refused');
         }
 
-
         if (get_option('wpc_wake_refused', null) !== null) {
             delete_option('wpc_wake_refused');
         }
@@ -332,7 +315,6 @@ if (!function_exists('wpc_v2_wake_handler')) {
             wpc_v2_wake_payload($body_parsed, $unland_report);
         }
 
-
         $wake_items = [];
         $norm_item = function ($src) {
             return [
@@ -349,14 +331,13 @@ if (!function_exists('wpc_v2_wake_handler')) {
         } elseif (is_array($body_parsed) && (isset($body_parsed['imageID']) || isset($body_parsed['sizeLabel']))) {
             $wake_items[] = $norm_item($body_parsed);
         }
-        
+
         $t2_imageID    = !empty($wake_items) ? $wake_items[0]['imageID']   : '';
         $t2_sizeLabel  = !empty($wake_items) ? $wake_items[0]['sizeLabel'] : '';
         $t2_format     = !empty($wake_items) ? $wake_items[0]['format']    : '';
         $t2_trace_id   = !empty($wake_items) ? $wake_items[0]['trace_id']  : '';
         $t2_wake_ms    = (int) (microtime(true) * 1000);  
         $t2_orch_trace = $request->get_header('X-Orch-Trace');
-
 
         $owed_items = get_option('wpc_wake_pending_items', null);
         if (is_array($owed_items) && $owed_items) {
@@ -475,15 +456,11 @@ if (!function_exists('wpc_v2_wake_handler')) {
 
         $wall_ms = (int) round((microtime(true) - $start_t) * 1000);
 
-        
         wpc_trace_log(sprintf(
             '[WPC Wake] ok dispatched=%d wall_ms=%d',
             $dispatched ? 1 : 0, $wall_ms
         ));
 
-
-        
-        
         wpc_trace_log(sprintf(
             '[WPC Wake] T2 wake_ms=%d trace_id=%s imageID=%s sizeLabel=%s format=%s dispatched=%d orch_trace_hdr=%s items=%d%s',
             $t2_wake_ms,
@@ -495,7 +472,6 @@ if (!function_exists('wpc_v2_wake_handler')) {
             $t2_orch_trace !== null ? $t2_orch_trace : '(missing)',
             count($wake_items),
 
-
             empty($wake_items) ? ' shape=old' : ' shape=new'
         ));
 
@@ -504,7 +480,6 @@ if (!function_exists('wpc_v2_wake_handler')) {
             'ok'         => true,
             'dispatched' => $dispatched,
             'wall_ms'    => $wall_ms,
-
 
             't2_wake_ms' => $t2_wake_ms,
             'trace_id'   => $t2_trace_id,

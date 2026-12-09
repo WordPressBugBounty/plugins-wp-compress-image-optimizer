@@ -4,10 +4,8 @@
  * File: addons/cache/host-admission.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 if (!function_exists('wpc_request_host_is_home')) {
     function wpc_request_host_is_home($cache = false, $authority = null)
     {

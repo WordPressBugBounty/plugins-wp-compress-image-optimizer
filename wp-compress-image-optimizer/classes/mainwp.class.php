@@ -4,47 +4,15 @@
  * File: classes/mainwp.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 class wps_ic_mainwp extends wps_ic
 {
-
 
     public function __construct()
     {
         add_filter('mainwp_child_extra_execution', [__CLASS__, 'mainwp_extra_execution'], 10, 2);
     }
-
-
-    
-
-
-
 
     public static function mainwp_extra_execution($information, $post)
     {
@@ -69,7 +37,7 @@ class wps_ic_mainwp extends wps_ic
                     $information['wpc'] = ['success' => false, 'code' => 'empty-key'];
                     break;
                 }
-                
+
                 if ($stored !== '' && $stored !== $apikey) {
                     $information['wpc'] = ['success' => false, 'code' => 'site-already-connected'];
                     break;
@@ -102,6 +70,5 @@ class wps_ic_mainwp extends wps_ic
 
         return $information;
     }
-
 
 }

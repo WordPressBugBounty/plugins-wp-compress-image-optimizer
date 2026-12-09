@@ -4,10 +4,8 @@
  * File: addons/cdn/negotiated-delivery.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 if (!defined('ABSPATH')) exit;
 
 class WPC_Negotiated_Delivery
@@ -15,15 +13,9 @@ class WPC_Negotiated_Delivery
 
     const EMISSION_READY = true;
 
-    
     const MARK = 'data-wpc-nd';
 
-    
-
-
-
     private static $img_index = 0;
-
 
     private static $jpeg_mode = false;
 
@@ -31,29 +23,17 @@ class WPC_Negotiated_Delivery
 
     private static $authorCropSets = [];
 
-    
-
     private static $imageSizing = null;
-
-    
 
     private static $lazyVerdict = null;
 
-    
     private static $walkDeviceHidden = [];
-    
+
     private static $walkPosition = 0;
-    
+
     private static $walkHiddenReason = '';
 
-    
-
-
-
-
-
     private static $modeb_test = false;
-
 
     public static function emission_ready()
     {
@@ -65,7 +45,6 @@ class WPC_Negotiated_Delivery
             if ($o !== null && $o !== false && $o !== '') {
                 return ($o === '1' || $o === 1 || $o === true);
             }
-
 
             if (defined('WPS_IC_SETTINGS')) {
                 $s = get_option(WPS_IC_SETTINGS);
@@ -80,10 +59,9 @@ class WPC_Negotiated_Delivery
                 }
             }
         }
-        
+
         return self::EMISSION_READY;
     }
-
 
     public static function test_force_mode()
     {
@@ -102,13 +80,6 @@ class WPC_Negotiated_Delivery
         return $mode;
     }
 
-    
-
-
-
-
-
-
     public static function cdn_images_enabled($s = null)
     {
         if ($s === null) {
@@ -125,7 +96,6 @@ class WPC_Negotiated_Delivery
         return false;
     }
 
-    
     public static function cdn_format_enabled($ext, $s = null)
     {
         if ($s === null) {
@@ -219,7 +189,6 @@ class WPC_Negotiated_Delivery
     {
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
 
-        
         if (is_admin()) return false;
         if (defined('DOING_AJAX') && DOING_AJAX) return false;
         if (defined('DOING_CRON') && DOING_CRON) return false;
@@ -228,34 +197,26 @@ class WPC_Negotiated_Delivery
         if (function_exists('is_amp_endpoint') && is_amp_endpoint()) return false;
         if (defined('REST_REQUEST') && REST_REQUEST) return false;
 
-        
-        
         $forced = self::test_force_mode();
         if ($forced === 'edge' || $forced === 'modeb') return self::cdn_host() !== '';
         if ($forced !== null)   return false;
 
-        
         if (!self::cdn_images_enabled()) return false;
 
         if (!self::emission_ready()) return false;
 
-        
         if (!apply_filters('wpc_negotiated_delivery_enabled', true)) return false;
-
 
         if (function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed()) return false;
 
-        
         if (!class_exists('WPC_Delivery_Resolver')) return false;
         return WPC_Delivery_Resolver::resolve() === WPC_Delivery_Resolver::TIER_CDN_EDGE;
     }
-
 
     public static function is_active_jpeg()
     {
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
 
-        
         if (is_admin()) return false;
         if (defined('DOING_AJAX') && DOING_AJAX) return false;
         if (defined('DOING_CRON') && DOING_CRON) return false;
@@ -264,12 +225,10 @@ class WPC_Negotiated_Delivery
         if (function_exists('is_amp_endpoint') && is_amp_endpoint()) return false;
         if (defined('REST_REQUEST') && REST_REQUEST) return false;
 
-        
         $forced = self::test_force_mode();
         if ($forced === 'natural') return self::cdn_host() !== '';
         if ($forced !== null)      return false;
 
-        
         if (!apply_filters('wpc_negotiated_delivery_enabled', true)) return false;
         if (!apply_filters('wpc_jpeg_natural_enabled', true)) return false;
 
@@ -278,34 +237,22 @@ class WPC_Negotiated_Delivery
         $s = get_option(WPS_IC_SETTINGS);
         if (!is_array($s)) return false;
 
-        
         if (!self::cdn_images_enabled($s)) return false;
 
-        
         if (WPC_Delivery_Resolver::effective_ceiling($s) !== 'off') return false;
 
-        
         if (empty($s['live-cdn']) || (string) $s['live-cdn'] !== '1') return false;
 
-        
         if (function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed()) return false;
 
-        
-        
         $v = WPC_Delivery_Resolver::resolve_verbose();
         return is_array($v) && isset($v['verify']['cdn']['ok']) && $v['verify']['cdn']['ok'] === true;
     }
-
 
     public static function cdn_host(&$inputs = null)
     {
         return function_exists('wpc_cdn_host') ? (string) wpc_cdn_host($inputs) : '';
     }
-
-    
-
-
-
 
     public static function edge_origin_active()
     {
@@ -316,46 +263,34 @@ class WPC_Negotiated_Delivery
             && $rv['redirect_target'] === 'origin';
     }
 
-    
-
-
-
-
     public static function rewrite_buffer($html, $imageSizing = null, $lazyVerdict = null)
     {
         self::$authorCropSets = [];
         self::$imageSizing = ($imageSizing instanceof wps_ic_image_sizing) ? $imageSizing : null;
         self::$lazyVerdict = ($lazyVerdict instanceof wps_ic_lazy_verdict) ? $lazyVerdict : null;
         try {
-            
+
             if (class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'dontRunif')
                 && !wps_cdn_rewrite::dontRunif()) {
                 return $html;
             }
 
-
             if (!empty($_POST['action'])) {
                 return $html;
             }
 
-            
             self::$img_index = 0;
 
-
             self::$jpeg_mode = (!self::is_active() && self::is_active_jpeg());
-
 
             self::$modeb_test = (self::test_force_mode() === 'modeb') || self::edge_origin_active();
 
             self::$plain = null;
             self::$plain = self::plain_now();
 
-            
-            
             self::$walkDeviceHidden = function_exists('wpc_device_hidden_image_set')
                 ? wpc_device_hidden_image_set(self::$lazyVerdict === null ? $html : self::$lazyVerdict->imageReadDocument($html), function_exists('wpc_ua_is_mobile') ? (bool) wpc_ua_is_mobile() : false) : [];
 
-            
             $picture_stash = [];
             $original = $html;
             $html = preg_replace_callback('/<noscript\b[^>]*>.*?<\/noscript>/is', function ($m) use (&$picture_stash) {
@@ -372,16 +307,11 @@ class WPC_Negotiated_Delivery
                 return $original;
             }
 
-            
-            
-            
-            
             $lazyVerdict = self::lazyVerdictOwner();
             if ($lazyVerdict !== null) {
                 $lazyVerdict->startDocumentWalk();
             }
 
-            
             $pattern = '___WPCND_(?:NOSCRIPT|PICTURE)_\d+___|(?<![\\"\'])' . wps_rewriteLogic::IMG_TAG;
             if ($lazyVerdict !== null) { $pattern = $lazyVerdict->imageScanPattern($pattern); }
             $walked = preg_replace_callback('~' . $pattern . '~i', function ($m) use ($lazyVerdict, $picture_stash) {
@@ -432,7 +362,6 @@ class WPC_Negotiated_Delivery
                 $html = strtr($html, $picture_stash);
             }
 
-
             return $html;
         } catch (\Throwable $e) {
             error_log('[WPC NegotiatedDelivery] rewrite_buffer error — passthrough: ' . $e->getMessage());
@@ -445,7 +374,6 @@ class WPC_Negotiated_Delivery
         }
     }
 
-    
     private static function lazyVerdictOwner()
     {
         if (self::$lazyVerdict !== null) {
@@ -454,15 +382,10 @@ class WPC_Negotiated_Delivery
         return class_exists('wps_ic_lazy_verdict') ? wps_ic_lazy_verdict::forRequest() : null;
     }
 
-    
     private static function highWithinCap($lazyVerdict, $tag, $imageUrl)
     {
         return !class_exists('wps_cdn_rewrite') || wps_cdn_rewrite::first_n_high_allowed($lazyVerdict, $tag, $imageUrl);
     }
-
-    
-
-
 
     private static function rewrite_one_img($tag, $readOnly = false)
     {
@@ -486,7 +409,6 @@ class WPC_Negotiated_Delivery
         if (strpos($tag, self::MARK) !== false) return $tag;
         if ($src === '' || (class_exists('wps_ic_lazy_verdict') && !wps_ic_lazy_verdict::isImageAddress($src))) return $tag;
 
-        
         if (stripos($src, 'data:') === 0) return $tag;
         if (preg_match('/\.(svg|svgz|gif|ico)(\?|$)/i', $src)) return $tag;
         $host = $host ?? self::cdn_host();
@@ -499,9 +421,7 @@ class WPC_Negotiated_Delivery
             if (isset($attrs[$k])) return $tag;
         }
         $cls = isset($attrs['class']) ? $attrs['class'] : '';
-        
-        
-        
+
         if (class_exists('wps_ic_lazy_verdict') && wps_ic_lazy_verdict::classOptsOutOfNegotiation($cls)) return $tag;
 
         if (!$local && $source === '') return $tag;
@@ -687,7 +607,6 @@ class WPC_Negotiated_Delivery
         }, $html) ?? $html;
     }
 
-    
     private static function ownerDims($src, $class, $offersOtherRungs, $style = '')
     {
         if (self::$imageSizing !== null) {
@@ -695,8 +614,6 @@ class WPC_Negotiated_Delivery
         }
         return class_exists('wps_ic_image_sizing') ? wps_ic_image_sizing::fileDims($src, $class, $offersOtherRungs, $style) : null;
     }
-
-    
 
     private static function ownerSizes($src, $tagWidth, $tagHeight, $pageSizes, $srcset = null)
     {
@@ -741,23 +658,18 @@ class WPC_Negotiated_Delivery
         return $urls;
     }
 
-    
-
-
-
     private static function build_negotiated_img($tag, $attrs, $att, $meta, $readOnly = false, $metalessSource = '', $excluded = false)
     {
         $metaless = $metalessSource !== '';
         $owner = self::lazyVerdictOwner();
         if ($owner !== null && $owner->planKeepsLoading($tag)) { return $readOnly ? null : $tag; }
         $hardCrop = isset($attrs['src']) && class_exists('wps_ic_image_sizing') && wps_ic_image_sizing::hardCropSrc($attrs['src'], $meta);
-        
+
         $entries = [];   
         $by_width = $metaless ? self::metaless_rung_urls($tag, $attrs, $metalessSource) : [];
         if (!empty($meta['sizes']) && is_array($meta['sizes'])) {
             foreach ($meta['sizes'] as $sz) {
                 if (empty($sz['file']) || empty($sz['width'])) continue;
-
 
                 if (!empty($sz['height']) && !empty($meta['width']) && !empty($meta['height'])
                     && function_exists('wp_image_matches_ratio')
@@ -770,12 +682,11 @@ class WPC_Negotiated_Delivery
                 $by_width[$w] = $url;
             }
         }
-        
+
         if (!empty($meta['width']) && !empty($meta['file'])) {
             $full = self::build_natural_url(basename((string) $meta['file']), $meta);
             if ($full !== '') $by_width[(int) $meta['width']] = $full;
         }
-
 
         $ndFlatGraphic = function_exists('wpc_rung_flat_graphic') && !empty($meta['file']) && !empty($meta['width'])
             && wpc_rung_flat_graphic($meta['file'], $meta['width']);
@@ -811,8 +722,7 @@ class WPC_Negotiated_Delivery
                     $aw = (int) $am[1];
                     $wh = $am[1] . 'x' . $am[2];
                     if ($aw <= 0 || isset($by_width[$aw]) || isset($seen_wh[$wh]) || $base_pr === '') continue;
-                    
-                    
+
                     if (!empty($meta['width']) && !empty($meta['height'])
                         && function_exists('wp_image_matches_ratio')
                         && !wp_image_matches_ratio($aw, (int) $am[2], (int) $meta['width'], (int) $meta['height'])) {
@@ -838,15 +748,8 @@ class WPC_Negotiated_Delivery
         }
         if (empty($by_width)) return $tag;
 
-        
-
-
         $loading = isset($attrs['loading']) ? $attrs['loading'] : '';
 
-
-        
-        
-        
         $retiredLadderReplaced = false;
         if (!$metaless && isset($attrs['sizes']) && $attrs['sizes'] !== '') {
             $ownWidthOrPageSizes = wps_ic_atf_observation::replace_retired_capped_ladder(
@@ -864,11 +767,6 @@ class WPC_Negotiated_Delivery
         $wpc_lcp_sizes = '';
         $wpc_crit_sized = false;
 
-
-        
-        
-        
-        
         if (!$metaless && !empty($attrs['src'])) {
             $measured = self::ownerSizes((string) $attrs['src'],
                 wps_ic_image_sizing::noShrink() ? wps_ic_image_sizing::pixelValue($attrs['width'] ?? '') : (isset($attrs['width']) ? (int) preg_replace('/\D/', '', (string) $attrs['width']) : 0),
@@ -881,8 +779,6 @@ class WPC_Negotiated_Delivery
             }
         }        $ng_cls   = isset($attrs['class']) ? (string) $attrs['class'] : '';
 
-
-        
         $ng_has_auto = isset($attrs['sizes']) && stripos((string) $attrs['sizes'], 'auto') !== false;
         $ng_confident = !preg_match('/\b(alignfull|alignwide|wp-block-cover|elementor|brz-|brxe-|et_pb)\b/i', $ng_cls)
             && (
@@ -895,7 +791,6 @@ class WPC_Negotiated_Delivery
         if (!$readOnly && $ng_confident && !$ndFlatGraphic && !empty($meta['width']) && function_exists('wpc_v2_sized_trigger_queue')) {
             $ng_natural = (int) $meta['width'];
             $ng_cap     = (int) wpc_get_theme_content_width();
-
 
             $ng_sizes_eff = ($wpc_lcp_sizes !== '') ? $wpc_lcp_sizes
                 : (isset($attrs['sizes']) ? (string) $attrs['sizes'] : '');
@@ -910,7 +805,6 @@ class WPC_Negotiated_Delivery
             foreach ($ng_targets as $tw) {
                 if ($tw < 200 || $tw >= $ng_natural) continue;
 
-
                 $ng_skip = false;
                 foreach (array_merge(array_keys($by_width), $ng_seen) as $ew) {
                     if ($ew >= $tw && ($ew - $tw) / $tw < 0.08) { $ng_skip = true; break; }
@@ -918,7 +812,6 @@ class WPC_Negotiated_Delivery
                 if ($ng_skip) continue;
                 $ng_seen[] = $tw;
                 wpc_v2_sized_trigger_queue($att, $tw, $tw);
-
 
                 if ($ng_boot && $ng_zone !== '' && !self::$jpeg_mode
                     && function_exists('wpc_v2_adaptive_variant_suffix')) {
@@ -935,13 +828,11 @@ class WPC_Negotiated_Delivery
 
         foreach ($by_width as $w => $url) $entries[] = $url . ' ' . $w . 'w';
 
-
         $max_w = max(array_keys($by_width));
         $orig_src = isset($attrs['src']) ? trim($attrs['src']) : '';
         $src_rel = self::uploads_relative($orig_src);
         $src_url = (!$metaless && $src_rel !== '') ? self::build_natural_url($src_rel, $meta) : '';
         if ($src_url === '') $src_url = $by_width[$max_w];
-
 
         $fb_url = '';
         $upl     = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : array();
@@ -950,7 +841,6 @@ class WPC_Negotiated_Delivery
         if ($metaless || ($src_rel !== '' && $basedir !== '' && @file_exists($basedir . '/' . ltrim($src_rel, '/')))) {
             $fb_url = $metaless ? $metalessSource : $orig_src;
         } elseif ($baseurl !== '' && !empty($meta['file'])) {
-
 
             $dir   = (strpos($meta['file'], '/') !== false) ? substr($meta['file'], 0, strrpos($meta['file'], '/') + 1) : '';
             $best_w = 0; $best_file = '';
@@ -968,16 +858,12 @@ class WPC_Negotiated_Delivery
                 : $baseurl . '/' . ltrim((string) $meta['file'], '/');
         }
 
-
         $skip = ['src' => 1, 'srcset' => 1, 'sizes' => 1, 'class' => 1, 'alt' => 1,
                  'data-src' => 1, 'data-srcset' => 1, 'data-mk-image-src-set' => 1, 'data-prehidden' => 1,
                  'onerror' => 1, 'data-wpc-fb' => 1];
 
-
         $nd_w_attr    = isset($attrs['width']) ? (int) preg_replace('/\D/', '', (string) $attrs['width']) : 0;
-        
-        
-        
+
         $pageSrc = $metaless ? $metalessSource : (string) ($attrs['src'] ?? '');
         $ownerDims = (empty($attrs['width']) && empty($attrs['height']) && $pageSrc !== '')
             ? self::ownerDims($pageSrc, isset($attrs['class']) ? (string) $attrs['class'] : '', !empty($attrs['srcset']) || !empty($attrs['data-srcset']),
@@ -985,20 +871,16 @@ class WPC_Negotiated_Delivery
             : null;
         $nd_has_basis = ($wpc_lcp_sizes !== '' || (isset($attrs['sizes']) && $attrs['sizes'] !== '') || $nd_w_attr > 0);
 
-
         $nd_set_rs     = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : array();
         $nd_nobasis_rs = (!$metaless && !$nd_has_basis
             && self::$img_index >= 1
-            
+
             && $ownerDims !== null
             && is_array($entries) && count($entries) > 1
             && is_array($nd_set_rs) && !empty($nd_set_rs['lazy-auto-sizes'])
             && !preg_match('/\b(rs|slide|lgx_app|dynamic-image|breakdance)\b/i', (isset($attrs['class']) ? (string) $attrs['class'] : ''))
             && apply_filters('wpc_nd_auto_sizes', true, $attrs));
-        
-        
-        
-        
+
         reset($by_width);
         $nd_single_rung = (count($by_width) === 1)
             && ($metaless || (int) key($by_width) === $nd_w_attr || (int) key($by_width) === (int) (isset($meta['width']) ? $meta['width'] : 0));
@@ -1013,14 +895,7 @@ class WPC_Negotiated_Delivery
             $nd_single_rung = true;
         }
         if (!$metaless) self::$img_index++;
-        
-        
-        
-        
-        
-        
-        
-        
+
         $lazyVerdict = self::lazyVerdictOwner();
         if ($lazyVerdict !== null) {
             $lazyVerdictForTag = $lazyVerdict->forTag($tag, $pageSrc,
@@ -1038,11 +913,7 @@ class WPC_Negotiated_Delivery
         if ($nd_nobasis_rs) {
             $attrs['loading'] = 'lazy';
         }
-        
-        
-        
-        
-        
+
         $ndPriority = null;
         $ndOffer = $lazyVerdict !== null && isset($lazyVerdictForTag) && class_exists('wps_ic_lazy_verdict') && wps_ic_lazy_verdict::firstNTrimOn();
         if (!$metaless && $lazyVerdict !== null && isset($lazyVerdictForTag) && $lazyVerdict->heroPriorityOn()) {
@@ -1072,12 +943,9 @@ class WPC_Negotiated_Delivery
             }
         }
 
-
         if ($readOnly && !$excluded) { return ['loading' => $attrs['loading'] ?? null, 'fetchpriority' => $attrs['fetchpriority'] ?? null]; }
         $nd_sizes = '';
-        
-        
-        
+
         $ndSizesFromPageAttr = false;
         if ($wpc_lcp_sizes !== '') {
             $nd_sizes = (string) $wpc_lcp_sizes;
@@ -1085,11 +953,9 @@ class WPC_Negotiated_Delivery
             $nd_sizes = (string) $attrs['sizes'];
             $ndSizesFromPageAttr = !$retiredLadderReplaced;
         } elseif ($nd_w_attr > 0) {
-            
-            
+
             $nd_sizes = wps_ic_atf_observation::fallback_sizes($nd_w_attr);
         } elseif ($nd_nobasis_rs && isset($max_w) && (int) $max_w > 0) {
-
 
             $nd_sizes = (int) $max_w . 'px';
         }
@@ -1109,8 +975,6 @@ class WPC_Negotiated_Delivery
             $out .= ' srcset="' . esc_attr(implode(', ', $entries)) . '"';
         }
 
-        
-        
         $nd_loading = isset($attrs['loading']) ? (string) $attrs['loading'] : '';
         $nd_dw = isset($attrs['width'])  ? (int) preg_replace('/\D/', '', (string) $attrs['width'])  : 0;
         $nd_dh = isset($attrs['height']) ? (int) preg_replace('/\D/', '', (string) $attrs['height']) : 0;
@@ -1120,17 +984,13 @@ class WPC_Negotiated_Delivery
             $out .= ' sizes="' . esc_attr($attrs['sizes']) . '"';
         } elseif (!$metaless && $nd_sizes !== '' && ($authorCropSet !== '' || !$nd_single_rung)) {
 
-
             $nd_set = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : array();
             $nd_auto_on = is_array($nd_set) && !empty($nd_set['lazy-auto-sizes']);
             if ($nd_loading === 'lazy'
-                
-                
+
                 && ($ndSizesFromPageAttr || $nd_nobasis_rs)
                 && apply_filters('wpc_nd_auto_sizes', $nd_auto_on, $attrs)
 
-
-                
                 && ($nd_nobasis_rs
                     || (wps_rewriteLogic::lazy_auto_aspect_safe($nd_dw, $nd_dh, $nd_rw, $nd_rh) && $nd_dw > 0 && $nd_dh > 0))
                 && stripos($nd_sizes, 'auto') === false) {
@@ -1139,29 +999,20 @@ class WPC_Negotiated_Delivery
             $out .= ' sizes="' . esc_attr($nd_sizes) . '"';
         }
 
-
         $class = trim((isset($attrs['class']) ? $attrs['class'] : '') . ' wpc-nd');
         $out .= ' class="' . esc_attr($class) . '"';
 
-        
-        
-        
-        
-        
         if ($ownerDims !== null) {
             $out .= ' width="' . (int) round($ownerDims['w']) . '" height="' . (int) round($ownerDims['h']) . '"';
         }
-
 
         foreach ($attrs as $k => $v) {
             if (isset($skip[$k]) || $k === 'class') continue;
             $out .= ' ' . $k . '="' . esc_attr($v) . '"';
         }
 
-
         $alt = isset($attrs['alt']) ? $attrs['alt'] : '';
         $out .= ' alt="' . esc_attr($alt) . '"';
-
 
         if ($fb_url !== '') {
             $out .= ' data-wpc-fb="' . esc_attr($fb_url) . '"';
@@ -1171,7 +1022,6 @@ class WPC_Negotiated_Delivery
         $out .= '>';
         return $readOnly ? ['markup' => $out] : $out;
     }
-
 
     private static function plain_now()
     {
@@ -1194,7 +1044,6 @@ class WPC_Negotiated_Delivery
         $up = function_exists('wp_get_upload_dir') ? wp_get_upload_dir() : (function_exists('wp_upload_dir') ? wp_upload_dir() : []);
         if (empty($up['baseurl'])) return '';
 
-        
         $subdir = '';
         if (!empty($meta['file'])) {
             $d = dirname((string) $meta['file']);
@@ -1205,7 +1054,6 @@ class WPC_Negotiated_Delivery
         $plain = self::plain_now();
         if (self::$jpeg_mode || $plain) {
 
-
             $orig_ext = ($meta && !empty($meta['file'])) ? strtolower((string) pathinfo((string) $meta['file'], PATHINFO_EXTENSION)) : '';
             if ($orig_ext !== '') {
                 $rel = preg_replace('/\.(jpe?g|png|gif|webp|avif)$/i', '.' . $orig_ext, $rel);
@@ -1213,11 +1061,9 @@ class WPC_Negotiated_Delivery
 
         } else {
 
-
             $orig_ext = ($meta && !empty($meta['file'])) ? strtolower((string) pathinfo((string) $meta['file'], PATHINFO_EXTENSION)) : '';
             $cur_ext  = strtolower((string) pathinfo($rel, PATHINFO_EXTENSION));
             $pick_ext = ($orig_ext !== '') ? $orig_ext : ($cur_ext !== '' ? $cur_ext : 'jpg');
-
 
             $cf_cname_nd = defined('WPS_IC_CF_CNAME') && function_exists('get_option')
                 ? trim((string) wpc_delivery_read_option($inputs, WPS_IC_CF_CNAME, '')) : '';
@@ -1225,8 +1071,7 @@ class WPC_Negotiated_Delivery
             $fmt = class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_single_url_format')
                 ? wps_rewriteLogic::wpc_single_url_format($pick_ext, $zone_is_cf_direct, true, $inputs)
                 : 'webp';
-            
-            
+
             $swap_ext = (is_string($fmt) && $fmt !== '') ? $fmt : 'webp';
             if (in_array($cur_ext, ['jpg', 'jpeg', 'png'], true) && function_exists('wpc_nextgen_rival_source') && function_exists('wpc_nextgen_url_to_path')
                 && wpc_nextgen_rival_source(wpc_nextgen_url_to_path(trailingslashit((string) $up['baseurl']) . $rel)) !== '') {
@@ -1235,17 +1080,14 @@ class WPC_Negotiated_Delivery
             $rel = preg_replace('/\.(jpe?g|png|gif|webp|avif)$/i', '.' . $swap_ext, $rel);
         }
 
-        
         $path = parse_url($up['baseurl'], PHP_URL_PATH); 
         $path = $path ? rtrim($path, '/') : '/wp-content/uploads';
 
         $url = 'https://' . $host . $path . '/' . $rel;
         if (self::$modeb_test) {
 
-
             $url .= (strpos($url, '?') === false ? '?' : '&') . '_wpc_m=r&_redirect_target=origin';
         }
-
 
         if (!self::$jpeg_mode && !$plain
             && class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'src_hint_enabled')
@@ -1259,15 +1101,9 @@ class WPC_Negotiated_Delivery
         return $url;
     }
 
-    
-
-
-
-
     private static function parse_attrs($tag)
     {
         $attrs = [];
-
 
         if (!preg_match_all('/([a-zA-Z0-9_:-]+(?:--[a-zA-Z0-9_:-]+)*)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^>\s]+)))?/', $tag, $m, PREG_SET_ORDER)) {
             return $attrs;
@@ -1286,10 +1122,6 @@ class WPC_Negotiated_Delivery
         return $attrs;
     }
 
-    
-
-
-
     private static function uploads_relative($url)
     {
         if ($url === '') return '';
@@ -1303,7 +1135,6 @@ class WPC_Negotiated_Delivery
         return ltrim(substr($url_path, strlen($base_path)), '/');
     }
 
-    
     private static function is_local($url)
     {
         $site = function_exists('site_url') ? site_url() : '';

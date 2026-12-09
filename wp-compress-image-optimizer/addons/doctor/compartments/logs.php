@@ -4,20 +4,8 @@
  * File: addons/doctor/compartments/logs.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
 if (!class_exists('wps_ic_doctor_logs')) {
     class wps_ic_doctor_logs extends wps_ic_doctor_compartment
     {
@@ -25,10 +13,9 @@ if (!class_exists('wps_ic_doctor_logs')) {
         const TITLE = 'Logs';
         const SYMPTOMS = 'something threw; a receipt no other card explains';
         const EVENTS = [];
-        
+
         const UNCLAIMED = true;
 
-        
         const TEXT_LOG_TAIL = 20;
 
         public function collect(wps_ic_doctor_context $ctx)
@@ -48,7 +35,6 @@ if (!class_exists('wps_ic_doctor_logs')) {
                 'truncated' => $truncated,
             ], 'fn:wpc_cflog_lines');
 
-            
             $registry = function_exists('wpc_doctor_registry') ? wpc_doctor_registry() : [];
             $perCompartment = [];
             $unclaimed = 0;
@@ -68,7 +54,6 @@ if (!class_exists('wps_ic_doctor_logs')) {
             $perCompartment['unclaimed'] = $unclaimed;
             $facts[] = self::fact('entries per compartment (every page)', $perCompartment, 'receipt: grouped by the compartments\' event prefixes');
 
-            
             $errors = self::option_lines('wpc_error_debug_log', 50);
             $recentErrors = self::lines_since($errors, (int) ($meta['since'] ?? 0));
             $facts[] = self::fact('PHP warnings in plugin files', $errors === [] ? 'none recorded' : ['in_window' => count($recentErrors), 'lines' => $errors], 'option:wpc_error_debug_log (last 50)');
@@ -79,7 +64,6 @@ if (!class_exists('wps_ic_doctor_logs')) {
             ], 'option:wpc_diag_until, wpc_diagnostic_log (last 100)');
             $facts[] = self::fact('purge debug log', self::option_lines('wpc_purge_debug_log', 20), 'option:wpc_purge_debug_log (last 20)');
 
-            
             $textOn = (string) get_option('wps_ic_debug_log', '') === 'true';
             $files = [];
             if (defined('WPS_IC_LOG')) {
@@ -101,14 +85,12 @@ if (!class_exists('wps_ic_doctor_logs')) {
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => $state === null ? [] : [$state]];
         }
 
-        
         private static function option_lines($option, $max)
         {
             $lines = get_option($option, []);
             return is_array($lines) ? array_values(array_slice($lines, -(int) $max)) : [];
         }
 
-        
         private static function lines_since(array $lines, $since)
         {
             $out = [];
@@ -121,7 +103,6 @@ if (!class_exists('wps_ic_doctor_logs')) {
             return $out;
         }
 
-        
         private static function tail($path, $n)
         {
             $size = (int) @filesize($path);

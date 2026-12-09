@@ -4,9 +4,8 @@
  * File: addons/cdn/fast404-guard.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
@@ -14,15 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-
-
-
-
-
-
-
-
-
+require_once __DIR__ . '/../v2/v2-fast-404.php';
 
 if (!function_exists('wpc_fast404_guard_active')) {
     function wpc_fast404_guard_active()
@@ -35,35 +26,65 @@ if (!function_exists('wpc_fast404_guard_active')) {
     }
 }
 
-if (!function_exists('wpc_fast404_guard_rules')) {
-    function wpc_fast404_guard_rules()
+if (!function_exists('wpc_fast404_src_rules')) {
+
+    function wpc_fast404_src_rules()
     {
         return [
-            '<IfModule mod_rewrite.c>',
-            'RewriteEngine On',
-            '# wpc-mvf-302u (.273): a missing next-gen variant with an on-disk source is a redirect, not a 404',
-            '# target is the request URL-path (.307): a relative target here gets the uploads folder\'s filesystem path',
-            'RewriteCond %{REQUEST_FILENAME} !-f',
             'RewriteCond %{REQUEST_URI}::%{QUERY_STRING} ^(/.+)\.(?:avif|webp)::(?:.*&)?src=(jpe?g|png|gif)(?:&|$)',
             'RewriteRule \.(?:avif|webp)$ %1.%2? [R=302,L]',
-            'RewriteCond %{REQUEST_FILENAME} !-f',
-            'RewriteCond %{REQUEST_URI} !-\d+x\d+\.(?:avif|webp|jpe?g|png)$ [NC]',
-            'RewriteRule \.(?:avif|webp|jpe?g|png|gif|bmp|ico)$ - [R=404,L]',
-            '</IfModule>',
+            'RewriteCond %{REQUEST_URI}::%{QUERY_STRING} ^(/.+)\.avif::(?:.*&)?src=(webp)(?:&|$)',
+            'RewriteRule \.avif$ %1.%2? [R=302,L]',
         ];
     }
 }
 
+if (!function_exists('wpc_fast404_front_controller')) {
+
+    function wpc_fast404_front_controller()
+    {
+        $multisite = function_exists('is_multisite') && is_multisite() && function_exists('network_home_url');
+        $home = $multisite ? (string) network_home_url('/') : (function_exists('home_url') ? (string) home_url('/') : '');
+        $raw = trim((string) wp_parse_url($home, PHP_URL_PATH), '/');
+        if ($raw === '') {
+            return '/index.php';
+        }
+        $path = wpc_fast404_url_path('/' . $raw);
+        return $path === '' ? '' : $path . '/index.php';
+    }
+}
+
+if (!function_exists('wpc_fast404_guard_rules')) {
+    function wpc_fast404_guard_rules()
+    {
+        $rules = [
+            '<IfModule mod_rewrite.c>',
+            'RewriteEngine On',
+            '# wpc-mvf-302u (.273): a missing next-gen variant with an on-disk source is a redirect, not a 404',
+            '# target is the request URL-path (.307): a relative target here gets the uploads folder\'s filesystem path',
+        ];
+        foreach (wpc_fast404_src_rules() as $line) {
+            if (strpos($line, 'RewriteCond ') === 0) {
+                $rules[] = 'RewriteCond %{REQUEST_FILENAME} !-f';
+            }
+            $rules[] = $line;
+        }
+        $rules[] = 'RewriteCond %{REQUEST_FILENAME} !-f';
+        $rules[] = 'RewriteCond %{REQUEST_URI} !' . wpc_rung_name_pattern() . ' [NC]';
+        $rules[] = 'RewriteRule \.(?:avif|webp|jpe?g|png|gif|bmp|ico)$ - [R=404,L]';
+
+        $front = wpc_fast404_front_controller();
+        if ($front !== '') {
+            $rules[] = 'RewriteCond %{REQUEST_FILENAME} !-f';
+            $rules[] = 'RewriteCond %{REQUEST_URI} ' . wpc_rung_name_pattern() . ' [NC]';
+            $rules[] = 'RewriteRule ^ ' . $front . ' [L]';
+        }
+        $rules[] = '</IfModule>';
+        return $rules;
+    }
+}
+
 if (!function_exists('wpc_fast404_bundle_rules')) {
-    
-
-
-
-
-
-
-
-
 
     function wpc_fast404_bundle_rules()
     {
@@ -78,10 +99,6 @@ if (!function_exists('wpc_fast404_bundle_rules')) {
 }
 
 if (!function_exists('wpc_fast404_bundle_rules_write')) {
-    
-
-
-
 
     function wpc_fast404_bundle_rules_write()
     {
@@ -189,13 +206,16 @@ if (!function_exists('wpc_fast404_root_rules')) {
         $lines = [];
         if ($want('uploads')) {
             $under = 'RewriteCond %{REQUEST_URI} ^' . preg_quote($parts['uploads']['path']) . '/';
+            foreach (wpc_fast404_src_rules() as $line) {
+                if (strpos($line, 'RewriteCond ') === 0) {
+                    $lines[] = $under;
+                    $lines[] = 'RewriteCond %{REQUEST_FILENAME} !-f';
+                }
+                $lines[] = $line;
+            }
             $lines[] = $under;
             $lines[] = 'RewriteCond %{REQUEST_FILENAME} !-f';
-            $lines[] = 'RewriteCond %{REQUEST_URI}::%{QUERY_STRING} ^(/.+)\.(?:avif|webp)::(?:.*&)?src=(jpe?g|png|gif)(?:&|$)';
-            $lines[] = 'RewriteRule \.(?:avif|webp)$ %1.%2? [R=302,L]';
-            $lines[] = $under;
-            $lines[] = 'RewriteCond %{REQUEST_FILENAME} !-f';
-            $lines[] = 'RewriteCond %{REQUEST_URI} !-\d+x\d+\.(?:avif|webp|jpe?g|png)$ [NC]';
+            $lines[] = 'RewriteCond %{REQUEST_URI} !' . wpc_rung_name_pattern() . ' [NC]';
             $lines[] = 'RewriteRule \.(?:avif|webp|jpe?g|png|gif|bmp|ico)$ - [R=404,L]';
         }
         if ($want('bundle')) {
@@ -391,7 +411,7 @@ if (!function_exists('wpc_fast404_remove_all')) {
 }
 
 if (!function_exists('wpc_fast404_guard_probe')) {
-    
+
     function wpc_fast404_guard_probe()
     {
         if (!function_exists('wp_remote_get')) { return 'other'; }
@@ -416,9 +436,7 @@ if (!function_exists('wpc_fast404_guard_tick')) {
                 $was = get_option('wpc_fast404_state', []);
                 wpc_fast404_root_block_write(true);
                 if (is_array($was) && isset($was['at'])) { wpc_fast404_uploads_folder_restore(); }
-                
-                
-                
+
                 if (function_exists('wpc_fast404_bundle_rules_write')) { wpc_fast404_bundle_rules_write(); }
             }
             if (!wpc_fast404_guard_active()) {
@@ -435,7 +453,7 @@ if (!function_exists('wpc_fast404_guard_tick')) {
             set_transient('wpc_fast404_tick', 1, 6 * HOUR_IN_SECONDS);
 
             $prev = (is_array($st) && isset($st['state'])) ? (string) $st['state'] : '';
-            
+
             $rules_version = $scoped ? $place['v'] : md5(implode("\n", wpc_fast404_guard_rules()));
             $note = $scoped ? ['at' => $place['at']] : ['unscoped' => (class_exists('wps_ic_htaccess') ? wps_ic_htaccess::hostScopeBlocked() : '') ?: 'kill'];
             $same_rules = (is_array($st) && isset($st['rules_v']) && $st['rules_v'] === $rules_version);

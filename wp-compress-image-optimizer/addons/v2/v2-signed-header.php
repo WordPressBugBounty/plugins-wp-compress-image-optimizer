@@ -4,20 +4,13 @@
  * File: addons/v2/v2-signed-header.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_v2_cf_header_injection_enabled')) {
-    
-
-
-
-
 
     function wpc_v2_cf_header_injection_enabled()
     {
@@ -41,8 +34,7 @@ if (!function_exists('wpc_v2_fetch_signed_header')) {
         if ($apikey === '' || $orch === '' || $zone_id === '') {
             return false;
         }
-        
-        
+
         if (!wpc_site_address_confirmed('signed-header')) {
             $creditsOpen = function_exists('wpc_net_breaker_until') ? (int) wpc_net_breaker_until('https://apiv3.wpcompress.com/api/site/credits') : 0;
             if ($creditsOpen > time()) {
@@ -50,7 +42,6 @@ if (!function_exists('wpc_v2_fetch_signed_header')) {
             }
             return false;
         }
-
 
         $body = wp_json_encode([
             'apikey' => $apikey,
@@ -104,7 +95,6 @@ if (!function_exists('wpc_v2_apply_signed_header')) {
             return false;
         }
 
-        
         $cf = get_option(WPS_IC_CF);
         if (empty($cf['zone']) || empty($cf['token']) || !class_exists('WPC_CloudflareAPI')) {
             return false;
@@ -116,8 +106,6 @@ if (!function_exists('wpc_v2_apply_signed_header')) {
             return true;
         }
 
-        
-        
         if (!$force && get_transient('wpc_v2_signed_header_bk50')) {
             return false;
         }
@@ -154,8 +142,6 @@ if (!function_exists('wpc_v2_apply_signed_header')) {
 }
 
 if (!function_exists('wpc_v2_signed_header_cron')) {
-    
-
 
     function wpc_v2_signed_header_cron()
     {
@@ -168,10 +154,6 @@ if (!function_exists('wpc_v2_signed_header_cron')) {
 add_action('wpc_v2_signed_header_refresh', 'wpc_v2_signed_header_cron');
 
 if (!function_exists('wpc_v2_signed_header_boot')) {
-    
-
-
-
 
     function wpc_v2_signed_header_boot()
     {
@@ -187,7 +169,6 @@ if (!function_exists('wpc_v2_signed_header_boot')) {
         if (!$scheduled) {
             wp_schedule_event(time() + 300, 'daily', 'wpc_v2_signed_header_refresh');
         }
-
 
         if (function_exists('wp_doing_ajax') && wp_doing_ajax()) return;
         wpc_v2_apply_signed_header(false);

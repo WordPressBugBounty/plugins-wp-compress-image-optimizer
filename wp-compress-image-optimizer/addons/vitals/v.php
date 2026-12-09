@@ -4,9 +4,8 @@
  * File: addons/vitals/v.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include_once __DIR__ . '/../cache/wpc-fs.php';
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     http_response_code(405);
@@ -30,14 +29,12 @@ if (!is_array($cfg) || empty($cfg['enabled'])) {
 $raw = (string) file_get_contents('php://input', false, null, 0, 600);
 parse_str($raw, $q);
 
-
 $tok  = isset($q['t']) ? (string) $q['t'] : '';
 $salt = isset($cfg['salt']) ? (string) $cfg['salt'] : '';
 if ($salt === '' || $tok === '' || !hash_equals(sha1($salt), $tok)) {
     http_response_code(204);
     exit;
 }
-
 
 if (!function_exists('wpc_vitals_bucket')) {
 function wpc_vitals_bucket($v, $edges)
@@ -61,8 +58,6 @@ $flags = 0;
 $flags |= (isset($q['d']) && $q['d'] === 'm') ? 0x01 : 0x00;
 $flags |= (isset($q['h']) && $q['h'] === '1') ? 0x02 : 0x00;
 $flags |= (isset($q['b']) && $q['b'] === '1') ? 0x10 : 0x00;
-
-
 
 if (!function_exists('wpc_vitals_region')) {
 function wpc_vitals_region()
@@ -90,8 +85,6 @@ function wpc_vitals_region()
 }
 }
 $wpc_region = wpc_vitals_region();
-
-
 
 if (isset($q['k']) && $q['k'] === 'p') {
     $ping = pack('C8', 0xA6, $flags, 255, 255, 255, 255, 255, $wpc_region);

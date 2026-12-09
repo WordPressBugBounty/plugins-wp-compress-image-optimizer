@@ -4,18 +4,8 @@
  * File: traits/url_key.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
 if (!function_exists('str_contains')) {
     function str_contains($haystack, $needle)
     {
@@ -37,7 +27,6 @@ if (!function_exists('str_ends_with')) {
         return $needle === '' || substr((string) $haystack, -strlen($needle)) === $needle;
     }
 }
-
 
 if (!function_exists('wpc_cache_host_config')) {
     function wpc_cache_host_config($network = false, $baseUrls = null)
@@ -133,7 +122,7 @@ if (is_file(dirname(__DIR__) . '/addons/cache/host-admission.php')) {
 
 class wps_ic_url_key
 {
-    
+
     const USER_FOLDER_IDLE_SECONDS = 1209600;
 
     public $urlKey;
@@ -142,19 +131,8 @@ class wps_ic_url_key
     public $trp_settings;
 	private static $url_mappings = [];
 
-    
-
-
-
-
-
     private static $captured_request_url = null;
     private static $captured_request_host = null;
-
-    
-
-
-
 
     public static function captureRequestUrl()
     {
@@ -175,15 +153,6 @@ class wps_ic_url_key
             $this->trp_settings = get_option('trp_settings');
         }
     }
-
-    
-
-
-
-
-
-
-
 
     public static function requestUrl()
     {
@@ -207,20 +176,10 @@ class wps_ic_url_key
         return 'x' . substr(md5($value), 0, 16);
     }
 
-    
-
-
-
-
     public static function variantSeparator()
     {
         return '~';
     }
-
-    
-
-
-
 
     private static function cookieListFromSettings($rowKey, $filter)
     {
@@ -248,31 +207,20 @@ class wps_ic_url_key
         return $names;
     }
 
-    
-
-
-
     public static function cacheCookiesFromSettings()
     {
         return self::cookieListFromSettings('cookies', 'wps_ic_cache_cookies');
     }
 
-    
     public static function excludeCookiesFromSettings()
     {
         return self::cookieListFromSettings('exclude_cookies', 'wps_ic_exclude_cookies');
     }
 
-    
     public static function mandatoryCookiesFromSettings()
     {
         return self::cookieListFromSettings('', 'wps_ic_mandatory_cookies');
     }
-
-    
-
-
-
 
     public static function cacheCookies()
     {
@@ -283,7 +231,6 @@ class wps_ic_url_key
         return self::cacheCookiesFromSettings();
     }
 
-    
     public static function excludeCookies()
     {
         if (defined('WPC_EXCLUDE_COOKIES')) {
@@ -293,7 +240,6 @@ class wps_ic_url_key
         return self::excludeCookiesFromSettings();
     }
 
-    
     public static function mandatoryCookies()
     {
         if (defined('WPC_MANDATORY_COOKIES')) {
@@ -302,12 +248,6 @@ class wps_ic_url_key
 
         return self::mandatoryCookiesFromSettings();
     }
-
-    
-
-
-
-
 
     public static function loginCookieName()
     {
@@ -323,16 +263,6 @@ class wps_ic_url_key
         return '';
     }
 
-    
-
-
-
-
-
-
-
-
-
     public static function userFolder()
     {
         if (!defined('WPC_CACHE_LOGGED_IN') || !WPC_CACHE_LOGGED_IN) {
@@ -345,11 +275,6 @@ class wps_ic_url_key
 
         return substr(hash('sha256', $name . "\0" . $_COOKIE[$name]), 0, 32) . '/';
     }
-
-    
-
-
-
 
     public static function loginCookieExpiry($value)
     {
@@ -364,12 +289,6 @@ class wps_ic_url_key
         return (int) $fields[1];
     }
 
-    
-
-
-
-
-
     public static function userFolderDead()
     {
         if (self::userFolder() === '') {
@@ -378,10 +297,6 @@ class wps_ic_url_key
 
         return self::loginCookieExpiry($_COOKIE[self::loginCookieName()]) < time();
     }
-
-    
-
-
 
     public static function excludedCookieName()
     {
@@ -403,7 +318,6 @@ class wps_ic_url_key
         return '';
     }
 
-    
     public static function mandatoryCookieMissing()
     {
         foreach (self::mandatoryCookies() as $mandatoryCookie) {
@@ -425,15 +339,6 @@ class wps_ic_url_key
 
         return false;
     }
-
-    
-
-
-
-
-
-
-
 
     public static function serveRefusal($signedIn = null)
     {
@@ -566,11 +471,6 @@ class wps_ic_url_key
         return max(1, $cap);
     }
 
-    
-
-
-
-
     public static function variantFolderOverCap($cacheRoot, $urlKey, $suffix)
     {
         if ($suffix === '' || (string) $urlKey === '' || @is_dir($cacheRoot . $urlKey . $suffix)) {
@@ -645,8 +545,7 @@ class wps_ic_url_key
           if (!self::requestCacheHost()) {
               return $this->urlKey = '';
           }
-          
-          
+
           $url = self::requestUrl();
       }
 
@@ -654,18 +553,12 @@ class wps_ic_url_key
 
         $this->urlKey = $this->keyFor($url);
 
-	    
 	    if ($this->urlKey !== '') {
 	        self::$url_mappings[$this->urlKey] = $original_url;
 	    }
 
         return $this->urlKey;
     }
-
-    
-
-
-
 
     public function keyFor($url)
     {
@@ -709,7 +602,6 @@ class wps_ic_url_key
         return $url;
     }
 
-    
     public static function pageIdentity($url = '', $pairs = null)
     {
         $keyUrl = (new self())->keyUrl((string) $url === '' ? self::requestUrl() : $url);
@@ -745,18 +637,6 @@ class wps_ic_url_key
         return $pairs;
     }
 
-    
-
-
-
-
-
-
-    
-    
-    
-    
-    
     public static function cleanRequestKey()
     {
         try {
@@ -777,25 +657,9 @@ class wps_ic_url_key
     public static function trackingParams()
     {
         return ['disable_cache', 'wpcnc', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_expid', 'utm_term', 'utm_content', 'mtm_source', 'mtm_medium', 'mtm_campaign', 'mtm_keyword', 'mtm_cid', 'mtm_content', 'pk_source', 'pk_medium', 'pk_campaign', 'pk_keyword', 'pk_cid', 'pk_content', 'fb_action_ids', 'fb_action_types', 'fb_source', 'fbclid', 'campaignid', 'adgroupid', 'adid', 'gclid', 'age-verified', 'ao_noptimize', 'usqp', 'cn-reloaded', '_ga', 'sscid', 'gclsrc', '_gl', 'mc_cid', 'mc_eid', '_bta_tid', '_bta_c', 'trk_contact', 'trk_msg', 'trk_module', 'trk_sid', 'gdfms', 'gdftrk', 'gdffi', '_ke', 'redirect_log_mongo_id', 'redirect_mongo_id', 'sb_referer_host', 'mkwid', 'pcrid', 'ef_id', 's_kwcid', 'msclkid', 'dm_i', 'epik', 'pp', 'gbraid', 'wbraid', 'gad_source', 'gad_campaignid', 'srsltid', 'utm_id', 'wpc_key',
-            
-            
+
             'wpc_stages', 'stop_before', 'stop_after', 'no_rewriter'];
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function controlParams()
     {
@@ -811,29 +675,6 @@ class wps_ic_url_key
         return ['control', 'free', 'local', 'edge'];
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function personalCookieNames()
     {
         $defaults = ['simplefavorites', 'wp-postpass_', 'comment_author_',
@@ -845,21 +686,6 @@ class wps_ic_url_key
         $names = function_exists('apply_filters') ? apply_filters('wpc_personal_cookies', $defaults) : $defaults;
         return is_array($names) ? array_values($names) : [];
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function personalCookieMatch()
     {
@@ -897,12 +723,6 @@ class wps_ic_url_key
         return '';
     }
 
-    
-
-
-
-
-
     private static function requestCookieNames()
     {
         $names = [];
@@ -924,26 +744,6 @@ class wps_ic_url_key
         return array_map('strval', array_keys($names));
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function cacheQueryParams()
     {
         $varying  = defined('WPC_CACHE_QUERY_PARAMS') ? ((WPC_CACHE_QUERY_PARAMS === false) ? [] : (array) WPC_CACHE_QUERY_PARAMS) : null;
@@ -960,9 +760,6 @@ class wps_ic_url_key
             }
         }
 
-        
-        
-        
         $normalise = function ($list) {
             $clean = [];
             foreach ((array) $list as $name) {
@@ -981,15 +778,6 @@ class wps_ic_url_key
 
         return ['params' => $normalise($varying), 'exclude_params' => $normalise($ignored)];
     }
-
-    
-
-
-
-
-
-
-
 
     public static function tierKey($mint = true)
     {
@@ -1015,26 +803,11 @@ class wps_ic_url_key
         return $tierKey;
     }
 
-    
-
-
-
-
-
     public static function tierCacheOn()
     {
-        
-        
-        
+
         return defined('WPC_TIER_CACHE') && WPC_TIER_CACHE;
     }
-
-    
-
-
-
-
-
 
     public static function tierWriteBlocked()
     {
@@ -1044,20 +817,6 @@ class wps_ic_url_key
         }
         return !(defined('WPC_TIER_ACTIVE') && WPC_TIER_ACTIVE);
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function queryIsCacheable($queryString, $context = 'read')
     {
@@ -1070,28 +829,18 @@ class wps_ic_url_key
         }
         $controlParams = array_flip(self::controlParams());
         $allowedParams = array_flip(array_map('strtolower', self::trackingParams()));
-        
-        
+
         foreach (['dclid', 'ref', 'igshid', 'ttclid'] as $legacyParam) {
             $allowedParams[$legacyParam] = 1;
         }
-        
-        
-        
-        
-        
+
         $wpc_query_lists = self::cacheQueryParams();
         foreach (array_merge($wpc_query_lists['params'], $wpc_query_lists['exclude_params']) as $wpc_site_param) {
             $allowedParams[$wpc_site_param] = 1;
         }
         $queryArgs = [];
         parse_str($queryString, $queryArgs);
-        
-        
-        
-        
-        
-        
+
         if (self::tierCacheOn()) {
             $tierArm = '';
             foreach ((array) $queryArgs as $argName => $argValue) {
@@ -1117,8 +866,7 @@ class wps_ic_url_key
             if (isset($controlParams[$paramName]) || strpos($paramName, 'wpc_lever_') === 0) {
                 return false;
             }
-            
-            
+
             if (strpos($paramName, 'utm_') === 0 || strpos($paramName, 'mtm_') === 0
                 || strpos($paramName, 'pk_') === 0) {
                 continue;
@@ -1134,7 +882,6 @@ class wps_ic_url_key
     {
         if (empty($url) || !$url) return;
 
-
         $trackingParams = self::trackingParams();
 
         $parts = parse_url($url);
@@ -1149,10 +896,6 @@ class wps_ic_url_key
             unset($query[$param]);
         }
 
-        
-        
-        
-        
         $ignoredParams = self::cacheQueryParams()['exclude_params'];
         if (!empty($ignoredParams)) {
             $ignoredParams = array_flip($ignoredParams);
@@ -1165,7 +908,6 @@ class wps_ic_url_key
 
         $queryString = http_build_query($query);
 
-        
         $cleanUrl = '';
 
         if (isset($parts['scheme'])) {
@@ -1418,7 +1160,7 @@ class wps_ic_url_key
         $site_url = str_replace(['https://', 'http://'], '', $site_url);
 
         if (strpos($url, '/') === 0 && strpos($url, '//') === false) {
-            
+
             return false;
         } elseif (strpos($url, $site_url) === false || strpos($url, '//') === 0) {
             return true;
@@ -1461,12 +1203,6 @@ class wps_ic_url_key
         return ['lang', 'wpc_visitor_mode'];
     }
 
-    
-
-
-
-
-
     public static function servedLanguages()
     {
         $codes = [];
@@ -1507,10 +1243,6 @@ class wps_ic_url_key
         return $codes;
     }
 
-    
-
-
-
     public static function languageServed($value)
     {
         if (!is_string($value)) {
@@ -1519,11 +1251,6 @@ class wps_ic_url_key
         $code = strtolower(str_replace('_', '-', trim($value)));
         return $code !== '' && isset(self::servedLanguages()[$code]);
     }
-
-    
-
-
-
 
     public static function queryIsPlain($rawQuery)
     {
@@ -1555,11 +1282,6 @@ class wps_ic_url_key
         return true;
     }
 
-    
-
-
-
-
     public static function allowedParamValuesOk(array $query, $rawQuery)
     {
         if (!self::queryIsPlain($rawQuery)) {
@@ -1579,7 +1301,6 @@ class wps_ic_url_key
 		if (isset(self::$url_mappings[$url_key])) {
 			return self::$url_mappings[$url_key];
 		}
-
 
 		if (!empty($url_key) && is_string($url_key) && strpos($url_key, '/') === false && strpos($url_key, '..') === false) {
 			$candidates = [];
@@ -1601,15 +1322,6 @@ class wps_ic_url_key
 		}
 		return '';
 	}
-
-
-	
-
-
-
-
-
-
 
 	public static function isPageUrl($url)
 	{
@@ -1655,15 +1367,6 @@ class wps_ic_url_key
 		}
 		return true;
 	}
-
-	
-
-
-
-
-
-
-
 
 	public static function isSitePage($url)
 	{
@@ -1739,7 +1442,6 @@ class wps_ic_url_key
 		return function_exists('apply_filters') && apply_filters('wpc_url_is_site_page', false, $clean) === true;
 	}
 
-	
 	private static $refusal = '';
 
 	public static function lastRefusal()
@@ -1747,13 +1449,7 @@ class wps_ic_url_key
 		return self::$refusal;
 	}
 
-	
 	private static $languageDirectories = [];
-
-	
-
-
-
 
 	private static function languageDirectories()
 	{
@@ -1784,7 +1480,6 @@ class wps_ic_url_key
 		return array_values(array_unique(array_filter(array_map(function ($name) { return strtolower(trim((string) $name, '/')); }, $directories), function ($name) { return $name !== ''; })));
 	}
 
-	
 	private static function addressForms($address)
 	{
 		$forms = [(string) $address];
@@ -1806,7 +1501,6 @@ class wps_ic_url_key
 		return $forms;
 	}
 
-	
 	private static function anyAddress(array $forms, $link)
 	{
 		foreach ($forms as $form) {
@@ -1817,7 +1511,6 @@ class wps_ic_url_key
 		return false;
 	}
 
-	
 	private static function sameAddress($a, $b)
 	{
 		if (!is_string($a) || !is_string($b) || $a === '' || $b === '') {
@@ -1826,7 +1519,6 @@ class wps_ic_url_key
 		return strtolower(wpc_address_identity($a)) === strtolower(wpc_address_identity($b));
 	}
 
-	
 	private static function isSingularAddress($clean, array $forms)
 	{
 		if (!function_exists('url_to_postid') || !function_exists('get_permalink') || !function_exists('get_post_status') || !function_exists('get_post_type')) {
@@ -1855,13 +1547,11 @@ class wps_ic_url_key
 		return false;
 	}
 
-	
 	private static function postPages($postId)
 	{
 		return function_exists('get_post_field') ? substr_count((string) get_post_field('post_content', $postId), '<!--nextpage-->') + 1 : 1;
 	}
 
-	
 	private static function dateFront()
 	{
 		if (!function_exists('get_year_link')) {
@@ -1871,7 +1561,6 @@ class wps_ic_url_key
 		return $path !== null && preg_match('#^(.*?)1999$#', $path, $parts) === 1 ? $parts[1] : null;
 	}
 
-	
 	private static function pathUnderHome($address)
 	{
 		$path = trim((string) parse_url((string) $address, PHP_URL_PATH), '/');
@@ -1884,11 +1573,6 @@ class wps_ic_url_key
 		}
 		return strpos($path, $home . '/') === 0 ? substr($path, strlen($home) + 1) : null;
 	}
-
-	
-
-
-
 
 	private static function dateShape(array $forms)
 	{
@@ -1905,7 +1589,6 @@ class wps_ic_url_key
 		return null;
 	}
 
-	
 	private static function datePeriodValid(array $period)
 	{
 		$month = $period[1] > 0 ? $period[1] : 1;
@@ -1913,7 +1596,6 @@ class wps_ic_url_key
 		return $period[0] >= 1970 && ($period[2] === 0 || $period[1] > 0) && checkdate($month, $day, $period[0]) && gmmktime(0, 0, 0, $month, $day, $period[0]) <= time() + 86400;
 	}
 
-	
 	private static function datePeriodLink(array $period)
 	{
 		if ($period[2] > 0) {
@@ -1924,10 +1606,6 @@ class wps_ic_url_key
 		}
 		return function_exists('get_year_link') ? get_year_link($period[0]) : '';
 	}
-
-	
-
-
 
 	private static function datePeriodPosts(array $period, $count)
 	{
@@ -1945,11 +1623,6 @@ class wps_ic_url_key
 		]);
 		return $count ? (int) $query->found_posts : count((array) $query->posts);
 	}
-
-	
-
-
-
 
 	private static function listingMaxPages(array $postTypes, $count, $url)
 	{
@@ -1974,13 +1647,11 @@ class wps_ic_url_key
 		return function_exists('apply_filters') ? (int) apply_filters('wpc_site_page_max_pages', $max, (string) $url) : $max;
 	}
 
-	
 	public static function languageDomainHosts()
 	{
 		return array_map('strval', array_keys(self::languageDomains()));
 	}
 
-	
 	public static function languageDomains()
 	{
 		if (!function_exists('apply_filters') || !function_exists('get_option')) {
@@ -2004,12 +1675,6 @@ class wps_ic_url_key
 		}
 		return $hosts;
 	}
-
-	
-
-
-
-
 
 	public static function sanitizeSameHostUrl($url, $home = null)
 	{

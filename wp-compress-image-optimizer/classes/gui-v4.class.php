@@ -4,13 +4,10 @@
  * File: classes/gui-v4.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wpc_gui_v4 extends wps_ic
 {
-
 
     public static $options;
     public static $default;
@@ -22,7 +19,6 @@ class wpc_gui_v4 extends wps_ic
     public static $accountQuota;
     public static $slug;
 
-    
     private static $popup_option_map = [
         'exclude-critical-css'          => ['wpc-excludes', 'critical_css'],
         'exclude-js-delay-v2'           => ['wpc-excludes', 'delay_js_v3'],
@@ -43,9 +39,6 @@ class wpc_gui_v4 extends wps_ic
     ];
 
     private static $excludes_cache = null;
-
-    
-
 
     public static function hasPopupOverrides($popup_id) {
         if (empty($popup_id) || !isset(self::$popup_option_map[$popup_id])) {
@@ -107,9 +100,6 @@ class wpc_gui_v4 extends wps_ic
             self::$options = $options;
         }
 
-        
-
-
         if (class_exists('wps_ic_stats')) {
             $statsclass = new wps_ic_stats();
             $stats_live = $statsclass->fetch_live_stats();
@@ -119,13 +109,11 @@ class wpc_gui_v4 extends wps_ic
             }
         }
 
-
         if (!empty(self::$user_credits)) {
             if (empty(self::$user_credits->account->quotaType)) {
                 self::$user_credits->account->quotaType = 'requests';
             }
 
-            
             self::$accountQuota = parent::getAccountQuota(self::$user_credits, self::$user_credits->account->quotaType);
         }
     }
@@ -233,7 +221,6 @@ class wpc_gui_v4 extends wps_ic
             $lockedClass = 'wpc-locked-setting';
         }
 
-
         if (!is_array($option)) {
             $tooltipID = 'option_tooltip_' . $option;
         } else {
@@ -304,7 +291,6 @@ class wpc_gui_v4 extends wps_ic
                     break;
             }
 
-
             $html .= '<div class="wpc-slider">
                     <div class="wpc-range-slider">
                         <input id="' . $id . '" name="options[qualityLevel]" type="range" step="1" value="' . $qualityLevel . '" min="1" max="3">
@@ -336,7 +322,7 @@ class wpc_gui_v4 extends wps_ic
         $circleActive = '';
 
         if (!is_array($option)) {
-            
+
             $optionName = 'options[' . $option . ']';
             $tooltipID = 'option_tooltip_' . $option;
 
@@ -357,7 +343,7 @@ class wpc_gui_v4 extends wps_ic
                 $safe = 0;
             }
         } else {
-            
+
             $optionName = 'options[' . $option[0] . '][' . $option[1] . ']';
             $tooltipID = 'option_tooltip_' . $option[0] . '_' . $option[1];
 
@@ -419,7 +405,6 @@ class wpc_gui_v4 extends wps_ic
 
         $html .= '</div>';
 
-
         $html .= '<div class="wpc-switch-holder">';
         if ($locked) {
             $html .= '<div class="wpc-switch">';
@@ -445,7 +430,6 @@ class wpc_gui_v4 extends wps_ic
 
         $html .= '</div>';
         $html .= '</div>';
-
 
         return $html;
     }
@@ -473,14 +457,12 @@ class wpc_gui_v4 extends wps_ic
             $html .= '<p>' . $description . '</p>';
         }
 
-
         $html .= '</div>';
 
         $html .= '</div>';
 
         return $html;
     }
-
 
     public static function checkboxTabTitle_connected(array $args)
     {
@@ -496,10 +478,6 @@ class wpc_gui_v4 extends wps_ic
 
         $html .= '</div>';
 
-
-        
-
-
         $active = false;
 
         if (is_array($args['connected_to'])) {
@@ -507,23 +485,22 @@ class wpc_gui_v4 extends wps_ic
             $optionNameClean = 'options_' . $option[0] . '_' . $option[1];
             $optionName = 'options[' . $option[0] . '][' . $option[1] . ']';
             if (isset(self::$options[$option[0]][$option[1]]) && self::$options[$option[0]][$option[1]] == '1') {
-                
+
                 $active = true;
             } else {
-                
+
             }
         } else {
             $option = $args['connected_to'];
             $optionNameClean = 'options_' . $option;
             $optionName = 'options[' . $option . ']';
             if (isset(self::$options[$option]) && self::$options[$option] == '1') {
-                
+
                 $active = true;
             } else {
-                
+
             }
         }
-
 
         if (!empty($args['connected_to'])) {
             if ($active) {
@@ -569,14 +546,13 @@ class wpc_gui_v4 extends wps_ic
             $html .= '<p>' . $description . '</p>';
         }
 
-
         $html .= '</div>';
 
         $active = false;
         $circleActive = '';
 
         if (!is_array($option)) {
-            
+
             $optionName = 'options[' . $option . ']';
             $tooltipID = 'option_tooltip_' . $option;
 
@@ -597,7 +573,7 @@ class wpc_gui_v4 extends wps_ic
                 $safe = 0;
             }
         } else {
-            
+
             $optionName = 'options[' . $option[0] . '][' . $option[1] . ']';
             $tooltipID = 'option_tooltip_' . $option[0] . '_' . $option[1];
 
@@ -619,9 +595,7 @@ class wpc_gui_v4 extends wps_ic
             }
         }
 
-
         $wpc_cdn_connected = (isset(self::$options['live-cdn']) && self::$options['live-cdn'] == '1');
-
 
         $wpc_purge_cdn_btn = '';
         if ($option === 'cdn-delivery-options' && $wpc_cdn_connected && !(defined('WPS_IC_AGENCY') && WPS_IC_AGENCY)) {
@@ -646,7 +620,6 @@ class wpc_gui_v4 extends wps_ic
             $html .= '</div>';
         }
 
-
         $html .= '</div>';
 
         return $html;
@@ -655,7 +628,6 @@ class wpc_gui_v4 extends wps_ic
     public static function checkboxTabTitle($title = 'Demo', $description = '', $icon = '', $notify = '', $option = '', $locked = false, $value = '1', $configure = false, $tooltip = false, $tooltipPosition = 'left', $additionalConfigure = false, $helpBtn = false, $helpBtnText = false, $purgeAction = false)
     {
         $html = '<div class="d-flex align-items-top gap-3 tab-title-checkbox">';
-
 
         if (strpos($icon, '<svg') === 0) {
             $html .= '<div class="wpc-checkbox-icon">' . $icon . '</div>';
@@ -687,7 +659,7 @@ class wpc_gui_v4 extends wps_ic
         $circleActive = '';
 
         if (!is_array($option)) {
-            
+
             $optionName = 'options[' . $option . ']';
             $tooltipID = 'option_tooltip_' . $option;
 
@@ -708,7 +680,7 @@ class wpc_gui_v4 extends wps_ic
                 $safe = 0;
             }
         } else {
-            
+
             $optionName = 'options[' . $option[0] . '][' . $option[1] . ']';
             $tooltipID = 'option_tooltip_' . $option[0] . '_' . $option[1];
 
@@ -731,10 +703,6 @@ class wpc_gui_v4 extends wps_ic
         }
 
         if (!empty($option)) {
-            
-
-            
-            
 
             $html .= '<label class="wpc-switch" for="select-all-' . $option . '">';
             $html .= '<input type="checkbox" data-for-div-id="' . $option . '" class="form-check-input checkbox mt-0 wpc-checkbox-select-all" value="1" id="select-all-' . $option . '" name="select-all-' . $optionName . '"/>';
@@ -754,8 +722,6 @@ class wpc_gui_v4 extends wps_ic
             $html .= '</div>';
         }
 
-
-        
         if (!class_exists('whtlbl_whitelabel_plugin')) {
             if (!empty($helpBtn)) {
                 $html .= '<div class="form-check" style="max-width:120px;">';
@@ -763,7 +729,6 @@ class wpc_gui_v4 extends wps_ic
                 $html .= '</div>';
             }
         }
-
 
         $html .= '</div>';
 
@@ -779,7 +744,7 @@ class wpc_gui_v4 extends wps_ic
         $circleActive = '';
 
         if (!is_array($option)) {
-            
+
             $optionName_cleaned = 'options_' . $option;
             $optionName = 'options[' . $option . ']';
             $tooltipID = 'option_tooltip_' . $option;
@@ -792,7 +757,6 @@ class wpc_gui_v4 extends wps_ic
             $optionName_cleaned = 'options_' . $option[0] . '_' . $option[1];
             $optionName = 'options[' . $option[0] . '][' . $option[1] . ']';
             $tooltipID = 'option_tooltip_' . $option[0] . '_' . $option[1];
-
 
             if (!empty(self::$options[$option[0]][$option[1]])) {
                 $optionValue = self::$options[$option[0]][$option[1]];
@@ -839,7 +803,6 @@ class wpc_gui_v4 extends wps_ic
 
         $html .= '<div class="wpc-box-textarea">';
 
-
         $html .= '<div class="wpc-input-holder">';
         $html .= '<textarea name="' . $optionName . '">' . esc_textarea(self::stored_text($optionValue)) . '</textarea>';
         $html .= '</div>';
@@ -860,7 +823,7 @@ class wpc_gui_v4 extends wps_ic
         $circleActive = '';
 
         if (!is_array($option)) {
-            
+
             $optionName_cleaned = 'options_' . $option;
             $optionName = 'options[' . $option . ']';
             $tooltipID = 'option_tooltip_' . $option;
@@ -874,7 +837,6 @@ class wpc_gui_v4 extends wps_ic
             $optionName = 'options[' . $option[0] . '][' . $option[1] . ']';
             $tooltipID = 'option_tooltip_' . $option[0] . '_' . $option[1];
 
-
             if (!empty(self::$options[$option[0]][$option[1]])) {
                 $optionValue = self::$options[$option[0]][$option[1]];
             }
@@ -885,7 +847,6 @@ class wpc_gui_v4 extends wps_ic
             $cssClass = 'no-description';
         }
 
-        
         $lockedCss = '';
         if ($locked) {
             $circleActive = '';
@@ -949,7 +910,6 @@ class wpc_gui_v4 extends wps_ic
         return $html;
     }
 
-
     public static function buttonAction($title, $description, $actionTitle = '', $icon = '', $actionLink = '', $actionCall = '', $tooltip = false, $tooltipPosition = 'left', $beta = false)
     {
         $html = '<div class="wpc-box-for-checkbox">
@@ -957,7 +917,6 @@ class wpc_gui_v4 extends wps_ic
                                        <div class="wpc-checkbox-title-holder">
                                            <div class="circle-check active"></div>
                                            ';
-
 
         $html .= '<h4>' . $title;
         if ($beta) {
@@ -969,7 +928,6 @@ class wpc_gui_v4 extends wps_ic
         if (!empty($description)) {
             $html .= '<p>' . $description . '</p>';
         }
-
 
         $html .= '<div class="wpc-box-button">';
         if (empty($actionLink)) {
@@ -987,7 +945,6 @@ class wpc_gui_v4 extends wps_ic
         return $html;
     }
 
-
     public static function buttonDescription_v4($title = 'Demo', $description = 'Demo', $icon = '', $notify = '', $option = 'default', $locked = false, $value = '1', $configure = false, $tooltip = false, $tooltipPosition = 'left', $beta = false)
     {
         $html = '';
@@ -996,7 +953,7 @@ class wpc_gui_v4 extends wps_ic
         $circleActive = '';
 
         if (!is_array($option)) {
-            
+
             $optionName_cleaned = 'options_' . $option;
             $optionName = 'options[' . $option . ']';
             $tooltipID = 'option_tooltip_' . $option;
@@ -1046,7 +1003,6 @@ class wpc_gui_v4 extends wps_ic
             $cssClass = 'no-description';
         }
 
-        
         $lockedCss = '';
         if ($locked) {
             $circleActive = '';
@@ -1059,7 +1015,6 @@ class wpc_gui_v4 extends wps_ic
                                        <div class="wpc-checkbox-title-holder">
                                            <div class="circle-check ' . $circleActive . '"></div>
                                            ';
-
 
         $html .= '<h4>' . $title;
         if ($beta) {
@@ -1113,7 +1068,7 @@ class wpc_gui_v4 extends wps_ic
         $circleActive = '';
 
         if (!is_array($option)) {
-            
+
             $optionName_cleaned = 'options_' . $option;
             $optionName = 'options[' . $option . ']';
             $tooltipID = 'option_tooltip_' . $option;
@@ -1157,19 +1112,16 @@ class wpc_gui_v4 extends wps_ic
             }
         }
 
-
         static $renderIndex = 0;
         $inputID = 'wpc-switch-' . md5(__FUNCTION__ . $optionName) . '-' . ++$renderIndex;
         $titleID = $inputID . '-title';
 
-        
         $lockedCss = '';
         if ($locked) {
             $circleActive = '';
             $configure = '';
             $lockedCss = 'wpc-locked';
         }
-
 
         $cssClass = '';
         if (empty($description)) {
@@ -1210,7 +1162,6 @@ class wpc_gui_v4 extends wps_ic
         $html .= '</div>';
 
         $html .= '<div class="wpc-box-check">';
-
 
         $popupData = '';
         $popup = false;
@@ -1274,7 +1225,6 @@ class wpc_gui_v4 extends wps_ic
                 $circleActive = 'active';
             }
 
-
             if (!empty(self::$default[$option]) && self::$default[$option] == '1') {
                 $default = 1;
             } else {
@@ -1313,12 +1263,11 @@ class wpc_gui_v4 extends wps_ic
             $circleActive = '';
         }
 
-        
         $iconPath = WPS_IC_DIR . 'assets/v4/images/' . $icon;
         $svgContent = '';
         if (file_exists($iconPath) && pathinfo($iconPath, PATHINFO_EXTENSION) === 'svg') {
             $svgContent = file_get_contents($iconPath);
-            
+
             $svgContent = preg_replace('/<!--.*?-->/s', '', $svgContent);
             $svgContent = preg_replace('/<\?xml[^>]*\?>/', '', $svgContent);
             $svgContent = str_replace('<svg ', '<svg class="wpc-iconcheckbox-svg" ', $svgContent);
@@ -1365,7 +1314,6 @@ class wpc_gui_v4 extends wps_ic
         return $html;
     }
 
-
     public static function simpleCheckbox($title = 'Demo', $description = 'Demo', $icon = '', $notify = '',
                                           $option = 'default', $locked = false, $value = '1', $configure = false, $tooltip = false, $tooltipPosition = 'left', $beta = false)
     {
@@ -1374,7 +1322,7 @@ class wpc_gui_v4 extends wps_ic
         $circleActive = '';
 
         if (!is_array($option)) {
-            
+
             $optionName_cleaned = 'options_' . $option;
             $optionName = 'options[' . $option . ']';
             $tooltipID = 'option_tooltip_' . $option;
@@ -1418,19 +1366,16 @@ class wpc_gui_v4 extends wps_ic
             }
         }
 
-
         static $renderIndex = 0;
         $inputID = 'wpc-switch-' . md5(__FUNCTION__ . $optionName) . '-' . ++$renderIndex;
         $titleID = $inputID . '-title';
 
-        
         $lockedCss = '';
         if ($locked) {
             $circleActive = '';
             $configure = '';
             $lockedCss = 'wpc-locked';
         }
-
 
         $cssClass = '';
         if (empty($description)) {
@@ -1469,7 +1414,6 @@ class wpc_gui_v4 extends wps_ic
         $html .= '</div>';
 
         $html .= '<div class="wpc-box-check">';
-
 
         $popupData = '';
         $popup = false;
@@ -1514,7 +1458,6 @@ class wpc_gui_v4 extends wps_ic
         return $html;
     }
 
-
     public static function checkBoxOption($title = 'Demo', $option = 'default', $locked = false, $value = '1', $align = 'right', $description = '', $tooltip = false, $tooltipPosition = 'top')
     {
         $html = '';
@@ -1523,7 +1466,7 @@ class wpc_gui_v4 extends wps_ic
         $circleActive = '';
 
         if (!is_array($option)) {
-            
+
             $optionName = 'options[' . $option . ']';
             $tooltipID = 'option_tooltip_' . $option;
             if (isset(self::$options[$option]) && self::$options[$option] == '1') {
@@ -1543,7 +1486,7 @@ class wpc_gui_v4 extends wps_ic
                 $safe = 0;
             }
         } else {
-            
+
             $optionName = 'options[' . $option[0] . '][' . $option[1] . ']';
             $tooltipID = 'option_tooltip_' . $option[0] . '_' . $option[1];
 
@@ -1671,7 +1614,6 @@ class wpc_gui_v4 extends wps_ic
                                   <img src="' . WPS_IC_URI . 'assets/v4/images/preset-modes.svg" style="width:80px;margin-left:20px;margin-right:40px;"/>
                                 </div>';
 
-
         $html .= '<div class="wpc-preset-mode-title">
                     <div>
                        <h4 class="fs-500 text-dark-300 fw-500 p-inline mb-10" style="margin-top:0;margin-bottom:10px;">'.esc_html__('Preset Optimization Modes', WPS_IC_TEXTDOMAIN).'</h4>
@@ -1681,16 +1623,12 @@ class wpc_gui_v4 extends wps_ic
                     </div>
                 </div>';
 
-
         $preset_config = get_option(WPS_IC_PRESET);
         $preset = ['recommended' => 'Recommended Mode',
             'safe' => esc_html__('Safe Mode', WPS_IC_TEXTDOMAIN),
             'aggressive' => esc_html__('Aggressive Mode', WPS_IC_TEXTDOMAIN),
             'custom' => esc_html__('Custom', WPS_IC_TEXTDOMAIN)];
 
-        
-        
-        
         if (empty($preset_config) || empty($preset[$preset_config])) {
             $preset_config = 'custom';
         }
@@ -1714,7 +1652,6 @@ class wpc_gui_v4 extends wps_ic
         $html .= '</div>
 </div>';
 
-
         $html .= '</div>
             </div>';
 
@@ -1737,7 +1674,6 @@ class wpc_gui_v4 extends wps_ic
         $cfSettings = get_option(WPS_IC_CF);
         $cfCdnActive = !empty($cfSettings['settings']['cdn']) && $cfSettings['settings']['cdn'] == '1';
 
-        
         $isCfActive = !empty($cfSettings) && $cfCdnActive;
         if ($isCfActive) {
             $popup = 'cf-cdn';
@@ -1748,7 +1684,6 @@ class wpc_gui_v4 extends wps_ic
     style="display:flex;align-items:center;justify-content: space-between;">
                                 <div style="display:flex;align-items:center;">
                                     <div class="wpc-cname-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><path fill="currentColor" d="M296 288c57.4 0 104-46.6 104-104S353.4 80 296 80L152 80c-57.4 0-104 46.6-104 104 0 34 16.3 64.1 41.4 83.1-5.2 16.2-8.3 33.3-9.2 50.9-47.8-25.6-80.2-76-80.2-134 0-83.9 68.1-152 152-152l144 0c83.9 0 152 68.1 152 152S379.9 336 296 336l-72 0 0-48 72 0zm232 40c0-31-13.6-58.9-35.2-78 5.7-16.3 9.4-33.7 10.6-51.6 43.5 26.7 72.5 74.8 72.5 129.6 0 83.9-68.1 152-152 152l-144 0c-83.9 0-152-68.1-152-152s68.1-152 152-152l72 0 0 48-72 0c-57.4 0-104 46.6-104 104s46.6 104 104 104l144 0c57.4 0 104-46.6 104-104z"/></svg></div>';
-
 
         if (!empty($zone_name)) {
             $html .= '<div style="flex-direction: column;display: flex;justify-content: center;">
@@ -1781,11 +1716,11 @@ class wpc_gui_v4 extends wps_ic
               <div>';
 
         if (!empty($zone_name) && $isCfActive) {
-            
+
             $html .= '<a href="#" class="wps-ic-configure-popup setting-configured" data-popup-width="600" data-popup="cf-cdn">' . esc_html__('Configure', WPS_IC_TEXTDOMAIN) . '</a>';
 
         } elseif (!empty($zone_name)) {
-            
+
             $html .= '<a href="#" class="wps-ic-configure-popup setting-configured" data-popup="remove-custom-cdn">
                 <i class="icon-trash"></i> ' . esc_html__('Remove', WPS_IC_TEXTDOMAIN) . '</a>
                 <a href="#" class="wps-ic-configure-popup setting-configure" data-popup-width="600" data-popup="' . $popup . '" style="display:none;">' . esc_html__('Configure', WPS_IC_TEXTDOMAIN) . '</a>';
@@ -1813,8 +1748,7 @@ class wpc_gui_v4 extends wps_ic
 
     public static function isFeatureEnabled($featureName)
     {
-        
-        
+
         if (function_exists('wpc_caps_enabled')) {
             return wpc_caps_enabled($featureName);
         }
@@ -1839,20 +1773,12 @@ class wpc_gui_v4 extends wps_ic
 
     }
 
-
     public static function vitalsHasData()
     {
         if (!function_exists('wpc_vitals_p75') || !function_exists('wpc_vitals_enabled') || !wpc_vitals_enabled()) {
             return false;
         }
-        
-        
-        
-        
-        
-        
-        
-        
+
         return true;
     }
 
@@ -1870,7 +1796,6 @@ class wpc_gui_v4 extends wps_ic
 
     }
 
-
     public static function usageStats()
     {
         if (self::$user_credits->account->quotaType == 'pageviews') {
@@ -1879,7 +1804,6 @@ class wpc_gui_v4 extends wps_ic
             include WPS_IC_DIR . 'templates/admin/partials/lite/stats.php';
         }
     }
-
 
     public static function dropdown($optionName, $title, $description = '', $values = [], $recommended = '', $configure = false)
     {
@@ -1933,13 +1857,11 @@ class wpc_gui_v4 extends wps_ic
 
         $html .= '<div class="wpc-box-check">';
 
-        
         $buttonLabel = $storedOutsideKeys !== null ? $storedOutsideKeys : $values[$currentSetting];
         if ($storedOutsideKeys === null && preg_match('/^(.+?)\s*\(.+?\)\s*$/', $buttonLabel, $bm)) {
             $buttonLabel = trim($bm[1]);
         }
 
-        
         $html .= '<input type="hidden" class="wpc-dropdown-setting" name="' . $optionName . '" id="' . $optionName_cleaned . '_hidden" value="' . esc_attr($currentSetting) . '" />
 <div class="wpc-cf-select-dropdown" id="' . $optionName_cleaned . '_dropdown">
   <button class="wpc-cf-select-button" type="button">
@@ -1954,7 +1876,7 @@ class wpc_gui_v4 extends wps_ic
             if ((string) $k === (string) $currentSetting) {
                 $s = 'wpc-cf-active';
             }
-            
+
             $badge = '';
             $label = $v;
             if (preg_match('/^(.+?)\s*\((.+?)\)\s*$/', $v, $m)) {
@@ -1962,7 +1884,7 @@ class wpc_gui_v4 extends wps_ic
                 $badgeClass = (stripos($m[2], 'Recommended') !== false) ? 'wpc-recommended-badge' : 'wpc-info-badge';
                 $badge = '<span class="' . $badgeClass . '">' . esc_html($m[2]) . '</span>';
             }
-            
+
             if ($recommended !== '' && $k === $recommended && empty($badge)) {
                 $badge = '<span class="wpc-recommended-badge">' . esc_html__('Recommended', WPS_IC_TEXTDOMAIN) . '</span>';
             }
@@ -1984,18 +1906,15 @@ class wpc_gui_v4 extends wps_ic
 
     public static function cf_dropdown($title = 'Demo', $description = 'Demo')
     {
-        
+
         $cf_preset = ['off' => 'Off', 'home' => 'Home Page', 'all' => 'Full Site'];
 
-        
         $option = ['cf', 'edge-cache'];
         $optionName_cleaned = 'options_cf_edge-cache';
         $optionName = 'options[cf][edge-cache]';
 
-
         $cfOptions = get_option(WPS_IC_CF);
 
-        
         $cf_preset_config = $cfOptions['settings']['edge-cache'] ?? 'off';
 
         if (is_int($cf_preset_config)) {
@@ -2026,7 +1945,6 @@ class wpc_gui_v4 extends wps_ic
 
         $html .= '<div class="wpc-box-check">';
 
-        
         $html .= '<input type="hidden" name="' . $optionName . '" id="' . $optionName_cleaned . '_hidden" value="' . esc_attr($cf_stored_outside !== null ? $cf_stored_outside : $cf_preset_config) . '" />
 <div class="wpc-cf-select-dropdown" id="' . $optionName_cleaned . '_dropdown">
   <button class="wpc-cf-select-button" type="button">
@@ -2064,7 +1982,6 @@ class wpc_gui_v4 extends wps_ic
         $active = false;
         $circleActive = '';
 
-        
         $cf = get_option(WPS_IC_CF);
         $cf_settings = isset($cf['settings']) ? $cf['settings'] : ['assets' => '1', 'edge-cache' => 'home'];
 
@@ -2072,7 +1989,6 @@ class wpc_gui_v4 extends wps_ic
             $optionName_cleaned = 'options_' . $option;
             $optionName = 'options[' . $option . ']';
 
-            
             if (isset($cf_settings[$option]) && $cf_settings[$option] == '1') {
                 $active = true;
                 $circleActive = 'active';
@@ -2081,7 +1997,6 @@ class wpc_gui_v4 extends wps_ic
             $optionName_cleaned = 'options_' . $option[0] . '_' . $option[1];
             $optionName = 'options[' . $option[0] . '][' . $option[1] . ']';
 
-            
             if (isset($cf_settings[$option[1]]) && $cf_settings[$option[1]] == '1') {
                 $active = true;
                 $circleActive = 'active';
@@ -2134,7 +2049,7 @@ class wpc_gui_v4 extends wps_ic
 
     public static function font_dropdown($title = 'Demo', $description = 'Demo')
     {
-        
+
         $font_display_options = [
             'smart' => 'Automatic (Recommended)',
             'off' => 'Off',
@@ -2150,7 +2065,6 @@ class wpc_gui_v4 extends wps_ic
 
         $settings = get_option(WPS_IC_SETTINGS);
 
-        
         $current_value = $settings['font-display'] ?? 'swap';
 
         if (empty($current_value)) {
@@ -2187,7 +2101,6 @@ class wpc_gui_v4 extends wps_ic
 
         $html .= '<div class="wpc-box-check">';
 
-        
         $html .= '<input type="hidden" name="' . $optionName . '" id="' . $optionName_cleaned . '_hidden" value="' . esc_attr($current_value) . '" />
 <div class="wpc-font-select-dropdown" id="' . $optionName_cleaned . '_dropdown">
   <button class="wpc-font-select-button" type="button">

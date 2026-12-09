@@ -4,75 +4,18 @@
  * File: addons/cdn/img-lqip.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!defined('ABSPATH')) { exit; }
 
 final class wps_ic_img_lqip
 {
-    
-    
+
     const STYLE_ID = 'wpc-hero-lqip-img';
     const SCRIPT_ID = 'wpc-img-lqip';
-    
+
     const MARK = 'data-wpclqip';
     const PRELOAD_ID = 'wpc-img-lqip-wide';
-
-    
-
-
-
-
-
-
 
     public static function gate($ctx, $headers = null)
     {
@@ -95,18 +38,12 @@ final class wps_ic_img_lqip
         return $csp === '' ? true : $csp;
     }
 
-    
     private static function record($ctx, $reason)
     {
         if (is_object($ctx) && method_exists($ctx, 'lqipNote')) {
             $ctx->lqipNote('img', $reason);
         }
     }
-
-    
-
-
-
 
     private static function cspRefusal($html, $headers = null)
     {
@@ -118,50 +55,26 @@ final class wps_ic_img_lqip
         return self::cspBlocksDataImages($html, $headers) ? 'csp-img' : '';
     }
 
-    
-
-
-
-
-
-
-
     public static function cspBlocksDataImages($html, $headers = null)
     {
         return wps_cdn_rewrite::wpc_csp_refuses_data_images($html, $headers);
     }
 
-    
     public static function decls($uri, $size, $position)
     {
         return 'background-image:url(' . $uri . ')!important;background-size:' . $size . '!important;background-position:' . $position . '!important;'
             . 'background-repeat:no-repeat!important;background-origin:content-box!important;background-clip:content-box!important';
     }
 
-    
     public static function rule($sig, $uri, $size, $position)
     {
         return 'img[' . self::MARK . '="' . $sig . '"]{' . self::decls($uri, $size, $position) . '}';
     }
 
-    
-
-
-
-
-
-
-
     public static function css($sig, $uri, $size, $position)
     {
         return '@media (max-width:' . wps_ic_atf_observation::IMG_LQIP_PHONE_MAX . 'px){' . self::rule($sig, $uri, $size, $position) . '}';
     }
-
-    
-
-
-
-
 
     public static function swapTag($sig)
     {
@@ -173,24 +86,6 @@ final class wps_ic_img_lqip
             . 'if(i.complete){if(i.naturalWidth){ok()}else{rm("dropped")}return}'
             . 'i.addEventListener("load",ok);i.addEventListener("error",function(){rm("dropped")})})();</script>';
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function preloadTag($tag, $source = null)
     {
@@ -230,12 +125,6 @@ final class wps_ic_img_lqip
         return $out . '>';
     }
 
-    
-
-
-
-
-
     private static function preloadAt($html, $headAt, $before)
     {
         $end = stripos($html, '</head>');
@@ -251,7 +140,6 @@ final class wps_ic_img_lqip
         return $headAt;
     }
 
-    
     public static function masked($html)
     {
         $masked = [];
@@ -263,7 +151,6 @@ final class wps_ic_img_lqip
         return $masked;
     }
 
-    
     public static function inside($at, array $ranges)
     {
         foreach ($ranges as $range) {
@@ -274,7 +161,6 @@ final class wps_ic_img_lqip
         return null;
     }
 
-    
     public static function stage($html, $ctx)
     {
         if (!is_string($html) || $html === '' || !class_exists('wps_ic_atf_observation')) {
@@ -287,13 +173,13 @@ final class wps_ic_img_lqip
                 wpc_render_belt_note('img-lqip', $fields, $fields['state'] === 'skipped');
             }
         };
-        
+
         if (strpos($html, 'id="' . self::STYLE_ID . '"') !== false || strpos($html, self::MARK . '=') !== false) {
             $note(['state' => 'skipped', 'why' => 'present']);
             return $html;
         }
         $record = wps_ic_atf_observation::imgLqip('mobile');
-        
+
         if ($record === []) {
             self::record($ctx, 'no-answer');
             return $html;
@@ -302,19 +188,18 @@ final class wps_ic_img_lqip
             $note(['state' => $record['state'] === 'skipped' ? 'skipped' : 'refused', 'why' => $record['why']]);
             return $html;
         }
-        
-        
+
         if ((isset($ctx->heroLqip) && $ctx->heroLqip !== null) || strpos($html, 'id="wpc-hero-lqip"') !== false) {
             $note(['state' => 'unapplied', 'why' => 'hero-lqip']);
             return $html;
         }
-        
+
         $csp = self::cspRefusal($html);
         if ($csp !== '') {
             $note(['state' => 'unapplied', 'why' => $csp]);
             return $html;
         }
-        
+
         if (preg_match('#<style\b[^>]*\bid=["\']wpc-critical-css["\'][^>]*>.*?</style>#is', $html, $crit, PREG_OFFSET_CAPTURE)) {
             $headAt = $crit[0][1] + strlen($crit[0][0]);
         } else {
@@ -331,7 +216,7 @@ final class wps_ic_img_lqip
             $note(['state' => 'unapplied', 'why' => $found['why']]);
             return $html;
         }
-        
+
         if ($found['at'] < $headAt) {
             $note(['state' => 'unapplied', 'why' => 'in-head']);
             return $html;
@@ -347,10 +232,6 @@ final class wps_ic_img_lqip
             $html = substr($html, 0, $preloadAt) . $preload . substr($html, $preloadAt);
         }
 
-        
-        
-        
-        
         $keys = [];
         foreach (array_merge([$record['url']], $found['names']) as $address) {
             $key = class_exists('wps_ic_image_preload_set') ? wps_ic_image_preload_set::imageKey($address) : '';
@@ -371,12 +252,6 @@ final class wps_ic_img_lqip
 
         return $html;
     }
-
-    
-
-
-
-
 
     public static function find($html, array $record)
     {
@@ -414,7 +289,7 @@ final class wps_ic_img_lqip
                 }
             }
         }
-        
+
         if (count($hits) !== 1) {
             return ['why' => $hits === [] ? 'not-found' : 'multi-use'];
         }
@@ -426,17 +301,16 @@ final class wps_ic_img_lqip
             return preg_match('/\s' . $name . '\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))/i', $maskedTag, $m) ? html_entity_decode($m[count($m) - 1], ENT_QUOTES) : null;
         };
         $src = $attr('src');
-        
+
         if ($src === null || stripos(ltrim($src), 'data:') === 0 || wps_ic_atf_observation::heroLqipFile($src, true) !== $key) {
             return ['why' => 'src'];
         }
-        
+
         if ($attr('data-src') !== null || $attr('data-lazy-src') !== null || $attr('data-srcset') !== null || $attr('data-lazy-srcset') !== null) {
             return ['why' => 'lazy-src'];
         }
         $srcset = $attr('srcset');
-        
-        
+
         if ($srcset !== null) {
             foreach (self::candidates($srcset) as $candidate) {
                 if (wps_ic_atf_observation::heroLqipFile($candidate, true) !== $key) {
@@ -445,13 +319,11 @@ final class wps_ic_img_lqip
             }
         }
         $style = $attr('style');
-        
+
         if ($style !== null && stripos($style, 'background') !== false) {
             return ['why' => 'own-background'];
         }
-        
-        
-        
+
         $class = strtolower((string) $attr('class'));
         $words = array_filter((array) preg_split('/\s+/', trim($class)), 'strlen');
         if (stripos($tag, 'data-wpc-slide-lazy') !== false || wps_rewriteLogic::isExcludedImageTag($tag)
@@ -459,16 +331,15 @@ final class wps_ic_img_lqip
             return ['why' => 'lib-owned'];
         }
         $sizes = $attr('sizes');
-        
-        
+
         if ($sizes !== null && stripos(ltrim($sizes), 'auto') === 0) {
             return ['why' => 'sizes-auto'];
         }
-        
+
         if ($hit['picture'] !== (bool) $record['picture']) {
             return ['why' => 'picture'];
         }
-        
+
         foreach ($hit['sources'] as $source) {
             if ($source['media']) {
                 return ['why' => 'art-direction'];
@@ -479,9 +350,7 @@ final class wps_ic_img_lqip
                 }
             }
         }
-        
-        
-        
+
         $first = $hit['picture'] && $hit['sources'] !== [] ? $hit['sources'][0] : null;
         if ($first !== null && $first['type'] !== 'image/avif') {
             return ['why' => 'picture-type'];
@@ -489,13 +358,6 @@ final class wps_ic_img_lqip
 
         return ['at' => $hit['at'], 'tag' => $tag, 'source' => $first === null ? null : $first['tag'], 'names' => array_values(array_unique($hit['names'])), 'why' => ''];
     }
-
-    
-
-
-
-
-
 
     public static function edit($tag, $sig)
     {
@@ -510,7 +372,6 @@ final class wps_ic_img_lqip
         });
     }
 
-    
     private static function names($tag)
     {
         $names = [];
@@ -529,7 +390,6 @@ final class wps_ic_img_lqip
         return $names;
     }
 
-    
     private static function sources($block)
     {
         $out = [];
@@ -545,7 +405,6 @@ final class wps_ic_img_lqip
         return $out;
     }
 
-    
     private static function candidates($srcset)
     {
         return wpc_srcset_urls((string) $srcset);

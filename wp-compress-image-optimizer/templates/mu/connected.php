@@ -1,32 +1,21 @@
 <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/mu/connected.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wpc_siteID;
 
 switch_to_blog($wpc_siteID);
 $current_blog_details = get_blog_details(['blog_id' => $wpc_siteID]);
 
-
-
-
-
 $settings = get_option(WPS_IC_SETTINGS);
-
-
-
 
 $wps_ic_active_settings['optimization']['lossless']    = '';
 $wps_ic_active_settings['optimization']['intelligent'] = '';
 $wps_ic_active_settings['optimization']['ultra']       = '';
-
-
-
 
 if ( ! empty($settings['optimization'])) {
 	if ($settings['optimization'] == 'lossless') {
@@ -374,7 +363,6 @@ else {
                   </div>
                 </div>
               </div>
-
 
             </div>
           </div>

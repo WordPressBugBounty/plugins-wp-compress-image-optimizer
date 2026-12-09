@@ -4,13 +4,11 @@
  * File: addons/debug/db-health.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit;
 }
-
 
 if (!function_exists('wpc_db_health_report')) {
     function wpc_db_health_gate()
@@ -26,7 +24,6 @@ if (!function_exists('wpc_db_health_report')) {
         global $wpdb;
         $out = ['generated' => gmdate('c'), 'plugin_version' => defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '?'];
 
-        
         $root = defined('ABSPATH') ? ABSPATH : '/';
         $tot  = function_exists('disk_total_space') ? @disk_total_space($root) : false;
         $free = function_exists('disk_free_space') ? @disk_free_space($root) : false;
@@ -37,7 +34,6 @@ if (!function_exists('wpc_db_health_report')) {
             'used_pct'  => $used_pct,
         ];
 
-        
         $gv = function ($name) use ($wpdb) {
             $v = $wpdb->get_var("SELECT @@GLOBAL." . preg_replace('/[^a-z_]/', '', $name));
             return ($v === null) ? null : (string) $v;
@@ -63,7 +59,6 @@ if (!function_exists('wpc_db_health_report')) {
             'note'                  => $bl_note,
         ];
 
-
         $dev    = get_option('wps_ic_development');
         $wpcver = get_option('wpc_version');
         $ver_is_ts = ($wpcver !== false) && preg_match('/^\d{9,}$/', (string) $wpcver);
@@ -74,7 +69,6 @@ if (!function_exists('wpc_db_health_report')) {
             'settings_initialized' => (get_option('wpc_settings_initialized') === '1'),
         ];
 
-        
         $schema = defined('DB_NAME') ? DB_NAME : '';
         $out['db_total_gb'] = round((float) $wpdb->get_var($wpdb->prepare(
             "SELECT COALESCE(SUM(data_length+index_length),0) FROM information_schema.tables WHERE table_schema=%s", $schema
@@ -85,7 +79,6 @@ if (!function_exists('wpc_db_health_report')) {
              ORDER BY (data_length+index_length) DESC LIMIT 12", $schema
         ), ARRAY_A);
 
-        
         $alloptions = (int) $wpdb->get_var("SELECT COALESCE(SUM(LENGTH(option_value)),0) FROM {$wpdb->options} WHERE autoload='yes'");
         $preloaded  = get_option('wpc-ic-preloaded-pages');
         $out['options_bloat'] = [
@@ -94,7 +87,6 @@ if (!function_exists('wpc_db_health_report')) {
             'wpc_dedup_rows'   => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_wpc_v2_dedup%'"),
             'preloaded_pages'  => is_array($preloaded) ? count($preloaded) : 0,
         ];
-
 
         $reasons = [];
         $binlog_capped = (!$out['binlog']['enabled'])

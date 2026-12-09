@@ -4,10 +4,8 @@
  * File: classes/stats.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
@@ -16,9 +14,6 @@ if (!trait_exists('wps_ic_agency_trait', false)
         || !wpc_plugin_dependency_load('traits/agency.php', 'trait', 'wps_ic_agency_trait'))) {
     return;
 }
-
-
-
 
 class wps_ic_stats
 {
@@ -42,7 +37,6 @@ class wps_ic_stats
             $this->isAgencyPortal();
         }
     }
-
 
     public function getLiteStatsBox($title, $arrow, $after, $percentage, $before)
     {
@@ -117,7 +111,6 @@ class wps_ic_stats
         return $html;
     }
 
-
     public function getLiteOptimizationStatus($optimizedStats)
     {
         $initialPageSpeedScore = get_option(WPS_IC_LITE_GPS);
@@ -137,7 +130,6 @@ class wps_ic_stats
         return $html;
     }
 
-
     public function getOptimizedStats()
     {
         $stats = [];
@@ -154,18 +146,15 @@ class wps_ic_stats
         $stats['ttfbLess'] = 0;
         $stats['pageSizeSavingsPercentage'] = 0;
 
-        
         $cacheDir = WPS_IC_CACHE;
         if (file_exists($cacheDir)) {
             $stats['cachedPages'] = $this->countFiles($cacheDir);
         }
 
-
         $initialTestRunning = get_transient('wpc_initial_test');
         if (!empty($initialTestRunning)) {
             return $stats;
         }
-
 
         $tests = get_option(WPS_IC_TESTS);
         if (!empty($tests['home'])) {
@@ -182,7 +171,6 @@ class wps_ic_stats
             $stats['totalPageSizeBefore'] += $beforePageSize;
             $stats['pageSizeSavings'] += $beforePageSize - $afterPageSize;
 
-
             $stats['pageSizeSavingsPercentage'] = 0;
 
             if ($stats['totalPageSizeBefore'] > 0) {
@@ -193,7 +181,6 @@ class wps_ic_stats
             $stats['totalPageSizeAfter'] = wps_ic_format_bytes($stats['totalPageSizeAfter'], null, '%01.1f %s');
             $stats['totalPageSizeBefore'] = wps_ic_format_bytes($stats['totalPageSizeBefore'], null, '%01.1f %s');
 
-            
             $before = $tests['desktop']['before']['requests'];
             $after = $tests['desktop']['after']['requests'];
 
@@ -205,7 +192,6 @@ class wps_ic_stats
             $stats['totalRequestsAfter'] += $after;
             $stats['totalRequestsSavings'] += $before - $after;
 
-            
             $beforeTtfb = $tests['desktop']['before']['ttfb'];
             $afterTtfb = $tests['desktop']['after']['ttfb'];
 
@@ -221,13 +207,13 @@ class wps_ic_stats
                 $ratio = $stats['totalTtfbBefore'] / $stats['totalTtfbAfter'];
 
                 if ($ratio < 1) {
-                    
+
                     $stats['ttfbLess'] = round($ratio * 100, 2) . '%';
                 } elseif ($ratio < 10) {
-                    
+
                     $stats['ttfbLess'] = round($ratio, 1) . 'x';
                 } else {
-                    
+
                     $stats['ttfbLess'] = floor($ratio) . 'x';
                 }
             }
@@ -258,7 +244,6 @@ class wps_ic_stats
         }
         $fileCount = 0;
 
-        
         if (is_dir($dir)) {
             try {
                 $dirIterator = new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS);
@@ -276,7 +261,7 @@ class wps_ic_stats
                     }
                 }
             } catch (Throwable $walkError) {
-                
+
             }
         } else {
             return 0;
@@ -293,7 +278,6 @@ class wps_ic_stats
         $sample = file_get_contents(WPS_IC_DIR . 'sample-data-live.json');
         $sample = json_decode($sample);
 
-        
         $values = array_values((array)$sample->data);
         $updated = new stdClass();
         $updated->data = [];
@@ -304,7 +288,6 @@ class wps_ic_stats
         }
         return $updated->data;
     }
-
 
     public static $live_stats_memo = null;
 
@@ -361,12 +344,6 @@ class wps_ic_stats
         return $transient;
     }
 
-	
-
-
-
-
-
 	public function fetch_cloudflare_stats($days = 7) {
 		$transient = get_transient('wps_ic_cf_stats');
 
@@ -377,22 +354,17 @@ class wps_ic_stats
 				return false;
 			}
 
-			
-			
 			$statsFetchedAt = (int) get_option('wpc_cf_stats_at');
 			if (time() - $statsFetchedAt < 300) {
 				return false;
 			}
 			update_option('wpc_cf_stats_at', time(), false);
 
-			
 			$cloudflare = new WPC_CloudflareAPI($cf['token']);
 
-			
 			$to = date('Y-m-d');
 			$from = date('Y-m-d', strtotime("-{$days} days"));
 
-			
 			$stats = $cloudflare->getZoneAnalyticsUnfiltered($from, $to);
 
 			if (is_wp_error($stats)) {
@@ -402,7 +374,6 @@ class wps_ic_stats
 				return false;
 			}
 
-			
 			$formatted = new stdClass();
 			foreach ($stats as $date => $data) {
 				$formatted->$date = (object)[
@@ -413,7 +384,6 @@ class wps_ic_stats
 				];
 			}
 
-			
 			set_transient('wps_ic_cf_stats', $formatted, 300);
 			return $formatted;
 		}
@@ -421,10 +391,6 @@ class wps_ic_stats
 		return $transient;
 	}
 
-    
-    
-    
-    
     public function getAPIStats()
     {
 
@@ -438,7 +404,6 @@ class wps_ic_stats
             return false;
         }
 
-        
         $url = 'https://apiv3.wpcompress.com/api/site/credits';
         $call = wpc_tls_request('wp_remote_get', $url, [
             'timeout' => 30,
@@ -455,7 +420,7 @@ class wps_ic_stats
             $body = json_decode($body);
             return $body;
         } else if (wp_remote_retrieve_response_code($call) == 401) {
-            
+
             wpc_key_rejected_receipt('settings-stats', $call);
             return false;
         }

@@ -4,71 +4,16 @@
  * File: classes/image_variants.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 class wps_ic_image_variants
 {
     const SAVINGS_KEYS = ['ic_savings', 'ic_savings_format', 'ic_savings_bytes', 'ic_savings_baseline'];
 
-    
     public static function get($id)
     {
         $id = (int) $id;
@@ -76,14 +21,6 @@ class wps_ic_image_variants
         $set = get_post_meta($id, 'ic_local_variants', true);
         return is_array($set) ? $set : [];
     }
-
-    
-
-
-
-
-
-
 
     public static function width($id, $label, $file)
     {
@@ -134,7 +71,6 @@ class wps_ic_image_variants
         return 0;
     }
 
-    
     public static function local_path($entry, $uploads = null)
     {
         $uploads = is_array($uploads) ? $uploads : wp_get_upload_dir();
@@ -145,15 +81,6 @@ class wps_ic_image_variants
         }
         return rtrim((string) $uploads['basedir'], '/') . '/' . substr($path, strlen($prefix));
     }
-
-    
-
-
-
-
-
-
-
 
     public static function record($id, array $entries, $src, array $opts = [])
     {
@@ -234,7 +161,6 @@ class wps_ic_image_variants
         return $set;
     }
 
-    
     private static function promote($id, array $entries, $src, array $opts)
     {
         if (!empty($opts['any_variant'])) {
@@ -255,20 +181,19 @@ class wps_ic_image_variants
         }
         $lands_parent = false;
         foreach ($entries as $key => $entry) {
-            
+
             if (is_array($entry) && !empty($entry['size'])
                 && (!empty($opts['first']) || preg_match('/^(scaled|original|unscaled)(-[a-z0-9]+)?$/', (string) $key))) {
                 $lands_parent = true;
                 break;
             }
         }
-        
+
         if ($lands_parent && (!empty($opts['first']) || get_post_meta($id, 'ic_status', true) !== 'compressed')) {
             self::mark_compressed($id, $src);
         }
     }
 
-    
     public static function landing_refused($id)
     {
         if (!function_exists('wpc_v2_landing_refused') && is_file(dirname(__DIR__) . '/addons/v2/v2-store.php')) {
@@ -277,7 +202,6 @@ class wps_ic_image_variants
         return function_exists('wpc_v2_landing_refused') && wpc_v2_landing_refused((int) $id);
     }
 
-    
     public static function restore_held($id)
     {
         if (!function_exists('wpc_v2_restore_held') && is_file(dirname(__DIR__) . '/addons/v2/v2-store.php')) {
@@ -286,7 +210,6 @@ class wps_ic_image_variants
         return function_exists('wpc_v2_restore_held') && wpc_v2_restore_held((int) $id);
     }
 
-    
     public static function stamp_restore($id)
     {
         if (!function_exists('wpc_v2_restore_stamp') && is_file(dirname(__DIR__) . '/addons/v2/v2-store.php')) {
@@ -298,7 +221,6 @@ class wps_ic_image_variants
         delete_transient('wpc_forget_done14_' . (int) $id);
     }
 
-    
     public static function twin_files($id)
     {
         return self::twins_on_disk($id, true, true);
@@ -407,7 +329,6 @@ class wps_ic_image_variants
         return $twins;
     }
 
-    
     public static function held_by_others($id, array $names)
     {
         global $wpdb;
@@ -439,13 +360,11 @@ class wps_ic_image_variants
         return $held;
     }
 
-    
     public static function held_upload($path)
     {
         return !function_exists('wpc_v2_variant_identity_sweep_referenced') || wpc_v2_variant_identity_sweep_referenced($path);
     }
 
-    
     private static function upload_prefix($id)
     {
         $rel = (string) get_post_meta((int) $id, '_wp_attached_file', true);
@@ -461,7 +380,6 @@ class wps_ic_image_variants
         return strpos($rel, '/') !== false ? substr($rel, 0, strrpos($rel, '/') + 1) : '';
     }
 
-    
     public static function formats_held_by_others($id, array $stems, array $exts)
     {
         global $wpdb;
@@ -485,7 +403,6 @@ class wps_ic_image_variants
         return $held;
     }
 
-    
     public static function rival_source_held($id)
     {
         global $wpdb;
@@ -504,7 +421,6 @@ class wps_ic_image_variants
         return !empty($hit);
     }
 
-    
     public static function landed_stems($id)
     {
         $id = (int) $id;
@@ -563,7 +479,6 @@ class wps_ic_image_variants
         return $out;
     }
 
-    
     public static function delete_twins($id, $reason = '')
     {
         $removed = 0;
@@ -582,7 +497,6 @@ class wps_ic_image_variants
         return $removed;
     }
 
-    
     public static function oversized_twins($id)
     {
         $id = (int) $id;
@@ -636,7 +550,6 @@ class wps_ic_image_variants
         return !empty($over) && self::rival_source_held($id) ? [] : $over;
     }
 
-    
     public static function drop_oversized($id, $src)
     {
         $id = (int) $id;
@@ -666,7 +579,6 @@ class wps_ic_image_variants
         return $out;
     }
 
-    
     public static function landing_refused_receipt($id, $src)
     {
         if (function_exists('wpc_v2_landing_refused_receipt')) {
@@ -674,7 +586,6 @@ class wps_ic_image_variants
         }
     }
 
-    
     public static function mark_compressed($id, $src, $settle_compressing = true)
     {
         $id = (int) $id;
@@ -691,17 +602,11 @@ class wps_ic_image_variants
             update_post_meta($id, 'ic_compressing', $settled);
         }
         delete_post_meta($id, 'wpc_reopt_intent');
-        
-        
+
         if (function_exists('wpc_invalidate_local_cache')) {
             wpc_invalidate_local_cache();
         }
     }
-
-    
-
-
-
 
     public static function note_provisional_savings($id, $format, $orig, $opt)
     {
@@ -720,11 +625,6 @@ class wps_ic_image_variants
         update_post_meta($id, 'ic_savings_bytes', $orig - $opt);
         update_post_meta($id, 'ic_savings_baseline', $orig);
     }
-
-    
-
-
-
 
     public static function clear($id, $reason)
     {
@@ -745,7 +645,6 @@ class wps_ic_image_variants
         return $journal_dropped;
     }
 
-    
     public static function clear_identity_mismatches($id, array $writes = [])
     {
         $id = (int) $id;
@@ -814,12 +713,6 @@ class wps_ic_image_variants
         }
         return $cleared;
     }
-
-    
-
-
-
-
 
     public static function forget($id, array $keys, $src)
     {

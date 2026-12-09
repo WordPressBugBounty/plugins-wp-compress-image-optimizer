@@ -1,19 +1,18 @@
 <form method="POST" action="#" class="wpc-ic-mu-default-settting-form">
 
-
   <div class="wpc-ic-mu-site-container ic-advanced-settings-v2">
     <div class="wpc-ic-mu-site-header">
       <div class="wpc-ic-mu-site-left-side">
         <div class="wpc-ic-mu-site-name">
           <span class="wpc-ic-mu-site-status-circle"></span>
           <h3><?php
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/mu/tabs/bulk-connecting-process.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
  echo 'Bulk Connecting'; ?></h3>
         </div>
       </div>
@@ -42,7 +41,6 @@
         <h3>0 out of 0 sites done.</h3>
       </div>
     </div>
-
 
   </div>
 </form>

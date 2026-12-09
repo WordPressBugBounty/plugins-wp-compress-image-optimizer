@@ -4,12 +4,9 @@
  * File: classes/cache_warmup.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_cache_warmup{
-
 
 	public function run_precache_cron_job() {
 		error_reporting(E_ERROR);
@@ -46,14 +43,11 @@ class wps_ic_cache_warmup{
 			if (file_exists(WPS_IC_CACHE . $urlKey . '/index.html_gzip')) {
 				unlink(WPS_IC_CACHE . $urlKey . '/index.html_gzip');
 			}
-			
+
 			@unlink(WPS_IC_CACHE . $urlKey . '/' . WPC_COPY_FAMILY_LOCALONLY . 'index.html_gzip');
 			if (class_exists('wps_ic_cache_integrations')) {
 				wps_ic_cache_integrations::purgeVariantFolders($urlKey);
 			}
-
-			
-
 
 			$response = wp_remote_get($url, ['timeout' => 10]);
 
@@ -73,13 +67,11 @@ class wps_ic_cache_warmup{
 
 	public function add_hooks() {
 
-
 	}
 
 	public function schedule_precache_cron_job() {
 		$timestamp = wp_next_scheduled('run_precache_cron_job');
 
-		
 		$interval = get_option('wps_ic_cache_interval', 360);
 		$interval_seconds = $interval * 60;
 
@@ -88,10 +80,9 @@ class wps_ic_cache_warmup{
 			if (isset($crons[$timestamp]['run_precache_cron_job'])) {
 				$current_cron = reset($crons[$timestamp]['run_precache_cron_job']); 
 				if ($current_cron['interval'] !== $interval_seconds) {
-					
+
 					wp_unschedule_event($timestamp, 'run_precache_cron_job');
 
-					
 					wp_schedule_event(time(), 'wps_ic_cache_cron_interval', 'run_precache_cron_job');
 					$this->log_precache_action("reschedule");
 				}
@@ -101,7 +92,6 @@ class wps_ic_cache_warmup{
 			wp_schedule_event(time(), 'wps_ic_cache_cron_interval', 'run_precache_cron_job');
 		}
 	}
-
 
 	public function add_custom_cron_interval($schedules) {
 		$interval = get_option('wps_ic_cache_interval', 360);

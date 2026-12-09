@@ -1,13 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/preload.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wps_ic;
 
 wpc_bulk_reset_form();
@@ -43,7 +41,6 @@ if (!$live_cdn) {
             </div>
             <div class="clearfix"></div>
         </div>
-
 
         <div class="wp-compress-pre-wrapper-no-shadow">
             <a href="<?php echo admin_url('options-general.php?page=' . $wps_ic::$slug . '&view=preload&start=true&hash=' . time()); ?>" class="wps-ic-start-preload"><?php esc_html_e('Start Preload', WPS_IC_TEXTDOMAIN); ?></a>

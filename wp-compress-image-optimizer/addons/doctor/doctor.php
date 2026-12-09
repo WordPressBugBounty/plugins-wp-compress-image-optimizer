@@ -4,33 +4,11 @@
  * File: addons/doctor/doctor.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/doctor/compartment.php', 'class', 'wps_ic_doctor_compartment')) {
     return;
@@ -58,10 +36,9 @@ if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_loa
 }
 
 if (!function_exists('wpc_doctor_registry')) {
-    
+
     define('WPC_DOCTOR_SCHEMA', 1);
 
-    
     function wpc_doctor_registry()
     {
         return [
@@ -73,12 +50,6 @@ if (!function_exists('wpc_doctor_registry')) {
             'logs'   => 'wps_ic_doctor_logs',
         ];
     }
-
-    
-
-
-
-
 
     function wpc_doctor_url($url)
     {
@@ -95,12 +66,6 @@ if (!function_exists('wpc_doctor_registry')) {
         $homeHost = strtolower((string) parse_url($home, PHP_URL_HOST));
         return ($host !== '' && $host === $homeHost && in_array($scheme, ['http', 'https'], true)) ? $url : '';
     }
-
-    
-
-
-
-
 
     function wpc_site_facts($withVersions = false)
     {
@@ -140,7 +105,6 @@ if (!function_exists('wpc_doctor_registry')) {
         ];
     }
 
-    
     function wpc_doctor_event_claimed($event, array $prefixes)
     {
         foreach ($prefixes as $prefix) {
@@ -150,14 +114,6 @@ if (!function_exists('wpc_doctor_registry')) {
         }
         return false;
     }
-
-    
-
-
-
-
-
-
 
     function wpc_doctor_group_receipts(wps_ic_doctor_context $ctx, array $registry)
     {
@@ -188,12 +144,6 @@ if (!function_exists('wpc_doctor_registry')) {
         arsort($unclaimed);
         return ['claimed' => $claimed, 'unclaimed' => $unclaimed];
     }
-
-    
-
-
-
-
 
     function wpc_doctor_run(array $names = [], $url = '', array $opts = [])
     {
@@ -280,30 +230,15 @@ if (!function_exists('wpc_doctor_registry')) {
             $result['journal'] = $ctx->journal;
         }
         $result = wpc_doctor_redact($result);
-        
-        
+
         $result['unclaimed'] = $grouped['unclaimed'];
         return $result;
     }
-
-    
-
-
-
-
-
 
     function wpc_doctor_bundle($url = '', array $opts = [])
     {
         return wpc_doctor_run([], $url, ['bundle' => true] + $opts);
     }
-
-    
-
-
-
-
-
 
     function wpc_doctor_is_secret_key($name, $parent = '')
     {
@@ -323,13 +258,6 @@ if (!function_exists('wpc_doctor_registry')) {
         $cloudflare = ($parent === 'cf' || strpos($parent, 'cloudflare') !== false || strpos($parent, 'cf_') === 0);
         return $cloudflare && preg_match('/(email|id|zone|account)/', $name) === 1;
     }
-
-    
-
-
-
-
-
 
     function wpc_doctor_secret_values()
     {
@@ -358,19 +286,12 @@ if (!function_exists('wpc_doctor_registry')) {
             }
         }
         $values = array_keys($values);
-        
+
         usort($values, function ($a, $b) {
             return strlen($b) - strlen($a);
         });
         return $values;
     }
-
-    
-
-
-
-
-
 
     function wpc_doctor_redact($value, $name = '', $parent = '', $secrets = null)
     {
@@ -378,8 +299,7 @@ if (!function_exists('wpc_doctor_registry')) {
         if ($top) {
             $secrets = wpc_doctor_secret_values();
         }
-        
-        
+
         if ($name !== '' && !is_int($name) && !is_int($value) && !is_float($value) && !is_bool($value) && wpc_doctor_is_secret_key($name, $parent)) {
             $value = '[redacted]';
         } elseif (is_array($value)) {
@@ -394,8 +314,7 @@ if (!function_exists('wpc_doctor_registry')) {
             }
             if (strpos($value, '@') !== false && preg_match_all('/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/', $value, $found)) {
                 foreach (array_unique($found[0]) as $email) {
-                    
-                    
+
                     if (preg_match('/\.(php|js|css|json|html?|txt|log)$/i', $email)) {
                         continue;
                     }
@@ -410,7 +329,6 @@ if (!function_exists('wpc_doctor_registry')) {
         return $value;
     }
 
-    
     function wpc_doctor_cell($value)
     {
         if (is_bool($value)) {
@@ -425,10 +343,6 @@ if (!function_exists('wpc_doctor_registry')) {
         $json = json_encode($value, JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
         return is_string($json) ? $json : '?';
     }
-
-    
-
-
 
     function wpc_doctor_table_lines(array $report)
     {
@@ -474,12 +388,6 @@ if (!function_exists('wpc_doctor_registry')) {
         return $lines;
     }
 
-    
-
-
-
-
-
     function wpc_doctor_request(array $input, $relay = false)
     {
         $names = isset($input['compartments']) ? $input['compartments'] : [];
@@ -498,20 +406,11 @@ if (!function_exists('wpc_doctor_registry')) {
         return [$opts['bundle'] ? [] : array_map('strval', $names), isset($input['url']) ? (string) $input['url'] : '', $opts];
     }
 
-    
     function wpc_doctor_answer(array $input, $relay = false)
     {
         list($names, $url, $opts) = wpc_doctor_request($input, $relay);
         return $opts['bundle'] ? wpc_doctor_bundle($url, $opts) : wpc_doctor_run($names, $url, $opts);
     }
-
-    
-
-
-
-
-
-
 
     function wpc_doctor_ajax()
     {
@@ -543,16 +442,11 @@ if (!function_exists('wpc_doctor_registry')) {
         add_action('wp_ajax_wpc_doctor', 'wpc_doctor_ajax');
     }
 
-    
-
-
-
     function wpc_doctor_comms($form)
     {
         return wpc_doctor_answer(is_array($form) ? $form : [], true);
     }
 
-    
     function wpc_doctor_cli(array $args, array $assoc)
     {
         $input = ['compartments' => $args, 'url' => isset($assoc['url']) ? (string) $assoc['url'] : ''];

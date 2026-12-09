@@ -4,24 +4,8 @@
  * File: addons/doctor/compartments/assets.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!class_exists('wps_ic_doctor_assets')) {
     class wps_ic_doctor_assets extends wps_ic_doctor_compartment
     {
@@ -30,15 +14,14 @@ if (!class_exists('wps_ic_doctor_assets')) {
         const SYMPTOMS = 'a script runs before one it needs, or an image has no size';
         const EVENTS = [];
 
-        
         const GRAPH_VERSION = 1;
-        
+
         const MAX_HANDLES = 2000;
-        
+
         const MAX_IMAGES = 200;
-        
+
         const IMAGE_SECONDS = 4;
-        
+
         const IMAGE_TYPES = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif'];
 
         public function collect(wps_ic_doctor_context $ctx)
@@ -61,11 +44,6 @@ if (!class_exists('wps_ic_doctor_assets')) {
             }
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => []];
         }
-
-        
-
-
-
 
         public function probe(wps_ic_doctor_context $ctx)
         {
@@ -113,11 +91,6 @@ if (!class_exists('wps_ic_doctor_assets')) {
             return $out;
         }
 
-        
-
-
-
-
         public static function parse_graph($html)
         {
             $open = '<!-- wpc-script-graph: ';
@@ -150,11 +123,6 @@ if (!class_exists('wps_ic_doctor_assets')) {
             return ['v' => self::GRAPH_VERSION, 'handles' => $rows];
         }
 
-        
-
-
-
-
         public static function upload_paths($html, $homeUrl, $uploadsUrl)
         {
             $host = array_values(array_unique(array_filter([strtolower((string) parse_url($homeUrl, PHP_URL_HOST)), strtolower((string) parse_url($uploadsUrl, PHP_URL_HOST))])));
@@ -182,7 +150,6 @@ if (!class_exists('wps_ic_doctor_assets')) {
             return array_keys($found);
         }
 
-        
         private static function upload_path($url, $host, $base)
         {
             $url = rtrim($url, ',');
@@ -199,7 +166,6 @@ if (!class_exists('wps_ic_doctor_assets')) {
             return strpos($parts['path'], $base . '/') === 0 ? $parts['path'] : null;
         }
 
-        
         private static function uploads()
         {
             if (!function_exists('wp_upload_dir')) {
@@ -211,12 +177,6 @@ if (!class_exists('wps_ic_doctor_assets')) {
             }
             return ['dir' => rtrim(str_replace('\\', '/', (string) $dir['basedir']), '/'), 'url' => (string) $dir['baseurl']];
         }
-
-        
-
-
-
-
 
         private static function read_sizes(array $paths, array $uploads, $homePath, $seconds)
         {

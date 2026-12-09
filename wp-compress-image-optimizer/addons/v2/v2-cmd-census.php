@@ -4,17 +4,13 @@
  * File: addons/v2/v2-cmd-census.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_cmd_door')) {
-    
-
-
 
     function wpc_cmd_door($key = '')
     {
@@ -68,7 +64,7 @@ if (!function_exists('wpc_cmd_door_raw')) {
 }
 
 if (!function_exists('wpc_cmd_key_form')) {
-    
+
     function wpc_cmd_key_form($given)
     {
         if (!is_string($given) || $given === '') {
@@ -90,7 +86,7 @@ if (!defined('WPC_CMD_PUBKEYS')) {
 }
 
 if (!function_exists('wpc_cmd_signature_state')) {
-    
+
     function wpc_cmd_signature_parts()
     {
         $header = isset($_SERVER['HTTP_X_WPC_CMD']) && is_string($_SERVER['HTTP_X_WPC_CMD']) ? trim($_SERVER['HTTP_X_WPC_CMD']) : '';
@@ -110,19 +106,11 @@ if (!function_exists('wpc_cmd_signature_state')) {
         return $parts;
     }
 
-    
     function wpc_cmd_signature_kid()
     {
         $parts = wpc_cmd_signature_parts();
         return is_array($parts) && isset($parts['kid']) ? (string) $parts['kid'] : '';
     }
-
-    
-
-
-
-
-
 
     function wpc_cmd_signature_state($door, $now = null, $keys = null)
     {
@@ -211,14 +199,6 @@ if (!function_exists('wpc_cmd_signature_state')) {
 }
 
 if (!function_exists('wpc_server_door_authed')) {
-    
-
-
-
-
-
-
-
 
     function wpc_server_door_authed($door = null)
     {
@@ -232,11 +212,6 @@ if (!function_exists('wpc_server_door_authed')) {
 }
 
 if (!function_exists('wpc_cmd_census')) {
-    
-
-
-
-
 
     function wpc_cmd_census($door, $auth, $renders_page = false)
     {
@@ -273,7 +248,7 @@ if (!function_exists('wpc_cmd_census')) {
 }
 
 if (!function_exists('wpc_cmd_census_echo')) {
-    
+
     function wpc_cmd_census_echo()
     {
         $census = function_exists('get_option') ? get_option('wpc_cmd_census') : [];

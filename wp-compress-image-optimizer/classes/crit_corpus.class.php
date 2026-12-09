@@ -4,33 +4,13 @@
  * File: classes/crit_corpus.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 include_once WPS_IC_DIR . 'addons/cdn/cdn-rewrite.php';
 include_once WPS_IC_DIR . 'traits/url_key.php';
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 class wps_ic_crit_corpus
 {
@@ -76,7 +56,7 @@ class wps_ic_crit_corpus
         self::$excludes = new wps_ic_excludes();
         self::$site_url = site_url();
         $this->settings = get_option(WPS_IC_SETTINGS);
-        
+
         $this->allExcludes = array_merge(['media="print"', 'media=\'print\''], self::$excludes->combineCSSExcludes());
 
         $this->patterns = '~<link\b(?=[^>]*(?:rel=["\']stylesheet["\']|onload=["\']this.rel=["\']stylesheet["\']["\']))'
@@ -85,7 +65,6 @@ class wps_ic_crit_corpus
 
         $this->zone_name = wpc_cdn_host();
 
-        
         $this->hmwpReplace = false;
         if (class_exists('HMWP_Classes_ObjController')) {
             $this->hmwpReplace = true;
@@ -99,28 +78,13 @@ class wps_ic_crit_corpus
         }
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
     public function corpus_from_html($html, $remoteBudget = 4.0, $pageUrl = '')
     {
         $this->corpus_sheets = [];
         if (!is_string($html) || $html === '') {
             return '';
         }
-        
-        
-        
-        
+
         new wps_cdn_rewrite();
         if (!isset(wps_rewriteLogic::$zoneName)) {
             new wps_rewriteLogic();
@@ -151,12 +115,6 @@ class wps_ic_crit_corpus
         return $css;
     }
 
-    
-
-
-
-
-
     public function corpus_own_path($href)
     {
         $href = html_entity_decode(trim((string) $href), ENT_QUOTES);
@@ -183,11 +141,6 @@ class wps_ic_crit_corpus
         return strpos($path, '..') === false ? $path : '';
     }
 
-    
-
-
-
-
     private function own_host_set()
     {
         $own = [];
@@ -204,7 +157,6 @@ class wps_ic_crit_corpus
         return $own;
     }
 
-    
     public function is_own_url($url)
     {
         $parts = parse_url(trim((string) $url));
@@ -215,15 +167,6 @@ class wps_ic_crit_corpus
         $own = $this->own_host_set();
         return isset($own[strtolower((string) $parts['host'])]);
     }
-
-    
-
-
-
-
-
-
-
 
     public function own_sheet_text($href, $maxBytes)
     {
@@ -238,12 +181,6 @@ class wps_ic_crit_corpus
         $text = @file_get_contents($file, false, null, 0, max(1, (int) $maxBytes));
         return is_string($text) ? $text : '';
     }
-
-    
-
-
-
-
 
     public function push_render($html)
     {
@@ -261,8 +198,6 @@ class wps_ic_crit_corpus
 
         $this->setup_dirs();
 
-        
-        
         $optOutParents = wpc_css_opt_out_parents($html);
         $documentBase = wps_cdn_rewrite::font_document_base($GLOBALS['wpc_pristine_buffer_html'] ?? $html);
         $combine = function ($match) use ($optOutParents, $documentBase) {
@@ -276,13 +211,6 @@ class wps_ic_crit_corpus
 
         $html = $this->insert_corpus_link($html);
 
-        
-        
-        
-        
-        
-        
-        
         if (function_exists('wpc_cache_first_log')) {
             try {
                 $combined_sizes = [];
@@ -303,7 +231,6 @@ class wps_ic_crit_corpus
         return $html;
     }
 
-    
     public function insert_corpus_link($html)
     {
         $combined_files = new \FilesystemIterator($this->combined_dir);
@@ -314,17 +241,11 @@ class wps_ic_crit_corpus
             if (strpos($file->getFilename(), '.') === 0) {
                 continue;
             }
-            
-            
+
             if ($file->getFilename() !== $wanted_file) {
                 continue;
             }
-            
-            
-            
-            
-            
-            
+
             if (substr($file->getFilename(), -4) !== '.css') {
                 continue;
             }
@@ -333,10 +254,7 @@ class wps_ic_crit_corpus
 
                 $url = str_replace('http://', 'https://', $url);
             }
-            
-            
-            
-            
+
             $content_md5 = (string) @file_get_contents($file . '.md5');
             if (strlen($content_md5) !== 32) { $content_md5 = (string) @md5_file((string) $file); }
             $short_hash = substr($content_md5, 0, 10);
@@ -357,10 +275,6 @@ class wps_ic_crit_corpus
         mkdir(WPS_IC_COMBINE . $this->urlKey . '/css', 0777, true);
     }
 
-    
-
-
-
     public function write_file_and_next()
     {
         if ($this->collect_only) {
@@ -371,14 +285,9 @@ class wps_ic_crit_corpus
             $this->current_file = $this->naturalize_asset_urls($this->current_file);
         }
 
-        
-        
-        
-        
         $this->wpc_write_if_changed(self::$isMobile ? 'wps_mobile_combined.css' : 'wps_combined.css');
     }
 
-    
     public function naturalize_asset_urls($css)
     {
         if ($css === '' || !class_exists('wps_cdn_rewrite')) {
@@ -407,7 +316,6 @@ class wps_ic_crit_corpus
             $userAgent = strtolower($_SERVER['HTTP_USER_AGENT']);
         }
 
-        
         $desktopKeywords = ['windows nt', 'macintosh', 'linux', 'cros', 'x11'];
 
         foreach ($desktopKeywords as $keyword) {
@@ -417,10 +325,9 @@ class wps_ic_crit_corpus
         }
 
         if (isset($_SERVER['HTTP_USER_AGENT'])) {
-            
+
             $mobileKeywords = ['android', 'iphone', 'ipad', 'ipod', 'windows phone', 'blackberry', 'bb10', 'webos', 'symbian', 'playbook', 'kindle', 'silk', 'opera mini', 'opera mobi', 'palm'];
 
-            
             foreach ($mobileKeywords as $keyword) {
                 if (strpos($userAgent, $keyword) !== false) {
                     return true; 
@@ -431,23 +338,12 @@ class wps_ic_crit_corpus
         return false;
     }
 
-
-    
-    
-    
-    
-    
-    
     public function wpc_looks_like_html_doc($s)
     {
         if (!is_string($s) || $s === '') {
             return false;
         }
-        
-        
-        
-        
-        
+
         $head = strtolower(ltrim($s));
         return strncmp($head, '<!doctype html', 14) === 0
             || strncmp($head, '<html', 5) === 0
@@ -456,10 +352,6 @@ class wps_ic_crit_corpus
             || strncmp($head, '<body', 5) === 0;
     }
 
-    
-    
-    
-    
     private function wpc_mark_combined_dir_live()
     {
         try {
@@ -471,20 +363,9 @@ class wps_ic_crit_corpus
         }
     }
 
-    
-    
-    
-    
-    
-    
     public function wpc_write_if_changed($file_name)
     {
-        
-        
-        
-        
-        
-        
+
         if ($this->wpc_looks_like_html_doc($this->current_file)) {
             if ($this->log_criticalCombine) {
                 $this->logger->log('Refused to write HTML-containing combined CSS: ' . $file_name, true);
@@ -495,12 +376,7 @@ class wps_ic_crit_corpus
         $this->current_file = (string) preg_replace('#/\*wp_block_styles_on_demand_placeholder:[0-9a-f]+\*/#i', '', $this->current_file);
         $content_md5 = md5($this->current_file);
         if (!@is_file($file_path) || (string) @file_get_contents($file_path . '.md5') !== $content_md5) {
-            
-            
-            
-            
-            
-            
+
             $tmp_path = $file_path . '.tmp-' . wpc_tmp_token();
             if (wpc_fs_put($tmp_path, $this->current_file) !== false && @rename($tmp_path, $file_path)) {
                 wpc_fs_put($file_path . '.md5', $content_md5);
@@ -511,12 +387,6 @@ class wps_ic_crit_corpus
         $this->wpc_written_files[] = $file_name;
     }
 
-    
-    
-    
-    
-    
-    
     public function wpc_sweep_unwritten_combined_files()
     {
         try {
@@ -526,9 +396,7 @@ class wps_ic_crit_corpus
                     continue;
                 }
                 if (self::$isMobile && strpos($base_name, 'wps_mobile_') !== 0) {
-                    
-                    
-                    
+
                     continue;
                 }
                 if (!in_array($base_name, $this->wpc_written_files, true)) {
@@ -556,25 +424,16 @@ class wps_ic_crit_corpus
         $leftOut = $this->collect_only && strpos($tag, '<link') !== false && preg_match('/href=["\'](.*?)["\']/', $tag, $leftOutHref)
             ? $leftOutHref[1] : '';
 
-        
-        if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_consent_family($tag)) {
+        if (class_exists('wps_rewriteLogic') && wps_rewriteLogic::wpc_consent_sheet($tag)) {
             if ($leftOut !== '') { $this->corpus_sheets[$leftOut] = 'left-out'; }
             return $tag;
         }
 
-        
-        
-        
-        
-        
-        
-        
         if (preg_match('/\bid=["\']wpc-|\bdata-wpc-|type=["\']wpc\//i', $tag)) {
             if ($leftOut !== '') { $this->corpus_sheets[$leftOut] = 'left-out'; }
             return $tag;
         }
 
-        
         if (self::$excludes->strInArray($tag, $this->allExcludes)) {
             if ($this->log_criticalCombine) {
                 $this->logger->log('It is excluded.', true);
@@ -583,13 +442,11 @@ class wps_ic_crit_corpus
             return $tag;
         }
 
-        
         if (strpos($tag, 'ie9') !== false) {
             if ($leftOut !== '') { $this->corpus_sheets[$leftOut] = 'left-out'; }
             return $tag;
         }
 
-        
         if (preg_match('/media=["\']([^"\']+)["\']/', $tag, $media_match)) {
             $media_query = $media_match[1];
             if ($this->log_criticalCombine) {
@@ -633,7 +490,6 @@ class wps_ic_crit_corpus
                 return $tag;
             }
 
-
             $this->asset_url = $src;
 
             $re = '~(@font-face\s*\{[^{}]*\})|url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^)\s]+))\s*\)~i';
@@ -650,7 +506,6 @@ class wps_ic_crit_corpus
                 }
                 return $m[0];
             }, $content) ?? $content;
-
 
         } else {
             $src = 'Inline Script';
@@ -673,15 +528,8 @@ class wps_ic_crit_corpus
             $this->logger->log('Fetched.');
         }
 
-
         $content = preg_replace('/^[\pZ\pC]+|[\pZ\pC]+$/u', '', $content);
-        
-        
-        
-        
-        
-        
-        
+
         $settings = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : [];
         $fontDisplayRaw = (is_array($settings) && !empty($settings['font-display']))
             ? strtolower((string) $settings['font-display']) : 'smart';
@@ -689,10 +537,7 @@ class wps_ic_crit_corpus
         $content = preg_replace_callback('/@font-face\s*\{([^}]*)\}/is', function ($m) use ($fontDisplayRaw) {
             $body = (string) preg_replace('/(?:^|;)\s*font-display\s*:\s*[a-zA-Z-]+\s*(?=;|$)/i', '', $m[1]);
             $body = ltrim($body, "; \t\r\n");
-            
-            
-            
-            
+
             $disp = 'swap';
             $fontFamily = preg_match('/font-family\s*:\s*["\']?([^"\';}]+)/i', $body, $wpc_ff)
                 ? trim($wpc_ff[1], " \t\"'") : '';
@@ -737,8 +582,6 @@ class wps_ic_crit_corpus
             $url = 'https:' . $url;
         }
 
-        
-        
         $args = array('timeout' => (int) apply_filters('wpc_combine_fetch_timeout', 3), 'user-agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36', 'headers' => array('Accept' => 'text/css,*/*;q=0.1', 'Accept-Language' => 'en-US,en;q=0.9',));
         if ($this->remote_deadline !== null) {
             $left = $this->remote_deadline - microtime(true);
@@ -749,7 +592,6 @@ class wps_ic_crit_corpus
         }
 
         $data = wpc_asset_fetch_get($url, $args);
-
 
         if (is_wp_error($data)) {
             if ($this->log_criticalCombine) {
@@ -769,11 +611,6 @@ class wps_ic_crit_corpus
 
         $body = wp_remote_retrieve_body($data);
 
-        
-        
-        
-        
-        
         $content_type = strtolower((string) wp_remote_retrieve_header($data, 'content-type'));
         if (strpos($content_type, 'text/html') !== false || $this->wpc_looks_like_html_doc($body)) {
             if ($this->log_criticalCombine) {
@@ -802,12 +639,6 @@ class wps_ic_crit_corpus
         return wpc_hmwp_real_path($path, self::$site_url, $this->hmwp_prefixes());
     }
 
-    
-
-
-
-
-
     public function local_file_path($url)
     {
         if ($this->hmwpReplace && !$this->hmwp_map_on) {
@@ -825,7 +656,6 @@ class wps_ic_crit_corpus
             $url = trim($match[1]);
         }
 
-
         $url = preg_replace('/\?.*/', '', $url);
 
         $path = wp_make_link_relative($url);
@@ -834,34 +664,30 @@ class wps_ic_crit_corpus
             $path = ltrim($this->hmwp_real_path($path), '/');
         }
 
-        
         $uploadDir = wp_upload_dir();
         $uploadDir = $uploadDir['basedir'];
 
-        
         $includesPath = ABSPATH . WPINC;
 
-        
         $themePath = get_theme_root();
 
-        
         if (strpos($path, 'wp-content/plugins/') !== false) {
-            
+
             $pathExploded = explode('wp-content/plugins/', $path);
             $justPath = $pathExploded[1];
             $finalPath = WP_PLUGIN_DIR . '/' . $justPath;
         } else if (strpos($path, 'wp-includes/') !== false) {
-            
+
             $pathExploded = explode('wp-includes/', $path);
             $justPath = $pathExploded[1];
             $finalPath = $includesPath . '/' . $justPath;
         } else if (strpos($path, 'wp-content/uploads/') !== false) {
-            
+
             $pathExploded = explode('wp-content/uploads/', $path);
             $justPath = $pathExploded[1];
             $finalPath = $uploadDir . '/' . $justPath;
         } else if (strpos($path, 'wp-content/themes/') !== false) {
-            
+
             $pathExploded = explode('wp-content/themes/', $path);
             $justPath = $pathExploded[1];
             $finalPath = $themePath . '/' . $justPath;
@@ -936,7 +762,6 @@ class wps_ic_crit_corpus
         $matched_url = trim($matched_url);
         $matched_url = trim($matched_url, " \t\n\r\0\x0B'\"");
 
-        
         if ($matched_url === '') return '';
         if (stripos($matched_url, 'data:') === 0) return $matched_url;
 
@@ -944,7 +769,6 @@ class wps_ic_crit_corpus
             $this->fontDelivery = $this->fontDelivery ?? wps_cdn_rewrite::font_delivery_policy(true);
             return wps_cdn_rewrite::font_delivery_url($matched_url, (string) $this->asset_url, $this->fontDelivery);
         }
-
 
         if (stripos($matched_url, '/cache/wp-cio-fonts/') !== false) return $matched_url;
 
@@ -962,31 +786,28 @@ class wps_ic_crit_corpus
         $scheme = $parsed_asset['scheme'] ?? ($home['scheme'] ?? 'https');
         $host = $parsed_asset['host'] ?? ($home['host'] ?? '');
 
-        
         if (preg_match('~^https?://~i', $matched_url)) {
             $absolute = $matched_url;
         } elseif (strpos($matched_url, '//') === 0) {
             $absolute = $scheme . ':' . $matched_url;
         } else {
-            
+
             $asset_path = $parsed_asset['path'] ?? '/';
             $base_dir = rtrim(str_replace(basename($asset_path), '', $asset_path), '/');
 
             if (strpos($matched_url, '/') === 0) {
-                
+
                 $path = $matched_url;
             } else {
-                
+
                 $path = $base_dir . '/' . $matched_url;
             }
 
-            
             $path = $this->normalize_path($path);
 
             $absolute = $scheme . '://' . $host . $path;
         }
 
-        
         $lower = strtolower($matched_url);
 
         $is_img = (strpos($lower, '.jpg') !== false || strpos($lower, '.jpeg') !== false || strpos($lower, '.png') !== false || strpos($lower, '.gif') !== false || strpos($lower, '.svg') !== false || strpos($lower, '.webp') !== false);
@@ -1001,7 +822,6 @@ class wps_ic_crit_corpus
 
             if ($serve) {
 
-
                 $wpc_ih = function_exists('wp_parse_url') ? (string) wp_parse_url($absolute, PHP_URL_HOST) : '';
                 $wpc_sh = function_exists('home_url') ? (string) wp_parse_url(home_url(), PHP_URL_HOST) : '';
                 $wpc_ip = function_exists('wp_parse_url') ? (string) wp_parse_url($absolute, PHP_URL_PATH) : '';
@@ -1015,12 +835,8 @@ class wps_ic_crit_corpus
             }
         }
 
-
         return $absolute;
     }
-
-    
-
 
     private function normalize_path(string $path): string
     {
@@ -1045,12 +861,10 @@ class wps_ic_crit_corpus
         $html = $html[0];
         $optOutParents = $optOutParents ?? wpc_css_opt_out_parents($html);
 
-        
         if (!empty($_GET['testCompliant'])) {
             $html = $this->cookieCompliantCSS($html);
         }
 
-        
         $script_placeholders = [];
         $script_counter = 0;
 
@@ -1070,7 +884,6 @@ class wps_ic_crit_corpus
             }, $html);
         }
 
-        
         $html = preg_replace_callback($this->patterns, function ($match) use ($optOutParents, $documentBase) {
             $tag = $match[0];
             $otherLink = isset($match['other_link']);
@@ -1097,7 +910,6 @@ class wps_ic_crit_corpus
             $html = str_replace($placeholder, $original_noscript, $html);
         }
 
-        
         foreach ($script_placeholders as $placeholder => $original_script) {
             $html = str_replace($placeholder, $original_script, $html);
         }
@@ -1111,23 +923,17 @@ class wps_ic_crit_corpus
         if (preg_match($pattern, $html, $matches)) {
             $script_content = $matches[1];
 
-            
             if (preg_match('/var complianz\s*=\s*(\{.*?\});/s', $script_content, $json_match)) {
                 $json_string = $json_match[1];
 
-                
                 $complianz = json_decode($json_string, true);
-
 
                 if ($complianz && isset($complianz['css_file'])) {
                     $css_file = $complianz['css_file'];
                     $banner_id = $complianz['user_banner_id'] ?? '1';
                     $type = $complianz['consenttype'] ?? 'optin';
 
-                    
                     $css_file_final = str_replace(['{banner_id}', '{type}'], [$banner_id, $type], $css_file);
-
-                    
 
                     if (!empty($_GET['dbgCmplz']) && $_GET['dbgCmplz'] == 'inject-entities') {
                         $link_tag = htmlentities("<link rel='stylesheet' id='wpc-cmplz-banner' href='" . $css_file_final . "' type='text/css' media='all' />");
@@ -1140,7 +946,6 @@ class wps_ic_crit_corpus
                     if (preg_match($pattern, $html, $matches)) {
                         $matched_script = $matches[0];
 
-                        
                         $html = str_replace($matched_script, $link_tag, $html);
                     } else {
                         return 'REGEX DID NOT MATCH';

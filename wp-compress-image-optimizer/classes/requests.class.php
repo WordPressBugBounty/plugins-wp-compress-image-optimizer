@@ -4,17 +4,11 @@
  * File: classes/requests.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
-
-
-
-
-
 
 class wps_ic_requests
 {
@@ -26,12 +20,10 @@ class wps_ic_requests
 
   }
 
-
   public function getResponseCode($call) {
     $this->responseCode = wp_remote_retrieve_response_code($call);
     return $this->responseCode;
   }
-
 
   public function getResponseBody($call) {
     $this->responseBody = wp_remote_retrieve_body($call);
@@ -42,7 +34,6 @@ class wps_ic_requests
     return $call->get_error_message();
   }
 
-
   public function POST($url, $urlParams, $configParams = ['timeout' => 30]) {
     $urlParams = ['body' => wp_json_encode($urlParams)];
     $params = array_merge($urlParams, $configParams);
@@ -50,10 +41,8 @@ class wps_ic_requests
     return $call;
   }
 
-
   public function GET($baseUrl, $params, $configParams = null) {
 
-    
     $url = add_query_arg($params, $baseUrl);
 
     if ($configParams === null) {
@@ -64,11 +53,10 @@ class wps_ic_requests
       $configParams['timeout'] = 30;
     }
 
-
     $call = wpc_tls_request('wp_remote_get', $url, $configParams);
 
     if (wp_remote_retrieve_response_code($call) == 200) {
-      
+
       $body = wp_remote_retrieve_body($call);
       $bodyDecoded = json_decode($body);
 
@@ -83,7 +71,6 @@ class wps_ic_requests
     }
   }
 
-
   public function keys_cf_post($action, array $params, array $args) {
     unset($params['action']);
     $url = add_query_arg('action', $action, WPS_IC_KEYSURL);
@@ -91,24 +78,6 @@ class wps_ic_requests
     $args['sslverify'] = true;
     return wpc_tls_request('wp_remote_post', $url, $args);
   }
-
-
-  
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
   public function keys($action, array $params, $timeout = 8) {
     $t0   = microtime(true);
@@ -154,17 +123,6 @@ class wps_ic_requests
     return $out;
   }
 
-
-  
-
-
-
-
-
-
-
-
-
   public static function keys_cf_parts($data, $action = '') {
     $block = is_object($data) && isset($data->cf) ? $data->cf : (is_array($data) && isset($data['cf']) ? $data['cf'] : null);
     $block = is_object($block) ? (array) $block : (is_array($block) ? $block : []);
@@ -196,6 +154,5 @@ class wps_ic_requests
     }
     return $out;
   }
-
 
 }

@@ -4,9 +4,8 @@
  * File: addons/cache/host-capabilities.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/wpc-shim.php';
 if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/cache/host-io-capabilities.php', 'function', 'wpc_df_io_list', [], __DIR__ . '/../..')) {
     if (empty($GLOBALS['wpc_plugin_dependency_failure']) && function_exists('wpc_plugin_tree_stand_down')) {

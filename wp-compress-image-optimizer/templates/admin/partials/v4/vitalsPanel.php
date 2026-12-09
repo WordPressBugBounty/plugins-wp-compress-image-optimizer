@@ -1,16 +1,14 @@
 <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/v4/vitalsPanel.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 if (!defined('ABSPATH')) {
     exit;
 }
-
 
 if (function_exists('wpc_vitals_epoch_guard')) {
     wpc_vitals_epoch_guard();
@@ -20,14 +18,12 @@ if (!is_array($wpc_vp_daily)) {
     $wpc_vp_daily = [];
 }
 
-
 if (function_exists('wpc_vitals_today_partial')) {
     $wpc_vp_tp = wpc_vitals_today_partial();
     if (is_array($wpc_vp_tp)) {
         $wpc_vp_daily[gmdate('Ymd')] = $wpc_vp_tp;
     }
 }
-
 
 $wpc_vp_days = [];
 foreach ($wpc_vp_daily as $wpc_vp_k => $wpc_vp_v) {
@@ -39,8 +35,6 @@ ksort($wpc_vp_days);
 $wpc_vp_n     = count($wpc_vp_days);
 $wpc_vp_cur   = array_slice($wpc_vp_days, max(0, $wpc_vp_n - 28), 28, true);
 $wpc_vp_prior = $wpc_vp_n > 28 ? array_slice($wpc_vp_days, max(0, $wpc_vp_n - 56), min(28, $wpc_vp_n - 28), true) : [];
-
-
 
 $wpc_vp_merge_inp = function ($days) {
     foreach ($days as $k => $d) {
@@ -67,7 +61,6 @@ if (!empty($wpc_vp_curM)) {
     $wpc_vp_cur  = $wpc_vp_axis;
 }
 
-
 $wpc_vp_fmt = function ($val, $metric) {
     if ($val <= 0) {
         return ["\u{2014}", ''];
@@ -83,9 +76,6 @@ $wpc_vp_TH = ['lcp' => [2500, 4000], 'inp' => [200, 500], 'cls' => [100, 250], '
 $wpc_vp_baseline = get_option('wpc_vitals_baseline');
 $wpc_vp_base_lcp = (is_array($wpc_vp_baseline) && !empty($wpc_vp_baseline['lcp_m_p75'])) ? (int) $wpc_vp_baseline['lcp_m_p75'] : 0;
 
-
-
-
 $wpc_vp_bsamp = ['m' => 0, 'd' => 0];
 $wpc_vp_blive = ['m' => 0, 'd' => 0];
 foreach (['m' => 'bm', 'd' => 'bd'] as $wpc_vp_bl_dev => $wpc_vp_bl_lane) {
@@ -94,18 +84,12 @@ foreach (['m' => 'bm', 'd' => 'bd'] as $wpc_vp_bl_dev => $wpc_vp_bl_lane) {
             $wpc_vp_bsamp[$wpc_vp_bl_dev] += array_sum($wpc_vp_bl_d[$wpc_vp_bl_lane]['lcp']);
         }
     }
-    
-    
-    
+
     if ($wpc_vp_bsamp[$wpc_vp_bl_dev] >= 1) {
         $wpc_vp_blive[$wpc_vp_bl_dev] = (int) wpc_vitals_p75($wpc_vp_cur, $wpc_vp_bl_lane, 'lcp');
     }
 }
 $wpc_vp_base_src = 'firstweek';
-
-
-
-
 
 $ratchet_now = time();
 $baseline_dirty = false;
@@ -138,10 +122,6 @@ if ($wpc_vp_blive['d'] > 0 && $wpc_vp_base_src === 'firstweek') {
     $wpc_vp_base_src = 'live';
 }
 
-
-
-
-
 $wpc_vp_curp = [
     'm' => (int) wpc_vitals_p75($wpc_vp_curM, 'm', 'lcp'),
     'd' => (int) wpc_vitals_p75($wpc_vp_curM, 'd', 'lcp'),
@@ -164,9 +144,7 @@ foreach (['m', 'd'] as $wpc_vp_dev) {
         if ($cur > 0) {
             $dot = $cur <= $wpc_vp_TH[$wpc_vp_metric][0] ? 'good' : ($cur <= $wpc_vp_TH[$wpc_vp_metric][1] ? 'ni' : 'poor');
         } elseif ($wpc_vp_metric === 'cls') {
-            
-            
-            
+
             $cls_samples = 0;
             foreach ($wpc_vp_curM as $cls_day) {
                 if (!empty($cls_day[$wpc_vp_dev]['cls']) && is_array($cls_day[$wpc_vp_dev]['cls'])) {
@@ -226,13 +204,8 @@ foreach (['m', 'd'] as $wpc_vp_dev) {
     }
 }
 
-
 $wpc_vp_labels = $wpc_vp_cached = $wpc_vp_rendered = [];
 $wpc_vp_lcp = ['m' => [], 'd' => []];
-
-
-
-
 
 $wpc_vp_fcp = ['m' => [], 'd' => []];
 $wpc_vp_lcpq = ['m' => ['p25' => [], 'p50' => []], 'd' => ['p25' => [], 'p50' => []]];
@@ -271,10 +244,6 @@ $wpc_vp_fmt_all28 = $wpc_vp_sampled
     ? esc_html__('%s interacting visits (sampled) in the past 28 days', WPS_IC_TEXTDOMAIN)
     : esc_html__('%s interacting visits in the past 28 days', WPS_IC_TEXTDOMAIN);
 
-
-
-
-
 $wpc_vp_fmeta = ['m' => ['fn' => 0, 'met' => 0], 'd' => ['fn' => 0, 'met' => 0]];
 foreach ($wpc_vp_curM as $meta_day) {
     foreach (['m', 'd'] as $meta_device) {
@@ -286,7 +255,6 @@ foreach ($wpc_vp_curM as $meta_day) {
         }
     }
 }
-
 
 $wpc_vp_cur_lcp_m  = (int) wpc_vitals_p75($wpc_vp_curM, 'm', 'lcp');
 $wpc_vp_banner     = '';
@@ -305,7 +273,6 @@ if ($wpc_vp_base_lcp > 0 && $wpc_vp_cur_lcp_m > 0 && $wpc_vp_cur_lcp_m < $wpc_vp
         . ' · ' . sprintf(__('%d%% served from cache', WPS_IC_TEXTDOMAIN), $wpc_vp_share);
 }
 
-
 $wpc_vp_matrix = ['m' => [], 'd' => []];
 foreach (['lcp', 'inp', 'cls', 'ttfb'] as $wpc_vp_mm) {
     foreach (['m', 'd'] as $wpc_vp_dv) {
@@ -321,8 +288,6 @@ foreach ($wpc_vp_curM as $wpc_vp_k => $wpc_vp_d) {
     }
 }
 
-
-
 $wpc_vp_tlidx = [];
 $day_index = 0;
 foreach ($wpc_vp_curM as $timeline_day) {
@@ -331,9 +296,6 @@ foreach ($wpc_vp_curM as $timeline_day) {
     }
     $day_index++;
 }
-
-
-
 
 $wpc_vp_events = [];
 if (function_exists('wpc_vitals_panel_events')) {
@@ -381,9 +343,6 @@ if (function_exists('wpc_vitals_panel_events')) {
     usort($wpc_vp_events, function ($a, $b) { return $a['i'] <=> $b['i']; });
 }
 
-
-
-
 $wpc_vp_lanecount = function ($days, $lane, $metric) {
     $n = 0;
     foreach ($days as $d) {
@@ -391,7 +350,6 @@ $wpc_vp_lanecount = function ($days, $lane, $metric) {
     }
     return $n;
 };
-
 
 $wpc_vp_brand = function_exists('wpc_get_plugin_name') ? wpc_get_plugin_name() : __('WP Compress', WPS_IC_TEXTDOMAIN);
 $wpc_vp_spec = [];
@@ -404,9 +362,7 @@ foreach (['m', 'd'] as $wpc_vp_sd) {
         : ($wpc_vp_blive['d'] > 0 ? $wpc_vp_blive['d']
             : ((is_array($wpc_vp_baseline) && !empty($wpc_vp_baseline['lcp_d_p75'])) ? (int) $wpc_vp_baseline['lcp_d_p75'] : 0));
     $wpc_vp_sp75 = (int) wpc_vitals_p75($wpc_vp_curM, $wpc_vp_sd, 'lcp');
-    
-    
-    
+
     $wpc_vp_ghost = 0;
     if ($wpc_vp_base_src === 'live' && $wpc_vp_bsamp[$wpc_vp_sd] >= 1 && $wpc_vp_sbase > 0 && $wpc_vp_sp75 > 0
         && ($wpc_vp_sbase >= $wpc_vp_sp75 * 1.25 || $wpc_vp_sbase - $wpc_vp_sp75 >= 600)) {
@@ -449,7 +405,6 @@ foreach ($wpc_vp_regv as $wpc_vp_rg => $wpc_vp_rc) {
 }
 if (count($wpc_vp_reg) < 2) { $wpc_vp_reg = []; }
 
-
 $wpc_vp_specm = $wpc_vp_spec['m'];
 $wpc_vp_bpair = null;
 if ($wpc_vp_specm['ghost'] > 0 && $wpc_vp_bsamp['m'] >= 30 && $wpc_vp_cur_lcp_m > 0) {
@@ -480,10 +435,6 @@ if ($wpc_vp_specm['ghost'] > 0 && $wpc_vp_bsamp['m'] >= 30 && $wpc_vp_cur_lcp_m 
     $wpc_vp_banner_sub = sprintf($wpc_vp_fmt_opt28, number_format($wpc_vp_views28))
         . ' · ' . sprintf(__('%d%% served from cache', WPS_IC_TEXTDOMAIN), $wpc_vp_share);
 }
-
-
-
-
 
 $wpc_vp_demo = ($wpc_vp_views28 < 1 && $wpc_vp_cur_lcp_m < 1 && apply_filters('wpc_vitals_sample_preview', true));
 if ($wpc_vp_demo) {
@@ -541,13 +492,6 @@ if ($wpc_vp_demo) {
     $wpc_vp_banner_sub = __('Every number shown is example data so you can explore the views. Your own measurements replace it automatically — starting with today\'s very first visits.', WPS_IC_TEXTDOMAIN);
 }
 
-
-
-
-
-
-
-
 $wpc_vp_mat = ['m' => ['n' => 0, 'days' => 0, 'ok' => 1], 'd' => ['n' => 0, 'days' => 0, 'ok' => 1]];
 if (!$wpc_vp_demo && (!function_exists('apply_filters') || apply_filters('wpc_vitals_maturity_gate', true))) {
     $wpc_vp_matmin = function_exists('apply_filters') ? (int) apply_filters('wpc_vitals_mature_n', 50) : 50;
@@ -577,12 +521,7 @@ if (!$wpc_vp_demo && (!function_exists('apply_filters') || apply_filters('wpc_vi
             }
             $wpc_vp_spec[$wpc_vp_gdv] = ['opt' => 0, 'p50' => 0, 'p75' => 0, 'n' => 0, 'hn' => 0, 'sh1' => -1, 'ghost' => 0];
         }
-        
-        
-        
-        
-        
-        
+
         $fcp_samples = 0;
         $fcp_days = 0;
         foreach ($wpc_vp_curM as $fcp_day) {
@@ -674,7 +613,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             <span class="wpc-vitals-range"><?php echo esc_html__('28 days', WPS_IC_TEXTDOMAIN); ?></span>
         </div>
     </div>
-
 
     <?php if ($wpc_vp_banner !== '') : ?>
         <div class="wpc-vitals-banner">
@@ -957,11 +895,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
         var ACCG = accGrey();
         var NS = 'http://www.w3.org/2000/svg';
 
-
-
-
-
-
         var svgFactory = null;
         function wpcCreateSvgViaParser(namespaceUri, tagName) {
             var holder = document.createElement('div');
@@ -1045,8 +978,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
 
         var region = 0;
         var animOn = true;
-
-
 
         function drawSpectrum() {
             var wrap = document.getElementById('wpc-vp-spectrum');
@@ -1152,7 +1083,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             }
             wrap.appendChild(svg);
         }
-
 
         function drawRegions() {
             var row = document.getElementById('wpc-vp-regions');
@@ -1268,7 +1198,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
         document.querySelectorAll('#wpc-vp-chippct button').forEach(function (b) {
             b.addEventListener('click', function () { applyChipPhase(b.getAttribute('data-wpc-cpct')); });
         });
-
 
         function wpcTimelinePickSeries(l, f) {
             var i, hl = false, hf = false;
@@ -1396,9 +1325,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             var baseKey = document.getElementById('wpc-vp-tlkey-base');
             if (baseKey) {
                 baseKey.style.display = (base > 0) ? '' : 'none';
-
-
-
 
                 var baseKeyLab = document.getElementById('wpc-vp-tlkey-baselabel');
                 if (baseKeyLab) { baseKeyLab.textContent = '<?php echo esc_js(__('Time your visitors never waited', WPS_IC_TEXTDOMAIN)); ?>'; }
@@ -1542,7 +1468,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             });
         }
 
-
         function drawMatrix() {
             var mx = document.getElementById('wpc-vp-matrix');
             if (!mx) { return; }
@@ -1662,13 +1587,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
                 render();
             });
         });
-
-
-
-
-
-
-
 
         function scFrame(url, w, h, dwell, measure) {
             return new Promise(function (resolve) {
@@ -1908,8 +1826,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             }
         }
 
-
-
         function scInject(r) {
             if (VP.demo || !r || r.e !== 1) { return; }
             var chg = false;
@@ -1953,10 +1869,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
         })();
         var scCred = 'credentialless' in HTMLIFrameElement.prototype;
 
-
-
-
-
         function scSave(r) {
             try {
                 if (!VP.scn || typeof ajaxurl === 'undefined' || !window.fetch) { return; }
@@ -1969,10 +1881,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
         }
         try {
             var scStored = JSON.parse(localStorage.getItem('wpcVpSC') || 'null');
-
-
-
-
 
             if (scStored && scStored.e === 1 && (!VP.scr || (VP.scr.t || 0) < (scStored.t || 0))) { scSave(scStored); }
             if (!(scStored && scStored.e === 1) && VP.scr && VP.scr.e === 1) { scStored = VP.scr; }
@@ -2056,11 +1964,6 @@ $wpc_vp_metric_names = ['lcp' => 'LCP', 'inp' => 'INP', 'cls' => 'CLS', 'ttfb' =
             }
         } catch (e) {}
         if (!scRes && typeof scCard === 'function') { scCard(null, false); }
-
-
-
-
-
 
         try {
             if (VP.bl && (VP.bl.m > 0 || VP.bl.d > 0) && VP.bl.u && document.visibilityState === 'visible') {

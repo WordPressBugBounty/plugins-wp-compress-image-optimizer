@@ -1,13 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/bulk.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wps_ic;
 
 wpc_bulk_reset_form();
@@ -59,27 +57,21 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
             <div class="clearfix"></div>
         </div>
 
-
         <div class="wp-compress-pre-wrapper-no-shadow">
 
             <div class="wp-compress-bulk-area">
                 <?php
                 
 
-
-
-
                 $bulkProcess = function_exists('wpc_bulk_process_active') ? wpc_bulk_process_active() : get_option('wps_ic_bulk_process');
                 if ($wpc_bulk_smart && ($bulkProcess['status'] ?? '') === 'compressing') {
                     $bulkProcess = false;
                 }
-                
+
                 $libraryStatus = wps_ic_image_library::counts();
                 $uncompressedImages = $libraryStatus['population'];
                 $compressedImages = $libraryStatus['compressed'];
-                
-                
-                
+
                 if (!class_exists('wps_ic_admin_notice')) {
                     class_exists('wps_ic_notices');   
                 }
@@ -126,7 +118,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                 <?php if ($wpc_sd_page) { include __DIR__ . '/bulk-smart.php'; } else { ?>
                 
 
-
                 <?php $bothEmpty = ($uncompressedImages === 0 && $compressedImages === 0); ?>
                 <?php
                 $wpc_eov_note = '';
@@ -170,11 +161,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                         </div>
 
                     <?php } else { ?>
-
-                        
-                        
-
-
 
 
                         <div class="wpc-bulk-splash-card wpc-bulk-splash-card--compress <?php echo $uncompressedImages > 0 ? '' : 'is-empty'; ?>">
@@ -243,11 +229,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                             <?php } ?>
                         </div>
 
-                        
-                        
-
-
-
                         <div class="wpc-bulk-splash-card wpc-bulk-splash-card--restore <?php echo $compressedImages > 0 ? '' : 'is-empty'; ?>">
                             <div class="wpc-bulk-splash-icon" aria-hidden="true">
                                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
@@ -294,12 +275,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
 
                 </div>
 
-                
-
-
-
-
-
                 <script>
                 (function () {
                     var nodes = document.querySelectorAll('.wpc-bulk-splash-count-num[data-count-to]');
@@ -334,36 +309,8 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                 <div class="bulk-area-inner" style="<?php echo $show_bulk; ?>">
                     <div>
                         <div class="bulk-finished" style="display:none;text-align: center;"></div>
-                        
-
-
-
-
-                        
-
-
-
-
 
                         <div class="bulk-preparing-optimize wpc-prep-skel-v2" style="<?php echo $prepare_compress; ?>">
-                            
-
-
-
-
-                            
-
-
-
-
-
-
-
-
-
-
-
-
 
                             <div class="wpc-bulk-hero wpc-prep-skel-card" style="display:flex;">
                                 <div class="wpc-prep-skel-thumb" style="width: 160px; height: 110px; border-radius: 8px; flex-shrink: 0;"></div>
@@ -380,9 +327,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                     </div>
                                 </div>
                             </div>
-
-                            
-
 
                             <div class="wpc-bulk-summary-card wpc-prep-skel-card">
                                 <div class="wpc-bulk-summary-body">
@@ -425,7 +369,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                 </div>
                             </div>
 
-                            
                             <div class="wpc-bulk-completion-header"><?php esc_html_e('Recently Optimized', WPS_IC_TEXTDOMAIN); ?></div>
                             <div class="wpc-bulk-feed-table wpc-prep-skel-feed">
                                 <div class="wpc-bulk-feed-thead">
@@ -459,11 +402,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                 </div>
                             </div>
                         </div>
-                        
-
-
-
-
 
                         <div class="bulk-preparing-restore wpc-prep-skel-v2 wpc-prep-skel-v2--restore" style="<?php echo $prepare_restore; ?>">
                             
@@ -499,7 +437,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                 </div>
                             </div>
 
-                            
                             <div class="wpc-bulk-completion-header"><?php esc_html_e('Recently Restored', WPS_IC_TEXTDOMAIN); ?></div>
                             <div class="wpc-bulk-feed-table wpc-prep-skel-feed">
                                 <div class="wpc-bulk-feed-thead wpc-bulk-feed-thead--restore">
@@ -531,17 +468,7 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                         </div>
                         <div class="bulk-status" style="display: none;"></div>
 
-                        
-
-
-
-
                         <div class="wpc-restore-surface" style="display: none;">
-
-                            
-
-
-
 
                             <div class="wpc-restore-view is-active" data-view="preparing">
                                 <div class="wpc-prep-skel-v2 wpc-prep-skel-v2--restore">
@@ -574,7 +501,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                         </div>
                                     </div>
 
-                                    
                                     <div class="wpc-bulk-completion-header"><?php esc_html_e('Recently Restored', WPS_IC_TEXTDOMAIN); ?></div>
                                     <div class="wpc-bulk-feed-table wpc-prep-skel-feed">
                                         <div class="wpc-bulk-feed-thead wpc-bulk-feed-thead--restore">
@@ -648,11 +574,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                     </div>
                                 </div>
 
-                                
-
-
-
-
                                 <div class="wpc-bulk-completion-header"><?php esc_html_e('Recently Restored', WPS_IC_TEXTDOMAIN); ?></div>
                                 <div class="wpc-bulk-feed-table">
                                     <div class="wpc-bulk-feed-thead wpc-bulk-feed-thead--restore">
@@ -696,10 +617,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                         );
                                         ?>
                                     </p>
-                                    
-
-
-
 
                                     <div class="wpc-bulk-complete-stats">
                                         <div class="wpc-bulk-complete-stat">
@@ -773,25 +690,10 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                 </div>
                             </div>
                         </div>
-                        
-
-
 
                         <div class="wpc-bulk-v2-surface" style="display: none;">
 
-                          
-
-
-
                           <div class="wpc-bulk-view is-active" data-view="processing">
-
-                            
-
-
-                            
-
-
-
 
                             <div class="wpc-bulk-ribbon" style="display: none;">
                                 <span class="wpc-bulk-ribbon-icon" aria-hidden="true">
@@ -802,23 +704,12 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                 </span>
                             </div>
 
-                            
-
-
-
-
-
                             <div class="wpc-bulk-hero" style="display: none;">
                                 <div class="wpc-bulk-hero-thumb-wrap">
                                     <div class="wpc-bulk-hero-thumb is-loading" data-field="hero-thumb" aria-hidden="true"></div>
                                     <div class="wpc-bulk-hero-thumb-glint" aria-hidden="true"></div>
                                 </div>
                                 <div class="wpc-bulk-hero-body">
-                                    
-
-
-
-
 
                                     <div class="wpc-bulk-hero-status-row">
                                         <span class="wpc-bulk-hero-live-dot" aria-hidden="true"></span>
@@ -838,9 +729,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                                             <?php esc_html_e('Optimizing', WPS_IC_TEXTDOMAIN); ?>
                                         </span>
                                     </div>
-                                    
-
-
 
                                     <div class="wpc-bulk-hero-variants-chip" style="display:none;">
                                         <span class="wpc-vc-total" data-field="hero-count">0</span>
@@ -855,8 +743,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                             <div class="wpc-bulk-summary-card">
                                 <div class="wpc-bulk-summary-body">
                                     <div class="wpc-bulk-summary-status">
-                                        
-
 
                                         <div class="wpc-chip-row" style="display:none;">
                                             <span class="wpc-chip wpc-chip-active">
@@ -898,10 +784,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                             </div>
 
                             <div class="wpc-bulk-completion-header"><?php esc_html_e('Recently Optimized', WPS_IC_TEXTDOMAIN); ?></div>
-                            
-
-
-
 
                             <div class="wpc-bulk-feed-table">
                                 <div class="wpc-bulk-feed-thead">
@@ -917,11 +799,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                             </div>
 
                           </div>
-                          
-
-                          
-
-
 
                           <div class="wpc-bulk-view" data-view="completed">
                             <div class="wpc-bulk-complete">
@@ -962,7 +839,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                               </a>
                             </div>
                           </div>
-                          
 
                         </div>
 
@@ -1006,7 +882,6 @@ $wpc_sd_page = function_exists('wpc_sd_state') && wpc_sd_state() !== 'other';
                         </div>
                     </div>
                 </div>
-
 
             </div>
 

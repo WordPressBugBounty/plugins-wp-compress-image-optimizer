@@ -4,10 +4,8 @@
  * File: classes/plan/verb_u1.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_plan_verb_u1
 {
     const KINDS = ['img', 'media', 'font', 'css', 'script', 'url'];
@@ -130,7 +128,6 @@ class wps_ic_plan_verb_u1
         return '';
     }
 
-    
     private static function shape($item)
     {
         if (!is_object($item)) { return 'item'; }
@@ -150,7 +147,6 @@ class wps_ic_plan_verb_u1
         return ['v' => $match->v, 't' => property_exists($match, 't') ? $match->t : null, 'n' => property_exists($match, 'n') ? $match->n : null, 'kind' => $item->kind, 'to' => $to];
     }
 
-    
     private static function resolve(array $entry, array $shape, $device, array $byValue)
     {
         $kind = $shape['kind'];
@@ -177,7 +173,6 @@ class wps_ic_plan_verb_u1
         return $written;
     }
 
-    
     private static function stored(array $to, $kind, $device)
     {
         $found = null;

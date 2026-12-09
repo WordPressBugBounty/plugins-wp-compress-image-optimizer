@@ -4,20 +4,12 @@
  * File: classes/templates.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
 class wps_ic_templates extends wps_ic {
-
 
   public function __construct() {
   }
-
 
   public function get_notice($template) {
     include_once WPS_IC_TEMPLATES . 'notices/' . $template . '.php';

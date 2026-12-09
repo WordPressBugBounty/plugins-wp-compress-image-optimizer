@@ -4,10 +4,8 @@
  * File: classes/plan/verb_head.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_plan_verb_head
 {
     const RELS = ['preload', 'modulepreload', 'preconnect', 'dns-prefetch'];
@@ -154,7 +152,6 @@ class wps_ic_plan_verb_head
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_plan_head') === 1;
     }
 
-    
     public static function shape($item)
     {
         if (!is_object($item)) { return 'item'; }
@@ -213,7 +210,6 @@ class wps_ic_plan_verb_head
         return ['op' => 'drop', 'href' => $vars['v'], 'rels' => $rels, 'n' => $vars['n'] ?? null];
     }
 
-    
     private static function position($html)
     {
         $heads = wps_ic_plan_rules::tags($html, 'head');
@@ -321,7 +317,6 @@ class wps_ic_plan_verb_head
         return $hits;
     }
 
-    
     private static function found($html, array $links, array $shape)
     {
         $fpb = 0;

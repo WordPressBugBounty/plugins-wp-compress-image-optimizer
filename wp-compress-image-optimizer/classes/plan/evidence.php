@@ -4,16 +4,13 @@
  * File: classes/plan/evidence.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_plan_evidence
 {
     const HEURISTICS = ['fontawesome' => 'kit_reserve', 'jquery' => 'consumer_graph'];
     const VERIFIERS = ['kit_reserve' => 'kitReserve'];
 
-    
     public static function lifts($heuristic, array $legs, $device)
     {
         $kind = self::HEURISTICS[$heuristic] ?? null;
@@ -29,7 +26,6 @@ class wps_ic_plan_evidence
         return true;
     }
 
-    
     public static function accepts(array $ev, $device)
     {
         $verify = self::VERIFIERS[$ev['kind']] ?? null;

@@ -4,10 +4,8 @@
  * File: classes/branding.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 if (!function_exists('wpc_wl_runtime_brand')) {
     function wpc_wl_runtime_brand()
     {

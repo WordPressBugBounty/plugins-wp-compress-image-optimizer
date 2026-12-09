@@ -1,12 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/logger_menu.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 if (!current_user_can('manage_options')) {
     return;
 }
@@ -43,7 +42,6 @@ $wpc_logger_nonce = wp_create_nonce('wps_ic_nonce_action');
               <?php
               $logs_dir = WPS_IC_LOG;
 
-              
               if (!file_exists($logs_dir)) {
                   mkdir($logs_dir, 0755, true);
               }
@@ -61,13 +59,13 @@ $wpc_logger_nonce = wp_create_nonce('wps_ic_nonce_action');
                       $file_url = site_url($relative_path);
 
                       if (is_dir($path)) {
-                          
+
                         $output .= '<li>';
                         $output .= '<strong>' . esc_html($item) . '</strong>';
                         $output .= list_directory_contents($path, $base_url);
                         $output .= '</li>';
                       } else {
-                          
+
                         $file_size = size_format(filesize($path));
 
                         $output .= '<li>';
@@ -82,10 +80,8 @@ $wpc_logger_nonce = wp_create_nonce('wps_ic_nonce_action');
               }
               }
 
-              
               $site_url = site_url();
 
-              
               echo list_directory_contents($logs_dir, $site_url);
               ?>
             </div>

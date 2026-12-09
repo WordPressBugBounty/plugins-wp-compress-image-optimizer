@@ -4,17 +4,10 @@
  * File: addons/cdn/missing-family-faces.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 trait WPC_Cdn_Missing_Family_Faces
 {
-    
-
-
-
-
-
 
     private static function absorbMissingFamilyFaces($html, $set, $imageReader = null)
     {
@@ -34,9 +27,7 @@ trait WPC_Cdn_Missing_Family_Faces
             'helvetica neue' => 1, 'georgia' => 1, 'times' => 1, 'times new roman' => 1, 'courier' => 1,
             'courier new' => 1, 'verdana' => 1, 'tahoma' => 1, 'trebuchet ms' => 1, 'roboto' => 1,
             '-apple-system' => 1, 'blinkmacsystemfont' => 1, 'segoe ui' => 1, 'etmodules' => 1];
-        
-        
-        
+
         $raw = [];
         if (preg_match_all('/font-family\s*:\s*(?:var\([^)]*\)\s*,\s*)?["\']?([^;,"\'}<]+)/i', $document, $used)) {
             $raw = (array) $used[1];

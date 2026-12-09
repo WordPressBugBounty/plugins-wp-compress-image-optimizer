@@ -4,9 +4,8 @@
  * File: integrations/cloudflare.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -19,11 +18,11 @@ class wps_ic_cloudflare extends wps_ic_integrations {
     }
 
     public function do_checks() {
-        
+
     }
 
     public function fix_setting($setting) {
-        
+
     }
 
     public function add_admin_hooks() {
@@ -49,14 +48,12 @@ class wps_ic_cloudflare extends wps_ic_integrations {
             return;
         }
 
-
         $urls = [];
         $wpc_had_slug = false;
         foreach ((array) $url_key as $u) {
             if (is_string($u) && $u !== '' && $u !== 'all' && filter_var($u, FILTER_VALIDATE_URL)) {
                 $urls[] = $u;
             } elseif (is_string($u) && $u !== '' && $u !== 'all') {
-
 
                 if (class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'getUrlFromKey')) {
                     $resolved = wps_ic_url_key::getUrlFromKey($u);
@@ -70,7 +67,6 @@ class wps_ic_cloudflare extends wps_ic_integrations {
         }
         if (!empty($urls)) {
 
-
             if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'purgeEdgeHtmlUrls')) {
                 wps_ic_cache::purgeEdgeHtmlUrls($urls);
             } else {
@@ -79,14 +75,12 @@ class wps_ic_cloudflare extends wps_ic_integrations {
             return;
         }
 
-
         if ($wpc_had_slug) {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('cf-skip-unresolvable', is_string($url_key) ? $url_key : '', '', []);
             }
             return;
         }
-
 
         if (!apply_filters('wpc_cf_purge_html_full', false)
             && class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'cfPurgeAllHtml')) {

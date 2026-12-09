@@ -4,10 +4,8 @@
  * File: classes/plan_store.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
@@ -274,7 +272,6 @@ class wps_ic_plan_store
             && (!isset($p['port']) || (int) $p['port'] === 443) && !isset($p['fragment']);
     }
 
-    
     public static function spec($verb, $item)
     {
         if (!is_object($item)) { return [null, ['invalid', '']]; }
@@ -339,7 +336,6 @@ class wps_ic_plan_store
         return false;
     }
 
-    
     public static function admit(array $spec, $urlKey, $now = null)
     {
         $now = $now === null ? time() : (int) $now;
@@ -507,7 +503,6 @@ class wps_ic_plan_store
         return $ips;
     }
 
-    
     public static function curlOptions($url, $host, $ip, $cap, $timeout = 20)
     {
         $timeout = max(1, min(20, (int) $timeout));
@@ -534,7 +529,6 @@ class wps_ic_plan_store
         return $options;
     }
 
-    
     public static function fetchRemote($url, $cap, $head = false, $timeout = null)
     {
         if (!self::validUrl($url)) { return ['status' => 0, 'body' => '', 'err' => 'net']; }
@@ -552,7 +546,6 @@ class wps_ic_plan_store
         return self::runCurl(self::curlOptions($url, $host, $ip, $cap, $timeout === null ? 20 : $timeout), $cap, $head);
     }
 
-    
     public static function runCurl(array $options, $cap, $head = false)
     {
         if (!function_exists('curl_init')) { return ['status' => 0, 'body' => '', 'err' => 'net']; }
@@ -696,7 +689,6 @@ class wps_ic_plan_store
         return '';
     }
 
-    
     private static function land($sha, array $rec, $recheck)
     {
         if ($rec['kind'] === 'own') { return self::landOwn($sha, $rec); }

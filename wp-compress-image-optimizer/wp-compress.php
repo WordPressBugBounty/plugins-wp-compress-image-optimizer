@@ -1,20 +1,25 @@
 <?php
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: wp-compress.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 /*
  * Plugin name: WP Compress – Instant Performance & Speed Optimization
  * Plugin URI: https://www.wpcompress.com
  * Author: WP Compress
  * Author URI: https://www.wpcompress.com
- * Version: 7.31.22
+ * Version: 7.31.27
  * Description: Automatically compress and optimize images to shrink image file size, improve  times and boost SEO ranks - all without lifting a finger after setup.
  * Text Domain: wp-compress-image-optimizer
  * Domain Path: /languages
  */
 
-
 if (!defined('WPC_PLUGIN_VERSION')) {
-    define('WPC_PLUGIN_VERSION', '7.31.22');
+    define('WPC_PLUGIN_VERSION', '7.31.27');
 }
-
 
 if (!function_exists('wpc_tier_override_from_request')) {
     function wpc_tier_override_from_request($allow_capability = true)
@@ -29,18 +34,12 @@ if (!function_exists('wpc_tier_override_from_request')) {
         if (function_exists('apply_filters') && !apply_filters('wpc_tier_override_enabled', true)) {
             return '';
         }
-        
-        
-        
-        
-        
-        
+
         $authorised = ($allow_capability && function_exists('wp_get_current_user')
             && function_exists('current_user_can') && current_user_can('manage_options'));
         if (!$authorised && isset($_GET['wpc_key']) && is_string($_GET['wpc_key'])
             && class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'tierKey')) {
-            
-            
+
             $tier_key = wps_ic_url_key::tierKey(false);
             $authorised = ($tier_key !== '' && hash_equals($tier_key, $_GET['wpc_key']));
         }
@@ -81,28 +80,19 @@ if (!function_exists('wpc_tier_override_from_request')) {
             }
             return $settings;
         }, PHP_INT_MAX);
-        
-        
-        
-        
+
         if ($tier !== 'edge') {
-            
-            
+
             add_filter('option_wps_ic_allow_live', function () { return '0'; }, PHP_INT_MAX);
             add_filter('default_option_wps_ic_allow_live', function () { return '0'; }, PHP_INT_MAX);
         }
         return $tier;
     }
-    
-    
-    
-    
-    
+
     if (wpc_tier_override_from_request(false) === '' && function_exists('add_action')) {
         add_action('plugins_loaded', 'wpc_tier_override_from_request', 0);
     }
 }
-
 
 if (is_file(__DIR__ . '/addons/cache/wpc-shim.php')) {
     include __DIR__ . '/addons/cache/wpc-shim.php';
@@ -110,7 +100,6 @@ if (is_file(__DIR__ . '/addons/cache/wpc-shim.php')) {
 if (function_exists('wpc_host_standins')) {
     wpc_host_standins();
 }
-
 
 if (isset($_SERVER['HTTP_X_WPC_CACHE_WARM']) && !function_exists('wpc_warm_request') && @is_readable(__DIR__ . '/addons/cache/wpc-fs.php')) {
     include_once __DIR__ . '/addons/cache/wpc-fs.php';
@@ -123,7 +112,6 @@ if (function_exists('wpc_warm_request') && wpc_warm_request()) {
         @wpc_host_call('set_time_limit', 60);
     }
 }
-
 
 if (!function_exists('wpc_request_is_https')) {
     function wpc_request_is_https()
@@ -140,7 +128,6 @@ if (!function_exists('wpc_request_is_https')) {
             return true;
         }
 
-
         if (function_exists('home_url') && strpos((string) home_url(), 'https://') === 0) {
             return true;
         }
@@ -154,7 +141,6 @@ if (!function_exists('wpc_request_scheme')) {
     }
 }
 if (!function_exists('wpc_heal_mixed_content')) {
-
 
     function wpc_heal_mixed_content($html)
     {
@@ -185,9 +171,7 @@ if (!function_exists('wpc_heal_mixed_content')) {
                 $healed += (int) $n;
             }
         }
-        
-        
-        
+
         if ($healed > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('mixed-content-healed', ['n' => $healed], true);
         }
@@ -196,31 +180,15 @@ if (!function_exists('wpc_heal_mixed_content')) {
 }
 
 if (!function_exists('wpc_plugin_tree_missing_files')) {
-    
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    function wpc_plugin_tree_missing_files()
+    function wpc_plugin_tree_missing_files($fresh = false)
     {
         static $missing = null;
-        if ($missing !== null) {
+        if ($missing !== null && !$fresh) {
             return $missing;
+        }
+        if ($fresh) {
+            clearstatcache();
         }
         $files = [
             'addons/bgLazy/bgLazy.class.php',
@@ -368,6 +336,7 @@ if (!function_exists('wpc_plugin_tree_missing_files')) {
             'classes/plan.class.php',
             'classes/plan/evidence.php',
             'classes/plan/mask.php',
+            'classes/plan/tag.php',
             'classes/plan/verb_attr.php',
             'classes/plan/verb_head.php',
             'classes/plan/verb_loader.php',
@@ -428,7 +397,7 @@ if (!function_exists('wpc_plugin_tree_incomplete_notice')) {
     }
 }
 if (!function_exists('wpc_plugin_tree_offer_repair')) {
-    
+
     function wpc_plugin_tree_offer_repair($updates)
     {
         if (!((function_exists('is_admin') && is_admin()) || (function_exists('wp_doing_cron') && wp_doing_cron()) || (defined('WP_CLI') && WP_CLI))) {
@@ -447,15 +416,6 @@ if (!function_exists('wpc_plugin_tree_offer_repair')) {
     }
 }
 if (!function_exists('wpc_plugin_tree_stand_down')) {
-    
-
-
-
-
-
-
-
-
 
     function wpc_plugin_tree_stand_down(array $missing)
     {
@@ -511,12 +471,20 @@ if (!function_exists('wpc_plugin_boot_files_ready')) {
         return true;
     }
 }
+if (!function_exists('wpc_plugin_tree_torn_during_boot')) {
+    function wpc_plugin_tree_torn_during_boot($error)
+    {
+        $missing = wpc_plugin_tree_missing_files(true);
+        if ($missing === []) {
+            return false;
+        }
+        $GLOBALS['wpc_plugin_tree_boot_error'] = $error instanceof Throwable ? $error->getMessage() : '';
+        wpc_plugin_tree_stand_down($missing);
+        return true;
+    }
+}
 
 if (!function_exists('wpc_plugin_boots_core')) {
-    
-
-
-
 
     function wpc_plugin_boots_core()
     {
@@ -525,20 +493,6 @@ if (!function_exists('wpc_plugin_boots_core')) {
     }
 }
 if (!function_exists('wpc_vitals_early_ready')) {
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     function wpc_vitals_early_ready()
     {
@@ -589,7 +543,7 @@ if (!function_exists('wpc_vitals_early_ready')) {
     }
 }
 if (!function_exists('wpc_vitals_early_answer')) {
-    
+
     function wpc_vitals_early_answer()
     {
         if (wpc_vitals_early_ready()) {
@@ -599,7 +553,7 @@ if (!function_exists('wpc_vitals_early_answer')) {
     }
 }
 if (!function_exists('wpc_off_door_cache_headers')) {
-    
+
     function wpc_off_door_cache_headers()
     {
         if (!isset($_SERVER['HTTP_DISABLEWPC']) && empty($_GET['disableWPC'])) {
@@ -612,7 +566,7 @@ if (!function_exists('wpc_off_door_cache_headers')) {
     }
 }
 if (!function_exists('wpc_off_door_no_store')) {
-    
+
     function wpc_off_door_no_store()
     {
         $headers = wpc_off_door_cache_headers();
@@ -634,21 +588,12 @@ if (!function_exists('wpc_off_door_no_store')) {
     }
 }
 
-
-
-
-
-
-
-
-
 if (defined('WPC_DECLARATIONS_ONLY') && WPC_DECLARATIONS_ONLY) {
     return;
 }
 
 if (!empty($_SERVER['REQUEST_URI'])) {
     $wpc_req_uri = (string) $_SERVER['REQUEST_URI'];
-
 
     if (strpos($wpc_req_uri, '/wp-json/wpc/v2/bg_swap') !== false
         || strpos($wpc_req_uri, '/wp-json/wpc/v2/healthcheck') !== false
@@ -663,10 +608,8 @@ if (!empty($_SERVER['REQUEST_URI'])) {
     unset($wpc_req_uri);
 }
 
-
 if (!empty($_POST['action']) && is_string($_POST['action'])) {
     $wpc_ajax_action = $_POST['action'];
-
 
     if ($wpc_ajax_action === 'wps_ic_variant_count'
         || $wpc_ajax_action === 'wps_ic_media_library_heartbeat'
@@ -682,10 +625,6 @@ if (!empty($_POST['action']) && is_string($_POST['action'])) {
 }
 
 wpc_vitals_early_answer();
-
-
-
-
 
 if (function_exists('add_filter')) {
     add_filter('cron_schedules', function ($schedules) {
@@ -723,16 +662,11 @@ if (!isset($_SERVER['HTTP_DISABLEWPC']) && empty($_GET['disableWPC'])){
     include __DIR__ . '/classes/cache-integrations.class.php';
 }
 
-
-
-
-
 if ((!isset($_SERVER['HTTP_DISABLEWPC']) && empty($_GET['disableWPC']) && ((defined('DOING_CRON') && DOING_CRON) || (defined('REST_REQUEST') && REST_REQUEST) || (defined('WP_CLI') && WP_CLI)))) {
-    
+
     if (!wpc_plugin_boot_files_ready()) { return; }
     include __DIR__ . '/wp-compress-cron.php';
 }
-
 
 if (defined('WP_CLI') && WP_CLI && !isset($_SERVER['HTTP_DISABLEWPC']) && empty($_GET['disableWPC'])) {
     if (!wpc_plugin_boot_files_ready()) { return; }
@@ -740,7 +674,7 @@ if (defined('WP_CLI') && WP_CLI && !isset($_SERVER['HTTP_DISABLEWPC']) && empty(
 }
 
 if (wpc_plugin_boots_core()) {
-    
+
     if (get_option('pause_wpcompress_plugin')) {
         add_action('admin_init', 'pause_wpcompress_plugin_deactivate_delete');
         if (is_admin() && !wp_doing_ajax()) {
@@ -750,12 +684,26 @@ if (wpc_plugin_boots_core()) {
     } else if (get_option('pause_wpcompress_plugin_full_delete')) {
         define('WPC_CC_PLUGIN_FILE', __FILE__);
         if (!wpc_plugin_boot_files_ready()) { return; }
-        include_once __DIR__ . '/wp-compress-core.php';
+        try {
+            include_once __DIR__ . '/wp-compress-core.php';
+        } catch (Error $wpcBootError) {
+            if (!wpc_plugin_tree_torn_during_boot($wpcBootError)) {
+                throw $wpcBootError;
+            }
+            return;
+        }
         add_action('admin_init', 'wpc_delete_and_remove_data');
     } else {
         define('WPC_CC_PLUGIN_FILE', __FILE__);
         if (!wpc_plugin_boot_files_ready()) { return; }
-        include_once __DIR__ . '/wp-compress-core.php';
+        try {
+            include_once __DIR__ . '/wp-compress-core.php';
+        } catch (Error $wpcBootError) {
+            if (!wpc_plugin_tree_torn_during_boot($wpcBootError)) {
+                throw $wpcBootError;
+            }
+            return;
+        }
     }
 
     function pause_wpcompress_plugin_deactivate_delete()

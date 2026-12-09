@@ -5,11 +5,11 @@ Tags:  wpcompress, performance, image optimization, cache, speed
 Requires PHP: 8.0
 Requires at least: 6.5
 Tested up to: 7.1
-Stable tag: 7.31.22
+Stable tag: 7.31.27
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
-Everything you need for a faster website – smart optimization, advanced caching, adaptive images, WebP creation, script improvements, optional CDN delivery, and more.
+Speed up your website with smart optimization, advanced caching, adaptive images, WebP, script improvements, and optional CDN delivery.
 
 == Description ==
 WP Compress - Instant Performance & Speed Optimization
@@ -193,9 +193,25 @@ View our [prices and plans](https://wpcompress.com/pricing/).
 
 1. Upload `wp-compress.zip` via wp-admin and install the plugin.
 2. Activate the plugin through the 'Plugins' menu in your WordPress admin area.
-3. Create an account for the Management Portal to link your website.
-4. Click 'Add Website' and choose your desired quota and settings, once you obtain your API key insert it in field "API Key" and click "Connect"
-5. Select your mode and you are ready to boost your performance!
+3. Open WP Compress in your WordPress admin area. Enter your email and click "Turn on" to set up your account and receive a login link. If you already have an access key, enter it in the same field instead.
+4. If an email confirmation is requested, follow the link sent to your email to finish linking the site. You can also choose "Or Continue with Lite Version".
+5. Choose your optimization settings. CDN delivery is optional and can be switched off.
+
+== External services ==
+
+WP Compress sends no external requests before you choose to connect by clicking "Turn on", entering an access key, or submitting an email claim. After connection, the following services support the features you enable:
+
+* WP Compress account services (apiv3.wpcompress.com, keys.wpmediacompress.com, app.wpcompress.com): link accounts, check plans, quotas and statistics, configure delivery, and record disconnection. When: your connect action, connected settings and background account checks, network account management, and connected deactivation. Data: your email when supplied, access key or connection token, site address, plugin version, locale, selected settings, and Cloudflare configuration when supplied. [Terms](https://wpcompress.com/terms/) and [Privacy](https://wpcompress.com/privacy-policy/).
+* WP Compress CDN (*.zapwp.net, *.zapwp.com, cdn.zapwp.net, cdn-mc.zapwp.net): discovers a delivery server and serves optimized images and assets. When: connected server discovery if a location is missing, delivery verification, and visitors requesting assets while CDN delivery is enabled. Data: site and asset URLs, API key and transformation parameters where required, plus the requesting IP address and HTTP headers. [Terms](https://wpcompress.com/terms/) and [Privacy](https://wpcompress.com/privacy-policy/).
+* WP Compress optimization and warm-up services (local-mc.zapwp.net, legacy-eu.wpcompress.com, crit-push.zapwp.net, loadbalancer-critical.zapwp.net, pagespeed.zapwp.net, preloader.wpcompress.com, germany.zapwp.net, singapore.zapwp.net, sydney.zapwp.net, nyc.zapwp.net, frankfurt.zapwp.net): optimize images, build critical CSS, warm pages, and run speed tests. When: those features run on a connected site, including scheduled work. Data: API key, plugin version, page/image URLs, image bytes and dimensions, page HTML and stylesheets, selected features, job identifiers, callback addresses and optimization outcomes. [Terms](https://wpcompress.com/terms/) and [Privacy](https://wpcompress.com/privacy-policy/).
+* WP Compress diagnostics (manager.wpcompress.com): receives optimization event reports. When: diagnostic reporting is enabled on a connected site. Data: site address, event type, relevant page or asset URLs, diagnostic measurements and request metadata. [Terms](https://wpcompress.com/terms/) and [Privacy](https://wpcompress.com/privacy-policy/).
+* WP Compress uninstall notice (frankfurt.zapwp.net): records removal of a linked installation. When: uninstalling with a nonempty saved API key. Data: site address, saved settings and options (including the API key), and connectivity status. [Terms](https://wpcompress.com/terms/) and [Privacy](https://wpcompress.com/privacy-policy/).
+* Cloudflare (api.cloudflare.com and www.cloudflare.com): manages your zone's cache, delivery rules and DNS, retrieves traffic statistics, and checks connectivity. When: connected Cloudflare setup or refresh, settings/rule convergence, chart rendering, cache purges and recovery diagnostics. Data: Cloudflare bearer token and zone identifier for API calls, configured hostnames and rules, date ranges and GraphQL queries for statistics, and URLs or purge-everything instructions for purges; connectivity trace requests expose the server IP address and HTTP headers. [Terms](https://www.cloudflare.com/website-terms/) and [Privacy](https://www.cloudflare.com/privacypolicy/).
+* Bunny CDN (critical-css-mc.b-cdn.net, critical-css.b-cdn.net, wpc-v2-variants.b-cdn.net and fonts.bunny.net): delivers WP Compress optimization artifacts and font files. When: a connected site retrieves generated CSS, manifests, optimized images or fonts, or localizes a Bunny font stylesheet already used by the site. Data: artifact or font URL, generation identifiers, signed URL parameters where required, server IP address and HTTP headers; font stylesheet queries can include font families, weights and subsets. [Terms](https://bunny.net/tos/) and [Privacy](https://bunny.net/privacy/).
+* Google Fonts (fonts.googleapis.com and fonts.gstatic.com): supplies font stylesheets and files for local hosting. When: font optimization is enabled on a connected site and the site's content already uses Google Fonts. Data: requested stylesheet/font URL, font families, weights and subsets, server IP address and HTTP headers. [Terms](https://policies.google.com/terms) and [Privacy](https://policies.google.com/privacy).
+* WP Compress help center (help.wpcompress.com): shows the Cloudflare setup guide inside the settings page. When: only after you open the "How To Get Your Cloudflare API Key" section; your browser loads the guide page. Data: your browser's ordinary request information (IP address, user agent, and the settings page as referrer). [Terms](https://wpcompress.com/terms/), [Privacy](https://wpcompress.com/privacy-policy/).
+
+For connected sites, optimization may also retrieve public page assets from the origin or external URLs already present in your pages. Those hosts receive the requested URL and ordinary server HTTP request information.
 
 == Frequently Asked Questions ==
 
@@ -221,6 +237,13 @@ Yes, in addition to our incredible live chat support you can visit our help desk
 6. Example Results from Aggressive Mode + Smart Optimization
 
 == Changelog ==
+
+= 7.31.27 =
+* Faster Pages On Phones And Desktops
+* Steadier Pages While The Server Is Busy
+* Improved Cookie Banner Compatibility
+* Improved Page Builder And White-Label Compatibility
+* Image Sizing And Compatibility Improvements
 
 = 7.31.22 =
 * Faster First Paint and Script Delay Improvements

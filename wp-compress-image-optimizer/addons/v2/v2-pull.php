@@ -4,23 +4,18 @@
  * File: addons/v2/v2-pull.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!function_exists('wpc_v2_pull_delivery_enabled')) {
 
-
 function wpc_v2_pull_delivery_enabled() {
     $enabled = ((int) get_option('wpc_v2_pull_delivery_enabled', 1) === 1);
     return (bool) apply_filters('wpc_v2_pull_delivery_enabled', $enabled);
 }
-
 
 if (!function_exists('wpc_v2_pull_now')) {
 
@@ -159,7 +154,7 @@ function wpc_v2_parallel_pull(array $urls, array $meta = [], array $opts = []) {
         return [];
     }
     if (!function_exists('curl_multi_init')) {
-        
+
         return wpc_v2_pull_sequential_fallback($urls, $meta, $opts);
     }
 
@@ -273,7 +268,6 @@ function wpc_v2_parallel_pull(array $urls, array $meta = [], array $opts = []) {
             continue;
         }
 
-        
         $exp_size   = isset($meta[$idx]['size'])   ? (int) $meta[$idx]['size']   : null;
         $exp_sha256 = isset($meta[$idx]['sha256']) ? (string) $meta[$idx]['sha256'] : null;
 
@@ -294,11 +288,6 @@ function wpc_v2_parallel_pull(array $urls, array $meta = [], array $opts = []) {
 
     return $results;
 }
-
-
-
-
-
 
 function wpc_v2_pull_sequential_fallback(array $urls, array $meta = [], array $opts = []) {
     error_log('[wpc_v2_parallel_pull] curl_multi unavailable, falling back to sequential wp_remote_get');

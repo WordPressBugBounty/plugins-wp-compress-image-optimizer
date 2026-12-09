@@ -4,9 +4,8 @@
  * File: integrations/varnish_http_purge.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -18,11 +17,11 @@ class wps_ic_varnish_http_purge extends wps_ic_integrations {
     }
 
     public function do_checks() {
-        
+
     }
 
     public function fix_setting($setting) {
-        
+
     }
 
     public function add_admin_hooks() {
@@ -45,7 +44,6 @@ class wps_ic_varnish_http_purge extends wps_ic_integrations {
         $path = '';
         $pregex = '.*';
 
-        
         if (defined('VHP_VARNISH_IP') && VHP_VARNISH_IP) {
             $varniship = VHP_VARNISH_IP;
         } else {
@@ -58,7 +56,6 @@ class wps_ic_varnish_http_purge extends wps_ic_integrations {
 
         $schema = apply_filters('varnish_http_purge_schema', 'http://');
 
-        
         if (!empty($varniship)) {
             $purgeme = $schema . $varniship . $path . $pregex;
         } else {

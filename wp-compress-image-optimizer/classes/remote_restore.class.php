@@ -4,14 +4,8 @@
  * File: classes/remote_restore.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
 class wps_ic_remote_restore extends wps_ic
 {
 
@@ -73,6 +67,5 @@ class wps_ic_remote_restore extends wps_ic
 
         return $output;
     }
-
 
 }

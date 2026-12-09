@@ -4,9 +4,8 @@
  * File: fixCss.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 global $zoneName, $cssUrlPath, $cssUrl, $zoneName, $cssPath, $dirName, $siteUrl, $contentRoot, $contentRel;
 
 $debug = false;
@@ -192,7 +191,6 @@ function fixCssNormal($path, $root)
 
 header('Cache-Control: private, no-store');
 
-
 $rawCss = isset($_GET['css']) && is_string($_GET['css']) ? $_GET['css'] : '';
 if ($rawCss === '') {
   die();
@@ -273,21 +271,16 @@ if ($siteUrl === '') {
 
 header('Cache-Control: private, no-store');
 
-
 $zoneName = isset($_GET['zoneName']) && is_string($_GET['zoneName']) ? urldecode($_GET['zoneName']) : '';
-
 
 $path = $address['path'] ?? '';
 
-
 $extension = pathinfo($path, PATHINFO_EXTENSION);
-
 
 if ($extension !== 'css') {
   header('Location: ' . $cssUrl, true, 302);
   die();
 }
-
 
 $cssFilename = basename($path);
 $cssUrlPath = $siteUrl . substr($path, 0, strrpos($path, '/') + 1);
@@ -312,51 +305,39 @@ function replaceCSS($matches)
       $foundUrls = str_replace('")', '', $foundUrls);
       $foundUrls = str_replace("')", '', $foundUrls);
 
-      
       $foundUrls = rtrim($foundUrls, ')');
       $foundUrls = ltrim($foundUrls, '(');
       $foundUrls = trim($foundUrls);
 
-      
       if (strpos($foundUrls, '//') === 0 || strpos($foundUrls, 'http') === 0) {
-        
+
         return fixCssUrl($foundUrls);
       } else {
 
-        
         $foundUrls = rtrim($foundUrls, ')');
         $foundUrls = ltrim($foundUrls, '(');
 
-
         if (strpos($foundUrls, '../') !== false) {
-          
+
           $removeRelative = str_replace('../', '', $foundUrls);
 
-          
           $removedQueryVar = explode('?', $removeRelative);
           $removedQueryVar = $removedQueryVar[0];
 
-          
           $walker = pathWalker($cssPath, $foundUrls);
 
-          
           $walker .= '/' . $removedQueryVar;
 
-
-          
           if (fixCssInsideRoot(fixCssMap($walker)) && file_exists(fixCssMap($walker))) {
             return fixCssUrl($siteUrl . '/' . $walker);
           }
         } elseif (strpos($foundUrls, './') !== false) {
 
-          
           $foundUrls = ltrim($foundUrls, '(');
           $foundUrls = rtrim($foundUrls, ')');
 
-          
           $removeRelative = str_replace('./', '', $foundUrls);
 
-          
           return fixCssUrl($cssUrlPath . $removeRelative);
         } elseif (strpos($foundUrls, '/wp-content') !== false && strpos($foundUrls, '/wp-content') == 0) {
 
@@ -374,12 +355,11 @@ function replaceCSS($matches)
   }
 }
 
-
 if (file_exists($filePath)) {
   $fileContents = file_get_contents($filePath);
 
   if (!empty($fileContents)) {
-    
+
     $re = '/url(\(((?:[^()]+|(?1))+)\))/m';
     $fileContents = preg_replace_callback($re, 'replaceCSS', $fileContents);
 
@@ -387,7 +367,7 @@ if (file_exists($filePath)) {
     header("Last-Modified: $ts");
     header('Content-Type:text/css');
     $fileContents = trim($fileContents);
-    
+
     echo $fileContents;
     die();
   }

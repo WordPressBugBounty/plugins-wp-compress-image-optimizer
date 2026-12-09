@@ -1,19 +1,14 @@
 <?php
-
-
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/boxes/stats-bar.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 if (empty($wps_ic::$settings['live-cdn']) || $wps_ic::$settings['live-cdn'] == '0') {
 $donut_size = 1;
 $savings    = false;
-
 
 if (isset ($user_credits->bytes->local_compressed) && $user_credits->bytes->local_compressed > 0 &&
     isset ($user_credits->bytes->local_original) && $user_credits->bytes->local_original > 0) {
@@ -53,7 +48,6 @@ if (empty($user_savings) || $user_savings == '') {
     <div class="youve-saved">
         <?php
         
-
 
         if ( ! empty($stats_live) || ! empty($stats_local)) { ?>
             <?php
@@ -328,7 +322,6 @@ else {
                         <h5><?php esc_html_e('Assets Served', WPS_IC_TEXTDOMAIN); ?></h5>
                     </div>
                 </div>
-
 
             </div>
         </div>

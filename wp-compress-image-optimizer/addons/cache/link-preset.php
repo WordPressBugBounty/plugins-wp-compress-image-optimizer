@@ -4,9 +4,8 @@
  * File: addons/cache/link-preset.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/wpc-shim.php')) {
     include __DIR__ . '/wpc-shim.php';
 }
@@ -14,9 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-
 if (!function_exists('wpc_detect_foreign_page_cache')) {
-
 
     function wpc_detect_foreign_page_cache()
     {
@@ -42,7 +39,7 @@ if (!function_exists('wpc_detect_foreign_page_cache')) {
         if (class_exists('SiteGround_Optimizer\\Supercacher\\Supercacher')) {
             return 'sg-optimizer';
         }
-        
+
         if (defined('WP_CACHE') && WP_CACHE && defined('WP_CONTENT_DIR') && @is_readable(WP_CONTENT_DIR . '/advanced-cache.php')
             && function_exists('wpc_advanced_cache_dropin_state')
             && wpc_advanced_cache_dropin_state(WP_CONTENT_DIR . '/advanced-cache.php') === 'foreign') {
@@ -53,9 +50,7 @@ if (!function_exists('wpc_detect_foreign_page_cache')) {
 }
 
 if (!function_exists('wpc_drop_preset_advanced_cache_if_foreign')) {
-    
-    
-    
+
     function wpc_drop_preset_advanced_cache_if_foreign($settings)
     {
         if (!apply_filters('wpc_preset_cache_gate', true)) {
@@ -77,7 +72,6 @@ if (!function_exists('wpc_drop_preset_advanced_cache_if_foreign')) {
 }
 
 if (!function_exists('wpc_font_localizer_present')) {
-
 
     function wpc_font_localizer_present()
     {
@@ -115,7 +109,6 @@ if (!function_exists('wpc_font_localizer_present')) {
 
 if (!function_exists('wpc_font_localizer_sheet')) {
 
-
     function wpc_font_localizer_sheet($tag)
     {
         if (!is_string($tag) || $tag === '') {
@@ -137,9 +130,6 @@ if (!function_exists('wpc_font_localizer_sheet')) {
 
 if (!function_exists('wpc_font_localizer_faces')) {
 
-    
-    
-    
     function wpc_font_localizer_faces()
     {
         static $faces = null;
@@ -180,7 +170,7 @@ if (!function_exists('wpc_font_localizer_faces')) {
                     }
                     $font_url = (string) $src_match[1];
                     if (strpos($font_url, '//') === false) {
-                        
+
                         $relative_dir = ltrim((string) substr(dirname($sheet), strlen(rtrim((string) $upload_dir['basedir'], '/'))), '/');
                         $font_url = rtrim((string) $upload_dir['baseurl'], '/') . '/' . ($relative_dir !== '' ? $relative_dir . '/' : '') . ltrim($font_url, './');
                     }
@@ -225,7 +215,6 @@ if (!function_exists('wpc_link_preset_journal')) {
 
 if (!function_exists('wpc_link_preset_levers')) {
 
-
     function wpc_link_preset_levers()
     {
         return apply_filters('wpc_link_preset_levers', [
@@ -244,14 +233,12 @@ if (!function_exists('wpc_link_preset_levers')) {
 }
 
 if (!function_exists('wpc_apply_link_preset')) {
-    
-    
+
     function wpc_apply_link_preset($ctx = 'link')
     {
         if (!defined('WPS_IC_SETTINGS') || !function_exists('get_option')) {
             return false;
         }
-
 
         $wpc_last_apply = (int) get_option('wpc_link_preset_applied');
         if ($wpc_last_apply && (time() - $wpc_last_apply) < 120) {
@@ -266,7 +253,6 @@ if (!function_exists('wpc_apply_link_preset')) {
         $applied = [];
         $skipped = [];
 
-        
         foreach ((array) $levers['flat'] as $k => $v) {
             if ($k === 'replace-fonts' && function_exists('wpc_font_localizer_present')) {
                 $localizer = wpc_font_localizer_present();
@@ -285,7 +271,6 @@ if (!function_exists('wpc_apply_link_preset')) {
             }
         }
 
-        
         if (!isset($s['critical']) || !is_array($s['critical'])) {
             $s['critical'] = [];
         }
@@ -296,7 +281,6 @@ if (!function_exists('wpc_apply_link_preset')) {
             $skipped['critical.css'] = $s['critical']['css'];
         }
 
-        
         if (!isset($s['cache']) || !is_array($s['cache'])) {
             $s['cache'] = [];
         }
@@ -318,7 +302,6 @@ if (!function_exists('wpc_apply_link_preset')) {
         update_option('wpc_settings_initialized', '1', false); 
         update_option('wpc_link_preset_applied', time(), false);
 
-
         if (isset($applied['cache.advanced'])) {
             try {
                 if (!class_exists('wps_ic_htaccess') && defined('WPS_IC_DIR')) {
@@ -332,7 +315,6 @@ if (!function_exists('wpc_apply_link_preset')) {
             } catch (\Throwable $e) {
             }
         }
-
 
         if ($wpc_fresh_link && in_array((string) $ctx, ['link', 'connect', 'connect-lite'], true)
             && get_option('wpc_install_fresh') === '1'
@@ -365,7 +347,6 @@ if (!function_exists('wpc_apply_link_preset')) {
             wpc_cohort_beacon('preset_applied', ['applied' => array_keys($applied), 'skipped' => array_keys($skipped)]);
         }
 
-        
         if (function_exists('wpc_warm_url_fire') && function_exists('home_url')) {
             try {
                 wpc_warm_url_fire(home_url('/'));
@@ -381,8 +362,7 @@ if (!function_exists('wpc_apply_link_preset')) {
 }
 
 if (!function_exists('wpc_link_preset_safe_mode')) {
-    
-    
+
     function wpc_link_preset_safe_mode()
     {
         if (!defined('WPS_IC_SETTINGS')) {
@@ -408,7 +388,6 @@ if (!function_exists('wpc_link_preset_safe_mode')) {
         }
         update_option(WPS_IC_SETTINGS, $s);
         update_option('wpc_link_safe_mode', '1', false);
-
 
         if (get_option('wpc_auto_mode') === '1') {
             update_option('wpc_auto_mode', '0', false);

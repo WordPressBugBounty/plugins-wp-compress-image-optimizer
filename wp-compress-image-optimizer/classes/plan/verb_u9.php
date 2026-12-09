@@ -4,10 +4,8 @@
  * File: classes/plan/verb_u9.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_plan_verb_u9
 {
     const AT = 'after_crit';
@@ -27,7 +25,6 @@ class wps_ic_plan_verb_u9
 
     private static $bound = [];
 
-    
     public static function shape($item)
     {
         if (!is_object($item)) { return [null, '']; }
@@ -71,7 +68,6 @@ class wps_ic_plan_verb_u9
         return preg_split('/[ \t\n\f\r]+/', (string) $raw, -1, PREG_SPLIT_NO_EMPTY);
     }
 
-    
     public static function hits($html, array $spec)
     {
         $found = [];
@@ -89,7 +85,6 @@ class wps_ic_plan_verb_u9
         return [$found, $unsure];
     }
 
-    
     private static function rootTag(array $tag)
     {
         if ($tag['head'] || in_array($tag['name'], self::NO_ROOT, true)) { return ['unsupported', 'root_kind']; }
@@ -244,7 +239,6 @@ class wps_ic_plan_verb_u9
         return $html;
     }
 
-    
     public static function refs(array $entry)
     {
         $bound = self::U3_REFERENCER ? (self::$bound[(string) $entry['id']] ?? null) : null;

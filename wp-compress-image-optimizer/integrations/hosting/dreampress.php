@@ -4,9 +4,8 @@
  * File: integrations/hosting/dreampress.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -18,11 +17,11 @@ class wps_ic_dreampress extends wps_ic_integrations {
     }
 
     public function do_checks() {
-        
+
     }
 
     public function fix_setting($setting) {
-        
+
     }
 
     public function do_admin_filters() {

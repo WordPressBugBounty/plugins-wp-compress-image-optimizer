@@ -4,36 +4,14 @@
  * File: classes/script_graph.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!class_exists('wps_ic_script_graph')) {
     class wps_ic_script_graph
     {
-        
+
         const VERSION = 1;
 
-        
         public static function arm()
         {
             if (!isset($_GET['wpc_script_graph']) || !is_string($_GET['wpc_script_graph']) || $_GET['wpc_script_graph'] !== '1'
@@ -44,13 +22,11 @@ if (!class_exists('wps_ic_script_graph')) {
             return true;
         }
 
-        
         public static function print_comment()
         {
             echo self::comment(isset($GLOBALS['wp_scripts']) ? $GLOBALS['wp_scripts'] : null);
         }
 
-        
         public static function comment($scripts)
         {
             $json = json_encode(['v' => self::VERSION, 'handles' => (object) self::graph($scripts)], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -59,11 +35,6 @@ if (!class_exists('wps_ic_script_graph')) {
             }
             return '<!-- wpc-script-graph: ' . str_replace('--', '\u002d\u002d', $json) . ' -->';
         }
-
-        
-
-
-
 
         public static function graph($scripts)
         {

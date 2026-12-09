@@ -4,9 +4,8 @@
  * File: integrations/yith_wcmcs_currency_switcher.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -20,7 +19,7 @@ class wps_ic_yith_wcmcs_currency_switcher extends wps_ic_integrations {
     }
 
     public function do_checks() {
-        
+
     }
 
     public function fix_setting($setting) {
@@ -30,7 +29,6 @@ class wps_ic_yith_wcmcs_currency_switcher extends wps_ic_integrations {
     public function add_admin_hooks() {
         return [];
     }
-
 
     public function do_admin_filters() {
         if (get_option('yith_wcmcs_change_currency_method') !== 'ajax') {

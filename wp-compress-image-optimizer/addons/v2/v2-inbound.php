@@ -4,51 +4,23 @@
  * File: addons/v2/v2-inbound.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 if (!defined('WPC_V2_INLINE_BYTES_CEILING')) {
     define('WPC_V2_INLINE_BYTES_CEILING', 20971520);
 }
 
 if (!function_exists('wpc_v2_inbound_verify')) {
-    
-
-
-
-
-
 
     function wpc_v2_inbound_verify($route, $sig, $body, array $opts = [])
     {
         $route = (string) $route;
         $body = (string) $body;
-        
+
         $cap = wpc_v2_inbound_max_bytes();
         if (strlen($body) > $cap) {
             return wpc_v2_inbound_refuse($route, 413, 'too-large', strlen($body) . '>' . $cap);
@@ -80,14 +52,10 @@ if (!function_exists('wpc_v2_inbound_verify')) {
                 }
             }
         }
-        
-        
-        
-        
+
         return ['ok' => true, 'via' => (string) ($v['via'] ?? ''), 'json' => $json];
     }
 
-    
     function wpc_v2_inbound_image_ok($raw, $format, $imageID, $route)
     {
         $format = strtolower((string) $format);
@@ -100,12 +68,6 @@ if (!function_exists('wpc_v2_inbound_verify')) {
         wpc_v2_inbound_refuse($route, 422, 'not-image', $format);
         return false;
     }
-
-    
-
-
-
-
 
     function wpc_v2_inbound_fetch_host_ok($url)
     {
@@ -138,11 +100,6 @@ if (!function_exists('wpc_v2_inbound_verify')) {
         return wpc_v2_inbound_fetch_host_ok($url);
     }
 
-    
-
-
-
-
     function wpc_v2_inbound_fetch_hosts()
     {
         $hosts = [wpc_v2_variants_host()];
@@ -159,20 +116,6 @@ if (!function_exists('wpc_v2_inbound_verify')) {
         return array_values(array_unique((array) apply_filters('wpc_v2_inbound_fetch_hosts', $hosts)));
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
     function wpc_v2_variants_host()
     {
         $caps = function_exists('get_site_transient') && defined('WPC_V2_CAPS_CACHE_KEY') ? get_site_transient(WPC_V2_CAPS_CACHE_KEY) : false;
@@ -187,7 +130,6 @@ if (!function_exists('wpc_v2_inbound_verify')) {
         return 'wpc-v2-variants.b-cdn.net';
     }
 
-    
     function wpc_v2_inbound_max_bytes()
     {
         $caps = function_exists('get_site_transient') && defined('WPC_V2_CAPS_CACHE_KEY') ? get_site_transient(WPC_V2_CAPS_CACHE_KEY) : false;
@@ -195,7 +137,6 @@ if (!function_exists('wpc_v2_inbound_verify')) {
         return $cap > 0 ? $cap : 4194304;
     }
 
-    
     function wpc_v2_pull_max_bytes()
     {
         $caps = function_exists('get_site_transient') && defined('WPC_V2_CAPS_CACHE_KEY') ? get_site_transient(WPC_V2_CAPS_CACHE_KEY) : false;
@@ -276,11 +217,6 @@ if (!function_exists('wpc_v2_inbound_verify')) {
 }
 
 if (!function_exists('wpc_v2_note_rest_form')) {
-    
-
-
-
-
 
     function wpc_v2_note_rest_form()
     {
@@ -305,12 +241,6 @@ if (!function_exists('wpc_v2_note_rest_form')) {
 }
 
 if (!function_exists('wpc_v2_verify_hmac')) {
-    
-
-
-
-
-
 
     function wpc_v2_verify_hmac($sig_header, $body_raw, $replay_window_s = 60, $scope = '', $door = '')
     {
@@ -341,12 +271,8 @@ if (!function_exists('wpc_v2_verify_hmac')) {
         $payload = $ts . '.' . hash('sha256', $body_raw);
         $given   = (string) $parts['v1'];
 
-        
-        
-        
-        
         $is_write_scope = ($scope === 'write');
-        
+
         $secret = function_exists('wpc_v2_callback_secret') ? wpc_v2_callback_secret(false) : (string) get_option('wpc_cb_secret650', '');
         if ($secret !== '' && hash_equals(hash_hmac('sha256', $payload, $secret), $given)) {
             if (!empty($GLOBALS['wpc_front_door_selftest_req'])) {
@@ -372,7 +298,6 @@ if (!function_exists('wpc_v2_verify_hmac')) {
             return ['ok' => false, 'reason' => 'sig_mismatch_strict'];
         }
 
-        
         $apikey = function_exists('wpc_v2_get_apikey') ? wpc_v2_get_apikey() : (function_exists('wpc_v2_read_apikey') ? wpc_v2_read_apikey() : '');
         if ($apikey === '') {
             return ['ok' => false, 'reason' => 'plugin_no_apikey'];
@@ -401,13 +326,10 @@ if (!function_exists('wpc_is_valid_image_bytes')) {
         }
         $len = strlen($bytes);
 
-
-        
         $build_log = function ($reason) use ($imageID, $format, $len, $source, $bytes, $context) {
             $size_label = isset($context['size_label']) ? (string) $context['size_label'] : '';
             $url        = isset($context['url']) ? (string) $context['url'] : '';
             $hex50      = bin2hex(substr($bytes, 0, 50));
-
 
             $age_sec = '?';
             if ($imageID > 0 && function_exists('get_post_meta')) {
@@ -428,8 +350,6 @@ if (!function_exists('wpc_is_valid_image_bytes')) {
                 . ' — REJECTED';
         };
 
-        
-        
         if ($len < 500) {
             error_log($build_log('too-small'));
             return false;
@@ -460,15 +380,6 @@ if (!function_exists('wpc_is_valid_image_bytes')) {
             return false;
         }
 
-        
-        
-        
-        
-        
-        
-        
-        
-        
         if (stripos($bytes, '<?php') !== false || stripos($bytes, '<script') !== false) {
             error_log($build_log('embedded-executable-marker'));
             return false;

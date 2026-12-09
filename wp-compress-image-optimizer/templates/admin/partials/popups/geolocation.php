@@ -3,13 +3,13 @@
 
     <div class="cdn-popup-top">
       <h3><?php
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/partials/popups/geolocation.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
  echo esc_html__('Site Geo Location', WPS_IC_TEXTDOMAIN); ?></h3>
       <img class="popup-icon" src="<?php
       echo WPS_IC_URI; ?>assets/images/icon-geolocation-popup.svg"/>

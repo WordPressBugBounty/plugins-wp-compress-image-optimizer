@@ -4,14 +4,10 @@
  * File: api/v2/health.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 define('WPC_V2_DIRECT_ENTRY', true);
 define('WPC_V2_SKIP_METHOD_GUARD', true);
-
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     http_response_code(405);
@@ -22,15 +18,11 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 
 require __DIR__ . '/_shared.php';
 
-
-
-
 $submitted = '';
 if (isset($_POST['probe_token'])) {
     $submitted = (string) $_POST['probe_token'];
 } else {
-    
-    
+
     $raw = wpc_v2_direct_body(4096);
     if ($raw !== false && $raw !== '') {
         parse_str($raw, $parsed);
@@ -45,8 +37,6 @@ if ($submitted === '' || strlen($submitted) < 8 || strlen($submitted) > 128) {
     exit;
 }
 
-
-
 $expected = '';
 if (function_exists('get_transient')) {
     $val = get_transient('wpc_v2_probe_token');
@@ -60,9 +50,7 @@ if ($expected === '' || !hash_equals($expected, $submitted)) {
     exit;
 }
 
-
 $journal_ok = wpc_v2_journal_ensure_dir();
-
 
 header('Content-Type: text/plain; charset=utf-8');
 header('Cache-Control: no-store');

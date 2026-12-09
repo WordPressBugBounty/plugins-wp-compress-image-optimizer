@@ -4,13 +4,44 @@
  * File: addons/v2/v2-fast-404.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 if (!defined('ABSPATH')) {
     exit;
+}
+
+if (!function_exists('wpc_rung_name_pattern')) {
+
+    function wpc_rung_name_pattern()
+    {
+        return '-(\d+)(?:x\d+|w)\.(avif|webp|jpe?g|png)$';
+    }
+}
+
+if (!function_exists('wpc_rung_original_suffixes')) {
+
+    function wpc_rung_original_suffixes()
+    {
+        return ['.jpg', '.jpeg', '.png', '.webp', '-scaled.jpg', '-scaled.jpeg', '-scaled.png', '-scaled.webp'];
+    }
+}
+
+if (!function_exists('wpc_v2_fast404_upload_prefixes')) {
+
+    function wpc_v2_fast404_upload_prefixes()
+    {
+        if (!function_exists('wpc_uploads_public_paths') || (function_exists('is_multisite') && is_multisite())) {
+            return null;
+        }
+        $prefixes = [];
+        foreach (wpc_uploads_public_paths('wpc') as $public) {
+            $prefix = (string) preg_replace('~/+~', '/', rawurldecode((string) preg_replace('~/wpc$~', '/', (string) $public)));
+            if ($prefix !== '' && $prefix[0] === '/' && !in_array($prefix, $prefixes, true)) {
+                $prefixes[] = $prefix;
+            }
+        }
+        return $prefixes;
+    }
 }
 
 if (!function_exists('wpc_v2_fast404_enabled')) {
@@ -71,7 +102,7 @@ if (defined('WPC_FAST404_OFF') && WPC_FAST404_OFF) { return; }
         $bestRung = ''; $bestRungWidth = 0;
         $query = isset($_SERVER['QUERY_STRING']) ? (string) $_SERVER['QUERY_STRING'] : '';
         $sourceExts = array();
-        if (preg_match('~(?:^|&)src=(jpe?g|png|gif)(?:&|$)~i', $query, $srcMatch)) { $sourceExts[] = strtolower($srcMatch[1]); }
+        if (preg_match('~(?:^|&)src=(jpe?g|png|gif|webp)(?:&|$)~i', $query, $srcMatch)) { $sourceExts[] = strtolower($srcMatch[1]); }
         foreach (array('png', 'PNG', 'jpg', 'JPG', 'jpeg', 'JPEG', 'gif', 'GIF') as $ext) { if (!in_array($ext, $sourceExts, true)) { $sourceExts[] = $ext; } }
         $aspectGuard = !(defined('WPC_FAST404_ASPECT_OFF') && WPC_FAST404_ASPECT_OFF) && (!function_exists('apply_filters') || apply_filters('wpc_fast404_aspect_guard', true));
         $sourceAspect = 0.0;
@@ -141,6 +172,20 @@ if (defined('WPC_FAST404_OFF') && WPC_FAST404_OFF) { return; }
             }
         }
     }
+    // A missing rung name (-WxH or -Nw) is the rung intercept's to answer (302 to the nearest rung
+    // on disk). Observed: this file answered 404 to every rung name under a real directory, so
+    // the intercept behind it was never reached.
+    if (!(defined('WPC_RUNG_INTERCEPT_OFF') && WPC_RUNG_INTERCEPT_OFF) && preg_match('~^(.*)__RUNG__~i', $abs, $rungName)) {
+        $rungPrefixes = __UPLOADS__;
+        $rungInUploads = !is_array($rungPrefixes);
+        $rungRel = (string) preg_replace('~/+~', '/', $rel);
+        foreach ((array) $rungPrefixes as $rungPrefix) {
+            if (strncmp($rungRel, (string) $rungPrefix, strlen((string) $rungPrefix)) === 0) { $rungInUploads = true; break; }
+        }
+        foreach ($rungInUploads ? __ORIGINALS__ : array() as $rungOriginal) {
+            if (@is_file($rungName[1] . $rungOriginal)) { return; }
+        }
+    }
     if (!headers_sent()) {
         $proto = (isset($_SERVER['SERVER_PROTOCOL']) && strpos((string) $_SERVER['SERVER_PROTOCOL'], 'HTTP/') === 0) ? (string) $_SERVER['SERVER_PROTOCOL'] : 'HTTP/1.1';
         header($proto . ' 404 Not Found', true, 404);
@@ -152,7 +197,20 @@ if (defined('WPC_FAST404_OFF') && WPC_FAST404_OFF) { return; }
     exit;
 })();
 PHP;
-        return str_replace('__VER__', $v, $tpl);
+        $prefixes = func_num_args() > 1 ? func_get_arg(1) : wpc_v2_fast404_upload_prefixes();
+        $prefixes = is_array($prefixes) ? array_values(array_filter(array_map('strval', $prefixes), function ($p) { return $p !== '' && $p[0] === '/'; })) : null;
+        $originals = [];
+        foreach (wpc_rung_original_suffixes() as $suffix) {
+            $dot = strrpos($suffix, '.');
+            $ext = substr($suffix, $dot + 1);
+            foreach ([$ext, strtoupper($ext), ucfirst($ext)] as $case) {
+                if (!in_array(substr($suffix, 0, $dot + 1) . $case, $originals, true)) {
+                    $originals[] = substr($suffix, 0, $dot + 1) . $case;
+                }
+            }
+        }
+        return str_replace(['__VER__', '__RUNG__', '__UPLOADS__', '__ORIGINALS__'],
+            [$v, wpc_rung_name_pattern(), var_export($prefixes, true), var_export($originals, true)], $tpl);
     }
 }
 
@@ -167,9 +225,6 @@ if (!function_exists('wpc_v2_fast404_remove')) {
 }
 
 if (!function_exists('wpc_v2_fast404_sync')) {
-    
-
-
 
     function wpc_v2_fast404_sync()
     {
@@ -186,8 +241,7 @@ if (!function_exists('wpc_v2_fast404_sync')) {
 
         $existing = @is_file($file) ? (string) @file_get_contents($file) : '';
         if ($existing === $body) {
-            
-            
+
             if (function_exists('opcache_invalidate')) { @opcache_invalidate($file, true); }
             return;
         }
@@ -201,8 +255,6 @@ if (!function_exists('wpc_v2_fast404_sync')) {
         }
     }
 }
-
-
 
 add_action('admin_init', 'wpc_v2_fast404_sync');
 if (defined('WPC_CC_PLUGIN_FILE')) {

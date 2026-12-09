@@ -4,9 +4,8 @@
  * File: integrations/perfmatters.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -38,7 +37,7 @@ class wps_ic_perfmatters extends wps_ic_integrations
 
   public function do_checks()
   {
-    
+
     $perfmatters_options = get_option('perfmatters_options');
     $updated = false;
 
@@ -46,13 +45,11 @@ class wps_ic_perfmatters extends wps_ic_integrations
       $perfmatters_options['assets']['delay_js'] = 0;
       $updated = true;
 
-
     }
 
     if (!empty($this->wps_settings['lazy']) && $this->wps_settings['lazy'] == 1 && !empty($perfmatters_options['lazyload']['lazy_loading']) && $perfmatters_options['lazyload']['lazy_loading']) {
       $perfmatters_options['lazyload']['lazy_loading'] = 0;
       $updated = true;
-
 
     }
 

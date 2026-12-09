@@ -4,9 +4,8 @@
  * File: classes/integrations.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
@@ -17,11 +16,10 @@ spl_autoload_register(function ($class_name) {
         $class_name = str_replace('wps_ic_', '', $class_name);
         $class_name = $class_name . '.php';
 
-        
         if (file_exists(WPS_IC_DIR . 'integrations/' . $class_name)) {
             include WPS_IC_DIR . 'integrations/' . $class_name;
         }
-        
+
         else if (file_exists(WPS_IC_DIR . 'integrations/hosting/' . $class_name)) {
             include WPS_IC_DIR . 'integrations/hosting/' . $class_name;
         }
@@ -73,7 +71,6 @@ class wps_ic_integrations extends wps_ic
     {
         $list = [];
 
-        
         $this->int_option['overrides'] = [];
         $this->int_option['front_filters'] = [];
         $this->int_option['admin_filters'] = [];
@@ -91,7 +88,7 @@ class wps_ic_integrations extends wps_ic
             new wps_ic_bridge(),
             new wps_ic_advanced_custom_fields(),
             new wps_ic_studiopress(),
-            
+
             new wps_ic_wp_optimize(),
             new wps_ic_wp_super_cache(),
             new wps_ic_w3_total_cache(),
@@ -105,10 +102,10 @@ class wps_ic_integrations extends wps_ic
             new wps_ic_autoptimize(),
             new wps_ic_nginx_helper(),
             new wps_ic_varnish_http_purge(),
-            
+
             new wps_ic_cloudflare(),
             new wps_ic_wp_cloudflare_page_cache(),
-            
+
             new wps_ic_pantheon(),
             new wps_ic_pressidium(),
             new wps_ic_pagely(),
@@ -130,7 +127,6 @@ class wps_ic_integrations extends wps_ic
             new wps_ic_yith_wcmcs_currency_switcher()
         ];
 
-
         foreach ($this->plugin_checks as $plugin_check) {
             if ($plugin_check->is_active()) {
                 if (method_exists($plugin_check, 'getConflictsList')) {
@@ -151,7 +147,6 @@ class wps_ic_integrations extends wps_ic
             }
         }
 
-        
         if (get_option('wps_ic_conflicts') !== $list) {
             update_option('wps_ic_conflicts', $list);
         }
@@ -159,10 +154,6 @@ class wps_ic_integrations extends wps_ic
             update_option('wps_ic_integrations', $this->int_option);
         }
 
-        
-        
-        
-        
         $checked_at = (int) get_option('wpc_conflicts_checked_at');
         if (time() - $checked_at < 43200) {
             return true;
@@ -184,7 +175,6 @@ class wps_ic_integrations extends wps_ic
             }
         }
 
-        
         $cf = get_option(WPS_IC_CF);
         if (!empty($cf) && !empty($cf['token'])){
             if (!class_exists('WPC_CloudflareAPI') && !(function_exists('wpc_plugin_dependency_load') && wpc_plugin_dependency_load('addons/cf-sdk/cf-sdk.php', 'class', 'WPC_CloudflareAPI'))) {
@@ -202,7 +192,7 @@ class wps_ic_integrations extends wps_ic
                 if ($confirmed) {
                     return false;
                 }
-              
+
             } else {
                 if (isset($rocketSettings[$cf['zone']]['value']) && $rocketSettings[$cf['zone']]['value'] == 'on') {
                     if (!wpc_settings_save_operation_ok($cfsdk->setRocketLoader($cf['zone'], 'off')) && $confirmed) {
@@ -229,12 +219,7 @@ class wps_ic_integrations extends wps_ic
                 if (!empty($hooks) && is_array($hooks)) {
                     $owned = function_exists('wpc_builder_file_clear_hooks') ? wpc_builder_file_clear_hooks() : [];
                     foreach ($hooks as $hook => $data) {
-                        
-                        
-                        
-                        
-                        
-                        
+
                         if (isset($owned[$hook])) {
                             continue;
                         }

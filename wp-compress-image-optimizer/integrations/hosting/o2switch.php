@@ -4,9 +4,8 @@
  * File: integrations/hosting/o2switch.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -18,11 +17,11 @@ class wps_ic_o2switch extends wps_ic_integrations {
     }
 
     public function do_checks() {
-        
+
     }
 
     public function fix_setting($setting) {
-        
+
     }
 
     public function do_admin_filters() {
@@ -52,7 +51,6 @@ class wps_ic_o2switch extends wps_ic_integrations {
 
         $headers['X-VC-Purge-Key'] = O2SWITCH_VARNISH_PURGE_KEY;
 
-        
         if (isset($headers['X-Purge-Method']) && 'regex' === $headers['X-Purge-Method']) {
             $headers['X-Purge-Regex'] = '.*';
             unset($headers['X-Purge-Method']);
@@ -62,7 +60,7 @@ class wps_ic_o2switch extends wps_ic_integrations {
     }
 
     public function remove_regex_from_url($full_url, $main_url, $regex) {
-        
+
         return $main_url;
     }
 

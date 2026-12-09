@@ -1,12 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/connect/api-connect.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wps_ic;
 ?>
 <div class="wps-ic-connect-form" style="display: none;">
@@ -14,7 +13,7 @@ global $wps_ic;
     <div id="wps-ic-test-error" style="display: none;">
         <?php
         echo '<div class="ic-popup ic-popup-v2" id="wps-ic-connection-tests-inner">';
-        
+
         echo '<h3 class="ic-title">' . esc_html__('We have encountered an error', WPS_IC_TEXTDOMAIN) . '</h3>';
         echo '<ul class="wps-ic-check-list" style="margin:0px !important;">';
         echo '<li></li>';
@@ -32,7 +31,7 @@ global $wps_ic;
     <div id="wps-ic-connection-tests" style="display: none;">
         <?php
         echo '<div class="ic-popup ic-popup-v2" id="wps-ic-connection-tests-inner">';
-        
+
         echo '<h3 class="ic-title">' . esc_html__('We\'re running a few quick tests', WPS_IC_TEXTDOMAIN) . '</h3>';
         echo '<h5 class="ic-subtitle" style="padding-bottom:10px;">' . esc_html__('It should only be a few moments...', WPS_IC_TEXTDOMAIN) . '</h5>';
         echo '<ul class="wps-ic-check-list" style="margin:0px !important;">';
@@ -142,7 +141,6 @@ global $wps_ic;
                     <img src="<?php echo WPS_IC_URI; ?>assets/preparing.svg" class="loading-circle"/>
                 </div>
             </div>
-
 
             <div class="wps-ic-form-container">
                 <div class="wps-ic-form-field wps-ic-selection-form">

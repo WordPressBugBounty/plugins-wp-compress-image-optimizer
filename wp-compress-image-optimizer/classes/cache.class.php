@@ -4,16 +4,9 @@
  * File: classes/cache.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../addons/cache/wpc-shim.php';
-
-
-
-
-
-
 
 class wps_ic_cache
 {
@@ -24,12 +17,10 @@ class wps_ic_cache
     public static $purge_rules;
     public static $Requests;
 
-
     public function __construct()
     {
         self::$Requests = new wps_ic_requests();
     }
-
 
     public static function init()
     {
@@ -45,32 +36,24 @@ class wps_ic_cache
         }
     }
 
-
-    
-
-
     public function purgeObjectCache() {
-        
+
         if (function_exists('wpc_opcache_refresh')) {
             wpc_opcache_refresh('purge-object');
         }
 
-        
         if (function_exists('apcu_clear_cache')) {
             @apcu_clear_cache();
         }
 
-        
         if (function_exists('wp_cache_flush')) {
             if (function_exists('wpc_object_cache_flush')) { wpc_object_cache_flush('purge-object'); } else { @wp_cache_flush(); }
         }
 
-        
         if (function_exists('delete_expired_transients')) {
             @delete_expired_transients();
         }
     }
-
 
     public static function purge_actions()
     {
@@ -108,25 +91,20 @@ class wps_ic_cache
     public static function purgeOtherCache($json = true)
     {
 
-        
         if (function_exists('rocket_clean_domain')) {
             rocket_clean_domain();
         }
 
-        
         if (defined('LSCWP_V')) {
             do_action('litespeed_purge_all');
         }
 
-        
         if (defined('WPHB_VERSION')) {
             do_action('wphb_clear_page_cache');
         }
 
-        
         self::purgeBreeze();
 
-        
         self::purgeSuperCache();
         self::purgeFastestCache();
         self::purge_cache_files();
@@ -163,10 +141,6 @@ class wps_ic_cache
         }
     }
 
-    
-
-
-
     public static function purge_cache_files()
     {
         $cache_dir = WPS_IC_CACHE;
@@ -185,7 +159,6 @@ class wps_ic_cache
         wpc_fs_remove_tree($path);
     }
 
-    
     public static function purgeHooksArmed()
     {
         $options = get_option(WPS_IC_SETTINGS);
@@ -211,7 +184,6 @@ class wps_ic_cache
 
                 if (!empty(self::$purge_rules) && !empty(self::$purge_rules['hooks'])) {
 
-                    
                     $full_param_hooks = ['switch_theme',
                         'wp_update_nav_menu',
                         'update_option_theme_mods_' . get_option('stylesheet'),
@@ -220,28 +192,20 @@ class wps_ic_cache
                     $builder_file_clears = function_exists('wpc_builder_file_clear_hooks') ? wpc_builder_file_clear_hooks() : [];
                     foreach (self::$purge_rules['hooks'] as $hook) {
                         if (isset($builder_file_clears[$hook])) {
-                            
-                            
-                            
-                            
+
                             continue;
                         }
                         if ($hook === 'et_core_static_resources_removed') {
-                            
-                            
-                            
-                            
-                            
+
                             add_action($hook, ['wps_ic_cache', 'wpc_purge_et_static_throttled'], 10, 0);
                         } elseif (in_array($hook, $full_param_hooks)) {
                             self::purgeHook($hook, 1, 1, 1, 1);
                         } else {
-                            
+
                             self::purgeHook($hook);
                         }
                     }
 
-                    
                     add_action('save_post', ['wps_ic_cache', 'wpc_defer_save_purge'], 10, 1);
                     add_action('save_post', ['wps_ic_cache', 'resetHashes'], 10, 1);
                     add_action('customize_save_after', ['wps_ic_cache', 'wpc_purge_all_on_template_change'], 10, 0);
@@ -256,7 +220,6 @@ class wps_ic_cache
                 }
             }
         }
-
 
         add_action('publish_post', ['wps_ic_cache', 'purgeCachePerPage'], 10, 1);
         add_action('wp_trash_post', ['wps_ic_cache', 'purgeCachePerPage'], 10, 1);
@@ -290,18 +253,9 @@ class wps_ic_cache
         self::resetHashes();
         self::removeHtmlCacheFiles();
         self::removeCombinedFiles();
-        
-        
-        
-        
+
         self::invalidateCriticalOnSave('all', 'divi-static-removed');
     }
-
-    
-
-
-
-
 
     public static function invalidateCriticalOnHook($hook)
     {
@@ -341,10 +295,6 @@ class wps_ic_cache
         }
     }
 
-    
-
-
-
     public static function postIsPublic($post)
     {
         if (!is_object($post) || empty($post->ID) || (string) $post->post_status !== 'publish' || (string) $post->post_password !== '') {
@@ -352,14 +302,6 @@ class wps_ic_cache
         }
         return !function_exists('is_post_type_viewable') || is_post_type_viewable($post->post_type);
     }
-
-    
-
-
-
-
-
-
 
     public static function postPublicUrls($post, $asIfPublic = false)
     {
@@ -404,18 +346,12 @@ class wps_ic_cache
 
     private static $publicBeforeUpdate = [];
 
-    
     public static function takedownOff()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_post_takedown') === 1;
     }
 
     private static $descendantsBeforeUpdate = [];
-
-    
-
-
-
 
     private static function descendantUrls($post)
     {
@@ -447,7 +383,6 @@ class wps_ic_cache
         return $found;
     }
 
-    
     private static function purgeDescendantsPastCap($postId)
     {
         $purge = function () {
@@ -459,7 +394,6 @@ class wps_ic_cache
         }
     }
 
-    
     public static function noteBeforeUpdate($postId)
     {
         if (self::takedownOff()) {
@@ -472,7 +406,6 @@ class wps_ic_cache
         }
     }
 
-    
     public static function purgeIfUnpublished($postId, $after, $before)
     {
         $postId = (int) $postId;
@@ -499,7 +432,6 @@ class wps_ic_cache
         }
     }
 
-    
     public static function purgeIfUnpublishedByTransition($newStatus, $oldStatus, $post)
     {
         if (self::takedownOff() || $oldStatus !== 'publish' || $newStatus === 'publish' || !is_object($post) || empty($post->ID)) {
@@ -515,7 +447,6 @@ class wps_ic_cache
         }
     }
 
-    
     public static function purgeBeforeDelete($postId, $post = null)
     {
         if (self::takedownOff()) {
@@ -530,15 +461,6 @@ class wps_ic_cache
             }
         }
     }
-
-    
-
-
-
-
-
-
-
 
     public static function purgeUnpublished(array $urls, $why, $postId = 0)
     {
@@ -575,24 +497,21 @@ class wps_ic_cache
 
     public static function purgeCachePerPage()
     {
-        
+
         $wpc_excludes = get_option('wpc-excludes', []);
 
-        
         if (!isset($wpc_excludes['per_page_settings']) || empty($wpc_excludes['per_page_settings'])) {
             return;
         }
 
-        
         foreach ($wpc_excludes['per_page_settings'] as $page_id => $settings) {
-            
+
             if (isset($settings['purge_on_new_post']) && $settings['purge_on_new_post'] !== 'false') {
                 self::removeHtmlCacheFiles($page_id);
             }
         }
     }
 
-    
     public static function wpc_purge_src()
     {
         $src = '';
@@ -612,12 +531,6 @@ class wps_ic_cache
         }
         return $src;
     }
-
-    
-
-
-
-
 
     private static function foreignPurgeSlot($post_id)
     {
@@ -644,10 +557,6 @@ class wps_ic_cache
         return 'none';
     }
 
-    
-
-
-
     private static function foreignPurgeSiteScheduled()
     {
         if (function_exists('did_action') && did_action('shutdown')) {
@@ -657,26 +566,12 @@ class wps_ic_cache
         add_action('shutdown', ['wps_ic_cache', 'foreignPurgeSite'], PHP_INT_MAX - 1);
     }
 
-    
-
-
-
     public static function foreignPurgeSite()
     {
         $cache_integrations = new wps_ic_cache_integrations();
         $cache_integrations->purgeVarnish(0, true);
         wpc_purge_foreign_caches(false, 'post-purge-cap', true);
     }
-
-    
-
-
-
-
-
-
-
-
 
     public static function removeHtmlCacheFiles($post_id = 'all', $post = '', $update = '', $purge_mode = null, $layers = true)
     {
@@ -693,19 +588,12 @@ class wps_ic_cache
         }
 
         $softPurge = function_exists('wpc_purge_is_soft') && wpc_purge_is_soft($purge_mode);
-        
-        
-        
-        
-        
+
         if (self::is_cache_cleared(!$softPurge)) {
 
             return;
         }
 
-        
-        
-        
         if ($post_id === 'all' && !$softPurge
             && function_exists('wpc_purge_all_should_coalesce') && wpc_purge_all_should_coalesce()) {
             self::mark_cache_cleared('stale');
@@ -752,20 +640,15 @@ class wps_ic_cache
             }
         }
 
-
         if ($post_id === 'all') {
             self::mark_cache_cleared($softPurge ? 'stale' : 'hard');
         }
 
-
-        
-        
         if ($post_id === 'all' || $post_id === 'home' || $post_id === 0
             || (is_int($post_id) && $post_id > 0 && $post_id === (int) get_option('page_on_front'))) {
             self::maybeWarmHomepageAfterPurge();
         }
     }
-
 
     public static function maybeWarmHomepageAfterPurge()
     {
@@ -773,7 +656,7 @@ class wps_ic_cache
         if ($registered) {
             return;
         }
-        
+
         if (wpc_warm_request()) {
             return;
         }
@@ -783,7 +666,7 @@ class wps_ic_cache
         if (!apply_filters('wpc_warm_homepage_on_purge', (bool) get_option('wpc_warm_homepage_on_purge', true))) {
             return;
         }
-        
+
         if (!class_exists('wps_cacheHtml')) {
             return;
         }
@@ -791,20 +674,15 @@ class wps_ic_cache
         if (method_exists($ch, 'cacheEnabled') && !$ch->cacheEnabled()) {
             return;
         }
-        
+
         if (function_exists('wpc_site_has_basic_auth') && wpc_site_has_basic_auth()) {
             return;
         }
-        
-        
-        
+
         if (wpc_warm_request()) {
             return;
         }
-        
-        
-        
-        
+
         $cache_control = strtolower((string) ($_SERVER['HTTP_CACHE_CONTROL'] ?? ''));
         if ($cache_control !== '' && strpos($cache_control, 'no-store') !== false) {
             return;
@@ -813,14 +691,12 @@ class wps_ic_cache
             $registered = (bool) wpc_settings_save_queue('homepage-warm');
             return;
         }
-        
+
         $debounce = (int) apply_filters('wpc_warm_homepage_debounce_seconds', 30);
         if ($debounce < 1) {
             $debounce = 1;
         }
-        
-        
-        
+
         if (function_exists('wpc_worker_lock') && !wpc_worker_lock('warm_home_gate')) {
             return;
         }
@@ -837,14 +713,12 @@ class wps_ic_cache
         register_shutdown_function(['wps_ic_cache', 'fireHomepageWarm']);
     }
 
-
     public static function fireHomepageWarm()
     {
         try {
             if ((function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request'))) {
                 wpc_finish_request();
             }
-
 
             $jitter_ms = (int) apply_filters('wpc_warm_homepage_jitter_ms', 2000);
             if ($jitter_ms > 0) {
@@ -861,8 +735,7 @@ class wps_ic_cache
             if (!class_exists('wps_ic_ajax') || !method_exists('wps_ic_ajax', 'wpc_loopback_open_socket')) {
                 return;
             }
-            
-            
+
             $req = "GET {$path} HTTP/1.1\r\n"
                  . "Host: {$host}\r\n"
                  . "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:120.0) Gecko/20100101 Firefox/120.0\r\n"
@@ -876,13 +749,9 @@ class wps_ic_cache
                 @fclose($fp);
             }
         } catch (\Throwable $e) {
-            
+
         }
     }
-
-    
-
-
 
     private static function is_cache_cleared($hard = false)
     {
@@ -912,7 +781,6 @@ class wps_ic_cache
 
         $call = self::$Requests->GET(WPS_IC_KEYSURL, ['action' => 'cdn_purge', 'apikey' => self::$options['api_key'], 'callback' => site_url(), 'hash' => md5(microtime())]);
 
-        
         $cache_dir = WPS_IC_CACHE;
         if (file_exists($cache_dir)) {
             self::removeDirectory($cache_dir);
@@ -925,7 +793,6 @@ class wps_ic_cache
         $wps_ic_cf_cache_cleared = true;
     }
 
-    
     private static function mark_cache_cleared($mode = 'stale')
     {
         global $wps_ic_cache_cleared;
@@ -944,7 +811,6 @@ class wps_ic_cache
     public static function purgeElementorCache($document)
     {
 
-
         $post_id = 0;
         if (is_object($document) && method_exists($document, 'get_post')) {
             $p = $document->get_post();
@@ -954,7 +820,6 @@ class wps_ic_cache
         }
 
         $cacheHtml = new wps_cacheHtml();
-
 
         if ($post_id !== 0 && function_exists('get_post_type') && get_post_type($post_id) === 'elementor_library') {
             if (function_exists('apply_filters') && !apply_filters('wpc_save_purge_defer', true)) {
@@ -967,7 +832,6 @@ class wps_ic_cache
             return;
         }
 
-
         if ($post_id === 0) {
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('elementor-save-noid', '', '', []);
@@ -975,10 +839,8 @@ class wps_ic_cache
             return;
         }
 
-        
         self::wpc_defer_save_purge($post_id);
     }
-
 
     public static function purgeEdgeHtmlUrls($urls, $inline = false, $bypassCoalesce = false, $context = '')
     {
@@ -999,7 +861,6 @@ class wps_ic_cache
             return $confirmed_run ? true : null;
         }
 
-
         static $wpc_cf_queued = [];
         $verified_purge = $confirmed_run || ($inline && $context === 'crit-plan-signal');
         $urls = $verified_purge ? array_values($urls) : array_values(array_diff($urls, $wpc_cf_queued));
@@ -1010,12 +871,6 @@ class wps_ic_cache
             $wpc_cf_queued[] = $wpc_qu;
         }
 
-        
-        
-        
-        
-        
-        
         $coalesce_window = (function_exists('wpc_purge_is_first_party') && wpc_purge_is_first_party())
             ? 0 : (int) apply_filters('wpc_cf_purge_coalesce_s', 60);
         if (!$bypassCoalesce && $coalesce_window > 0 && function_exists('get_transient')) {
@@ -1078,7 +933,6 @@ class wps_ic_cache
                 $sdk = new WPC_CloudflareAPI($cf['token']);
                 $ok  = true;
 
-
                 $tag_reset = self::cfTagResetOnce($sdk, $cf['zone']);
                 $cache_tags = [];
                 $prefixes = [];
@@ -1098,18 +952,12 @@ class wps_ic_cache
                         $root_hosts[$host] = 1;
                     }
                 }
-                
-                
-                
-                
-                
-                
+
                 {
                     foreach (array_chunk(array_keys($cache_tags), 100) as $chunk) {
                         $res = $sdk->purgeByTags($cf['zone'], $chunk);
                         $hit = !is_wp_error($res) && !empty($res['success']);
-                        
-                        
+
                         if (!$hit && !(is_wp_error($res) && $res->get_error_code() === 'cloudflare_rate_limited')) {
                             $res = $sdk->purgeByTags($cf['zone'], $chunk);
                             $hit = !is_wp_error($res) && !empty($res['success']);
@@ -1137,26 +985,6 @@ class wps_ic_cache
                         }
                     }
 
-
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
                     $escalate = (!$ok || $tag_reset !== '' || self::cfUntaggedServesPossible());
                     if (!$escalate && function_exists('wpc_cache_first_log')) {
                         wpc_cache_first_log('cf-roothost-skipped', '', '', ['n' => count($root_hosts)]);
@@ -1187,7 +1015,7 @@ class wps_ic_cache
                 }
                 return $ok;
             } catch (\Throwable $e) {
-                
+
                 return false;
             }
         };
@@ -1493,7 +1321,6 @@ class wps_ic_cache
         self::cfPurgeGaveUpClear(null);
     }
 
-    
     public static function cfPurgePendingRun()
     {
         $cf = get_option(WPS_IC_CF);
@@ -1542,14 +1369,12 @@ class wps_ic_cache
         return $sent;
     }
 
-
     public static function cfTagResetOnce($sdk, $zone)
     {
         if (get_option('wpc_cf_tagpurge_reset') === 'v1' || get_transient('wpc_cf_tagreset_backoff')) {
             return '';
         }
-        
-        
+
         $wpc_trf = (int) get_option('wpc_cf_tagreset_fail_at');
         if ($wpc_trf && (time() - $wpc_trf) < DAY_IN_SECONDS) {
             return '';
@@ -1558,13 +1383,7 @@ class wps_ic_cache
         if ($h === '' || !method_exists($sdk, 'purgeByHosts')) {
             return '';
         }
-        
-        
-        
-        
-        
-        
-        
+
         $image_host = strtolower(trim((string) get_option('ic_custom_cname')));
         if ($image_host === '') {
             $image_host = strtolower(trim((string) get_option('ic_cdn_zone_name')));
@@ -1595,20 +1414,15 @@ class wps_ic_cache
         return 'host-reset-fail';
     }
 
-
     public static function cfUntaggedServesPossible()
     {
-        
 
-        
         $risk = defined('WP_ROCKET_VERSION') || defined('W3TC') || defined('WPCACHEHOME')
             || defined('WPFC_MAIN_PATH') || defined('BREEZE_VERSION') || defined('CE_VERSION')
-            
-            
+
             || defined('WPHB_VERSION');
         return (bool) apply_filters('wpc_cf_untagged_serves_possible', $risk);
     }
-
 
     public static function cfPurgeAllHtml($inline = false, $forceHosts = false)
     {
@@ -1624,15 +1438,9 @@ class wps_ic_cache
         if (wpc_settings_save_active() || !empty($GLOBALS['wpc_settings_save_foreign_purge'])) {
             return wpc_settings_save_queue('edge-html', [$forceHosts]);
         }
-        
-        
-
 
         static $purgeState = ''; 
-        
-        
-        
-        
+
         static $stickyForceHosts = false;
         if ($forceHosts) { $stickyForceHosts = true; }
         $verified_purge = !empty($GLOBALS['wpc_settings_save_running']);
@@ -1656,7 +1464,7 @@ class wps_ic_cache
                 $reset = self::cfTagResetOnce($sdk, $cf['zone']);
                 $res   = method_exists($sdk, 'purgeByTags') ? $sdk->purgeByTags($cf['zone'], ['wpc-html']) : null;
                 $ok    = !is_wp_error($res) && !empty($res['success']);
-                
+
                 if (!$ok && $res !== null && !(is_wp_error($res) && $res->get_error_code() === 'cloudflare_rate_limited')) {
                     $res = $sdk->purgeByTags($cf['zone'], ['wpc-html']);
                     $ok  = !is_wp_error($res) && !empty($res['success']);
@@ -1669,7 +1477,6 @@ class wps_ic_cache
                     $ok  = !is_wp_error($r2) && !empty($r2['success']);
                     $method = 'hosts-fallback';
                 } elseif ($ok && ($stickyForceHosts || self::cfUntaggedServesPossible()) && method_exists($sdk, 'purgeByHosts')) {
-
 
                     $r3 = $sdk->purgeByHosts($cf['zone'], [$wpc_h, $wpc_alt]);
                     if (!is_wp_error($r3) && !empty($r3['success'])) {
@@ -1695,8 +1502,7 @@ class wps_ic_cache
                 if (function_exists('wpc_cache_first_log')) {
                     wpc_cache_first_log('cf-purge-allhtml', '', '', ['ok' => $ok ? 1 : 0, 'method' => $method, 'reset' => $reset, 'src' => $purgeSource, 'uri' => $requestUri, 'backstop' => $backstop]);
                 }
-                
-                
+
                 if ($ok) {
                     self::cfPurgeGaveUpClear(null);
                     $crown = get_option('wpc_cf_purge_verified');
@@ -1727,7 +1533,6 @@ class wps_ic_cache
         });
         return true;
     }
-
 
     public static function wpcHtmlUrlList($cap = 0)
     {
@@ -1790,7 +1595,6 @@ class wps_ic_cache
             wpc_update_window_open($reopen);
         }
 
-        
         if (class_exists('wps_ic_users')) {
             new wps_ic_users();
         }
@@ -1802,21 +1606,16 @@ class wps_ic_cache
 
         $cacheLogic->purgeObjectCache();
 
-
-        
-        
-        
         if (function_exists('wp_next_scheduled') && !wp_next_scheduled('wpc_v2_postupdate_purge')) {
             wp_schedule_single_event(time() + 5, 'wpc_v2_postupdate_purge');
         }
         if (function_exists('spawn_cron')) {
             wpc_spawn_cron();
         }
-        
+
         if (function_exists('wpc_v2_postupdate_purge_shutdown')) {
             add_action('shutdown', 'wpc_v2_postupdate_purge_shutdown', PHP_INT_MAX);
         }
-
 
         $options['lazy_hash'] = substr(md5(microtime(true) . 'lz'), 0, 10);
         if (class_exists('wps_ic_asset_version')) { wps_ic_asset_version::reset(); }
@@ -1837,12 +1636,6 @@ class wps_ic_cache
         delete_option('wps_ic_modified_css_cache');
         delete_option('wps_ic_css_combined_cache');
 
-
-        
-        
-
-        
-        
         if (defined('LSCWP_V')) {
             do_action('litespeed_purge_all');
         }
@@ -1853,13 +1646,6 @@ class wps_ic_cache
         delete_transient('wps_ic_purging_cdn');
     }
 
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_defer_hash_bump_during_maintenance()
     {
         if (!@file_exists(ABSPATH . '.maintenance')
@@ -1888,7 +1674,7 @@ class wps_ic_cache
         if (self::wpc_defer_hash_bump_during_maintenance()) {
             return;
         }
-        
+
         if (!is_int($post_id) && !is_string($post_id)) {
             $post_id = 0;
         }
@@ -1904,8 +1690,6 @@ class wps_ic_cache
             switch_to_blog($current_blog_id);
             $oldOptions = $options = get_option(WPS_IC_OPTIONS);
 
-
-
             if (!class_exists('wps_ic_log')) {
                 include_once WPS_IC_DIR . 'classes/log.class.php';
             }
@@ -1917,12 +1701,11 @@ class wps_ic_cache
 
             update_option(WPS_IC_OPTIONS, $options);
         } else {
-            
+
             $cacheLogic = new wps_ic_cache();
             $cacheLogic::removeHtmlCacheFiles($post_id); 
 
             $oldOptions = $options = get_option(WPS_IC_OPTIONS);
-
 
             if (!class_exists('wps_ic_log')) {
                 include_once WPS_IC_DIR . 'classes/log.class.php';
@@ -1936,13 +1719,6 @@ class wps_ic_cache
             update_option(WPS_IC_OPTIONS, $options);
         }
     }
-
-
-    
-
-
-
-
 
     public static function deleteFolder($folderPath)
     {
@@ -1964,7 +1740,6 @@ class wps_ic_cache
                 }
             }
 
-            
             if (is_dir($folderPath)) {
                 @rmdir($folderPath);
             }
@@ -1974,12 +1749,9 @@ class wps_ic_cache
         return true;
     }
 
-
-    
-
     public static function purge_cache_on_post_changes($new_status, $old_status, $post)
     {
-        
+
         if (defined('DOING_AUTOSAVE') && DOING_AUTOSAVE) {
             return;
         }
@@ -1994,17 +1766,16 @@ class wps_ic_cache
             if ($new_status == 'publish' && $old_status !== 'publish' && function_exists('wpc_newest_post_note') && self::postIsPublic($post)) {
                 wpc_newest_post_note();
             }
-            
+
             if (!empty(self::$purge_rules['post-publish']['all-pages']) && self::$purge_rules['post-publish']['all-pages'] == '1') {
                 self::removeHtmlCacheFiles('all');
             } 
             else {
-                
+
                 if (!empty(self::$purge_rules['post-publish']['home-page']) && self::$purge_rules['post-publish']['home-page'] == '1') {
                     self::removeHtmlCacheFiles('home');
                 }
 
-                
                 $cacheHtml = new wps_cacheHtml();
 
                 $listingStale = function_exists('wpc_listing_stale_on') && wpc_listing_stale_on() && function_exists('wpc_purge_is_soft') && wpc_purge_is_soft() && self::postIsPublic($post);
@@ -2016,7 +1787,6 @@ class wps_ic_cache
                     }
                 }
 
-                
                 if (!empty(self::$purge_rules['post-publish']['recent-posts-widget']) && self::$purge_rules['post-publish']['recent-posts-widget'] == '1') {
                     if (!empty(self::$purge_rules['type-lists']['recent-posts-widget'])) {
                         self::$purge_rules['type-lists']['recent-posts-widget'] = self::purgeListingList($cacheHtml, self::$purge_rules['type-lists']['recent-posts-widget'], $listingStale, $listingMarked['recent']);
@@ -2031,7 +1801,6 @@ class wps_ic_cache
 
     }
 
-    
     private static function purgeListingList($cacheHtml, $urlKeys, $stale, &$marked)
     {
         $kept = [];
@@ -2045,7 +1814,6 @@ class wps_ic_cache
         return $kept;
     }
 
-    
     private static function purgeListingKey($cacheHtml, $urlKey, $stale, &$holds)
     {
         $holds = false;
@@ -2063,7 +1831,7 @@ class wps_ic_cache
         self::resetHashes();
         self::removeHtmlCacheFiles();
         self::removeCombinedFiles();
-        
+
     }
 
     public static function resetHashes()
@@ -2106,8 +1874,6 @@ class wps_ic_cache
         }
     }
 
-    
-
     public static function removeCombinedFiles($post_id = 'all', $post = '', $update = '')
     {
         if (!is_int($post_id) && $post_id !== 'all') {
@@ -2116,8 +1882,6 @@ class wps_ic_cache
         $cacheHtml = new wps_cacheHtml();
         $cacheHtml->removeCombinedFiles($post_id);
     }
-
-    
 
     public static function removeCriticalFiles($post_id = 'all', $post = '', $update = '')
     {
@@ -2128,13 +1892,6 @@ class wps_ic_cache
         $cacheHtml->removeCriticalFiles($post_id);
     }
 
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_defer_save_purge($post_id)
     {
         if (!is_numeric($post_id)) {
@@ -2165,13 +1922,6 @@ class wps_ic_cache
         self::wpc_queue_save_purge($post_id);
     }
 
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_preserve_measured_artifacts_on_save($on)
     {
         static $preserve_filter = null;
@@ -2184,10 +1934,7 @@ class wps_ic_cache
                 $keep   = (array) $keep;
                 $keep[] = 'delay.json';
                 $keep[] = 'lcp.json';
-                
-                
-                
-                
+
                 $keep[] = 'font-subsets.css';
                 $keep[] = 'font-below-fold.json';
                 $keep[] = 'icon-subsets.css';
@@ -2244,14 +1991,6 @@ class wps_ic_cache
         }
     }
 
-    
-
-
-
-
-
-
-
     private static function purgeEdgeAfterSave(array $urls, $template_saved)
     {
         $purge = function () use ($urls, $template_saved) {
@@ -2275,11 +2014,6 @@ class wps_ic_cache
         $GLOBALS['wpc_save_purge_post_ids'][(int) $post_id] = 1;
     }
 
-    
-    
-    
-    
-    
     private static function invalidateCriticalOnSave($url_or_all, $reason)
     {
         if (!function_exists('wpc_crit_invalidate')) {
@@ -2298,7 +2032,6 @@ class wps_ic_cache
         wpc_crit_invalidate($scope, $reason, 'stale');
     }
 
-    
     private static function queueRepushOnPublish($post_id, $permalink)
     {
         $post_id = (int) $post_id;
@@ -2373,8 +2106,6 @@ class wps_ic_cache
         }
     }
 
-    
-
     public function purgeCDN($purgeJS = true)
     {
         $oldOptions = $options = get_option(WPS_IC_OPTIONS);
@@ -2405,25 +2136,20 @@ class wps_ic_cache
 
         $call = self::$Requests->GET(WPS_IC_KEYSURL, ['action' => 'cdn_purge', 'apikey' => $options['api_key']], ['timeout' => 10]);
 
-        
         if (function_exists('rocket_clean_domain')) {
             rocket_clean_domain();
         }
 
-        
         if (defined('LSCWP_V')) {
             do_action('litespeed_purge_all');
         }
 
-        
         if (defined('WPHB_VERSION')) {
             do_action('wphb_clear_page_cache');
         }
 
         delete_transient('wps_ic_purging_cdn');
     }
-
-    
 
     public function is_page_cached($pageID)
     {
@@ -2452,9 +2178,6 @@ class wps_ic_cache
         }
     }
 
-    
-
-
     public static function purgeOnCommentPost($comment_id, $approved)
     {
       if ($approved === 1 || $approved === 'approve') {
@@ -2465,10 +2188,6 @@ class wps_ic_cache
       }
     }
 
-    
-
-
-
     public static function purgeOnCommentAction($comment_id)
     {
       $comment = get_comment($comment_id);
@@ -2476,9 +2195,6 @@ class wps_ic_cache
         self::removeHtmlCacheFiles($comment->comment_post_ID);
       }
     }
-
-    
-
 
     public static function purgeOnCommentStatusChange($new_status, $old_status, $comment)
     {

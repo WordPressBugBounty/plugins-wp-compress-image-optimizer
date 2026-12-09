@@ -4,11 +4,8 @@
  * File: api/v2/bg_swap_announce.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 define('WPC_V2_DIRECT_ENTRY', true);
 require __DIR__ . '/_shared.php';
 if (is_file(__DIR__ . '/../../addons/cache/wpc-trace.php')) {
@@ -54,7 +51,6 @@ $jobId       = isset($body['jobId']) ? (string) $body['jobId'] : '';
 $serverTime  = isset($body['serverTime']) ? (int) $body['serverTime'] : 0;
 $clockSkewMs = $serverTime > 0 ? (int) round(($entry_t * 1000) - $serverTime) : null;
 
-
 if (wpc_v2_direct_callbacks_blocked($imageID)) {
     wpc_trace_log(sprintf(
         '[wpc_v2_direct_announce restored_reject] imageID=%d items=%d job=%s',
@@ -62,7 +58,6 @@ if (wpc_v2_direct_callbacks_blocked($imageID)) {
     ));
     wpc_v2_direct_respond(410, ['error' => 'image_restored', 'imageID' => $imageID]);
 }
-
 
 if ($jobId !== '') {
     $pending = function_exists('get_transient')
@@ -77,19 +72,15 @@ if ($jobId !== '') {
     }
 }
 
-
-
 if (!function_exists('get_post_meta')) {
     require_once ABSPATH . WPINC . '/post.php';
 }
 $persisted = get_post_meta($imageID, 'ic_local_variants', true);
 if (!is_array($persisted)) $persisted = [];
 
-
 $variant_key = function ($size_label, $format) {
     return $size_label . '-' . $format;
 };
-
 
 $announced = function_exists('get_transient')
     ? get_transient('wpc_v2_announced_' . $imageID)
@@ -123,7 +114,6 @@ foreach ($items as $idx => $item) {
 
     $key = $variant_key($sz, $fmt);
 
-    
     if (isset($persisted[$key])) {
         $results[] = ['ok' => true, 'kind' => 'discarded_already_persisted', 'sizeLabel' => $sz, 'format' => $fmt];
         $discarded_count++;
@@ -160,11 +150,10 @@ foreach ($items as $idx => $item) {
     $announced_count++;
 }
 
-
 if (function_exists('set_transient')) {
     set_transient('wpc_v2_announced_' . $imageID, $announced, 5 * MINUTE_IN_SECONDS);
 } else {
-    
+
     global $wpdb;
     $opt_name = '_transient_wpc_v2_announced_' . $imageID;
     $expires_name = '_transient_timeout_wpc_v2_announced_' . $imageID;

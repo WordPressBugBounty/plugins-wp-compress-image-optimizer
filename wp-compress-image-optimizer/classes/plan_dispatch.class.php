@@ -4,14 +4,13 @@
  * File: classes/plan_dispatch.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 require_once __DIR__ . '/plan_store.class.php';
 require_once __DIR__ . '/plan/verb_u1.php';
 require_once __DIR__ . '/plan/verb_u2.php';
 require_once __DIR__ . '/plan/verb_u3.php';
+require_once __DIR__ . '/plan/tag.php';
 require_once __DIR__ . '/plan/verb_attr.php';
 require_once __DIR__ . '/plan/verb_head.php';
 require_once __DIR__ . '/plan/verb_loader.php';
@@ -39,13 +38,11 @@ class wps_ic_plan_dispatch
         return self::$late;
     }
 
-    
     public static function sizer()
     {
         return isset(self::$seam['sizer']) && is_callable(self::$seam['sizer']) ? self::$seam['sizer'] : null;
     }
 
-    
     public static function preloads()
     {
         return isset(self::$seam['preloads']) && is_object(self::$seam['preloads']) ? self::$seam['preloads'] : null;
@@ -62,7 +59,6 @@ class wps_ic_plan_dispatch
         return isset(self::$seam['lazy']) && is_object(self::$seam['lazy']) ? self::$seam['lazy'] : null;
     }
 
-    
     public static function finalBytes($html)
     {
         if (self::$final === null) {
@@ -71,13 +67,11 @@ class wps_ic_plan_dispatch
         return self::$final;
     }
 
-    
     public static function defer(callable $work)
     {
         self::$deferred[] = $work;
     }
 
-    
     public static function live($verb, $device)
     {
         $out = [];
@@ -89,7 +83,6 @@ class wps_ic_plan_dispatch
         return $out;
     }
 
-    
     public static function conflict($id = null)
     {
         if ($id === null) { self::$conflict = []; return false; }
@@ -107,22 +100,15 @@ class wps_ic_plan_dispatch
         }
     }
 
-    
     public static function probe($original, $swapped)
     {
         return isset(self::$seam['probe']) && is_callable(self::$seam['probe']) ? (string) call_user_func(self::$seam['probe'], (string) $original, (string) $swapped) : '';
     }
 
-    
     private static function scriptSwap(array $entry)
     {
         return $entry['verb'] === 'swap' && is_object($entry['item']) && isset($entry['item']->kind) && $entry['item']->kind === 'script';
     }
-
-    
-
-
-
 
     public static function run($html, $device, array $seam = [], $phase = 'late')
     {
@@ -254,6 +240,11 @@ class wps_ic_plan_dispatch
                 foreach ($acted as $id => $row) {
                     if (!isset($rows[$id])) { $rows[$id] = $row; }
                 }
+                foreach ($live as $entry) {
+                    if (in_array($entry['verb'], ['copy', 'asset'], true) && !isset($rows[$entry['id']])) {
+                        $rows[$entry['id']] = ['id' => $entry['id'], 'a' => 0, 'w' => 'not_on_page', 'r' => 'unused', 'h' => []];
+                    }
+                }
                 $stamp(6);
                 break;
             }
@@ -291,7 +282,6 @@ class wps_ic_plan_dispatch
         return [$out, $ordered];
     }
 
-    
     public static function held($device)
     {
         $at = self::skipAt();
@@ -410,7 +400,6 @@ class wps_ic_plan_dispatch
         return $out;
     }
 
-    
     private static function spread(array $all, array &$rows)
     {
         $first = [];

@@ -4,35 +4,11 @@
  * File: classes/delay_v6_flags.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 trait WpcDelayV6Flags
 {
-    
+
     public static function wpc_v6_flag_names()
     {
         return [
@@ -43,7 +19,6 @@ trait WpcDelayV6Flags
         ];
     }
 
-    
     public static function wpc_v6_on($value)
     {
         if (is_bool($value)) {
@@ -58,7 +33,6 @@ trait WpcDelayV6Flags
         return false;
     }
 
-    
     public static function wpc_v6_killed()
     {
         if (defined('WPC_DELAY_V6_OFF') && WPC_DELAY_V6_OFF) {
@@ -70,7 +44,6 @@ trait WpcDelayV6Flags
         return function_exists('apply_filters') && !self::wpc_v6_on(apply_filters('wpc_delay_v6', true));
     }
 
-    
     public static function wpc_v6_flag_on($suffix)
     {
         if (self::wpc_v6_killed()) {
@@ -84,10 +57,9 @@ trait WpcDelayV6Flags
         return $on;
     }
 
-    
     public static function wpc_v6_runtime_flags()
     {
-        
+
         if (!is_file(__DIR__ . '/../assets/js/v6/delay-v3-loader.min.js')) {
             return [];
         }
@@ -100,7 +72,6 @@ trait WpcDelayV6Flags
         return $any ? $flags : [];
     }
 
-    
     public static function wpc_v6_config($cfg)
     {
         $flags = self::wpc_v6_runtime_flags();
@@ -109,11 +80,6 @@ trait WpcDelayV6Flags
         }
         return $cfg;
     }
-
-    
-
-
-
 
     public static function wpc_v6_bootstrap_tag($v6 = [])
     {
@@ -135,7 +101,6 @@ trait WpcDelayV6Flags
         return '<script id="wpc-v6-fold" data-no-optimize="1">window.wpcV6Flags=' . json_encode($fold) . ';' . $code . '</script>';
     }
 
-    
     public static function wpc_v6_loader_dir($v6)
     {
         return $v6 ? 'assets/js/v6/' : 'assets/js/';

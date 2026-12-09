@@ -1,12 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/connect/lite-url-changed.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wps_ic;
 ?>
 <div class="wps-ic-lite-connect-form" style="display: none;">
@@ -18,7 +17,6 @@ global $wps_ic;
             <div class="wps-lite-connect-outter">
                 <div class="wps-lite-connect-inner">
 
-                    
                     <div class="wps-lite-connect-left">
                         <div class="wpc-connect-mesh-1"></div>
                         <div class="wpc-connect-mesh-2"></div>
@@ -45,7 +43,6 @@ global $wps_ic;
                         </div>
                     </div>
 
-                    
                     <div class="wps-lite-connect-right">
 
                         <div class="wps-ic-msg-container">

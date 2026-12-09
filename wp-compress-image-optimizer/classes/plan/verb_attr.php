@@ -4,10 +4,8 @@
  * File: classes/plan/verb_attr.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_plan_verb_attr
 {
     const TARGETS = ['img', 'video', 'iframe', 'source', 'link'];
@@ -19,12 +17,15 @@ class wps_ic_plan_verb_attr
         'height' => ['img', 'video', 'iframe', 'source'], 'poster' => ['video'], 'preload' => ['video'], 'media' => ['link', 'source'],
         'crossorigin' => ['img', 'video', 'link'], 'sizes' => ['img', 'source'], 'class' => ['img', 'video', 'iframe', 'source', 'link']];
     const URL_ATTRIBUTES = ['src', 'srcset', 'poster', 'data-src', 'data-srcset', 'data-lazy-src'];
+    const TAG_KEYS = ['fetchpriority', 'loading', 'decoding'];
 
     private static $bound = [];
+    private static $pending = [];
 
     public static function bind($html, $device, array $items, callable $refuse)
     {
         self::$bound = [];
+        self::$pending = [];
         $deny = function (array $entry, $code, $r = '') use ($refuse) {
             if ($refuse($entry, $code, $r) === false) { $refuse($entry, 'unsupported', 'override'); }
         };
@@ -43,6 +44,11 @@ class wps_ic_plan_verb_attr
             list($entry, $shape) = $pair;
             $why = self::refusal($shape);
             if ($why !== null) { $deny($entry, $why[0], $why[1]); continue; }
+            if ($shape['by'] === 'tag') {
+                if (($entry['g'] ?? '') !== '') { $deny($entry, 'unsupported', 'tag_group'); continue; }
+                self::$bound[$entry['id']] = ['t' => 'img', 'ord' => [], 'total' => 0, 'ops' => $shape['ops'], 'by' => 'tag', 'v' => $shape['v']];
+                continue;
+            }
             $kind = $shape['t'];
             if (!isset($found[$kind])) { $found[$kind] = wps_ic_plan_rules::tags($html, $kind); }
             $hits = self::hits($html, $found[$kind], $shape);
@@ -84,10 +90,16 @@ class wps_ic_plan_verb_attr
         $found = [];
         $current = [];
         $done = [];
+        self::$pending = [];
         $shared = wps_ic_plan_envelope::combined();
         foreach ($items as $entry) {
             $bound = self::$bound[$entry['id']] ?? null;
             if ($bound === null) { continue; }
+            if ($bound['by'] === 'tag') {
+                self::$pending[$entry['id']] = ['entry' => $entry, 'ops' => $bound['ops'], 'v' => $bound['v']];
+                if (!$refuse($entry, 'not_on_page', 'bind_pending')) { $refuse($entry, 'unsupported', 'override'); }
+                continue;
+            }
             $kind = $bound['t'];
             if (!isset($found[$kind])) { $found[$kind] = wps_ic_plan_rules::tags($html, $kind); }
             $order = array_keys($found[$kind]);
@@ -116,6 +128,138 @@ class wps_ic_plan_verb_attr
         return wps_ic_plan_rules::edit($html, $edits);
     }
 
+    public static function takeTagBound()
+    {
+        $out = self::$pending;
+        self::$pending = [];
+        return $out;
+    }
+
+    public static function receiptMiss(array $pending, $scripts)
+    {
+        if ($pending === [] || !function_exists('wpc_cache_first_log')) { return; }
+        $ids = [];
+        foreach ($pending as $one) { $ids[] = (string) $one['entry']['id']; }
+        wpc_cache_first_log('bind_receipt', function_exists('wpc_crit_push_url_key') ? wpc_crit_push_url_key() : '', '', ['item_ids' => $ids, 'n_scripts' => (int) $scripts]);
+    }
+
+    public static function bindCheck($html, array $pending, array $rows, $preloads, $lazy)
+    {
+        $html = (string) $html;
+        $set = function (array $entry, $code, $r) use (&$rows) {
+            $row = wps_ic_plan_envelope::refuse($entry, $code, $r);
+            $rows[(string) $entry['id']] = $row !== null ? $row : wps_ic_plan_envelope::refuse($entry, 'unsupported', 'override');
+        };
+        $scan = wps_ic_plan_tag::scan($html);
+        $byHash = [];
+        $blind = 0;
+        foreach ($scan['tags'] as $k => $tag) {
+            if ($tag['hash'] === null) { $blind++; } else { $byHash[$tag['hash']][] = $k; }
+        }
+        $journal = function (array $one, $why) use ($byHash) {
+            if (function_exists('wpc_cache_first_log')) {
+                wpc_cache_first_log('bind_miss', function_exists('wpc_crit_push_url_key') ? wpc_crit_push_url_key() : '', '', ['item_id' => (string) $one['entry']['id'], 'h' => (string) $one['v'], 'n_matches' => count($byHash[$one['v']] ?? []), 'why' => $why]);
+            }
+        };
+        if ($scan['hidden'] !== '') {
+            foreach ($pending as $one) {
+                $set($one['entry'], 'unsupported', 'hidden_' . $scan['hidden']);
+                $journal($one, 'hidden_ctx');
+            }
+            return [$html, $rows];
+        }
+        $targets = [];
+        $claims = [];
+        foreach ($pending as $at => $one) {
+            $found = $byHash[$one['v']] ?? [];
+            if (count($found) !== 1 || $blind > 0) {
+                $none = $found === [] && $blind === 0;
+                $set($one['entry'], $none ? 'not_on_page' : 'ambiguous', 'bind_miss');
+                $journal($one, $none ? 'none' : 'multi');
+                continue;
+            }
+            $targets[$at] = $found[0];
+            foreach (array_keys($one['ops']) as $key) { $claims[$found[0] . ':' . $key][$at] = true; }
+        }
+        $clash = [];
+        foreach ($claims as $who) {
+            if (count($who) > 1) { $clash += $who; }
+        }
+        $highs = $scan['high'];
+        $shared = wps_ic_plan_envelope::combined();
+        $accepted = [];
+        foreach ($targets as $at => $k) {
+            $one = $pending[$at];
+            $entry = $one['entry'];
+            $tag = $scan['tags'][$k];
+            if (isset($clash[$at])) { $set($entry, 'conflict', ''); continue; }
+            $high = ($one['ops']['fetchpriority'] ?? null) === 'high';
+            if ($high && self::otherHigh($highs, $tag)) { $set($entry, 'page_owns', 'bind_miss'); $journal($one, 'fp_other_high'); continue; }
+            $first = wps_ic_plan_tag::first($tag['attrs']);
+            if (array_key_exists('data-wpc-p', $first)) { $set($entry, 'conflict', ''); continue; }
+            $open = substr($html, $tag['at'], $tag['end'] - $tag['at']);
+            if (($one['ops']['loading'] ?? null) === 'lazy' && $lazy !== null && method_exists($lazy, 'planLazyHeld') && class_exists('wps_ic_lazy_verdict')
+                && $lazy->planLazyHeld($open, (string) ($first['data-src'] ?? $first['src'] ?? '')) === '' && wps_ic_lazy_verdict::planJsOwned($open)) {
+                $set($entry, 'page_owns', 'lazy_owned');
+                $journal($one, 'lazy_owned');
+                continue;
+            }
+            $why = self::ownedBy([$tag['at'] => ['open' => $open, 'attrs' => $first]], [$tag['at']], ['t' => 'img', 'ops' => $one['ops']], $preloads, $lazy);
+            if ($why !== null) { $set($entry, $why[0], $why[1]); continue; }
+            if ($shared && self::tagHolds($tag['attrs'], $one['ops'])) { $set($entry, 'page_owns', 'no_change'); continue; }
+            $accepted[$k]['ids'][] = (string) $entry['id'];
+            $accepted[$k]['ops'] = ($accepted[$k]['ops'] ?? []) + $one['ops'];
+            if ($high) { $highs[$tag['at']] = $tag; }
+        }
+        krsort($accepted);
+        foreach ($accepted as $k => $one) {
+            $tag = $scan['tags'][$k];
+            $html = substr($html, 0, $tag['at']) . wps_ic_plan_tag::rewrite($html, $tag, $one['ops'], $one['ids']) . substr($html, $tag['end']);
+            foreach ($one['ids'] as $id) { $rows[$id] = ['id' => $id, 'a' => 1, 'w' => '', 'h' => ['attr' => 1]]; }
+        }
+        return [$html, $rows];
+    }
+
+    private static function otherHigh(array $highs, array $tag)
+    {
+        unset($highs[$tag['at']]);
+        if ($highs === []) { return false; }
+        $mine = self::paths(wps_ic_plan_tag::first($tag['attrs']), 'src', 'srcset');
+        foreach ($highs as $other) {
+            if (!is_array($other) || ($other['name'] ?? '') !== 'link' || $mine === []) { return true; }
+            $attrs = wps_ic_plan_tag::first($other['attrs']);
+            $rel = preg_split('/[\t\n\f\r ]+/', strtolower(html_entity_decode((string) ($attrs['rel'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')), -1, PREG_SPLIT_NO_EMPTY);
+            $as = strtolower(trim(html_entity_decode((string) ($attrs['as'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+            if (!in_array('preload', $rel, true) || $as !== 'image' || array_intersect_key(self::paths($attrs, 'href', 'imagesrcset'), $mine) === []) { return true; }
+        }
+        return false;
+    }
+
+    private static function paths(array $attrs, $single, $set)
+    {
+        $urls = [];
+        if (isset($attrs[$single])) { $urls[] = html_entity_decode((string) $attrs[$single], ENT_QUOTES | ENT_HTML5, 'UTF-8'); }
+        if (isset($attrs[$set]) && function_exists('wpc_srcset_urls')) { $urls = array_merge($urls, wpc_srcset_urls(html_entity_decode((string) $attrs[$set], ENT_QUOTES | ENT_HTML5, 'UTF-8'))); }
+        $out = [];
+        foreach ($urls as $url) {
+            $path = parse_url(trim((string) $url), PHP_URL_PATH);
+            if (is_string($path) && $path !== '') { $out[$path] = true; }
+        }
+        return $out;
+    }
+
+    private static function tagHolds(array $attrs, array $ops)
+    {
+        foreach ($ops as $key => $value) {
+            $seen = [];
+            foreach ($attrs as $attr) {
+                if ($attr[0] === $key) { $seen[] = $attr[1]; }
+            }
+            if ($value === null ? $seen !== [] : $seen !== [$value]) { return false; }
+        }
+        return true;
+    }
+
     private static function killed()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_plan_attr') === 1;
@@ -127,14 +271,14 @@ class wps_ic_plan_verb_attr
         return $attribute !== null && $attribute['raw'] !== null && html_entity_decode($attribute['raw'], ENT_QUOTES | ENT_HTML5, 'UTF-8') === $id;
     }
 
-    
     public static function shape($item)
     {
         if (!is_object($item)) { return 'item'; }
         $match = property_exists($item, 'match') && is_object($item->match) ? $item->match : null;
-        if ($match === null || !isset($match->by) || !is_string($match->by) || !in_array($match->by, ['url', 'href', 'id'], true)
+        if ($match === null || !isset($match->by) || !is_string($match->by) || !in_array($match->by, ['url', 'href', 'id', 'tag'], true)
             || !isset($match->v) || !is_string($match->v) || $match->v === '' || strlen($match->v) > 2048) { return 'match'; }
         if (!isset($match->t) || !is_string($match->t) || !in_array($match->t, self::TARGETS, true)) { return 'match_t'; }
+        if ($match->by === 'tag' && ($match->t !== 'img' || !preg_match('/^[a-f0-9]{16}$/D', $match->v) || property_exists($match, 'n') || property_exists($match, 'h'))) { return 'match_tag'; }
         if (property_exists($match, 'n') && (!is_int($match->n) || $match->n < 1)) { return 'match_n'; }
         if (property_exists($match, 'h') && (!is_string($match->h) || $match->by !== 'id' || !preg_match('/^[a-f0-9]{16}$/D', $match->h))) { return 'match_h'; }
         $set = property_exists($item, 'set');
@@ -187,19 +331,17 @@ class wps_ic_plan_verb_attr
         return null;
     }
 
-    
     private static function refusal(array $shape)
     {
         $t = $shape['t'];
         if (($shape['by'] === 'url' && $t === 'link') || ($shape['by'] === 'href' && $t !== 'link')) { return ['unsupported', 'match_by']; }
         foreach ($shape['ops'] as $key => $value) {
-            if (!in_array($t, self::ON[$key], true)) { return ['unsupported', 'key_target']; }
+            if (!in_array($t, self::ON[$key], true) || ($shape['by'] === 'tag' && !in_array($key, self::TAG_KEYS, true))) { return ['unsupported', 'key_target']; }
             if ($key === 'poster' && !wps_ic_plan_rules::swapTarget($value)) { return ['bad_to', '']; }
         }
         return null;
     }
 
-    
     private static function hits($html, array $tags, array $shape)
     {
         $hits = [];
@@ -243,11 +385,13 @@ class wps_ic_plan_verb_attr
         return $end === false ? '' : substr($html, $from, $end - $from);
     }
 
-    
     private static function owned(array $tags, array $hits, array $shape)
     {
-        $preloads = wps_ic_plan_dispatch::preloads();
-        $lazy = wps_ic_plan_dispatch::lazy();
+        return self::ownedBy($tags, $hits, $shape, wps_ic_plan_dispatch::preloads(), wps_ic_plan_dispatch::lazy());
+    }
+
+    private static function ownedBy(array $tags, array $hits, array $shape, $preloads, $lazy)
+    {
         foreach ($hits as $at) {
             $open = $tags[$at]['open'];
             $class = strtolower((string) ($tags[$at]['attrs']['class'] ?? ''));
@@ -301,7 +445,6 @@ class wps_ic_plan_verb_attr
         return false;
     }
 
-    
     private static function survives($final, array $baseline, array $shape, array $ordinals)
     {
         $tags = wps_ic_plan_rules::tags($final, $shape['t']);
@@ -316,7 +459,6 @@ class wps_ic_plan_verb_attr
         return true;
     }
 
-    
     private static function operate($open, array $ops)
     {
         $before = $open;

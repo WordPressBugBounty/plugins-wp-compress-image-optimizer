@@ -4,10 +4,8 @@
  * File: classes/plan/mask.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_plan_mask
 {
     const MAX_RULES = 8;
@@ -49,7 +47,6 @@ class wps_ic_plan_mask
             || (function_exists('wpc_plan_killed') && wpc_plan_killed('mask'));
     }
 
-    
     public static function fromPlan()
     {
         $read = class_exists('wps_ic_plan_envelope') ? wps_ic_plan_envelope::read() : ['st' => ''];
@@ -64,7 +61,6 @@ class wps_ic_plan_mask
         return $out;
     }
 
-    
     public static function apply($body, array $mask, $keyOrder = false)
     {
         self::$lastExceeded = false;

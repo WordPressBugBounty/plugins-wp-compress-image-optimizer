@@ -4,30 +4,17 @@
  * File: addons/cdn/rewriteLogic.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
 
 include_once WPS_IC_DIR . 'addons/v2/v2-level.php';
 
-
-
-
-
 class wps_rewriteLogic
 {
     private static $zoneHostPins = [];
-
-    
-
-
-
-
-
-
 
     public static function harvestFontFaces($markup, $origin, wps_ic_font_face_set $set, $eager = true)
     {
@@ -109,6 +96,40 @@ class wps_rewriteLogic
         return false;
     }
 
+    public static function wpc_att_map_forget()
+    {
+        $file = self::wpc_att_map_file();
+        if ($file !== '' && @is_file($file)) {
+            $fp = @fopen($file, 'c+');
+            if ($fp && @flock($fp, LOCK_EX)) {
+                $raw = stream_get_contents($fp);
+                if (is_string($raw) && preg_match('/":0[,}]/', $raw)) {
+                    $cur = json_decode($raw, true);
+                    if (is_array($cur) && isset($cur['m']) && is_array($cur['m'])) {
+                        $cur['m'] = array_filter($cur['m'], function ($id) { return (int) $id !== 0; });
+                        $enc = json_encode($cur);
+                        if (is_string($enc)) {
+                            ftruncate($fp, 0);
+                            rewind($fp);
+                            fwrite($fp, $enc);
+                        }
+                    }
+                }
+                flock($fp, LOCK_UN);
+            }
+            if ($fp) {
+                fclose($fp);
+            }
+        }
+        if (function_exists('get_transient') && function_exists('set_transient')) {
+            $stored = get_transient('wpc_att_url_map');
+            if (is_array($stored) && in_array(0, array_map('intval', $stored), true)) {
+                $ttl = (int) apply_filters('wpc_att_map_ttl', 7 * 86400);
+                set_transient('wpc_att_url_map', array_filter($stored, function ($id) { return (int) $id !== 0; }), $ttl);
+            }
+        }
+    }
+
     public static function wpc_att_map_load()
     {
         $ttl  = (int) apply_filters('wpc_att_map_ttl', 7 * 86400);
@@ -155,12 +176,8 @@ class wps_rewriteLogic
         return $id;
     }
 
-    
-
-
-
     private static $parkAllowed = false;
-    
+
     private static $keptFamilies = [];
     public static $imageCounter;
     public static $settings;
@@ -177,16 +194,11 @@ class wps_rewriteLogic
     public static $emojiRemove;
     public static $preloaderAPI;
     public static $replaceAllLinks;
-    
-
 
     public static $pictureWebpEnabled = false;
-    
-
 
     public static $pictureAvifEnabled = false;
 
-    
     public static $fonts;
     public static $css;
     public static $cssMinify;
@@ -194,16 +206,14 @@ class wps_rewriteLogic
     public static $js;
     public static $jsMinify;
 
-    
     public static $perfMattersActive;
     public static $brizyActive;
     public static $brizyCache;
     public static $revSlider;
 
-    
     public static $lazyLoadedImages;
     public static $lazyLoadedImagesLimit;
-    
+
     public static $firstNHighGiven = false;
     public static $lazyLoadSkipFirstImages;
     public static $loadedImagesSt;
@@ -213,7 +223,6 @@ class wps_rewriteLogic
     public static $deferJsOverride;
     public static $nativeLazyEnabled;
 
-    
     public static $apiUrl;
     public static $exif;
     public static $webp;
@@ -281,7 +290,6 @@ class wps_rewriteLogic
             self::$page_excludes_files = [];
         }
 
-        
         self::$lazyLoadedImages = 0;
         self::$firstNHighGiven = false;
         self::$lazyLoadedImagesLimit = 1;
@@ -291,11 +299,6 @@ class wps_rewriteLogic
         } else {
             self::$lazyLoadSkipFirstImages = self::$settings['lazySkipCount'];
         }
-        
-        
-
-        
-
 
         if ((!empty($_SERVER['HTTP_USER_AGENT']) && strpos($_SERVER['HTTP_USER_AGENT'], 'PreloaderAPI') !== false) || !empty($_GET['dbg_preload'])) {
             self::$lazyLoadedImagesLimit = 9999;
@@ -315,7 +318,6 @@ class wps_rewriteLogic
         $this->setupExcludes();
         $this->setupApiParams();
 
-
         if ($this->isMobile()) {
             $this->setMobile();
         }
@@ -327,7 +329,6 @@ class wps_rewriteLogic
 
         self::$externalUrlEnabled = 'false';
 
-        
         if (!empty(self::$settings['external-url'])) {
             self::$externalUrlEnabled = self::$settings['external-url'];
         }
@@ -369,17 +370,14 @@ class wps_rewriteLogic
         self::$siteUrl = preg_replace('#^https?://#', '', self::$siteUrl);
         self::$homeUrl = preg_replace('#^https?://#', '', self::$homeUrl);
 
-
         self::$siteUrl = trim(self::$siteUrl, '/');
         self::$homeUrl = trim(self::$homeUrl, '/');
 
         self::$zoneName = wpc_cdn_host();
 
-
         if (function_exists('wpc_v2_zone_cdn_suppressed') && wpc_v2_zone_cdn_suppressed()) {
             self::$zoneName = '';
         }
-
 
         if (!empty(self::$zoneName) && function_exists('home_url')) {
             $wpc_oh = (string) wp_parse_url(home_url(), PHP_URL_HOST);
@@ -393,9 +391,7 @@ class wps_rewriteLogic
 
     public function setupExcludes()
     {
-        
-        
-        
+
         self::$defaultExcludedList = wpc_default_cdn_excludes();
 
         self::$excludedList = get_option('wpc-ic-external-url-exclude');
@@ -424,11 +420,7 @@ class wps_rewriteLogic
 
         self::$css = self::$settings['css'];
         self::$cssImgUrl = self::$settings['css_image_urls'];
-        
-        
-        
-        
-        
+
         self::$cssMinify = '0';
         self::$js = self::$settings['js'];
         self::$jsMinify = (self::$settings['js_minify'] ?? '') == '1' ? '1' : '0';
@@ -487,7 +479,6 @@ class wps_rewriteLogic
             self::$adaptiveEnabled = '0';
         }
 
-        
         if (!empty(self::$webpEnabled) && self::$webpEnabled == '1'
             && !(class_exists('WPC_Delivery_Resolver') && WPC_Delivery_Resolver::format_barred('webp', self::$settings))) {
             self::$webp = '1';
@@ -522,17 +513,13 @@ class wps_rewriteLogic
         }
     }
 
-
     public function isMobile()
     {
-        
-        
+
         if (function_exists('wpc_ua_is_mobile')) {
             return wpc_ua_is_mobile();
         }
 
-        
-        
         if (!empty($_GET['simulate_mobile'])) {
             return true;
         }
@@ -559,20 +546,11 @@ class wps_rewriteLogic
         self::$isRetina = '0';
     }
 
-
     public static function wpc_deploy_combined($settings_override = null)
     {
         return wpc_cf_deploy_combined($settings_override);
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     public static $concealGuardNeedsRelease = false;
 
     public static function wpc_note_conceal_guard($css)
@@ -584,20 +562,6 @@ class wps_rewriteLogic
 
         return $css;
     }
-
-    
-
-
-
-
-
-
-
-
-
-    
-
-
 
     public static function set_park_allowed($allowed)
     {
@@ -666,7 +630,6 @@ class wps_rewriteLogic
         return $excludes;
     }
 
-    
     public static function set_kept_families(array $families)
     {
         $was = self::$keptFamilies;
@@ -677,7 +640,6 @@ class wps_rewriteLogic
         return $was;
     }
 
-    
     public static function wpc_kept_family_sheet($fullTag)
     {
         if (self::$keptFamilies === [] || !class_exists('wps_ic_js_delay_v3')
@@ -741,13 +703,11 @@ class wps_rewriteLogic
         return is_string($based) ? $based : null;
     }
 
-    
     public static function wpc_kept_family_sheet_inline($fullTag)
     {
         return self::wpc_local_sheet_inline($fullTag, 'wpc_kept_family_sheet_inline', false);
     }
 
-    
     public static function wpc_consent_sheet_inline($fullTag)
     {
         return self::wpc_local_sheet_inline($fullTag, 'wpc_consent_css_inline', true);
@@ -826,22 +786,11 @@ class wps_rewriteLogic
     public static function wpc_build_crit_style_tag($attrs, $payload)
     {
         $payload = (string) $payload;
-        
-        
-        
+
         if (method_exists(get_called_class(), 'wpc_css_requote_urls')) {
             $payload = self::wpc_css_requote_urls($payload);
         }
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         $carrier = '';
         if (stripos($payload, '@font-face') !== false && apply_filters('wpc_crit_faces_split', true)) {
             $faces = [];
@@ -854,12 +803,7 @@ class wps_rewriteLogic
                 $payload = $rest;
             }
         }
-        
-        
-        
-        
-        
-        
+
         if (!self::crit_payload_present($payload)) {
             if (function_exists('wpc_cache_first_log') && function_exists('get_transient') && !get_transient('wpc_crit_empty22')) {
                 set_transient('wpc_crit_empty22', 1, 600);
@@ -877,18 +821,6 @@ class wps_rewriteLogic
         return $carrier . '<style type="text/css" ' . $attrs . $gen . '>' . $payload . '</style>';
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_unbacked_font_families($html, $output = '', $extra = [])
     {
         try {
@@ -896,13 +828,7 @@ class wps_rewriteLogic
                 return [];
             }
             $hay = (string) $html . (string) $output;
-            
-            
-            
-            
-            
-            
-            
+
             $cands = isset($GLOBALS['wpc_dropped_third_party_font_families']) && is_array($GLOBALS['wpc_dropped_third_party_font_families']) ? $GLOBALS['wpc_dropped_third_party_font_families'] : [];
             foreach ((array) $extra as $e) {
                 $e = strtolower(trim((string) $e, " \t\"'"));
@@ -981,9 +907,6 @@ class wps_rewriteLogic
         }
     }
 
-    
-    
-    
     private static $linkedFaceFamiliesCache = null;
     public static function wpc_linked_face_families($html)
     {
@@ -1043,25 +966,6 @@ class wps_rewriteLogic
         return self::$linkedFaceFamiliesCache = $fams;
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_early_gesture_arm_tag($queue = false, $plan = false)
     {
         $trusted = function_exists('wpc_policy_cohort') && wpc_policy_cohort('delay_trusted');
@@ -1096,7 +1000,6 @@ class wps_rewriteLogic
             . 'if(' . ($queue ? 'false&&' : '') . '(window.pageYOffset||d.scrollTop||0)>0){a();return}L.forEach(function(e){window.addEventListener(e,a,{passive:!0,capture:!0})});window.addEventListener("pageshow",function(e){e&&e.persisted&&a()},{once:!0})})();</script>';
     }
 
-    
     public static function wpc_early_gesture_arm_queue($html)
     {
         if (strpos((string) $html, 'wpc-bgl255-arm') === false) {
@@ -1211,16 +1114,6 @@ class wps_rewriteLogic
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_sheet_root_vars($css)
     {
         $out = [];
@@ -1228,7 +1121,7 @@ class wps_rewriteLogic
         if ($css === '' || strpos($css, '--') === false) {
             return $out;
         }
-        
+
         $media = [];
         $len = strlen($css);
         if (preg_match_all('/@media\s*([^{]+)\{/i', $css, $mm, PREG_OFFSET_CAPTURE)) {
@@ -1309,11 +1202,6 @@ class wps_rewriteLogic
         }
     }
 
-
-    
-
-
-
     public static function wpc_strip_family_faces($css, $fams, $where = 'faces')
     {
         if (!is_string($css) || $css === '' || !is_array($fams) || !$fams || stripos($css, '@font-face') === false) {
@@ -1337,23 +1225,13 @@ class wps_rewriteLogic
         if (!is_string($out)) {
             return $css;
         }
-        
-        
-        
+
         if ($n > 0 && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('font-family-unbacked', [(string) $where => $n, 'fams' => substr(implode(',', array_keys($fams)), 0, 120)], true);
         }
         return $out;
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_combined_crit_selectors($css)
     {
         $out = [];
@@ -1414,19 +1292,12 @@ class wps_rewriteLogic
         }
     }
 
-    
-    
-    
-    
-    
     public static function wpc_ucss_conceal_ms()
     {
         if (apply_filters('wpc_conceal_guard', true) === false) {
             return 0;
         }
-        
-        
-        
+
         if (function_exists('get_transient') && get_transient('wpc_ucss_failing')) {
             return 0;
         }
@@ -1437,17 +1308,6 @@ class wps_rewriteLogic
         return $ms > 10000 ? 10000 : $ms;
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_ucss_boot_fallback_ms()
     {
         if (apply_filters('wpc_ucss_boot_fallback', true) === false) {
@@ -1464,24 +1324,11 @@ class wps_rewriteLogic
         return $ms > 10000 ? 10000 : $ms;
     }
 
-    
-
-
-
-
-
-
-
-
-
     public static function wpc_ucss_boot_js($unparkParked = true)
     {
         $ms = self::wpc_ucss_conceal_ms();
         $fallbackMs = $unparkParked ? self::wpc_ucss_boot_fallback_ms() : 0;
-        
-        
-        
-        
+
         $nt = function_exists('wpc_policy_cohort') && wpc_policy_cohort('swap_no_transition') === 1;
         $pace = $nt && function_exists('wpc_lever_num') ? (int) wpc_lever_num('loader_pace_ms', 0, 0, 4000) : 0;
         $ntLink = $nt ? 'nl(e);' : '';
@@ -1506,8 +1353,7 @@ class wps_rewriteLogic
                 . 'if(e.tagName.toLowerCase()==="style"||e.hasAttribute("data-wpc-sc")){var w=0;for(var j=0;j<h.length;j++){if(e.compareDocumentPosition(h[j])&4){w=1;break}}if(w){continue}}'
                 . 'try{if(e.tagName.toLowerCase()==="link"){' . $ntLink . 'e.setAttribute("rel","stylesheet")}else{' . $ntStyle . 'e.setAttribute("type","text/css")}}catch(x){}}try{d.classList.add("wpc-bgl255")}catch(x){}' . $ntEnd . '}';
         }
-        
-        
+
         $fact = function_exists('wpc_policy_cohort') && wpc_policy_cohort('release_needs_gesture') === 1 ? 'window.wpcGestureSeen=1;' : '';
         $gesture = $fallbackMs > 0
             ? 'var G=["pointerdown","keydown","touchstart","wheel","scroll","mousemove"],' . self::wpc_press_after_js() . 'h=function(e){' . $fact . 'for(var k=0;k<G.length;k++){try{window.removeEventListener(G[k],h,!0)}catch(x){}}pP(e,b)};for(var k0=0;k0<G.length;k0++){window.addEventListener(G[k0],h,{passive:!0,capture:!0})}setTimeout(b,' . $fallbackMs . ');'
@@ -1529,11 +1375,7 @@ class wps_rewriteLogic
         } elseif ($v === '0') {
             $on = false;
         } else {
-            
-            
-            
-            
-            
+
             if (apply_filters('wpc_split_default_on', true)) {
                 $on = false;
             } else {
@@ -1554,10 +1396,7 @@ class wps_rewriteLogic
             }
             $on = $floorWhy !== '';
         }
-        
-        
-        
-        
+
         if (!$on && apply_filters('wpc_combined_crit_devblind_floor', true)) {
             $cf_option = function_exists('get_option') ? get_option(defined('WPS_IC_CF') ? WPS_IC_CF : 'wps-ic-cf') : [];
             if (!(is_array($cf_option) && !empty($cf_option['token']) && !empty($cf_option['zone']))
@@ -1566,25 +1405,19 @@ class wps_rewriteLogic
                 $floorWhy = 'foreign-blind';
             }
         }
-        
-        
-        
+
         if ($floorWhy !== '' && function_exists('wpc_belt_receipt')) {
             wpc_belt_receipt('combined-crit-floor', ['why' => $floorWhy], true, '');
         }
         return apply_filters('wpc_combined_crit', $on);
     }
 
-
     public static function wpc_combined_both_blobs_required()
     {
         if (function_exists('apply_filters') && !apply_filters('wpc_combined_split_serve', true)) {
             return true;
         }
-        
-        
-        
-        
+
         if (function_exists('wpc_devblind_edge') && wpc_devblind_edge()) {
             return true;
         }
@@ -1598,7 +1431,7 @@ class wps_rewriteLogic
         if (!empty(self::$emojiRemove) && self::$emojiRemove == '1') {
             remove_action('wp_head', 'print_emoji_detection_script', 7);
             remove_action('admin_print_scripts', 'print_emoji_detection_script');
-            
+
             remove_filter('the_content_feed', 'wp_staticize_emoji');
             remove_filter('comment_text_rss', 'wp_staticize_emoji');
             remove_filter('wp_mail', 'wp_staticize_emoji_for_email');
@@ -1620,7 +1453,6 @@ class wps_rewriteLogic
     {
         self::$perfMattersActive = false;
 
-        
         if (function_exists('perfmatters_version_check')) {
             self::$perfMattersActive = self::isPerfMattersLazyActive();
 
@@ -1682,7 +1514,6 @@ class wps_rewriteLogic
     {
         $image_url = $image[1];
 
-        
         $supported_formats = ['jpg', 'jpeg', 'png', 'gif', 'svg', 'webp'];
         $extension = strtolower(pathinfo(parse_url($image_url, PHP_URL_PATH), PATHINFO_EXTENSION));
 
@@ -1721,8 +1552,7 @@ class wps_rewriteLogic
         }
 
         if ($setting == 'cdn') {
-            
-            
+
             if (strpos($link, '.wp.com') !== false && preg_match('/\bi[0-9a-zA-Z]{1,3}\.wp\.com\b/', $link)) {
                 return true;
             }
@@ -1743,8 +1573,6 @@ class wps_rewriteLogic
 
     public static function isExcludedLink($link)
     {
-        
-
 
         if (empty($link)) {
             return false;
@@ -1761,7 +1589,7 @@ class wps_rewriteLogic
         if (!empty(self::$excludedList)) {
             foreach (self::$excludedList as $i => $value) {
                 if (strpos($link, $value) !== false) {
-                    
+
                     return true;
                 }
             }
@@ -1839,11 +1667,8 @@ class wps_rewriteLogic
         return preg_replace('#^https?://[^/]+#', 'https://' . self::$zoneName, $formatted);
     }
 
-    
     private static $variantGlobCache = [];
 
-
-    
     public static function picture_source_sizes($sourceSizes, $srcset, $src, $classAttr = '', $pageSrcset = '')
     {
         if ($sourceSizes !== '' || (function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_source_px_sizes') === 1)
@@ -1870,13 +1695,6 @@ class wps_rewriteLogic
         return $sourceSizes;
     }
 
-    
-
-
-
-
-
-
     public static function wpc_true_image_dimensions($url)
     {
         if (!is_string($url) || $url === '' || !class_exists('wps_ic_image_sizing')) {
@@ -1897,27 +1715,18 @@ class wps_rewriteLogic
         return $base_no_ext . $suffix . '.' . $ext;
     }
 
-
-    
-
-
     public static function src_hint_enabled(&$inputs = null)
     {
 
-
         return self::src_hint_mode($inputs) !== 'off';
     }
-
 
     public static function src_hint_mode(&$inputs = null)
     {
         $set  = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? wpc_delivery_read_option($inputs, WPS_IC_SETTINGS) : array();
         $raw  = (is_array($set) && isset($set['emit-src-hints'])) ? (string) $set['emit-src-hints'] : '1';
         $on   = ($raw !== '0' && $raw !== '' && strtolower($raw) !== 'off');
-        
-        
-        
-        
+
         $mode = !$on ? 'off' : ((is_array($set) && !empty($set['emit-src-hints-until'])) ? 'until' : 'always');
         $modes = ['off', 'until', 'always'];
         if (function_exists('apply_filters')) {
@@ -1932,29 +1741,6 @@ class wps_rewriteLogic
         return $mode;
     }
 
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-    
-    
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_css_requote_urls($css)
     {
         try {
@@ -2038,7 +1824,7 @@ class wps_rewriteLogic
                 $head = substr($css, $i, $ob - $i);
                 if (ltrim($head) !== '' && substr(ltrim($head), 0, 1) === '@') {
                     $atRule = strtolower((string) preg_replace('/\s+/', '', $head));
-                    
+
                     $out .= substr($css, $i, $ob - $i + 1);
                     $ctx[] = $atRule;
                     $i = $ob + 1;
@@ -2081,10 +1867,7 @@ class wps_rewriteLogic
 
     public static function wpc_is_attachment_recorded($url)
     {
-        
-        
-        
-        
+
         static $recordedCache = [];
         if (apply_filters('wpc_twin_record_gate', true) === false) {
             return true;
@@ -2147,13 +1930,11 @@ class wps_rewriteLogic
         $base_name = basename($base_path);
         $key = $base_path . '|' . $ext;
         if (!isset(self::$variantGlobCache[$key])) {
-            
-            
+
             $pattern = preg_replace('/([*?\[\]{}])/', '[$1]', $base_path) . '-*.' . $ext;
             $g = @glob($pattern);
             self::$variantGlobCache[$key] = is_array($g) ? $g : [];
         }
-
 
         $stem   = preg_quote($base_name, '/');
         $eq     = preg_quote($ext, '/');
@@ -2202,8 +1983,7 @@ class wps_rewriteLogic
         }
 
         if (strpos($formatted_url, '?brizy_media') === false && strpos($formatted_url, '?resize') === false) {
-            
-            
+
             $used_css_version = '';
             if (strpos($formatted_url, '/used-css/') !== false && preg_match('/[?&](uv=\d+)/', $formatted_url, $uv_match)) {
                 $used_css_version = $uv_match[1];
@@ -2236,7 +2016,6 @@ class wps_rewriteLogic
         return $formatted_url . $sprite_fragment;
     }
 
-
     public static function zone_is_cf()
     {
         if (!empty($_SERVER['HTTP_CF_RAY']) || !empty($_SERVER['HTTP_CF_VISITOR'])) return true;
@@ -2249,12 +2028,6 @@ class wps_rewriteLogic
         return false;
     }
 
-    
-
-
-
-
-
     public static function cf_is_delivery()
     {
         if (!function_exists('get_option')) return false;
@@ -2265,16 +2038,12 @@ class wps_rewriteLogic
         return !function_exists('wpc_cf_cname_verified_ok') || wpc_cf_cname_verified_ok();
     }
 
-
     private static function asset_mime_proven()
     {
         if ((bool) apply_filters('wpc_natural_assets_on_cf', false)) return true;
         if ((string) get_option('wpc_natural_force', '') === '1') return true;
         if ((string) get_option('wpc_v2_cf_asset_mime_ok', '') !== '1') return false;
-        
-        
-        
-        
+
         $proofTimestamp  = (int) get_option('wpc_v2_cf_asset_mime_ts', 0);
         $proofTtl = (int) apply_filters('wpc_natural_proof_ttl', 12 * HOUR_IN_SECONDS);
         if ($proofTtl > 0 && (time() - $proofTimestamp) > $proofTtl) {
@@ -2282,7 +2051,6 @@ class wps_rewriteLogic
         }
         return true;
     }
-
 
     private static function maybe_reprove_asset_mime()
     {
@@ -2297,7 +2065,6 @@ class wps_rewriteLogic
         self::fire_asset_mime_probe_loopback();
     }
 
-
     public static function invalidate_asset_mime_proof()
     {
         if (function_exists('delete_option'))    delete_option('wpc_v2_cf_asset_mime_ok');
@@ -2310,14 +2077,10 @@ class wps_rewriteLogic
     private static function maybe_probe_asset_mime()
     {
 
-
         $verdict = get_option('wpc_v2_cf_asset_mime_ok', false);
         if ($verdict === '1') return true;
         if (get_transient('wpc_v2_cf_asset_mime_retry') !== false) return false;
 
-        
-
-        
         $is_admin_cron  = is_admin() || (defined('DOING_CRON') && DOING_CRON);
         $na_s           = (function_exists('get_option') && defined('WPS_IC_SETTINGS')) ? get_option(WPS_IC_SETTINGS) : null;
         $cdn_live       = is_array($na_s) && !empty($na_s['live-cdn']) && (string) $na_s['live-cdn'] === '1';
@@ -2330,11 +2093,9 @@ class wps_rewriteLogic
             && !(defined('WP_CLI') && WP_CLI)
             && !is_feed();
         if (!$is_admin_cron && !$cold_frontend) return false;
-        
-        
+
         if (get_transient('wpc_v2_asset_probe_inflight')) return false;
         set_transient('wpc_v2_asset_probe_inflight', 1, 15);
-
 
         $probe_zone = (is_string(self::$zoneName) && trim(self::$zoneName) !== '')
             ? preg_replace('#/.*$#', '', trim((string) self::$zoneName))
@@ -2344,7 +2105,6 @@ class wps_rewriteLogic
         }
         if ($probe_zone === '') { delete_transient('wpc_v2_asset_probe_inflight'); return false; }
 
-
         if ($is_admin_cron) {
             if (function_exists('wpc_v2_asset_mime_probe_run')) {
                 return wpc_v2_asset_mime_probe_run($probe_zone);
@@ -2352,14 +2112,10 @@ class wps_rewriteLogic
             delete_transient('wpc_v2_asset_probe_inflight');
             return false;
         }
-        
-        
-
 
         self::fire_asset_mime_probe_loopback();
         return false;
     }
-
 
     private static function fire_asset_mime_probe_loopback()
     {
@@ -2384,8 +2140,6 @@ class wps_rewriteLogic
 
     public static function natural_assets_on()
     {
-        
-
 
         static $na_cache = null;
         if ($na_cache !== null) return $na_cache;
@@ -2409,15 +2163,12 @@ class wps_rewriteLogic
 
     private static function natural_assets_on_uncached()
     {
-        
-        
-        
+
         if (!class_exists('WPC_Negotiated_Delivery') || !method_exists('WPC_Negotiated_Delivery', 'emission_ready')) {
             self::$naturalAssetsRefusalReason = 'no-negotiated-class';
             return false;
         }
-        
-        
+
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) {
             self::$naturalAssetsRefusalReason = 'kill-switch';
             return false;
@@ -2450,7 +2201,6 @@ class wps_rewriteLogic
             }
         }
 
-
         $cf_now_na = !empty($_SERVER['HTTP_CF_RAY']) || !empty($_SERVER['HTTP_CF_VISITOR']);
         if ($cf_now_na && !get_option('wpc_v2_cf_assets_seen', 0)) {
             update_option('wpc_v2_cf_assets_seen', time(), true);
@@ -2458,11 +2208,9 @@ class wps_rewriteLogic
         if (($cf_now_na || get_option('wpc_v2_cf_assets_seen', 0))
             && !apply_filters('wpc_natural_assets_on_cf', false)) {
 
-
             if (self::asset_mime_proven()) {
 
             } else {
-
 
                 if (self::maybe_probe_asset_mime()) {
                     return self::natural_assets_on();
@@ -2472,7 +2220,6 @@ class wps_rewriteLogic
             }
         }
 
-
         $zone_ok = false;
         if (WPC_Negotiated_Delivery::emission_ready()) {
             $zone_ok = true;
@@ -2481,7 +2228,6 @@ class wps_rewriteLogic
             $zone_ok = !empty($rv_na['verify']['cdn']['ok']);
         }
 
-
         if ($zone_ok && self::zone_is_cf()) {
             $na_css_proven = self::asset_mime_proven();
             if (!$na_css_proven) {
@@ -2489,9 +2235,7 @@ class wps_rewriteLogic
             }
         }
 
-
         if (!$zone_ok) {
-
 
             if (!self::asset_mime_proven() && self::maybe_probe_asset_mime()) {
                 return self::natural_assets_on();
@@ -2521,18 +2265,14 @@ class wps_rewriteLogic
         return true;
     }
 
-
     public static function avif_natural_source_ok()
     {
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
 
-
         if (function_exists('wpc_force_natural') && wpc_force_natural()) {
             return (bool) apply_filters('wpc_avif_natural_source_ok', true);
         }
-        
-        
-        
+
         if (!self::natural_assets_on()) {
             return false;
         }
@@ -2541,10 +2281,8 @@ class wps_rewriteLogic
             return false;
         }
 
-
         $nav = class_exists('WPC_Delivery_Resolver') ? WPC_Delivery_Resolver::orch_nav_signal() : null;
         if ($nav === true) {
-
 
             $cf = !empty($_SERVER['HTTP_CF_RAY']) || !empty($_SERVER['HTTP_CF_VISITOR']) || get_option('wpc_v2_cf_assets_seen', 0);
             $ok = $cf ? (bool) get_option('wpc_v2_cf_avif_live', 1) : true;
@@ -2552,28 +2290,11 @@ class wps_rewriteLogic
             $ok = false;
         } else {
 
-
             $cf = !empty($_SERVER['HTTP_CF_RAY']) || !empty($_SERVER['HTTP_CF_VISITOR']) || get_option('wpc_v2_cf_assets_seen', 0);
             $ok = $cf ? (bool) get_option('wpc_v2_cf_avif_live', 1) : true; 
         }
         return (bool) apply_filters('wpc_avif_natural_source_ok', $ok);
     }
-
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function natural_lane_takes_source($origin_ext)
     {
@@ -2585,14 +2306,11 @@ class wps_rewriteLogic
     public static function picture_natural_fleet_enabled()
     {
         $opt = function_exists('get_option') ? get_option('wpc_picture_natural_fleet', 1) : 1;
-        
-        
-        
+
         $naturalWitnessed = (function_exists('wpc_force_natural') && wpc_force_natural())
             || self::natural_assets_on();
         return (bool) apply_filters('wpc_picture_natural_fleet', !empty($opt) && $naturalWitnessed);
     }
-
 
     public static function picture_avif_natural_ok()
     {
@@ -2602,14 +2320,9 @@ class wps_rewriteLogic
         return (bool) apply_filters('wpc_picture_avif_natural_ok', $ok);
     }
 
-
     public static function picture_source_srcset_attr($build_image_tag)
     {
-        
-        
-        
-        
-        
+
         $img_is_lazy = is_string($build_image_tag)
             && (strpos($build_image_tag, 'data-src=') !== false || strpos($build_image_tag, 'data-srcset=') !== false);
         if (!$img_is_lazy) return 'srcset';
@@ -2618,34 +2331,29 @@ class wps_rewriteLogic
         return $on ? 'data-srcset' : 'srcset';
     }
 
-
     public static function picture_avif_emit_natural()
     {
-        
-        if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
 
+        if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
 
         if (self::picture_natural_fleet_enabled()) {
             return (self::$pictureAvifEnabled === true) && (self::$zoneName !== '');
         }
-        
+
         $all_zones = (bool) apply_filters('wpc_picture_avif_all_zones',
             (bool) (function_exists('get_option') ? get_option('wpc_picture_avif_all_zones', 1) : 1));
         if ($all_zones) {
-
 
             if (class_exists('WPC_Delivery_Resolver')
                 && WPC_Delivery_Resolver::orch_nav_signal() === false) {
                 return false;
             }
-            
-            
+
             return (self::$pictureAvifEnabled === true) && (self::$zoneName !== '');
         }
-        
+
         return self::picture_avif_natural_ok();
     }
-
 
     public static function avif_single_pathpart($avifUrl, $avifZoneBase, $avifSiteHost)
     {
@@ -2654,15 +2362,13 @@ class wps_rewriteLogic
         if ($avifZoneBase !== '' && strpos($avifUrl, $avifZoneBase) === 0) {
             return substr($avifUrl, strlen($avifZoneBase));
         }
-        
+
         if ($avifSiteHost !== '' && strpos($avifUrl, $avifSiteHost) === 0) {
             return substr($avifUrl, strlen($avifSiteHost));
         }
 
-
         return preg_replace('#^https?://[^/]+#', '', $avifUrl);
     }
-
 
     public static function picture_avif_natural_full_ok()
     {
@@ -2674,11 +2380,9 @@ class wps_rewriteLogic
     {
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
 
-
         $ok = self::picture_natural_fleet_enabled() ? true : (class_exists('wps_cdn_rewrite') && wps_cdn_rewrite::wpc_webp_immediate_ok());
         return (bool) apply_filters('wpc_picture_webp_natural_ok', $ok);
     }
-
 
     public static function wpc_webp_otf_ready()
     {
@@ -2686,15 +2390,12 @@ class wps_rewriteLogic
         return (bool) apply_filters('wpc_webp_otf_ready', !empty($opt));
     }
 
-
     public static function wpc_natural_nw()
     {
-        
-        
+
         $opt = function_exists('get_option') ? get_option('wpc_natural_nw', 1) : 1;
         return (bool) apply_filters('wpc_natural_nw', !empty($opt));
     }
-
 
     private static function wpc_nw_crop_guard_on()
     {
@@ -2702,11 +2403,6 @@ class wps_rewriteLogic
         return !function_exists('apply_filters') || apply_filters('wpc_nw_crop_guard', true) !== false;
     }
 
-
-    
-    
-    
-    
     public static function wpc_nw_crop_kept($src_url, $aspect_meta = null)
     {
         static $memo = [];
@@ -2762,15 +2458,6 @@ class wps_rewriteLogic
         return $memo[$key] === 1;
     }
 
-
-    
-    
-
-
-
-
-
-
     private static function picture_source_facts($image_source, array $original_img_tag)
     {
         $cleanSource = preg_replace('/[?#].*$/', '', (string) $image_source);
@@ -2788,13 +2475,11 @@ class wps_rewriteLogic
             ? (int) $avif_meta_nw['height']
             : 0;
 
-
         $avif_aspect_meta = (is_array($avif_meta_nw) && !empty($avif_meta_nw['width']) && !empty($avif_meta_nw['height']))
             ? $avif_meta_nw : false;
         if (!is_array($avif_aspect_meta)) {
             $asp_w = $avif_native_w; $asp_h = $avif_native_h;
-            
-            
+
             if ($asp_w <= 0 || $asp_h <= 0) {
                 foreach (array('original_tags', 'additional_tags') as $asp_bag) {
                     if (!empty($original_img_tag[$asp_bag]['width']) && !empty($original_img_tag[$asp_bag]['height'])) {
@@ -2804,7 +2489,7 @@ class wps_rewriteLogic
                     }
                 }
             }
-            
+
             if ($asp_w <= 0 || $asp_h <= 0) {
                 foreach (wpc_srcset_urls((string) $original_img_tag['original_srcset']) as $asp_sp) {
                     if (preg_match('#-(\d+)x(\d+)\.(?:jpe?g|png|webp|avif)#i', $asp_sp, $asp_m)) {
@@ -2813,12 +2498,7 @@ class wps_rewriteLogic
                 }
             }
             if ($asp_w > 0 && $asp_h > 0) $avif_aspect_meta = ['width' => $asp_w, 'height' => $asp_h];
-            
-            
-            
-            
-            
-            
+
             if (is_array($avif_aspect_meta)) {
                 $measured_file_dims = self::wpc_true_image_dimensions($image_source);
                 if (is_array($measured_file_dims)
@@ -2828,7 +2508,6 @@ class wps_rewriteLogic
                 }
             }
         }
-
 
         $avif_src_w_cap = ($avif_native_w > 0) ? $avif_native_w
             : ((is_array($avif_aspect_meta) && !empty($avif_aspect_meta['width'])) ? (int) $avif_aspect_meta['width'] : 0);
@@ -2854,17 +2533,14 @@ class wps_rewriteLogic
 
         $src_hint_ext = '';
         if (self::src_hint_enabled()) {
-            
-            
-            
+
             $sh_src = !empty($image_source) ? (string) $image_source
                 : (!empty($original_img_tag['src']) ? (string) $original_img_tag['src'] : '');
             if ($sh_src !== '') {
                 $sh_ux = strtolower((string) pathinfo((string) parse_url($sh_src, PHP_URL_PATH), PATHINFO_EXTENSION));
                 if (in_array($sh_ux, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) $src_hint_ext = $sh_ux;
             }
-            
-            
+
             if ($src_hint_ext === '') {
                 $sh_mime = ($avif_attachment_id > 0 && function_exists('get_post_mime_type')) ? (string) get_post_mime_type($avif_attachment_id) : '';
                 if ($sh_mime === 'image/png') $src_hint_ext = 'png';
@@ -2907,7 +2583,6 @@ class wps_rewriteLogic
         return $base . $suffix . '.' . $fmt;
     }
 
-
     public static function wpc_natural_full_url($src_url, $fmt)
     {
         $base = preg_replace('/[?#].*$/', '', (string) $src_url);
@@ -2918,18 +2593,15 @@ class wps_rewriteLogic
         return $base . '.' . $fmt;
     }
 
-
     public static function swap_ext_to($url, $fmt)
     {
         return preg_replace('/\.(jpe?g|png)(?=[?#]|$)/i', '.' . $fmt, (string) $url);
     }
 
-
     public static function swap_ext_in_tag($tag, $fmt)
     {
         return preg_replace('/\.(jpe?g|png)(?=["\'\s?#)>])/i', '.' . $fmt, (string) $tag);
     }
-
 
     public static function legacy_upload_host($html, $zone, $site, $home = '')
     {
@@ -2954,14 +2626,12 @@ class wps_rewriteLogic
             },
             $html
         );
-        
-        
+
         if ($rehosted > 0 && is_string($out) && $out !== '' && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('legacy-upload-host', ['n' => $rehosted], true);
         }
         return (is_string($out) && $out !== '') ? $out : $html;
     }
-
 
     public static function wpc_nw_default_rungs()
     {
@@ -3012,7 +2682,6 @@ class wps_rewriteLogic
         return array_keys($out);
     }
 
-    
     public static function wpc_nw_flat_width($src)
     {
         $url = (string) preg_replace('/[?#].*$/', '', (string) $src);
@@ -3044,7 +2713,7 @@ class wps_rewriteLogic
             }
         }
         if (empty($widths)) {
-            
+
             foreach (['original_tags', 'additional_tags'] as $bag) {
                 if (!empty($img_tag[$bag]['width']) && (int) $img_tag[$bag]['width'] > 0) {
                     $iw = (int) $img_tag[$bag]['width'];
@@ -3053,7 +2722,6 @@ class wps_rewriteLogic
                 }
             }
             if (empty($widths)) {
-
 
                 if ((int) $src_w_cap <= 0) {
                     return [];
@@ -3073,18 +2741,12 @@ class wps_rewriteLogic
         return $widths;
     }
 
-    
-
-
-
-
     public static function picture_webp_natural_full_ok()
     {
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
         $witness = class_exists('wps_cdn_rewrite') && wps_cdn_rewrite::wpc_webp_immediate_ok();
         return (bool) apply_filters('wpc_picture_webp_natural_full_ok', $witness);
     }
-
 
     public static function wpc_single_url_format($origin_ext, $zone_is_cf = null, $witness_ok = null, &$inputs = null)
     {
@@ -3102,7 +2764,6 @@ class wps_rewriteLogic
                 || (class_exists('wps_cdn_rewrite') && wps_cdn_rewrite::wpc_webp_immediate_ok());
         }
 
-
         $jpeg_ceiling = class_exists('WPC_Negotiated_Delivery')
             && WPC_Negotiated_Delivery::is_active_jpeg()
             && !WPC_Negotiated_Delivery::is_active();
@@ -3111,12 +2772,10 @@ class wps_rewriteLogic
         $webp_barred = WPC_Delivery_Resolver::format_barred('webp', self::$settings, $inputs);
         $avif_barred = WPC_Delivery_Resolver::format_barred('avif', self::$settings, $inputs);
 
-        
         if ($mode === 'same-ext') return $origin_ext;
         if ($jpeg_ceiling)        return $origin_ext;
         if ($mode === 'webp')     return $webp_barred ? $origin_ext : 'webp';
         if ($mode === 'avif')     return $avif_barred ? ($webp_barred ? $origin_ext : 'webp') : 'avif';
-
 
         if ($witness_ok) {
             if (!$zone_is_cf) return $webp_barred ? $origin_ext : 'webp';        
@@ -3128,23 +2787,16 @@ class wps_rewriteLogic
             return $origin_ext;
         }
 
-
         return $origin_ext;
     }
-
-    
-
-
 
     public static function single_url_natural_prefer()
     {
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
 
-
         $opt = function_exists('get_option') ? get_option('wpc_single_url_natural_prefer', 1) : 1;
         return (bool) apply_filters('wpc_single_url_natural_prefer', !empty($opt));
     }
-
 
     public static function lazy_auto_aspect_safe($dw, $dh, $rw, $rh)
     {
@@ -3157,7 +2809,6 @@ class wps_rewriteLogic
         return (abs($declared - $real) / $real) <= 0.05;
     }
 
-    
     public static function srcset_real_dims($tag)
     {
         $best = 0; $rw = 0; $rh = 0;
@@ -3171,16 +2822,11 @@ class wps_rewriteLogic
         return [$rw, $rh];
     }
 
-
     public static function auto_sizes_for_lazy_img($build_image_tag)
     {
         if (!is_string($build_image_tag) || $build_image_tag === '') return $build_image_tag;
-        
-        
-        if (stripos($build_image_tag, 'data-wpc-nd') !== false || stripos($build_image_tag, 'data-wpc-md') !== false) return $build_image_tag;
-        
-        
 
+        if (stripos($build_image_tag, 'data-wpc-nd') !== false || stripos($build_image_tag, 'data-wpc-md') !== false) return $build_image_tag;
 
         $la_set = (is_array(self::$settings) && isset(self::$settings['lazy-auto-sizes']))
             ? self::$settings
@@ -3191,12 +2837,11 @@ class wps_rewriteLogic
         if (!preg_match('/\ssrcset\s*=\s*["\'][^"\']*?\d+w(?=[\s,"\'])/i', $build_image_tag)) return $build_image_tag;
         if (!preg_match('/\ssizes\s*=\s*(["\'])(.*?)\1/i', $build_image_tag, $m)) return $build_image_tag;
         if (stripos($m[2], 'auto') !== false) return $build_image_tag;
-        
+
         $aw = preg_match('/\swidth\s*=\s*["\']?(\d+)/i', $build_image_tag, $mw) ? (int) $mw[1] : 0;
         $ah = preg_match('/\sheight\s*=\s*["\']?(\d+)/i', $build_image_tag, $mh) ? (int) $mh[1] : 0;
         list($rw, $rh) = self::srcset_real_dims($build_image_tag);
         if (!self::lazy_auto_aspect_safe($aw, $ah, $rw, $rh)) return $build_image_tag;
-
 
         if ($aw <= 0 || $ah <= 0) {
             if ($rw > 0 && $rh > 0) {
@@ -3208,12 +2853,9 @@ class wps_rewriteLogic
         return str_replace($m[0], ' sizes=' . $m[1] . 'auto, ' . $m[2] . $m[1], $build_image_tag);
     }
 
-
     public static function activate_lazy_srcset_auto($build_image_tag)
     {
         if (!is_string($build_image_tag) || $build_image_tag === '') return $build_image_tag;
-        
-
 
         $la_set = (is_array(self::$settings) && isset(self::$settings['lazy-auto-sizes']))
             ? self::$settings
@@ -3221,23 +2863,22 @@ class wps_rewriteLogic
         $la_on = (is_array($la_set) && !empty($la_set['lazy-auto-sizes']));
         if (!apply_filters('wpc_auto_sizes_lazy', $la_on, $build_image_tag)) return $build_image_tag;
         if (!preg_match('/\sloading\s*=\s*(["\'])lazy\1/i', $build_image_tag)) return $build_image_tag;
-        
+
         if (!preg_match('/\sdata-srcset\s*=\s*(["\'])(.*?)\1/is', $build_image_tag, $ds)) return $build_image_tag;
         if (!preg_match('/\d+w(?=[\s,"\'])/', $ds[2])) return $build_image_tag;
         if (preg_match('/(?<![-\w])srcset\s*=/i', $build_image_tag)) return $build_image_tag;
         if (preg_match('/\sdata-src\s*=/i', $build_image_tag)) return $build_image_tag;         
         if (preg_match('/\sclass\s*=\s*["\'][^"\']*(swiper|slick|owl|carousel|flickity|splide|attachment-slider|size-slider)/i', $build_image_tag)) return $build_image_tag;
-        
+
         $aw = preg_match('/\swidth\s*=\s*["\']?(\d+)/i', $build_image_tag, $mw) ? (int) $mw[1] : 0;
         $ah = preg_match('/\sheight\s*=\s*["\']?(\d+)/i', $build_image_tag, $mh) ? (int) $mh[1] : 0;
         list($rw, $rh) = self::srcset_real_dims(' srcset="' . $ds[2] . '"');
         if (!self::lazy_auto_aspect_safe($aw, $ah, $rw, $rh)) return $build_image_tag;
-        
+
         $build_image_tag = preg_replace('/\sdata-srcset(\s*=)/i', ' srcset$1', $build_image_tag, 1);
         $build_image_tag = preg_replace('/\sdata-wpc-loaded\s*=\s*(["\'])true\1/i', '', $build_image_tag);
         return $build_image_tag;
     }
-
 
     public static function naturalize_svg_src($build_image_tag)
     {
@@ -3255,20 +2896,18 @@ class wps_rewriteLogic
             function ($m) use ($zone_host, $site_host) {
                 $origin = $m[2];
                 $ohost  = (string) wp_parse_url($origin, PHP_URL_HOST);
-                
-                
+
                 if ($ohost === ''
                     || (strcasecmp($ohost, $zone_host) !== 0 && ($site_host === '' || strcasecmp($ohost, $site_host) !== 0))) {
                     return $m[0];
                 }
-                
+
                 $nat = preg_replace('#^https?://[^/]+#', 'https://' . $zone_host, $origin);
                 return $m[1] . $nat . $m[3];
             },
             $build_image_tag
         );
     }
-
 
     public static function wpc_census_belowfold_map()
     {
@@ -3279,8 +2918,7 @@ class wps_rewriteLogic
             if (!apply_filters('wpc_census_belowfold_veto', true)) {
                 return $topByStem;
             }
-            
-            
+
             $isMobile = function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile();
             foreach (wps_ic_atf_observation::topsByStem($isMobile ? 'mobile' : 'desktop') as $stem => $top) {
                 if (preg_match('/^[a-z0-9._@-]{3,}$/', (string) $stem)) {
@@ -3295,8 +2933,7 @@ class wps_rewriteLogic
 
     public static function wpc_is_census_below_fold($tag)
     {
-        
-        
+
         try {
             if (!is_string($tag) || $tag === '') { return false; }
             $topByStem = self::wpc_census_belowfold_map();
@@ -3323,17 +2960,7 @@ class wps_rewriteLogic
         }
     }
 
-    
     private static $naturalRungProofCache = [];
-
-    
-
-
-
-
-
-
-
 
     public static function wpc_natural_rung_on_disk($base, $w, $h, $ext)
     {
@@ -3367,8 +2994,7 @@ class wps_rewriteLogic
             $stem = basename($base);
             if (!isset($notedStems[$stem])) {
                 $notedStems[$stem] = 1;
-                
-                
+
                 wpc_render_belt_note('natural-rung-kept-transform', count($notedStems) === 1
                     ? ['n' => 1, 'w' => $w, 'stem' => substr($stem, 0, 80)] : ['n' => 1], true);
             }
@@ -3384,25 +3010,19 @@ class wps_rewriteLogic
         return preg_replace_callback('/((?:data-)?srcset=")([^"]+)(")/i', function ($mm) use ($zone) {
             $raw = wpc_srcset_entries($mm[2]);
             if (count($raw) < 2) return $mm[0];
-            
+
             $aspect = 0.0; $maxW = 0; $aspectW = 0;
             foreach ($raw as $e) {
                 $p = preg_split('/\s+/', $e);
                 if (count($p) < 2 || !preg_match('/^(\d+)w$/', $p[1], $dm)) continue;
                 $maxW = max($maxW, (int) $dm[1]);
 
-
                 if (preg_match('#-(\d+)x(\d+)\.[a-z0-9]+#i', $p[0], $a) && (int) $a[1] > $aspectW) {
                     $aspectW = (int) $a[1]; $aspect = (int) $a[2] / (int) $a[1];
                 }
             }
             if ($aspect <= 0 || $maxW <= 0) return $mm[0];
-            
-            
-            
-            
-            
-            
+
             $naturalRungCount = 0;
             foreach ($raw as $candidate) {
                 $candidateParts = preg_split('/\s+/', $candidate);
@@ -3420,7 +3040,7 @@ class wps_rewriteLogic
                 $seen[$D] = true;
                 $url = $p[0];
                 $isTransform = (strpos($url, '/u:') !== false);
-                
+
                 $probe = ($isTransform && preg_match('#/u:(https?://\S+)$#i', $url, $um)) ? $um[1] : $url;
                 $ppath = (string) wp_parse_url(preg_replace('/\?.*$/', '', $probe), PHP_URL_PATH);
                 if ($ppath === '') { $out[] = $e; continue; }
@@ -3428,14 +3048,12 @@ class wps_rewriteLogic
                 $ext   = strtolower((string) pathinfo($ppath, PATHINFO_EXTENSION)); if ($ext === '') $ext = 'webp';
                 $fw    = preg_match('#-(\d+)x(\d+)$#', $noext, $wx) ? (int) $wx[1] : 0;
 
-
                 if (($fw === $D) || ($fw === 0 && $D >= $maxW)) {
                     $out[] = 'https://' . $zone . $ppath . ' ' . $D . 'w';
                     continue;
                 }
                 if ($D > $maxW) { $out[] = $e; continue; }
                 if ($fw > 0 && self::wpc_nw_crop_kept($ppath)) { $out[] = $e; continue; }
-
 
                 $wpc_plainT = !$isTransform || strpos($url, '/wp:0/') !== false || strpos($url, '/wp:') === false;
                 if (!in_array($ext, ['webp', 'avif'], true)
@@ -3449,12 +3067,7 @@ class wps_rewriteLogic
                 $sizedSuffix = (function_exists('wpc_image_names_nw') && wpc_image_names_nw() && function_exists('wpc_v2_adaptive_variant_suffix')
                     && (in_array($ext, ['webp', 'avif'], true) || (function_exists('wpc_image_plain_on') && wpc_image_plain_on())))
                     ? wpc_v2_adaptive_variant_suffix($D, null) : '-' . $D . 'x' . $h;
-                
-                
-                
-                
-                
-                
+
                 if ($sizedSuffix === '-' . $D . 'x' . $h && !self::wpc_natural_rung_on_disk($base, $D, $h, $ext)) { $out[] = $e; continue; }
                 $out[] = 'https://' . $zone . $base . $sizedSuffix . '.' . $ext
                     . ' ' . $D . 'w';
@@ -3476,10 +3089,8 @@ class wps_rewriteLogic
                     || (function_exists('wpc_force_natural') && wpc_force_natural());
                 if ($witness) {
 
-
                     $bp = function_exists('wpc_v2_upload_base_paths') ? wpc_v2_upload_base_paths() : ['/wp-content/uploads'];
-                    
-                    
+
                     $bp[] = '/storage';
                     $bp = array_values(array_unique(array_filter(array_map(function ($x) { return '/' . trim((string) $x, '/'); }, (array) $bp))));
                     $bp = (array) apply_filters('wpc_single_url_natural_bases', $bp);
@@ -3495,14 +3106,11 @@ class wps_rewriteLogic
         $site_host  = function_exists('site_url') ? (string) wp_parse_url(site_url(), PHP_URL_HOST) : '';
         $zone       = preg_quote(self::$zoneName, '#');
 
-        
-        
         return preg_replace_callback(
             '#(?<![-\w])(src="|data-src=")(https://' . $zone . '(?:/q:[a-z0-9]+)?(?:/e:\d+)?/r:\d+/wp:(\d+)/w:\d+/u:(https?://[^"]+?))(")#i',
             function ($m) use ($base_paths, $zone_host, $site_host) {
                 if ((int) $m[3] === 0) return $m[0];
                 $origin = $m[4];
-
 
                 $ohost = (string) wp_parse_url($origin, PHP_URL_HOST);
                 if ($ohost === ''
@@ -3511,17 +3119,15 @@ class wps_rewriteLogic
                 }
                 $clean = preg_replace('/\?.*$/', '', $origin);
 
-
                 if (!preg_match('#-\d+x\d+\.(webp|avif)$#i', $clean)) return $m[0];
                 $p = (string) wp_parse_url($clean, PHP_URL_PATH);
-                
+
                 $in_base = false;
                 foreach ($base_paths as $bp) {
                     if ($p === $bp || strpos($p, $bp . '/') === 0) { $in_base = true; break; }
                 }
                 if (!$in_base) return $m[0];
-                
-                
+
                 $nat_url = preg_replace('#^https?://[^/]+#', 'https://' . $zone_host, $origin);
                 return $m[1] . $nat_url . $m[5];
             },
@@ -3529,15 +3135,13 @@ class wps_rewriteLogic
         );
     }
 
-
     public static function picture_variant_dims_ok($disk_path, $native_w, $native_h)
     {
         if (defined('WPC_SKIP_PICTURE_VARIANT_VALIDATION') && WPC_SKIP_PICTURE_VARIANT_VALIDATION) return true;
         if (!is_string($disk_path) || $disk_path === '' || !@file_exists($disk_path)) return true;
         $native_w = (int) $native_w;
         $native_h = (int) $native_h;
-        
-        
+
         static $gis_memo = [];
         if (array_key_exists($disk_path, $gis_memo)) {
             $vd = $gis_memo[$disk_path];
@@ -3550,29 +3154,24 @@ class wps_rewriteLogic
         $rh = (int) $vd[1];
         if ($rw <= 2 || $rh <= 2) return false;
 
-
         $maxDim = (int) apply_filters('big_image_size_threshold', 2560);
         if ($maxDim > 0 && $native_w <= 0 && $native_h <= 0) {
             $ar = ($rw > 0 && $rh > 0) ? max($rw / $rh, $rh / $rw) : 99;
-            
-            if ($rw >= $maxDim && $rh >= $maxDim) return false;
 
+            if ($rw >= $maxDim && $rh >= $maxDim) return false;
 
             if ($ar >= 5.0 && max($rw, $rh) >= $maxDim) return false;
         }
-        
-        
+
         if ($native_w > 0 && $rw > $native_w + max(8, (int) ($native_w * 0.10))) return false;
         if ($native_h > 0 && $rh > $native_h + max(8, (int) ($native_h * 0.10))) return false;
         return true;
     }
 
-
     const VARIANT_NONE     = 0;
     const VARIANT_WITNESS  = 1;
     const VARIANT_RECORDED = 2;
     const VARIANT_ON_DISK  = 3;
-
 
     public static function wpc_variant_servable($attachment_id, $url, $fmt, $size_label = '', $disk_path = '', $width = 0)
     {
@@ -3582,8 +3181,6 @@ class wps_rewriteLogic
         $k = $attachment_id . '|' . $url . '|' . $fmt . '|' . $size_label . '|' . (int) $width;
         if (isset($c[$k])) return $c[$k];
 
-        
-        
         if ($disk_path === '' && $url !== '' && function_exists('site_url')) {
             $disk_path = str_replace(trailingslashit(site_url()), trailingslashit(ABSPATH), preg_replace('/\?.*$/', '', (string) $url));
         }
@@ -3597,8 +3194,6 @@ class wps_rewriteLogic
 
         }
 
-        
-        
         if ($attachment_id > 0 && function_exists('get_post_meta')) {
             static $lvc = [];
             if (!array_key_exists($attachment_id, $lvc)) {
@@ -3622,7 +3217,6 @@ class wps_rewriteLogic
             }
         }
 
-
         $clean  = (string) preg_replace('/\?.*$/', '', (string) $url);
         $is_wxh = (bool) preg_match('/-\d+x\d+\.[a-z0-9]+$/i', $clean);
         if ($is_wxh) {
@@ -3637,11 +3231,6 @@ class wps_rewriteLogic
         }
         return $c[$k] = self::VARIANT_NONE;
     }
-
-    
-
-
-
 
     public static function wpc_best_servable_format($attachment_id, $base_natural_url, $origin_ext, $size_label, $regime, $width = 0)
     {
@@ -3659,17 +3248,12 @@ class wps_rewriteLogic
         return [$origin_ext, preg_replace('/\.[a-z0-9]+$/i', '.' . $origin_ext, $base_natural_url)];
     }
 
-    
-
-
-
     public static function variant_oracle_enabled()
     {
         if (defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL) return false;
         $opt = function_exists('get_option') ? get_option('wpc_variant_oracle_enabled', 0) : 0;
         return (bool) apply_filters('wpc_variant_oracle_enabled', !empty($opt));
     }
-
 
     public static function naturalize_asset_urls($html)
     {
@@ -3678,7 +3262,6 @@ class wps_rewriteLogic
             return $html;
         }
         $zq = preg_quote((string) $cname, '#');
-
 
         $s = '\\\\?/';
         $re = '#https:' . $s . $s . $zq . $s
@@ -3703,9 +3286,7 @@ class wps_rewriteLogic
                 }
                 $p = @parse_url($unesc);
                 if (empty($p['path'])) return $m[0];
-                
-                
-                
+
                 $collapsed++;
                 if (substr(strtolower($p['path']), -3) === '.js' && apply_filters('wpc_scripts_same_origin', true)) {
                     return $escaped ? str_replace('/', '\\/', $unesc) : $unesc;
@@ -3716,9 +3297,7 @@ class wps_rewriteLogic
             },
             $html
         );
-        
-        
-        
+
         if ($collapsed > 0 && $out !== null && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('transform-urls-naturalized', ['assets' => $collapsed], true);
         }
@@ -3897,7 +3476,6 @@ class wps_rewriteLogic
         return self::plain_mint_form($apply($typed, ''), $zones);
     }
 
-    
     public static function plain_mint_form($html, array $zones)
     {
         if (!is_string($html) || $html === '' || $zones === [] || !preg_match('/-\d+(?:x\d+|w)\.(?:jpe?g|png)/i', $html)) {
@@ -3932,7 +3510,6 @@ class wps_rewriteLogic
         return is_string($out) ? $out : $html;
     }
 
-    
     public static function plain_fallback_path($path)
     {
         $path = (string) $path;
@@ -3940,13 +3517,13 @@ class wps_rewriteLogic
         if (preg_match('/^([^?#]*)\.(?:webp|avif)\?(?:[^#]*?&(?:amp;)?)?src=(jpe?g|png|gif|webp)(?=[&#]|$)/i', $path, $m)) {
             $clean = $m[1] . '.' . $m[2];
         }
-        if (preg_match('/^(.*)-\d+(?:x\d+|w)\.(jpe?g|png)$/i', $clean, $r) && self::plain_path_on_disk($clean) === false && self::plain_path_on_disk($r[1] . '.' . $r[2]) === true) {
+
+        if (preg_match('/^(.*)-\d+(?:x\d+|w)\.(jpe?g|png|gif|webp)$/i', $clean, $r) && self::plain_path_on_disk($clean) === false && self::plain_path_on_disk($r[1] . '.' . $r[2]) === true) {
             return $r[1] . '.' . $r[2];
         }
         return $clean;
     }
 
-    
     public static function plain_path_on_disk($path)
     {
         static $memo = [];
@@ -3972,7 +3549,6 @@ class wps_rewriteLogic
         return $found;
     }
 
-    
     private static function plain_disk_roots()
     {
         static $roots = null;
@@ -3996,7 +3572,6 @@ class wps_rewriteLogic
         return $roots;
     }
 
-    
     public static function wpc_image_preload_missing($url, $device = 'both', $baseUrl = '')
     {
         static $uploads = null;
@@ -4094,7 +3669,6 @@ class wps_rewriteLogic
         return $memo[$memoKey];
     }
 
-    
     private static function wpc_preload_redirectable($url)
     {
         $path = (string) parse_url($url, PHP_URL_PATH);
@@ -4123,7 +3697,6 @@ class wps_rewriteLogic
         return false;
     }
 
-    
     public static function plain_disk_width($path)
     {
         $path = (string) $path;
@@ -4245,7 +3818,6 @@ class wps_rewriteLogic
             return wps_cdn_rewrite::font_delivery_url($src_url);
         }
 
-        
         if (strpos($src_url, '.js') !== false && apply_filters('wpc_scripts_same_origin', true)) {
             return $src_url;
         }
@@ -4263,7 +3835,7 @@ class wps_rewriteLogic
         }
 
         if (!self::isExcludedLink($src_url)) {
-            
+
             if (self::$externalUrlEnabled == '0' || empty(self::$externalUrlEnabled)) {
                 if (!self::imageUrlMatchingSiteUrl($src_url)) {
                     return $src_url;
@@ -4272,11 +3844,9 @@ class wps_rewriteLogic
 
             if (strpos($src_url, self::$zoneName) === false) {
 
-
                 if ((strpos($src_url, '.css') !== false || strpos($src_url, '.js') !== false) && !self::natural_assets_on()) {
                     return $src_url;
                 }
-
 
                 if (stripos($src_url, '/cache/wp-cio-fonts/') !== false) {
                     return $src_url;
@@ -4293,9 +3863,7 @@ class wps_rewriteLogic
                     }
                 } elseif (strpos($src_url, '.js') !== false) {
                     if (self::$js == "1") {
-                        
-                        
-                        
+
                         if (apply_filters('wpc_scripts_same_origin', true)) {
                             return $src_url;
                         }
@@ -4317,20 +3885,16 @@ class wps_rewriteLogic
         return $image[0];
     }
 
-
-    
     public static function zone_crit_urls_off()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_zone_crit_urls') === 1;
     }
 
-    
     public static function bg_preload_scan_off()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_bg_preload_scan') === 1;
     }
 
-    
     public static function bg_hero_match_on()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('bg_hero_match') === 1;
@@ -4393,10 +3957,7 @@ class wps_rewriteLogic
         if (self::isExcludedLink($absoluteUrl) || self::isExcludedFrom('cdn', $absoluteUrl)) {
             return $url;
         }
-        
-        
-        
-        
+
         if (class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'isExcludedFrom')
             && wps_cdn_rewrite::isExcludedFrom('cdn', $absoluteUrl)) {
             return $url;
@@ -4408,17 +3969,9 @@ class wps_rewriteLogic
         if (stripos($urlParts['path'], '/wp-admin/') !== false) {
             return $url;
         }
-        
-        
+
         $query = (string) @parse_url($url, PHP_URL_QUERY);
-        
-        
-        
-        
-        
-        
-        
-        
+
         $assetVersion = (class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'reformat_url'))
             ? (string) @parse_url((string) wps_cdn_rewrite::reformat_url($absoluteUrl), PHP_URL_QUERY) : '';
         if ($assetVersion !== '' && !preg_match('/(?:^|&)(?:js_icv|icv_random)=/', $query)) {
@@ -4441,7 +3994,6 @@ class wps_rewriteLogic
             }
         }
 
-
         $site_host = preg_replace('/^www\./i', '', (string) strtok($site_url, '/'));
         if ($site_host !== '' && preg_match_all('#https?://([^/"\'\s>)]+)#i', $image, $host_matches) && !empty($host_matches[1])) {
             foreach ($host_matches[1] as $h) {
@@ -4454,10 +4006,10 @@ class wps_rewriteLogic
         }
 
         if (strpos($stripped, $site_url) === false) {
-            
+
             return false;
         } else {
-            
+
             return true;
         }
     }
@@ -4540,16 +4092,13 @@ class wps_rewriteLogic
 
         preg_match("/([0-9]+)x([0-9]+)\.[a-zA-Z0-9]+/", $basename_original, $matches);
         if (empty($matches)) {
-            
+
             $basename = $basename_original;
         } else {
-            
+
             $basename = str_replace('-' . $matches[1] . 'x' . $matches[2], '', $basename_original);
         }
 
-        
-        
-        
         if (!empty(self::$excludedList)) {
             foreach (self::$excludedList as $i => $excluded) {
                 if (strpos($basename, $excluded) !== false) {
@@ -4565,7 +4114,6 @@ class wps_rewriteLogic
         return false;
     }
 
-    
     public function externalUrls($html, $isAmp)
     {
         $html = preg_replace_callback('/https?:[^)\s"\'<>]+\.(jpg|jpeg|png|gif|svg|css|js|ico|icon)(?![^.\w]*\.[^.\w]*)/i', function ($image) use ($isAmp) {
@@ -4592,11 +4140,9 @@ class wps_rewriteLogic
             return $src_url;
         }
 
-        
         if (strpos($src_url, self::$zoneName) !== false) {
             return $src_url;
         }
-
 
         $wpc_z  = (string) self::$zoneName;
         $wpc_oh = function_exists('home_url') ? (string) wp_parse_url(home_url(), PHP_URL_HOST) : '';
@@ -4604,8 +4150,6 @@ class wps_rewriteLogic
             return $src_url;
         }
 
-
-        
         $wpc_ah = (string) wp_parse_url($src_url, PHP_URL_HOST);
         if ($wpc_ah !== '' && $wpc_oh !== '' && strcasecmp($wpc_ah, $wpc_oh) !== 0) {
             return $src_url;
@@ -4622,7 +4166,7 @@ class wps_rewriteLogic
 
         if (!self::isExcludedLink($src_url)) {
             if (strpos($src_url, self::$zoneName) === false) {
-                
+
                 foreach (self::$defaultExcludedList as $i => $excluded_string) {
                     if (strpos($src_url, $excluded_string) !== false) {
                         return $src_url;
@@ -4630,8 +4174,7 @@ class wps_rewriteLogic
                 }
 
                 $newSrc = $src_url;
-                
-                
+
                 if (stripos($src_url, '/cache/wp-cio-fonts/') !== false) {
                     return $src_url;
                 }
@@ -4645,10 +4188,7 @@ class wps_rewriteLogic
                         $newSrc = wpc_asset_zone_url(self::$zoneName, 'm:' . self::$cssMinify, self::reformatUrl($src_url), $src_url);
                     }
                 } elseif (strpos($src_url, '.js') !== false) {
-                    
-                    
-                    
-                    
+
                     if (self::$js == "1" && !apply_filters('wpc_scripts_same_origin', true)) {
                         $newSrc = wpc_asset_zone_url(self::$zoneName, 'm:' . self::$jsMinify, self::reformatUrl($src_url), $src_url);
                     }
@@ -4656,7 +4196,7 @@ class wps_rewriteLogic
                     if (strpos($src_url, '.svg') !== false) {
                         $newSrc = wpc_asset_zone_url(self::$zoneName, 'm:0', self::reformatUrl($src_url), $src_url);
                     } elseif (preg_match('/\.gif(\?|#|$)/i', $src_url) && !self::cf_is_delivery()) {
-                        
+
                         $newSrc = $src_url;
                     } else {
                         $newSrc = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $this::getCurrentMaxWidth($width, self::isExcludedFrom('adaptive', $src_url)) . '/u:' . self::uForCdn($src_url);
@@ -4687,15 +4227,7 @@ class wps_rewriteLogic
         return $Width;
     }
 
-
     public static $wpc_census_dbg = [];
-
-
-    
-
-
-
-
 
     public static function wpc_census_slot($stem)
     {
@@ -4708,7 +4240,6 @@ class wps_rewriteLogic
         ];
     }
 
-    
     public static function wpc_census_stem_usable($entry)
     {
         return self::wpc_census_width_usable((int) $entry['css_w'], (string) $entry['stem']);
@@ -4719,15 +4250,6 @@ class wps_rewriteLogic
         return $width >= 24 && $width <= 2000 && strlen($stem) >= 3
             && preg_match('/^[A-Za-z0-9._@-]+$/', $stem);
     }
-
-
-    
-
-
-
-
-
-
 
     private static function apply_lcp_fallback_sizes(array &$original_img_tag, $pageSrcset, $image_source)
     {
@@ -4740,7 +4262,7 @@ class wps_rewriteLogic
         if ($pageSizes === '') {
             $pageSizes = wps_ic_atf_observation::fallback_sizes($widthAttr, $pageSrcset);
         } else {
-            
+
             $pageSizes = (string) preg_replace('/^auto\s*,\s*/i', '', $pageSizes);
         }
         if ($pageSizes === '') {
@@ -4749,11 +4271,6 @@ class wps_rewriteLogic
             $original_img_tag['original_tags']['sizes'] = $pageSizes;
         }
     }
-    
-
-
-
-
 
     public static function wpc_census_slot_sizes($imageUrl, $imgTag = '')
     {
@@ -4772,27 +4289,10 @@ class wps_rewriteLogic
         }
     }
 
-    
-
-
-
-
-
-
     public static function wpc_lcp_json_file()
     {
         return self::wpc_resolve_lcp_json_file(true);
     }
-
-    
-
-
-
-
-
-
-
-
 
     public static function wpc_page_lcp_json_file()
     {
@@ -4829,8 +4329,7 @@ class wps_rewriteLogic
                     }
                 }
             }
-            
-            
+
             if ($lcpJsonFile === '' && class_exists('wps_criticalCss')) {
                 $criticalFiles = (new wps_criticalCss())->criticalExists(true);
                 if (!empty($criticalFiles['desktop']) && @is_readable(dirname($criticalFiles['desktop']) . '/lcp.json')) {
@@ -4844,11 +4343,6 @@ class wps_rewriteLogic
         return $lcpJsonFile;
     }
 
-    
-    
-    
-    
-    
     public static function wpc_lcp_has_hero_preload()
     {
         return !empty(wps_ic_atf_observation::lcpPreloadHints());
@@ -4860,19 +4354,14 @@ class wps_rewriteLogic
         if ($rungWidthsByStem === null) {
             $rungWidthsByStem = [];
             try {
-                
-                
-                
-                
+
                 foreach (['mobile', 'desktop'] as $device) {
                     foreach (wps_ic_atf_observation::rows(wps_ic_atf_observation::SCOPE_ALL, $device) as $observation) {
                         if (empty($observation['css_w']) || !self::wpc_census_stem_usable($observation)) { continue; }
                         $cssWidth = (int) $observation['css_w'];
                         $observedStem = wps_ic_atf_observation::rowKey($observation['stem'], false, $observation);
                         if (!isset($rungWidthsByStem[$observedStem])) { $rungWidthsByStem[$observedStem] = []; }
-                        
-                        
-                        
+
                         $dprs = apply_filters('wpc_census_rung_dprs', [1.0, 1.75, 2.0]);
                         foreach ((array) $dprs as $dpr) {
                             $dpr = (float) $dpr;
@@ -4896,25 +4385,12 @@ class wps_rewriteLogic
         return $targets;
     }
 
-
-    
-
-
-
-
     public static function imageStem($imageUrl)
     {
         $imageStem = strtolower(basename((string) preg_replace('/[?#].*$/', '', (string) $imageUrl)));
         $imageStem = (string) preg_replace('/\.(?:jpe?g|png|webp|avif|gif)$/i', '', $imageStem);
         return (string) preg_replace('/(?:-\d+x\d+)?$/', '', (string) preg_replace('/-scaled$/', '', $imageStem), 1);
     }
-
-    
-
-
-
-
-
 
     public static function sourcePixelWidth($imageUrl, $widthHint = 0)
     {
@@ -4926,16 +4402,14 @@ class wps_rewriteLogic
                 $width = ($width > 0) ? min($width, (int) $meta['width']) : (int) $meta['width'];
             }
         }
-        
-        
+
         if (preg_match('#-(\d{2,5})x(\d{2,5})(?:-scaled)?\.(?:jpe?g|png|gif|webp|avif)(?:[?\#]|$)#i', (string) $imageUrl, $suffixMatch)) {
             $suffixWidth = (int) $suffixMatch[1];
             if ($suffixWidth >= 100) {
                 $width = ($width > 0) ? min($width, $suffixWidth) : $suffixWidth;
             }
         }
-        
-        
+
         if ($width === 0) {
             $trueDims = self::wpc_true_image_dimensions($imageUrl);
             if (is_array($trueDims)) {
@@ -4945,14 +4419,6 @@ class wps_rewriteLogic
         }
         return $width;
     }
-
-    
-
-
-
-
-
-
 
     public static function cappedRungTargets($imageUrl)
     {
@@ -5039,9 +4505,7 @@ class wps_rewriteLogic
         $maxW = !empty(self::$settings['maxWidth']) ? (int) self::$settings['maxWidth'] : 2560;
         if ($maxW < 100) $maxW = 2560;
 
-
         $widths = [400, 480, 640, 720, 800, 960, 1100, 1200, 1280, 1366, 1440, 1600, 1800, 2048, 2560];
-
 
         if (self::$isMobile && self::$adaptiveEnabled) {
             $mobile_cap_raw = (int) get_option('wpc-min-mobile-width', 400);
@@ -5054,9 +4518,7 @@ class wps_rewriteLogic
             }
         }
 
-
         $effective_max = $maxW;
-
 
         $attachment_id = (int) self::wpc_att_id($imageUrl);
         if ($attachment_id > 0 && function_exists('wp_get_attachment_metadata')) {
@@ -5065,7 +4527,7 @@ class wps_rewriteLogic
                 $sw = (int) $am['width'];
                 $sh = (int) $am['height'];
                 if ($sh > $sw && $sh > 0) {
-                    
+
                     $effective_max = (int) floor($maxW * ($sw / $sh));
                 }
             }
@@ -5077,7 +4539,6 @@ class wps_rewriteLogic
         $widths = array_unique(array_map(function ($w) use ($effective_max) {
             return min($w, $effective_max);
         }, $widths));
-
 
         foreach (self::wpc_census_rung_targets($imageUrl) as $census_width) {
             $census_width = (int) $census_width;
@@ -5122,11 +4583,6 @@ class wps_rewriteLogic
     {
         global $post;
 
-        
-        
-
-
-        
         if (!empty($_GET['test_adding_critical_ajax']) && function_exists('current_user_can') && current_user_can('manage_options')) {
             $script  = esc_html(print_r($post, true));
             $script .= esc_html((string) ($_SERVER['HTTP_HOST'] ?? '') . (string) ($_SERVER['REQUEST_URI'] ?? ''));
@@ -5137,7 +4593,6 @@ class wps_rewriteLogic
             return '</body>';
         }
 
-
         $wpc_crit_post_id = (isset($post) && !empty($post->ID)) ? $post->ID : '';
         if ($wpc_crit_post_id === '' && function_exists('is_front_page') && (is_front_page() || is_home())) {
             $wpc_crit_post_id = 'home';
@@ -5146,12 +4601,9 @@ class wps_rewriteLogic
         $script = '';
         if (!empty($wpc_crit_post_id)) {
 
-
             $realUrl = rawurlencode((string) ($_SERVER['HTTP_HOST'] ?? '') . (string) ($_SERVER['REQUEST_URI'] ?? ''));
 
-            
             $script = str_replace(['__WPC_CRIT_POST_ID__', '__WPC_CRIT_REAL_URL__'], [(string) $wpc_crit_post_id, $realUrl], self::wpc_crit_kick_script());
-
 
         }
         return $script . '</body>';
@@ -5192,7 +4644,6 @@ class wps_rewriteLogic
         return '';
     }
 
-    
     public static function wpc_nav_hover_guard_tag($html)
     {
         $html = (string) $html;
@@ -5319,9 +4770,9 @@ SCRIPT;
 
     public function isWooCartOrCheckout()
     {
-        
+
         if (class_exists('WooCommerce')) {
-            
+
             if (is_cart() || is_checkout()) {
                 return true;
             }
@@ -5664,14 +5115,11 @@ SCRIPT;
         return $path;
     }
 
-    
-
     public function addCritical($html, wps_ic_font_face_set $fontFaces, wps_ic_image_preload_set $imagePreloads, $planRules = null)
     {
         $document = $imagePreloads->imageReadDocument($html, false);
         $criticalCss = $this->addCriticalCSS($html, $fontFaces, $imagePreloads, $planRules);
         $criticalCss = $this->filterCriticalFontFaces($criticalCss);
-
 
         $gfFaces = $this->maybeInlineGoogleFontFaces($document, $criticalCss);
         if ($gfFaces !== ''
@@ -5687,10 +5135,8 @@ SCRIPT;
         if ($gfFaces !== '') {
             $criticalCss = $gfFaces . $criticalCss;
 
-
             if (stripos($criticalCss, 'fonts.gstatic.com') !== false) {
-                
-                
+
                 $replacedFaceKeys = [];
                 if (preg_match_all('/@font-face\s*\{[^}]*\}/is', $gfFaces, $gfFaceMatches)) {
                     foreach ($gfFaceMatches[0] as $gfFace) {
@@ -5715,8 +5161,6 @@ SCRIPT;
             }
         }
 
-
-        
         if (apply_filters('wpc_crit_font_localize', true)
             && stripos($criticalCss, 'fonts.gstatic.com') !== false
             && function_exists('wp_get_upload_dir')) {
@@ -5757,7 +5201,6 @@ SCRIPT;
                             }
                             return $m[0];
                         }, $criticalCss);
-
 
                     if ($wpc_done_lf > 0 && apply_filters('wpc_atf_face_preload', true)) {
                         $wpc_pl_out = '';
@@ -5802,7 +5245,7 @@ SCRIPT;
                             }
                         }
                         if ($wpc_pl_out !== '' && function_exists('wpc_font_preload_postpaint_tag')) {
-                            
+
                             $wpc_pl_entries = [];
                             foreach (array_filter(explode("\n", $wpc_pl_out)) as $wpc_pl_url) {
                                 $wpc_pl_entries[] = !empty($wpc_pl_family[$wpc_pl_url]) ? [$wpc_pl_url, 'font/woff2', $wpc_pl_family[$wpc_pl_url]] : $wpc_pl_url;
@@ -5815,10 +5258,6 @@ SCRIPT;
             }
         }
 
-        
-        
-        
-        
         $subsetsSeenAt = (int) get_option('wpc_subsets_seen', 0);
         if (!empty(self::$settings['preload-crit-fonts']) && self::$settings['preload-crit-fonts'] == '1'
             && (stripos($criticalCss, 'data:font/woff2;base64') === false
@@ -5826,7 +5265,6 @@ SCRIPT;
             && !($subsetsSeenAt && (time() - $subsetsSeenAt) < 7 * DAY_IN_SECONDS && apply_filters('wpc_subset_covers_preloads', true))) {
             $preloadLinks = $this->extractCriticalFontPreloads($criticalCss);
             $criticalCss = $preloadLinks . $criticalCss;
-
 
             if (function_exists('wpc_perf_debug_is_allowed') && wpc_perf_debug_is_allowed()
                 && !empty(self::$wpc_font_preloads_emitted)) {
@@ -5846,28 +5284,22 @@ SCRIPT;
             return print_r([$criticalCss], true);
         }
 
-
-        
-        
         $firstFrameGuards = [];
         if (apply_filters('wpc_sr_guard', true)
             && (stripos($document, 'skip-link') !== false || stripos($document, 'screen-reader-text') !== false)) {
             $firstFrameGuards['sr'] = 1;
             $criticalCss .= "\r\n" . '<style id="wpc-sr-guard">.screen-reader-text,.skip-link{border:0;clip:rect(1px,1px,1px,1px);clip-path:inset(50%);height:1px;margin:-1px;overflow:hidden;padding:0;position:absolute;width:1px;word-wrap:normal}.screen-reader-text:focus,.skip-link:focus{clip:auto;clip-path:none;height:auto;width:auto;overflow:visible;position:absolute;left:6px;top:6px;z-index:100000;padding:8px 16px;background:#fff}</style>';
         }
-        
+
         if (apply_filters('wpc_emoji_guard', true)
             && (strpos($document, 'class="emoji"') !== false || strpos($document, "class='emoji'") !== false || strpos($document, 'wp-smiley') !== false)) {
             $firstFrameGuards['emoji'] = 1;
             $criticalCss .= "\r\n" . '<style id="wpc-emoji-guard">img.wp-smiley,img.emoji{display:inline!important;border:none!important;box-shadow:none!important;height:1em!important;width:1em!important;margin:0 .07em!important;vertical-align:-0.1em!important;background:none!important;padding:0!important}</style>';
         }
-        
-        
-        
-        
+
         if (apply_filters('wpc_header_img_guard', true)
             && preg_match('/<(?:header\b|div[^>]*elementor-location-header)[^>]*>.{0,3000}?<img/is', $document)) {
-            
+
             $firstFrameGuards['header_clamp'] = 1;
             $criticalCss .= "\r\n" . '<style id="wpc-header-img-guard">:where(header) img,:where(.elementor-location-header) img{max-width:100%;height:auto}</style>';
         }
@@ -5884,18 +5316,7 @@ SCRIPT;
                     wps_ic_image_preload_set::RANK_HEADER_LOGO);
             }
         }
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         if (apply_filters('wpc_icon_box_guard', true)
             && preg_match('/<(?:i|span)\s[^>]*class="(?:[^"]*\s)?fa[srlb]?[\s-]/', $document)) {
             $fontAwesomePresent = (stripos($document, 'fontawesome') !== false
@@ -5908,15 +5329,7 @@ SCRIPT;
                 $criticalCss .= "\r\n" . self::wpc_icon_belt_tag();
             }
         }
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         $savedSettings = get_option(defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings');
         $speculationRulesOn = is_array($savedSettings) && !empty($savedSettings['speculation-rules']) && $savedSettings['speculation-rules'] == '1';
         if (!$speculationRulesOn && apply_filters('wpc_speculation_rules', true) && stripos($document, 'speculationrules') === false) {
@@ -5929,51 +5342,18 @@ SCRIPT;
                 . '{"not":{"selector_matches":"a[rel~=nofollow]"}}'
                 . ']}}]}</script>';
         }
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         if (apply_filters('wpc_shape_fill_guard', true) && stripos($document, 'elementor-shape') !== false) {
-            
-            
-            
-            
-            
+
             $firstFrameGuards['shape_fill'] = 1;
             $criticalCss .= "\r\n" . '<style id="wpc-shape-fill-guard">.elementor-shape-fill{fill:transparent}</style>';
         }
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         if (apply_filters('wpc_ux_shape_divider_guard', true) && stripos($document, 'ux-shape-divider') !== false) {
             $firstFrameGuards['ux_divider'] = 1;
             $criticalCss .= "\r\n" . '<style id="wpc-ux-divider-guard">.ux-shape-divider{--divider-top-width:100%;--divider-width:100%;left:0;line-height:0;overflow:hidden;position:absolute;width:100%}.ux-shape-divider svg{display:block;height:150px;left:50%;position:relative;transform:translateX(-50%)}.ux-shape-divider--top{top:-1px;transform:rotate(180deg)}.ux-shape-divider--top svg{width:calc(var(--divider-top-width) + 2px)}.ux-shape-divider--bottom{bottom:-1px}.ux-shape-divider--bottom svg{width:calc(var(--divider-width) + 2px)}.ux-shape-divider--flip svg{transform:translateX(-50%) rotateY(180deg)}.ux-shape-divider--to-front{z-index:2}.ux-shape-divider .ux-shape-fill{fill:#fff}</style>';
         }
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         if (apply_filters('wpc_flatsome_grid_guard', true) && stripos($document, 'themes/flatsome') !== false) {
             $twelveColumnWidths = ['8.3333333333%', '16.6666666667%', '25%', '33.3333333333%', '41.6666666667%', '50%',
                 '58.3333333333%', '66.6666666667%', '75%', '83.3333333333%', '91.6666666667%', '100%'];
@@ -5990,10 +5370,7 @@ SCRIPT;
                 }
                 $flatsomeGridCss .= $mediaOpen !== '' ? '}' : '';
             }
-            
-            
-            
-            
+
             $flatsomeGridCss .= '.row-slider,.slider{position:relative;scrollbar-width:none}'
                 . '.row.row-slider:not(.flickity-enabled){display:block}'
                 . '.slider:not(.flickity-enabled){-ms-overflow-style:-ms-autohiding-scrollbar;overflow-x:scroll;overflow-y:hidden;white-space:nowrap;width:auto}'
@@ -6007,19 +5384,12 @@ SCRIPT;
             $firstFrameGuards['bg_video'] = 1;
             $criticalCss .= "\r\n" . '<style id="wpc-bg-video-guard">.elementor-background-video-container{position:absolute;top:0;left:0;width:100%;height:100%;overflow:hidden;pointer-events:none}.elementor-background-video-hosted,.elementor-background-video-embed{position:absolute;max-width:none}</style>';
         }
-        
-        
-        
+
         if (apply_filters('wpc_elementor_anim_start_state', true) && stripos($document, 'elementor-invisible') !== false) {
             $firstFrameGuards['anim_start'] = 1;
             $criticalCss .= "\r\n" . '<style id="wpc-elementor-anim-start">.elementor-invisible{visibility:hidden}</style>';
         }
-        
-        
-        
-        
-        
-        
+
         if (apply_filters('wpc_nav_hover_guard', true)) {
             $wpcNavHoverTag = self::wpc_nav_hover_guard_tag($document);
             if ($wpcNavHoverTag !== '') {
@@ -6027,17 +5397,7 @@ SCRIPT;
                 $criticalCss .= "\r\n" . $wpcNavHoverTag;
             }
         }
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         if (apply_filters('wpc_swiper_preinit_guard', true)
             && (stripos($document, 'elementor-image-carousel-wrapper') !== false
                 || stripos($document, 'elementor-widget-n-carousel') !== false)) {
@@ -6070,16 +5430,7 @@ SCRIPT;
                 if (isset($carouselSettings['image_spacing_custom']['size']) && is_numeric($carouselSettings['image_spacing_custom']['size'])) {
                     $slideSpacing = (int) $carouselSettings['image_spacing_custom']['size'];
                 }
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
+
                 $laptopSlides = isset($carouselSettings['slides_to_show_laptop']) && (int) $carouselSettings['slides_to_show_laptop'] > 0
                     ? (int) $carouselSettings['slides_to_show_laptop'] : 0;
                 $widescreenSpacing = -1;
@@ -6091,13 +5442,7 @@ SCRIPT;
                     : '.elementor-image-carousel-wrapper:not(.swiper-initialized) .swiper-slide';
                 if (strpos($slideSelector, '.e-n-carousel') !== false) { $nestedCarouselUsed = true; }
                 $elementSlideSelector = '.elementor-element-' . $elementId . ' ' . ltrim($slideSelector);
-                
-                
-                
-                
-                
-                
-                
+
                 $wrapperHasGap = strpos($slideSelector, '.e-n-carousel') !== false;
                 $slideWidthCss = function ($n, $sp = null) use ($slideSpacing, $wrapperHasGap) {
                     $sp = $sp === null ? $slideSpacing : (int) $sp;
@@ -6113,9 +5458,7 @@ SCRIPT;
                     . '@media(min-width:1025px){' . $elementSlideSelector . '{' . $slideWidthCss($laptopSlides > 0 ? $laptopSlides : $desktopSlides) . '}}'
                     . ($laptopSlides > 0 ? '@media(min-width:1367px){' . $elementSlideSelector . '{' . $slideWidthCss($desktopSlides) . '}}' : '')
                     . ($widescreenSpacing >= 0 && $widescreenSpacing !== $slideSpacing ? '@media(min-width:2400px){' . $elementSlideSelector . '{' . $slideWidthCss($desktopSlides, $widescreenSpacing) . '}}' : '');
-                
-                
-                
+
                 if (!$wrapperHasGap && ($slideSpacing > 0 || $widescreenSpacing > 0)) {
                     $preinitCss .= $elementSlideSelector . ':last-child{margin-right:0}';
                 }
@@ -6124,9 +5467,7 @@ SCRIPT;
                 $preinitCss = '.elementor-image-carousel-wrapper:not(.swiper-initialized){overflow:hidden}'
                     . '.elementor-image-carousel-wrapper:not(.swiper-initialized) .swiper-wrapper{display:flex;flex-wrap:nowrap;align-items:center}'
                     . ($nestedCarouselUsed
-                        
-                        
-                        
+
                         ? '.e-n-carousel:not(.swiper-initialized){overflow:hidden}'
                           . '.e-n-carousel:not(.swiper-initialized) .swiper-wrapper{display:flex;flex-wrap:nowrap;align-items:stretch}'
                           . '.e-n-carousel:not(.swiper-initialized) .swiper-slide{height:auto}'
@@ -6136,14 +5477,10 @@ SCRIPT;
             }
         }
 
-
-
         if (apply_filters('wpc_cky_reveal_neutralize', true) && (stripos($document, 'cky-') !== false || stripos($document, 'cookieyes') !== false)) {
-
 
             $criticalCss .= "\r\n" . '<style id="wpc-cky-reveal">.cky-consent-container,.cky-consent-bar{animation:none!important;transform:none!important;transition:opacity .18s ease!important;}</style>';
         }
-
 
         $wpc_fa_s = get_option(defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings');
         $wpc_fa_on = is_array($wpc_fa_s) && !empty($wpc_fa_s['fontawesome-optimize']) && $wpc_fa_s['fontawesome-optimize'] == '1';
@@ -6152,51 +5489,24 @@ SCRIPT;
             $criticalCss .= "\r\n" . '<style id="wpc-fa-reserve">:where(.fa,.fas,.far,.fab,.fal,.fad,.fak,.fass,.fasr,i[class^="fa-"],i[class*=" fa-"]){display:inline-block;min-width:1em;font-style:normal}</style>';
         }
 
-
         if (apply_filters('wpc_lazy_thumb_blackflash_guard', true)
             && preg_match('/\.post-thumbnail\s+a\s*\{[^}]*background[^;}]*(?:#0{3,6}\b|\bblack\b)/i', $criticalCss)) {
             $firstFrameGuards['thumb_bgfix'] = 1;
             $criticalCss .= "\r\n" . '<style type="text/css" id="wpc-lazy-thumb-bgfix">.post-thumbnail a[href]{background:transparent}</style>';
         }
 
-        
-        
-        
         if ($firstFrameGuards !== [] && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('first-frame-guards', $firstFrameGuards, true);
         }
-        
-        
-        
-        
-        
+
         $criticalCss = self::harvestFontFaces($criticalCss, 'crit', $fontFaces);
         $html = self::wpc_place_critical($html, $criticalCss);
-        
-        
-        
+
         self::demoteWireFontFamilies($fontFaces);
-        
-        
-        
+
         $html = self::wpc_inline_wire_lcp($html, $imagePreloads);
         return $html;
     }
-
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function wpc_atf_faces_cut($css, $device, $handover = null)
     {
@@ -6276,13 +5586,6 @@ SCRIPT;
         ]];
     }
 
-    
-
-
-
-
-
-
     public static function wpc_place_critical($html, $criticalCss)
     {
         $marker = '<!--WPC_INSERT_CRITICAL-->';
@@ -6319,9 +5622,6 @@ SCRIPT;
         };
         try {
 
-
-            
-            
             if (function_exists('is_404') && is_404()) {
                 return $skip('404');
             }
@@ -6343,11 +5643,6 @@ SCRIPT;
                 return $skip('lever-test');
             }
 
-
-            
-            
-            
-            
             if (function_exists('wpc_kick_once_per_request')
                 && !(function_exists('wpc_is_low_value_page') && wpc_is_low_value_page())
                 && apply_filters('wpc_render_kick', true)) {
@@ -6376,18 +5671,6 @@ SCRIPT;
             return $skip('error');
         }
     }
-
-    
-
-
-
-
-
-
-
-
-
-
 
     public function crit_coverage_receipt($html, $criticalCSSExists)
     {
@@ -6468,26 +5751,22 @@ SCRIPT;
         $criticalCSS = new wps_criticalCss();
         $criticalCSSExists = $criticalCSS->criticalExists(true);
 
-
         if (!empty($criticalCSSExists) && empty($_GET['removeCritical'])) {
             $document = $html;
-
 
             if (!empty($criticalCSSExists['desktop']) && function_exists('wpc_kick_once_per_request')) {
                 $staleCritDir = dirname($criticalCSSExists['desktop']);
                 if (@is_file($staleCritDir . '/stale.txt')) {
                     $staleUrlKey = basename($staleCritDir);
                     if ($staleUrlKey !== '' && !get_transient('wpc_kick_fire_' . md5($staleUrlKey))) {
-                        
+
                         wpc_kick_once_per_request($staleUrlKey, 'stale');
                     }
                 }
             }
 
-
             if (!empty($criticalCSSExists['desktop'])) {
                 $wpc_lcp_file = dirname($criticalCSSExists['desktop']) . '/lcp.json';
-
 
                 if (!is_readable($wpc_lcp_file)) {
                     $wpc_heal_dir  = dirname($criticalCSSExists['desktop']) . '/';
@@ -6517,12 +5796,9 @@ SCRIPT;
                     }
                 }
                 $measuredLcpByDevice = null;
-                
-                
+
                 if (is_readable($wpc_lcp_file)) {
-                    
-                    
-                    
+
                     $lcpHintByDevice = [];
                     foreach (['mobile', 'desktop'] as $lcpDevice) {
                         $lcpElement = wps_ic_atf_observation::lcpElement($lcpDevice);
@@ -6535,15 +5811,9 @@ SCRIPT;
                         }
                     }
                     $measuredLcpByDevice = empty($lcpHintByDevice) ? null : $lcpHintByDevice;
-                    
-                    
+
                     add_filter('wpc_lcp_hint', function () use ($lcpHintByDevice) { return $lcpHintByDevice; }, 5);
 
-
-                    
-                    
-                    
-                    
                     if (apply_filters('wpc_lcp_resource_hints', true)) {
                         $preconnectLinks = '';
                         if (!class_exists('wps_ic_js_delay_v3') || !wps_ic_js_delay_v3::wpc_own_assets_after_hero()) {
@@ -6554,15 +5824,7 @@ SCRIPT;
                         if ($preconnectLinks !== '') {
                             $output .= "\r\n" . $preconnectLinks;
                         }
-                        
-                        
-                        
-                        
-                        
-                        
-                        
-                        
-                        
+
                         $heroHints = wps_ic_atf_observation::lcpPreloadHints();
                         if (!empty($heroHints)) {
                             $heroPreloadUrlsSeen = [];
@@ -6584,45 +5846,14 @@ SCRIPT;
                                         }
                                     }
                                 }
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
+
                                 $heroUrlIsAuthoritative = array_key_exists('url_is_authoritative', $heroHint)
                                     ? (bool) $heroHint['url_is_authoritative'] : true;
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
+
                                 $heroCssWidth = (isset($heroHint['css_w']) && is_numeric($heroHint['css_w']) && (int) $heroHint['css_w'] > 0)
                                     ? (int) $heroHint['css_w'] : 0;
                                 $heroDevice = ($heroCssWidth > 0 && $hintDevice === 'both') ? 'mobile' : $hintDevice;
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
+
                                 $heroLadderSrcset = '';
                                 if (!empty($heroHint['rungs_complete'])
                                     && !empty($heroHint['rungs']) && is_array($heroHint['rungs'])) {
@@ -6651,8 +5882,7 @@ SCRIPT;
                                         $ladderCandidates[] = $rungUrl . $rungDescriptor;
                                         if (count($ladderCandidates) >= 16) { break; }
                                     }
-                                    
-                                    
+
                                     if (!empty($ladderCandidates) && $ladderDescriptorKind !== 'bare') {
                                         $heroLadderSrcset = implode(', ', $ladderCandidates);
                                     }
@@ -6660,13 +5890,7 @@ SCRIPT;
                                 $heroSrcset  = apply_filters('wpc_lcp_preload_imagesrcset',
                                     ($heroLadderSrcset !== '' ? $heroLadderSrcset : self::wpc_lcp_img_responsive($document, $heroUrl, 'srcset')),
                                     $heroUrl, $hintDevice);
-                                
-                                
-                                
-                                
-                                
-                                
-                                
+
                                 $srcsetMaxLength = (int) apply_filters('wpc_lcp_preload_imagesrcset_max', 8192);
                                 $heroSrcsetUsable = is_string($heroSrcset) && $heroSrcset !== ''
                                     && strlen($heroSrcset) <= max(2000, $srcsetMaxLength);
@@ -6679,8 +5903,7 @@ SCRIPT;
                                 if ($heroLadderSrcset !== '' && function_exists('wpc_cache_first_log')) {
                                     wpc_cache_first_log('lcp-preload-ladder', '', '', ['dev' => $hintDevice, 'n' => count(explode(',', $heroLadderSrcset)), 'len' => strlen($heroLadderSrcset)]);
                                 }
-                                
-                                
+
                                 $heroSizesFromService = (!empty($heroHint['sizes_attr']) && is_string($heroHint['sizes_attr'])
                                                 && strlen($heroHint['sizes_attr']) <= 400)
                                     ? trim($heroHint['sizes_attr']) : '';
@@ -6696,7 +5919,7 @@ SCRIPT;
                                 if ($heroSrcsetUsable) {
                                     $heroSrcsetAttr = esc_attr($heroSrcset);
                                     $heroMeasuredSizes = $heroSizesFromService !== '' ? $heroSizesFromService : ($heroCssWidth > 0 ? $heroCssWidth . 'px' : '');
-                                    $heroMeasuredSizes = wps_ic_image_sizing::measuredSizes($heroUrl, $heroMeasuredSizes, $heroDevice, 0, 0, $heroSrcset);
+                                    $heroMeasuredSizes = $heroDevice === 'mobile' ? wps_ic_image_sizing::measuredSizes($heroUrl, $heroMeasuredSizes, $heroDevice, 0, 0, $heroSrcset) : '';
                                     $heroSizes = apply_filters('wpc_lcp_preload_imagesizes',
                                         ($heroMeasuredSizes !== '' ? $heroMeasuredSizes : self::wpc_lcp_img_responsive($document, $heroUrl, 'sizes')),
                                         $heroUrl, $hintDevice);
@@ -6704,10 +5927,7 @@ SCRIPT;
                                         $heroSizesAttr = esc_attr($heroSizes);
                                     }
                                 }
-                                
-                                
-                                
-                                
+
                                 $heroUrlPath = (string) parse_url((string) $heroUrl, PHP_URL_PATH);
                                 $heroAvifMissing = false;
                                 if (preg_match('/\.avif$/i', $heroUrlPath)
@@ -6723,24 +5943,14 @@ SCRIPT;
                                     }
                                 } elseif (!self::wpc_is_lcp_preload_in_doc($document, (string) $heroUrl)
                                     && ($heroStemUrl = self::wpc_lcp_hint_stem_url($document, (string) $heroUrl, $hintDevice, $criticalCSSExists)) === '') {
-                                    
-                                    
-                                    
-                                    
-                                    
-                                    
-                                    
-                                    
-                                    
+
                                     $imagePreloads->declined('not-in-doc');
                                     if (function_exists('wpc_cache_first_log')) {
                                         wpc_cache_first_log('lcp-preload-skip-stale-hero', '', '', ['dev' => $hintDevice,
                                             'observed' => substr(wps_ic_atf_observation::observedPageKey(), 0, 120)]);
                                     }
                                 } else {
-                                    
-                                    
-                                    
+
                                     $imagePreloads->add('wpc-lcp-hero-preload', esc_url($heroStemUrl !== '' ? $heroStemUrl : $heroUrl), $heroDevice, 'hero-hint',
                                         wps_ic_image_preload_set::RANK_HERO_HINT, [
                                             'imagesrcset' => $heroStemUrl !== '' ? '' : $heroSrcsetAttr,
@@ -6754,7 +5964,6 @@ SCRIPT;
                     }
 
                 }
-
 
                 if (self::wpc_combined_crit_on()) {
                     $output .= self::wpc_cls_reserve_style(dirname($criticalCSSExists['desktop']), true);
@@ -6788,25 +5997,11 @@ SCRIPT;
                     }
                 }
 
-
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
                 static $atfSubsetsRegistered = false;
                 if (!$atfSubsetsRegistered
                     && apply_filters('wpc_atf_subset_inline', true) && is_string($criticalCSSContent_Desktop)) {
                     $wpc_sub_f = dirname($criticalCSSExists['desktop']) . '/font-subsets.css';
                     $wpc_sub_c = @is_readable($wpc_sub_f) ? (string) @file_get_contents($wpc_sub_f) : '';
-
 
                     $wpc_plan_owns_icons = $planRules instanceof wps_ic_plan_rules && $planRules->ownsVerb('icon_subset');
                     if (!$wpc_plan_owns_icons && apply_filters('wpc_atf_icon_subset_inline', true)) {
@@ -6817,9 +6012,7 @@ SCRIPT;
                     }
                     if ($wpc_sub_c !== '') {
 
-
                         if (!self::wpc_fonts_lane_should_yield(['mobile', 'desktop'])) {
-
 
                             $wpc_sub_c = (string) self::wpc_strip_family_faces($wpc_sub_c, self::wpc_unbacked_font_families($html, $output), 'atf_subsets');
                             if (stripos($wpc_sub_c, '@font-face') !== false) {
@@ -6830,13 +6023,11 @@ SCRIPT;
                     }
                 }
 
-
                 if ($criticalCSSExists['desktop']) {
                     $wpc_trim_dir = dirname($criticalCSSExists['desktop']) . '/';
                     $criticalCSSContent_Desktop = self::wpc_trim_crit_fontface($criticalCSSContent_Desktop, $wpc_trim_dir);
                     $criticalCSSContent_Mobile  = self::wpc_trim_crit_fontface($criticalCSSContent_Mobile, $wpc_trim_dir);
                 }
-
 
                 if (is_string($criticalCSSContent_Desktop) || is_string($criticalCSSContent_Mobile)) {
                     $presetVarHaystack = $document . ' ' . (string) $criticalCSSContent_Desktop . ' ' . (string) $criticalCSSContent_Mobile;
@@ -6846,10 +6037,9 @@ SCRIPT;
                 }
 
                 if (str_contains($criticalCSSContent_Desktop, '<body>') || str_contains($criticalCSSContent_Mobile, '<body>')) {
-                    
+
                 } else {
 
-                    
                     $getCSSContent = function ($cssContent) {
                         $commentPos = strpos($cssContent, '/* Preload Fonts */');
                         return $commentPos !== false ? substr($cssContent, $commentPos + strlen('/* Preload Fonts */')) : $cssContent;
@@ -6864,34 +6054,17 @@ SCRIPT;
                         $criticalCSSContent_Mobile = '';
                     }
 
-                    
-                    
-                    
-                    
                     if ((!self::cdn_on() || self::zone_crit_urls_off()) && function_exists('wpc_unzone_css')) {
                         $criticalCSSContent_Desktop = wpc_unzone_css($criticalCSSContent_Desktop);
                         $criticalCSSContent_Mobile  = wpc_unzone_css($criticalCSSContent_Mobile);
                     }
 
-
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
                     $combinedCrit = '';
                     if (self::wpc_combined_crit_on() && apply_filters('wpc_crit_combined_artifact', true)
                         && !empty($criticalCSSExists['desktop'])) {
                         $combinedCritDir = dirname($criticalCSSExists['desktop']);
                         $combinedCritFile = $combinedCritDir . '/critical_combined.css';
-                        
-                        
-                        
-                        
+
                         $combinedCritStale = @is_file($combinedCritFile)
                             && (int) @filemtime($combinedCritFile) < (int) @filemtime($criticalCSSExists['desktop']);
                         if ($combinedCritStale && function_exists('wpc_cache_first_log') && !get_transient('wpc_cmb_rej_log')) {
@@ -6905,22 +6078,12 @@ SCRIPT;
                                 'desktop' => self::wpc_lcp_bg_inline_marked(self::wpc_crit_css_for_device($combinedCrit, 'desktop'), 'd'),
                             ];
                             $combinedRejectReason = '';
-                            
-                            
+
                             if ($combinedCrit !== '' && stripos($combinedCrit, 'fonts.gstatic.com') !== false
                                 && defined('WPS_IC_FONTS_URL') && function_exists('get_option')) {
                                 $googleFontsInlineMap = get_option('wps_ic_fonts_inline_map');
                                 if (is_array($googleFontsInlineMap) && $googleFontsInlineMap) {
-                                    
-                                    
-                                    
-                                    
-                                    
-                                    
-                                    
-                                    
-                                    
-                                    
+
                                     $combinedCritAsDelivered = $combinedCrit;
                                     $mappedFilesMissing = 0;
                                     $fontsSameOrigin = class_exists('wps_ic_fonts') && wps_ic_fonts::sameOriginOn();
@@ -6970,21 +6133,10 @@ SCRIPT;
                         $combinedCrit = WPC_Delivery_Resolver::css_without_barred($combinedCrit, self::$settings);
                     }
 
-                    
-                    
                     $critDevices = self::wpc_combined_crit_on()
                         ? ['mobile', 'desktop']
                         : [$this->isMobile() ? 'mobile' : 'desktop'];
 
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
                     if (self::cdn_on() && !self::zone_crit_urls_off()
                         && class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_theme_bg_zoneify')
                         && wps_cdn_rewrite::wpc_theme_bg_cdn_on()) {
@@ -7002,17 +6154,11 @@ SCRIPT;
                             : ($wpc_dev_key === 'mobile' ? $criticalCSSContent_Mobile : $criticalCSSContent_Desktop);
                         $lcpBackgroundPlans[$wpc_dev_key] = self::wpc_lcp_bg_plan($wpc_dev_key, $wpc_plan_crit, $combinedCritServed);
                     }
-                    
+
                     $lcpBackgroundRuleRewritten = [];
                     self::$zoneHostPins = [];
                     if ($combinedCritServed) {
-                        
-                        
-                        
-                        
-                        
-                        
-                        
+
                         $mobileEdits = isset($lcpBackgroundPlans['mobile']) ? $lcpBackgroundPlans['mobile']['edits'] : [];
                         $desktopEdits = isset($lcpBackgroundPlans['desktop']) ? $lcpBackgroundPlans['desktop']['edits'] : [];
                         if ($mobileEdits === $desktopEdits) {
@@ -7054,15 +6200,10 @@ SCRIPT;
                             unset($wpc_blob, $deviceCritEdited);
                         }
                     }
-                    
-                    
-                    
-                    
+
                     $phoneRungPinStyle = '';
                     foreach ($critDevices as $wpc_dev_key) {
-                    
-                    
-                    
+
                     $bgPreloadDevice = self::wpc_combined_crit_on() ? $wpc_dev_key : 'both';
                     $bgPreloadIdSuffix = (self::wpc_combined_crit_on() && $wpc_dev_key === 'desktop') ? '-d' : '';
                     $wpc_el = $lcpBackgroundPlans[$wpc_dev_key]['element'];
@@ -7073,9 +6214,7 @@ SCRIPT;
                     $wpc_phone_used = $lcpBackgroundPlans[$wpc_dev_key]['phone_used'];
                     $wpc_guess_standdown = $lcpBackgroundPlans[$wpc_dev_key]['standdown'];
                     if ($wpc_pre_url !== '') {
-                        
-                        
-                        
+
                         $bgPreloadHref = $wpc_pre_url;
                         $bgPreloadExtras = ['kind' => wps_ic_image_preload_set::KIND_BACKGROUND, 'paints' => ['wpc-lcp-bg-authority' . $bgPreloadIdSuffix]];
                         $bgPreloadNamed = (class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_cf_bg_named_preload'))
@@ -7090,14 +6229,6 @@ SCRIPT;
                             wpc_cache_first_log('phone-hero', $wpc_dev_key, substr((string) $wpc_pre_url, 0, 180), ['w' => (int) $wpc_phone['w'], 'kind' => 'bg']);
                         }
 
-
-                        
-                        
-                        
-                        
-                        
-                        
-                        
                         $authorityPinWidthOk = true;
                         if ($wpc_dev_key !== 'mobile'
                             && preg_match('/-(\d+)x\d+\.(?:webp|avif|jpe?g|png)(?:[?#]|$)/i', (string) $wpc_pre_url, $preloadRungMatch)
@@ -7125,10 +6256,6 @@ SCRIPT;
                         }
                     }
 
-
-                    
-                    
-                    
                     $wpc_census_nonbg = (is_array($wpc_el) && isset($wpc_el['type'])
                         && in_array($wpc_el['type'], ['img'], true));
                     if ($wpc_guess_standdown !== '' && function_exists('wpc_render_belt_note')) {
@@ -7153,14 +6280,7 @@ SCRIPT;
                             if ($derivedMobileRungUrl !== '' && $wpc_ad_sel !== '' && strlen($wpc_ad_sel) <= 240
                                 && preg_match('/^[A-Za-z0-9 _\-#.\[\]="\':,>+~()]+$/', $wpc_ad_sel)
                                 && preg_match('/[#][A-Za-z_][\w-]*|\.elementor-element-[0-9a-f]{6,8}(?![\w-])|\[data-id=/i', $wpc_ad_sel)) {
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
+
                                 $rungPinDeclaration = self::wpc_bg_pin_declaration($wpc_ad_sel, $derivedMobileRungUrl,
                                     $output . $html . "\n" . (string) $wpc_ad_blob);
                             }
@@ -7184,7 +6304,6 @@ SCRIPT;
                             if ($wpc_ad_sel !== '' && strlen($wpc_ad_sel) <= 240
                                 && preg_match('/^[A-Za-z0-9 _\-#.\[\]="\':,>+~()]+$/', $wpc_ad_sel)
 
-
                                 && preg_match('/#[A-Za-z_][\w-]*|\.elementor-element-[0-9a-f]{6,8}(?![\w-])|\[data-id=/i', $wpc_ad_sel)
                                 && apply_filters('wpc_lcp_autoderive_authority', false)) {
                                 $wpc_ad_media = ($wpc_dev_key === 'mobile') ? '(max-width: 767.98px)' : '(min-width: 768px)';
@@ -7203,7 +6322,6 @@ SCRIPT;
                     }
                     $output .= $phoneRungPinStyle;
 
-
                     if (apply_filters('wpc_bgvideo_contain', false)
                         && strpos($html, 'elementor-background-video') !== false) {
                         $output .= "\r\n" . '<style id="wpc-bgvideo-contain">'
@@ -7214,26 +6332,13 @@ SCRIPT;
                             . '.elementor-background-video-container video{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}</style>';
                     }
 
-
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
                     if (!empty(self::$settings['used-css']) && self::$settings['used-css'] == '1'
                         && self::$parkAllowed
                         && function_exists('wpc_used_css_path') && defined('WPS_IC_CRITICAL_URL')) {
                         $critDir = dirname($criticalCSSExists['desktop']) . '/';
 
-
-                        
-                        
                         $templateKey = @is_file($critDir . 'tpl.txt')
                             ? trim((string) @file_get_contents($critDir . 'tpl.txt')) : '';
-
 
                         if ($templateKey === '' && function_exists('wpc_compute_tpl_key')) {
                             $computedTemplateKey = (string) wpc_compute_tpl_key();
@@ -7243,11 +6348,6 @@ SCRIPT;
                             }
                         }
 
-
-                        
-                        
-                        
-                        
                         unset($GLOBALS['wpc_ucss_twin_tpl'][$critDir]);
                         if ($templateKey !== '' && function_exists('wpc_used_css_provenance_ok')
                             && !wpc_used_css_provenance_ok($critDir, $templateKey)) {
@@ -7258,7 +6358,6 @@ SCRIPT;
                         }
 
                         $renderDevice = $this->isMobile() ? 'mobile' : 'desktop';
-
 
                         $usedCssMobilePath = '';
                         $usedCssDesktopPath = '';
@@ -7294,14 +6393,6 @@ SCRIPT;
                         }
                         if ($usedCssPath !== '' && @filesize($usedCssPath) > 64) {
 
-                            
-                            
-                            
-                            
-                            
-                            
-                            
-                            
                             if (!empty(self::$settings['preload-crit-fonts']) && self::$settings['preload-crit-fonts'] == '1'
                                 && apply_filters('wpc_ucss_font_preload', true)
                                 && strpos($output, 'data-wpc-ucss-font-preload') === false) {
@@ -7337,9 +6428,7 @@ SCRIPT;
                                 }
                             }
 
-
                             $usedCssRel = 'wpc-stylesheet';
-
 
                             $delayV3On = is_array(self::$settings)
                                 && !empty(self::$settings['delay-js-v2']) && self::$settings['delay-js-v2'] == '1'
@@ -7351,13 +6440,7 @@ SCRIPT;
                                 && apply_filters('wpc_minimal_mobile_css', true)) {
                                 $usedCssRel = 'wpc-late-stylesheet';
                             }
-                            
-                            
-                            
-                            
-                            
-                            
-                            
+
                             $hasBuilderConcealMarkers = (strpos((string) $html, 'et-waypoint') !== false
                                     || strpos((string) $html, 'et_animated') !== false
                                     || strpos((string) $html, 'elementor-invisible') !== false)
@@ -7385,18 +6468,10 @@ SCRIPT;
                                         wpc_store_touch_if_stale($livenessSidecar);
                                     }
                                 }
-                                
-                                
-                                
-                                
-                                
-                                
+
                                 if (apply_filters('wpc_used_css_split', true) && @filesize($restSheetPath) > 32) {
                                     $restSheetUrl = self::wpc_used_css_sheet_url($restSheetPath, $usedCssBaseUrl);
-                                    
-                                    
-                                    
-                                    
+
                                     $output .= "\r\n" . '<link rel="stylesheet" id="wpc-used-css-rest' . $idSfx . '" data-wpc-rest="' . esc_url($restSheetUrl) . '" data-wpc-ucss-rest="' . $mediaTgt . '" media="print">';
                                     if (strpos($output, 'wpc-bgl255-arm') === false) {
                                         $output .= self::wpc_early_gesture_arm_tag();
@@ -7404,16 +6479,9 @@ SCRIPT;
                                     return;
                                 }
                                 $usedCssSheetUrl = self::wpc_used_css_sheet_url($path, $usedCssBaseUrl);
-                                
-                                
-                                
-                                
+
                                 $output .= "\r\n" . '<link rel="stylesheet" id="wpc-used-css' . $idSfx . '" data-wpc-ucss="' . $mediaTgt . '" data-wpc-endbody="1" media="' . $mediaTgt . '" onload="this.onload=null;try{document.documentElement.classList.add(\'wpc-css-live\')}catch(x){}" onerror="try{document.documentElement.classList.add(\'wpc-css-live\')}catch(x){}" href="' . esc_url($usedCssSheetUrl) . '">';
-                                
-                                
-                                
-                                
-                                
+
                                 if (strpos($output, 'wpc-bgl255-arm') === false) {
                                     $output .= self::wpc_early_gesture_arm_tag();
                                 }
@@ -7421,26 +6489,19 @@ SCRIPT;
                             $unionUsedCssPath = $templateKey !== '' ? wpc_used_css_path($templateKey) : '';
                             if (self::wpc_combined_crit_on() && $unionUsedCssPath !== '' && @filesize($unionUsedCssPath) > 64
                                 && apply_filters('wpc_combined_union_usedcss', true)) {
-                                
-                                
-                                
+
                                 $emitUsedCssLink($unionUsedCssPath, 'all', '');
                             } elseif (self::wpc_combined_crit_on() && $usedCssMobilePath !== '' && $usedCssDesktopPath !== ''
                                 && @filesize($usedCssMobilePath) > 64 && @filesize($usedCssDesktopPath) > 64
                                 && basename($usedCssMobilePath) !== basename($usedCssDesktopPath)) {
 
-
                                 $emitUsedCssLink($usedCssMobilePath, '(max-width: 767.98px)', '');
                                 $emitUsedCssLink($usedCssDesktopPath, '(min-width: 768px)', '-d');
                                 if (strpos($output, 'data-wpc-rest') !== false) {
-                                    
-                                    
-                                    
+
                                     $output .= "\r\n" . self::wpc_ucss_boot_js();
                                 }
-                                
-                                
-                                
+
                                 if (apply_filters('wpc_header_css_slice', true) && function_exists('wpc_header_css_slice')
                                     && strpos($output, 'wpc-header-css-slice') === false) {
                                     $headerTokens = self::wpc_header_markup_tokens($document);
@@ -7462,22 +6523,17 @@ SCRIPT;
                                     }
                                 }
                             }
-                            
-                            
-                            
+
                             if (strpos($output, 'data-wpc-rest') !== false && strpos($output, 'wpc-ucss-boot') === false) {
                                 $output .= "\r\n" . self::wpc_ucss_boot_js();
                             }
 
-
                         }
                     }
-
 
                     $minimalMobileCss = $this->isMobile()
                         && !empty(self::$settings['minimal-mobile-css']) && self::$settings['minimal-mobile-css'] == '1'
                         && apply_filters('wpc_minimal_mobile_css', true);
-
 
                     $fontPreloadFileText = trim((string) @file_get_contents(dirname($criticalCSSExists['desktop']) . '/font-preload.txt'));
                     $fontPreloadFamilies = [];
@@ -7496,19 +6552,14 @@ SCRIPT;
                         }
                         $fontPreloadFileText = implode("\n", $fontPreloadStored);
                     }
-                    
-                    
-                    
-                    
+
                     $coveringSubsets = '';
                     if (apply_filters('wpc_subset_covers_preloads', true)) {
                         $coveringSubsets = (string) @file_get_contents(dirname($criticalCSSExists['desktop']) . '/font-subsets.css');
                         if (strlen($coveringSubsets) < 1024 || stripos($coveringSubsets, 'data:font') === false) {
                             $coveringSubsets = '';
                         }
-                        
-                        
-                        
+
                         if ($coveringSubsets === '') {
                             $subsetsSeenAt = (int) get_option('wpc_subsets_seen', 0);
                             if ($subsetsSeenAt && (time() - $subsetsSeenAt) < 7 * DAY_IN_SECONDS) {
@@ -7529,12 +6580,11 @@ SCRIPT;
                             if ($fontPreloadUrl === ''
                                 || substr((string) parse_url($fontPreloadUrl, PHP_URL_PATH), -6) !== '.woff2'
 
-
                                 || preg_match('/icon|awesome|fa[- 0-9]|material|dashicon|glyphicon|icomoon|ionicon|fontello|themify|elegant|feather/i', $fontPreloadUrl)
                                 || !self::wpc_lcp_bg_url_allowed($fontPreloadUrl)) {
                                 continue;
                             }
-                            
+
                             $fontPreloadStoredFamily = isset($fontPreloadFamilies[$fontPreloadUrl]) ? $fontPreloadFamilies[$fontPreloadUrl] : '';
                             $fontPreloadBasename = strtolower((string) basename((string) parse_url($fontPreloadUrl, PHP_URL_PATH)));
                             if ($fontPreloadBasename !== ''
@@ -7548,14 +6598,10 @@ SCRIPT;
                             }
                         }
 
-                        
-                        
                         if ($fontPreloadCount < $fontPreloadMax && apply_filters('wpc_crit_face_preload', true)
                             && preg_match_all('/@font-face\s*\{[^}]*\}/is', $fontPreloadCritCss, $critFaceMatches)) {
                             $critFaceUrlsSeen = [];
-                            
-                            
-                            
+
                             $atfFontFamilies = [];
                             if (!empty($criticalCSSExists['desktop'])) {
                                 $delayManifest = json_decode((string) @file_get_contents(dirname($criticalCSSExists['desktop']) . '/delay.json'), true);
@@ -7602,14 +6648,13 @@ SCRIPT;
                                 }
                             }
                         }
-                        
+
                         $fontPreloadEntries = [];
                         foreach ($fontPreloadUrls as $fontPreloadOne) {
                             $fontPreloadEntries[] = [$fontPreloadOne, 'font/woff2', $fontPreloadFamilies[$fontPreloadOne] ?? ''];
                         }
                         $fontPreloadUrls = array_values($fontPreloadEntries);
-                        
-                        
+
                         if (!empty($fontPreloadUrls) && function_exists('wpc_font_preload_postpaint_tag')) {
                             $fontPreloadTag = wpc_font_preload_postpaint_tag($fontPreloadUrls, 'wpc-dominant-font-preload');
                             if ($fontPreloadTag !== '') {
@@ -7617,7 +6662,6 @@ SCRIPT;
                             }
                         }
                     }
-
 
                     $atfBackgroundCritCss = $this->isMobile() ? (string) $criticalCSSContent_Mobile : (string) $criticalCSSContent_Desktop;
                     if ($atfBackgroundCritCss === '' || self::wpc_combined_crit_on()) {
@@ -7651,7 +6695,6 @@ SCRIPT;
                         }
                     }
 
-
                     if (self::wpc_combined_crit_on()) {
                         $output .= self::wpc_font_metric_overrides($criticalCSSContent_Mobile, $html);
                         $output .= self::wpc_font_metric_overrides($criticalCSSContent_Desktop, $html);
@@ -7660,7 +6703,6 @@ SCRIPT;
                     } else {
                         $output .= self::wpc_font_metric_overrides($criticalCSSContent_Desktop, $html);
                     }
-
 
                     if (function_exists('wpc_perf_debug_is_allowed') && wpc_perf_debug_is_allowed()) {
                         $wpc_dbg_blob = ($wpc_dev_key === 'mobile') ? $criticalCSSContent_Mobile : $criticalCSSContent_Desktop;
@@ -7681,20 +6723,17 @@ SCRIPT;
                             . " -->";
                     }
 
-
-                    
                     if (($this->isMobile() || self::wpc_combined_crit_on()) && !empty($criticalCSSContent_Mobile) && $minimalMobileCss) {
                         $criticalCSSContent_Mobile = self::wpc_strip_covered_fullface($criticalCSSContent_Mobile);
                     }
-                    
-                    
+
                     if (!empty($criticalCSSContent_Mobile)) {
                         $criticalCSSContent_Mobile = self::wpc_align_crit_urls_to_zone($criticalCSSContent_Mobile);
                     }
                     if (!empty($criticalCSSContent_Desktop)) {
                         $criticalCSSContent_Desktop = self::wpc_align_crit_urls_to_zone($criticalCSSContent_Desktop);
                     }
-                    
+
                     $lateFaces = '';
                     $facesCovered = self::wpc_faces_covered(
                         $output,
@@ -7714,21 +6753,11 @@ SCRIPT;
                         if (!empty($criticalCSSContent_Desktop)) {
                             $criticalCSSContent_Desktop = self::wpc_demote_url_faces($criticalCSSContent_Desktop, $lateFaces, $output);
                         }
-                        
-                        
-                        
-                        
-                        
-                        
+
                         if ($lateFaces !== '' && class_exists('wps_cdn_rewrite')
                             && method_exists('wps_cdn_rewrite', 'wpc_font_remote_ranges')) {
                             $remoteFontRanges = wps_cdn_rewrite::wpc_font_remote_ranges();
-                            
-                            
-                            
-                            
-                            
-                            
+
                             $subsetFontFamilies = (class_exists('wps_cdn_rewrite')
                                 && method_exists('wps_cdn_rewrite', 'wpc_font_subset_families'))
                                 ? wps_cdn_rewrite::wpc_font_subset_families() : [];
@@ -7740,10 +6769,7 @@ SCRIPT;
                                     $familyName = strtolower(trim($fa[1], " \t\"'"));
                                     $rangeGate = wps_cdn_rewrite::font_face_range_gate($familyName, $blk);
                                     if ($rangeGate === null) { return $blk; }
-                                    
-                                    
-                                    
-                                    
+
                                     if (function_exists('wpc_css_is_icon_font') && wpc_css_is_icon_font($familyName)) {
                                         if (function_exists('wpc_cache_first_log')) {
                                             wpc_cache_first_log('font-gate-iconfont', '', '', [
@@ -7753,8 +6779,7 @@ SCRIPT;
                                         $blk = (string) preg_replace('/\s*;?\s*unicode-range\s*:\s*[^;}]+;?/i', '', $blk);
                                         return (string) preg_replace('/;\s*\}/', '}', $blk);
                                     }
-                                    
-                                    
+
                                     if (empty($subsetFontFamilies[$familyName])) {
                                         if (function_exists('wpc_cache_first_log')) {
                                             wpc_cache_first_log('font-gate-unpaired', '', '', [
@@ -7762,16 +6787,11 @@ SCRIPT;
                                                 'stripped' => preg_match('/unicode-range\s*:/i', $blk) ? 1 : 0,
                                             ]);
                                         }
-                                        
-                                        
-                                        
-                                        
-                                        
+
                                         $blk = (string) preg_replace('/\s*;?\s*unicode-range\s*:\s*[^;}]+;?/i', '', $blk);
                                         return (string) preg_replace('/;\s*\}/', '}', $blk);
                                     }
-                                    
-                                    
+
                                     if ($rangeGate['weight'] !== null) {
                                         $blk = (string) preg_replace('/\}\s*$/', ';font-weight:' . $rangeGate['weight'] . '}', $blk, 1);
                                     }
@@ -7784,8 +6804,6 @@ SCRIPT;
                             }
                         }
                     }
-                    
-
 
                     if ($combinedCrit !== '') {
                         $combinedCrit = self::wpc_prune_duplicate_css_rules($combinedCrit);
@@ -7797,8 +6815,7 @@ SCRIPT;
                         $googleFontFaces = '';
                         if (!self::wpc_fonts_lane_should_yield(['mobile', 'desktop'])) {
                             $googleFontFaces = $this->maybeInlineGoogleFontFaces($html, $combinedCrit);
-                            
-                            
+
                             if ($googleFontFaces !== '') {
                                 $googleFontFaces = preg_replace('#</?style[^>]*>#i', '', $googleFontFaces);
                             }
@@ -7828,7 +6845,6 @@ SCRIPT;
                         && !empty($criticalCSSContent_Mobile) && !empty($criticalCSSContent_Desktop)
                         && self::wpc_combined_both_blobs_required()) {
 
-
                         $wpc_mb = self::wpc_note_conceal_guard($criticalCSSContent_Mobile);
                         $wpc_db = self::wpc_note_conceal_guard($criticalCSSContent_Desktop);
                         $imagePreloads->inlinedBackground(array_keys(array_filter($lcpBgInlinedBlob)));
@@ -7842,16 +6858,9 @@ SCRIPT;
                         $output .= "\r\n" . self::wpc_build_crit_style_tag('id="wpc-critical-css" class="wpc-critical-css-desktop"' . self::wpc_lcp_bg_inline_attr(['desktop' => $lcpBgInlinedBlob['desktop']]), self::wpc_note_conceal_guard($criticalCSSContent_Desktop));
                     }
 
-
-                    
-                    
-                    
-                    
                     $critGuards = [];
                     if (self::$concealGuardNeedsRelease && strpos($output, 'wpc-ucss-boot') === false) {
-                        
-                        
-                        
+
                         $usedCssOnPage = strpos($output, 'data-wpc-rest') !== false || strpos($output, 'data-wpc-ucss=') !== false;
                         $output .= "\r\n" . self::wpc_ucss_boot_js($usedCssOnPage);
                         $critGuards['releaser'] = 1;
@@ -7864,24 +6873,15 @@ SCRIPT;
                             $output .= "\r\n" . '<style type="text/css" id="wpc-atf-reveal">' . $atfRevealCss . '</style>';
                         }
                     }
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
+
                     if (apply_filters('wpc_anim_reveal_belt', true)) {
                         $output .= "\r\n" . '<style id="wpc-anim-reveal">.et-waypoint.et-animated{opacity:1!important}</style>';
-                        
+
                         if (strpos((string) $html, 'et-waypoint') !== false) {
                             $critGuards['anim_reveal'] = 1;
                         }
                     }
-                    
-                    
+
                     if (function_exists('wpc_body_scope_guard_css')) {
                         $bodyScopeGuard = wpc_body_scope_guard_css(
                             (string) $criticalCSSContent_Desktop . (string) $criticalCSSContent_Mobile,
@@ -7893,17 +6893,11 @@ SCRIPT;
                             $critGuards['body_scope'] = 1;
                         }
                     }
-                    
-                    
-                    
-                    
+
                     if ($critGuards !== [] && function_exists('wpc_render_belt_note')) {
                         wpc_render_belt_note('crit-tail-guards', $critGuards, true);
                     }
-                    
-                    
-                    
-                    
+
                     if (!empty($lateFaces)) {
                         $fontFaces->add($lateFaces, 'crit-demoted', false);
                     }
@@ -7912,9 +6906,6 @@ SCRIPT;
             }
         }
 
-        
-        
-        
         if (function_exists('wpc_font_carrier_record')
             && !(function_exists('is_user_logged_in') && is_user_logged_in())
             && stripos((string) $output, '@font-face') !== false) {
@@ -7931,14 +6922,11 @@ SCRIPT;
             return $critical;
         }
 
-        
         $pattern = '/@font-face\s*\{.*?\}/is';
 
         $filteredCritical = preg_replace_callback($pattern, function ($match) use ($blockedFonts) {
             $fontFaceBlock = $match[0];
 
-            
-            
             if (!preg_match('/font-family\s*:\s*["\']?([^;"\'}]+)/i', $fontFaceBlock, $familyMatch)) {
                 return $fontFaceBlock;
             }
@@ -7954,23 +6942,20 @@ SCRIPT;
         return is_string($filteredCritical) ? $filteredCritical : $critical;
     }
 
-
     private function extractCriticalFontPreloads(string $criticalCss): string
     {
         if (empty($criticalCss)) return '';
 
-        
         if (!preg_match_all('/@font-face\s*\{[^}]+\}/is', $criticalCss, $fontFaceBlocks)) {
             return '';
         }
         $fontFaceCss = implode(' ', $fontFaceBlocks[0]);
 
-        
         $fontPattern = '/url\((\'|")?([^\'")\s]+\.(woff2|woff|ttf|otf|eot))\1?\)/i';
         if (!preg_match_all($fontPattern, $fontFaceCss, $matches, PREG_SET_ORDER)) {
             return '';
         }
-        
+
         $familyByUrl = [];
         foreach ($fontFaceBlocks[0] as $faceBlock) {
             if (!preg_match('/font-family\s*:\s*["\']?([^"\';}]+)/i', $faceBlock, $familyMatch)) { continue; }
@@ -7979,7 +6964,6 @@ SCRIPT;
             }
         }
 
-        
         foreach ($matches as $matchIndex => $matchRow) { $matches[$matchIndex][4] = $matchIndex; }
         usort($matches, function ($a, $b) {
             $order = ['woff2' => 0, 'woff' => 1, 'ttf' => 2, 'otf' => 3, 'eot' => 4];
@@ -7996,19 +6980,15 @@ SCRIPT;
 
             $fontUrl = $match[2];
 
-            
             if (preg_match('/icon|awesome|fa[- 0-9]|material|dashicon|glyphicon|icomoon|ionicon|line.?awesome|themify|elegant|feather|simple.?line/i', $fontUrl)) {
                 continue;
             }
 
-            
             if (strpos($fontUrl, 'data:') === 0) continue;
 
-            
             $baseUrl = strtok($fontUrl, '?');
             if (in_array($baseUrl, $loadedFonts)) continue;
 
-            
             $ext = strtolower($match[3]);
             $typeMap = [
                 'woff2' => 'font/woff2',
@@ -8019,19 +6999,15 @@ SCRIPT;
             ];
             $type = $typeMap[$ext] ?? 'font/woff2';
 
-
             $preloadEntries[] = isset($familyByUrl[$fontUrl]) ? [$fontUrl, $type, $familyByUrl[$fontUrl]] : [$fontUrl, $type];
             $loadedFonts[] = $baseUrl;
         }
         self::$wpc_font_preloads_emitted = $loadedFonts;
 
-        
-        
         return (!empty($preloadEntries) && function_exists('wpc_font_preload_postpaint_tag'))
             ? wpc_font_preload_postpaint_tag($preloadEntries) . "\n"
             : '';
     }
-
 
     public static $wpc_font_preloads_emitted = [];
 
@@ -8047,7 +7023,6 @@ SCRIPT;
         $html = '';
         return $html;
     }
-
 
     private static function atfFontsFromCss($criticalCss, $html = '')
     {
@@ -8072,7 +7047,6 @@ SCRIPT;
             }
         }
 
-
         $families = []; $pairs = [];
         if (preg_match_all('/\{([^{}]*)\}/s', $cc, $blocks)) {
             foreach ($blocks[1] as $block) {
@@ -8086,7 +7060,6 @@ SCRIPT;
                         if (isset($famVar[$vn])) {
                             $fam = $famVar[$vn]; $idWeightVar = preg_replace('/-font-family$/', '-font-weight', $vn);
                         } else {
-
 
                             if (preg_match('/' . preg_quote($vn, '/') . '\s*:\s*([^;}{]+)/i', $src, $gv)) {
                                 $gfam = strtolower(trim(trim(explode(',', trim($gv[1]))[0]), " \t\"'"));
@@ -8114,7 +7087,6 @@ SCRIPT;
                 if ($w === null && $idWeightVar !== null && isset($wVar[$idWeightVar])) $w = $wVar[$idWeightVar];
                 if ($w === null) $w = '400';
 
-
                 $style = null;
                 if (preg_match('/(?<![\w-])font-style\s*:\s*([^;]+)/i', $block, $sm)) {
                     $sv = trim($sm[1]);
@@ -8133,12 +7105,6 @@ SCRIPT;
         }
         return [$families, $pairs];
     }
-
-    
-
-
-
-
 
     private static function pickAtfFaces($faces, $atfFamilies, $atfPairs, $cap = 4)
     {
@@ -8162,14 +7128,13 @@ SCRIPT;
             if (empty($g['exact'])) continue;
             foreach ($g['exact'] as $raw) { if (count($keep) >= $cap) return $keep; $keep[] = $raw; }
         }
-        
+
         foreach ($byFam as $g) {
             if (count($keep) >= $cap) break;
             if (empty($g['exact']) && !empty($g['other'])) $keep[] = $g['other'][0];
         }
         return $keep;
     }
-
 
     public static function wpc_gfaces_latin_default()
     {
@@ -8182,7 +7147,6 @@ SCRIPT;
         return true;
     }
 
-    
     public static function wpc_face_weight_span($block)
     {
         if (!preg_match('/font-weight\s*:\s*([^;}]+)/i', $block, $m)) {
@@ -8196,7 +7160,6 @@ SCRIPT;
         return preg_match('/^(\d{1,4})$/', $w, $r) ? [(int) $r[1], (int) $r[1]] : [400, 400];
     }
 
-    
     public static function wpc_face_range_latin($block)
     {
         if (!preg_match('/unicode-range\s*:\s*([^;}]+)/i', $block, $ur)) {
@@ -8205,21 +7168,6 @@ SCRIPT;
         $r = strtoupper($ur[1]);
         return strpos($r, 'U+0000') !== false || strpos($r, 'U+00-') !== false || strpos($r, 'U+0-') !== false;
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function wpc_gfaces_prune_ranges($faces)
     {
@@ -8241,8 +7189,6 @@ SCRIPT;
         return trim($out);
     }
 
-    
-
     private static function wpc_face_range_private_use($range)
     {
         $segments = 0;
@@ -8258,12 +7204,6 @@ SCRIPT;
 
         return $segments > 0;
     }
-
-    
-
-
-
-
 
     public static function wpc_face_range_set($block)
     {
@@ -8322,12 +7262,6 @@ SCRIPT;
         return $merged;
     }
 
-    
-
-
-
-
-
     public static function wpc_range_covers($cover, $cand)
     {
         if (!is_array($cover) || !is_array($cand) || !$cover || !$cand) {
@@ -8347,15 +7281,6 @@ SCRIPT;
         }
         return true;
     }
-
-    
-
-
-
-
-
-
-
 
     public static function wpc_face_first_screen_wanted($block, array $rows)
     {
@@ -8387,10 +7312,6 @@ SCRIPT;
         return true;
     }
 
-    
-
-
-
     public static function wpc_face_first_screen_listed($block)
     {
         if (!class_exists('wps_cdn_rewrite') || !preg_match('/font-family\s*:\s*["\']?([^;"\'}]+)/i', (string) $block, $named)) {
@@ -8407,7 +7328,6 @@ SCRIPT;
         return $rows !== [] && self::wpc_face_first_screen_wanted($block, $rows);
     }
 
-    
     public static function wpc_range_has_glyph($set, $text)
     {
         if (!is_array($set) || !preg_match_all('/./us', (string) $text, $m)) {
@@ -8434,7 +7354,6 @@ SCRIPT;
         return false;
     }
 
-    
     public static function wpc_face_key($block)
     {
         if (!preg_match('/font-family\s*:\s*["\']?([^;"\'}]+)/i', $block, $ff)) {
@@ -8444,25 +7363,6 @@ SCRIPT;
         $s = preg_match('/font-style\s*:\s*(italic|oblique)/i', $block) ? 'i' : 'n';
         return strtolower(trim($ff[1])) . '|' . $sp[0] . '-' . $sp[1] . '|' . $s;
     }
-
-
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function wpc_inline_wire_lcp($html, $imagePreloads = null)
     {
@@ -8480,12 +7380,7 @@ SCRIPT;
             $dev = (function_exists('wpc_ua_is_mobile') && wpc_ua_is_mobile()) ? 'mobile' : 'desktop';
             $lcp = (isset($wire['wire'][$dev]['lcp']) && is_array($wire['wire'][$dev]['lcp'])) ? $wire['wire'][$dev]['lcp'] : null;
             if (!$lcp || ($lcp['verdict'] ?? '') !== 'inline-data-uri') { return $html; }  
-            
-            
-            
-            
-            
-            
+
             $url = (string) ($lcp['url'] ?? '');
             $coverWithFallback = function ($h, $why) use ($url, $dev, $urlKey, $lcp, $imagePreloads) {
                 if (wps_ic_atf_observation::heroFold() && wps_ic_atf_observation::lcpHeld($dev)) {
@@ -8520,7 +7415,7 @@ SCRIPT;
                         + (!empty($wirePreloadNamed['href']) ? ['type' => $wirePreloadNamed['type']] : []));
                 }
                 $authorityStyle = '';
-                
+
                 $lcpSelector = wps_ic_atf_observation::paintSelector($dev);
                 if ($lcpSelector !== '' && (strlen($lcpSelector) > 240
                     || !preg_match('/^[A-Za-z0-9 _\-#.\[\]="\':,>+~()]+$/', $lcpSelector))) {
@@ -8552,7 +7447,7 @@ SCRIPT;
             if ($svg === '' || stripos($svg, '<svg') === false || stripos($svg, '</script') !== false) { return $coverWithFallback($html, 'svg-invalid'); }
             $dataUri = 'data:image/svg+xml;base64,' . base64_encode($svg);  
             $count = 0;
-            
+
             $html = preg_replace('#url\(\s*([\'"]?)[^"\'()\s]*' . preg_quote($uploadsPath, '#') . '(?:\?[^"\'()\s]*)?\1\s*\)#i',
                 'url(' . $dataUri . ')', $html, -1, $c1); $count += (int) $c1;
             if (strtolower((string) ($lcp['vehicle'] ?? '')) === 'img') {
@@ -8562,7 +7457,7 @@ SCRIPT;
             if ($count === 0) { return $coverWithFallback($html, 'not-on-page'); }  
             $GLOBALS['wpc_lcp_hero_cover_state'] = 'inline';
             if (($lcp['preload_action'] ?? '') === 'remove') {
-                
+
                 if ($imagePreloads instanceof wps_ic_image_preload_set) {
                     $imagePreloads->dropKey(wps_ic_image_preload_set::imageKey($uploadsPath), 'inlined-svg');
                 }
@@ -8577,19 +7472,12 @@ SCRIPT;
         }
     }
 
-
-    
     public static function wpc_icon_belt_tag()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('icon_guard_release') === 1
             ? '<script id="wpc-icon-belt">(function(){var g=null,r=0,t=0,w=0,n=0;function fa(){var ok=false;try{document.fonts.forEach(function(f){if(f.status===\'loaded\'&&/font.?awesome|fa-(?:brands|solid|regular|light|duotone|sharp)/i.test(f.family)){ok=true}})}catch(e){ok=true}return ok}function set(off){g=g||document.getElementById(\'wpc-icon-guard\');if(g){g.media=off?\'not all\':\'all\'}}function parked(){try{return!!document.querySelector(\'link[rel^="wpc-"],style[type$="stylesheet"]\')}catch(e){return false}}function pending(){try{var l=document.querySelectorAll(\'link[rel="stylesheet"][href]\'),i;for(i=0;i<l.length;i++){if(l[i].media!==\'not all\'&&l[i].media!==\'print\'&&!l[i].sheet){return true}}}catch(e){}return false}function settle(){if(r||!fa()||parked()){return}if(pending()&&t++<8){return}r=1;clearInterval(w);set(true)}function arm(){if(!w&&!r){w=setInterval(function(){if(++n>1200){clearInterval(w)}else{settle()}},500)}}function check(){if(r){return}set(!fa());if(fa()){settle();arm()}}if(document.fonts&&document.fonts.ready&&document.fonts.forEach){document.fonts.ready.then(function(){setTimeout(check,3500)});if(document.fonts.addEventListener){document.fonts.addEventListener(\'loadingdone\',function(){if(r){return}if(fa()){set(false);settle();arm()}})}}})();</script>'
             : '<script id="wpc-icon-belt">(function(){var g=null;function fa(){var ok=false;try{document.fonts.forEach(function(f){if(f.status===\'loaded\'&&/font.?awesome|fa-(?:brands|solid|regular|light|duotone|sharp)/i.test(f.family)){ok=true}})}catch(e){ok=true}return ok}function set(off){g=g||document.getElementById(\'wpc-icon-guard\');if(g){g.media=off?\'not all\':\'all\'}}function check(){set(!fa())}if(document.fonts&&document.fonts.ready&&document.fonts.forEach){document.fonts.ready.then(function(){setTimeout(check,3500)});if(document.fonts.addEventListener){document.fonts.addEventListener(\'loadingdone\',function(){if(fa()){set(false)}})}}})();</script>';
     }
-
-    
-
-
-
 
     public static function wpc_header_markup_tokens($html)
     {
@@ -8611,8 +7499,7 @@ SCRIPT;
                     $tokens[] = '#' . $t;
                 }
             }
-            
-            
+
             if (preg_match_all('/\b(wp-block-[a-z][a-z0-9-]{2,40}|is-layout-[a-z-]{2,24}|items-justified-[a-z]{2,12}|has-global-padding|wp-container-[\w-]{2,40}|is-responsive)\b/', $region, $blockClassMatches)) {
                 foreach (array_unique($blockClassMatches[1]) as $t) {
                     $tokens[] = $t;
@@ -8623,7 +7510,7 @@ SCRIPT;
             return [];
         }
     }
-    
+
     private static function wpc_tag_attribute_map($tag)
     {
         $map = [];
@@ -8645,13 +7532,6 @@ SCRIPT;
         return $map;
     }
 
-    
-
-
-
-
-
-
     public static function wpc_page_sheets_header_slice($html)
     {
         $css = '';
@@ -8660,11 +7540,6 @@ SCRIPT;
         }
         return $css;
     }
-
-    
-
-
-
 
     private static function wpc_page_sheet_kind($isLink, array $attributes)
     {
@@ -8687,13 +7562,6 @@ SCRIPT;
         $type = strtolower(trim(isset($attributes['type']) ? $attributes['type'] : ''));
         return ($type === '' || $type === 'text/css') ? 'live' : '';
     }
-
-    
-
-
-
-
-
 
     public static function wpc_page_sheets_header_slices($html, $document = null)
     {
@@ -8854,14 +7722,6 @@ SCRIPT;
         }
     }
 
-    
-
-
-
-
-
-
-
     public static function demoteWireFontFamilies(wps_ic_font_face_set $set)
     {
         try {
@@ -8902,8 +7762,6 @@ SCRIPT;
         }
     }
 
-
-
     public static function wpc_demote_url_faces($css, &$bag, $ctx = '')
     {
         try {
@@ -8916,12 +7774,7 @@ SCRIPT;
             $live = [];
             $cand = [];
             $ranged = [];
-            
-            
-            
-            
-            
-            
+
             $cvr = [];
             $recordRangedCover = function ($blk, &$sink) {
                 if (!preg_match('/font-family\s*:\s*["\']?([^"\';}]+)/i', $blk, $f)) {
@@ -8938,9 +7791,7 @@ SCRIPT;
                 }
                 return $fam;
             };
-            
-            
-            
+
             if (is_string($ctx) && $ctx !== '' && stripos($ctx, 'data:font') !== false
                 && preg_match_all('/@font-face\s*\{[^{}]*\}/is', $ctx, $cm)) {
                 foreach ($cm[0] as $cblk) {
@@ -8948,16 +7799,7 @@ SCRIPT;
                         continue;
                     }
                     $cfam = $recordRangedCover($cblk, $cvr);
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
-                    
+
                     if ($cfam !== '' && self::wpc_face_range_set($cblk) === null) {
                         $live[$cfam] = 1;
                     }
@@ -8972,8 +7814,7 @@ SCRIPT;
                     continue;
                 }
                 if (stripos($blk, 'url(') === false || stripos($blk, 'data:') !== false) {
-                    
-                    
+
                     if (stripos($blk, 'data:') !== false) {
                         $recordRangedCover($blk, $cvr);
                         if (self::wpc_face_range_set($blk) === null) {
@@ -8984,12 +7825,7 @@ SCRIPT;
                     }
                     continue;
                 }
-                
-                
-                
-                
-                
-                
+
                 if (preg_match('/unicode-range\s*:/i', $blk)) {
                     $ranged[$fam] = 1;
                 }
@@ -9013,24 +7849,14 @@ SCRIPT;
                     ? trim($ff[1], " \t\"'")
                     : '';
                 $flc = strtolower($fam);
-                
-                
-                
+
                 if ($fam === ''
                     || (function_exists('wpc_css_is_icon_font')
                         && wpc_css_is_icon_font($fam)
                         && apply_filters('wpc_icon_faces_live', true))) {
                     return $m[0];
                 }
-                
-                
-                
-                
-                
-                
-                
-                
-                
+
                 $familyStyleKey = $flc . '|' . (preg_match('/font-style\s*:\s*(italic|oblique)/i', $m[0]) ? 'i' : 'n');
                 if ($flc !== '' && !empty($cvr[$familyStyleKey]) && apply_filters('wpc_drop_covered_faces', true)) {
                     $faceRangeSet = self::wpc_face_range_set($m[0]);
@@ -9045,7 +7871,7 @@ SCRIPT;
                 if (isset($keep[md5($m[0])])) {
                     return $m[0];
                 }
-                
+
                 if ($flc !== '' && !empty($ranged[$flc]) && empty($live[$flc])) {
                     return $m[0];
                 }
@@ -9058,19 +7884,6 @@ SCRIPT;
         }
     }
 
-    
-
-
-
-
-    
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_fonts_owner($device = '')
     {
         static $declaredOwners = null;
@@ -9107,12 +7920,6 @@ SCRIPT;
         ];
     }
 
-    
-    
-    
-    
-    
-    
     public static function wpc_fonts_lane_should_yield($devices)
     {
         try {
@@ -9132,11 +7939,6 @@ SCRIPT;
         }
     }
 
-    
-    
-    
-    
-    
     public static function wpc_crit_embedded_face_count($crit)
     {
         if (!is_string($crit) || $crit === '' || stripos($crit, 'data:font') === false) {
@@ -9276,16 +8078,11 @@ SCRIPT;
 
     public static function wpc_faces_covered($output, $html, $crit, wps_ic_font_face_set $fontFaces)
     {
-        
-        
-        
-        
+
         if (self::wpc_subsets_carry_faces((string) $output) || self::wpc_subsets_carry_faces((string) $html)) {
             return true;
         }
-        
-        
-        
+
         if (self::wpc_crit_embedded_face_count($fontFaces->css()) > 0) {
             return true;
         }
@@ -9293,8 +8090,42 @@ SCRIPT;
         return self::wpc_crit_embedded_face_count((string) $crit) > 0;
     }
 
+    public static function wpc_reveal_consent_token($selector)
+    {
+        $tokens = wpc_consent_root_tokens();
+        $compounds = preg_split('/\s*[>+~]\s*|\s+/', trim((string) $selector));
+        $kept = [];
+        foreach ((array) $compounds as $compound) {
+            if (!preg_match('/^(?:html|body|:root)(?![A-Za-z0-9_-])/i', $compound)) {
+                $kept[] = $compound;
+            }
+        }
+        if (!preg_match_all('/[#.]([A-Za-z0-9_-]+)/', implode(' ', $kept), $found)) {
+            return '';
+        }
+        foreach ($found[1] as $ident) {
+            $ident = strtolower($ident);
+            foreach ($tokens as $token) {
+                if (strpos($ident, $token) !== false) {
+                    return $token;
+                }
+            }
+        }
+        return '';
+    }
 
-
+    public static function wpc_reveal_css_has_consent_rule($css)
+    {
+        if (!preg_match_all('/(?:^|[{}])\s*([^{}@]+)\{/', (string) $css, $selectors)) {
+            return false;
+        }
+        foreach ($selectors[1] as $selector) {
+            if (self::wpc_reveal_consent_token($selector) !== '') {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public static function wpc_atf_reveal_css($dir)
     {
@@ -9307,7 +8138,7 @@ SCRIPT;
         $cf = rtrim((string) $dir, '/') . ($textShow ? '/atf_reveal_tl.css' : '/atf_reveal.css');
         $cachedRevealCss = @is_readable($cf) ? (string) @file_get_contents($cf) : '';
         if ($cachedRevealCss !== '' && (int) @filemtime($cf) >= (int) @filemtime($jf)
-            && strpos($cachedRevealCss, $marker) !== false) {
+            && strpos($cachedRevealCss, $marker) !== false && !self::wpc_reveal_css_has_consent_rule($cachedRevealCss)) {
             if ($textShow && strpos($cachedRevealCss, ':not(#wpc-tl)') !== false && function_exists('wpc_armed_note')) {
                 wpc_armed_note('text_lcp_show');
             }
@@ -9315,13 +8146,19 @@ SCRIPT;
         }
         $css = $marker;
         foreach (['mobile' => '@media (max-width: 767.98px){', 'desktop' => '@media (min-width: 768px){'] as $wpc_dev => $wpc_wrap) {
-            
-            
+
             $rules = '';
             foreach (wps_ic_atf_observation::revealRules($wpc_dev) as $revealRule) {
                 $body = '';
                 foreach ($revealRule['props'] as $property => $value) {
                     $body .= $property . ':' . $value . ' !important;';
+                }
+                $consentToken = self::wpc_reveal_consent_token($revealRule['sel']);
+                if ($consentToken !== '') {
+                    if (function_exists('wpc_cache_first_log')) {
+                        wpc_cache_first_log('atf-reveal-consent-skip', '', '', ['sel' => substr((string) $revealRule['sel'], 0, 80), 'token' => $consentToken]);
+                    }
+                    continue;
                 }
                 $rules .= $revealRule['sel'] . '{' . $body . '}';
             }
@@ -9345,15 +8182,9 @@ SCRIPT;
             if (!is_string($crit) || strpos($crit, '@font-face') === false || strpos($crit, 'base64') === false) {
                 return $crit;
             }
-            
-            
-            
-            
-            
-            
-            
+
             $faceKeyOf = function ($bl) {
-                
+
                 $w = '400';
                 if (preg_match('/font-weight\s*:\s*([^;}]+)/i', $bl, $wm)) {
                     $w = strtolower(trim($wm[1]));
@@ -9375,28 +8206,22 @@ SCRIPT;
                 return [$fam, $lo, $hi, $st];
             };
 
-            
             $covered = [];
             if (preg_match_all('/@font-face\s*\{[^}]*\}/is', $crit, $blocks)) {
                 foreach ($blocks[0] as $bl) {
                     if (stripos($bl, 'base64') === false) { continue; }
-                    
-                    
-                    
-                    
-                    
-                    
+
                     if (preg_match('/unicode-range\s*:/i', $bl)) { continue; }
                     list($fam, $lo, $hi, $st) = $faceKeyOf($bl);
                     if ($fam === '') { continue; }
-                    
+
                     for ($w = $lo; $w <= $hi; $w += 100) {
                         $covered[$fam . '|' . $w . '|' . $st] = 1;
                     }
                 }
             }
             if (empty($covered)) { return $crit; }
-            
+
             $coveredStripped = 0;
             $dataSkip = '/src\s*:\s*[^;}]*url\(' . wpc_data_url_skip('\s*["\']?(?!data:)') . '/i';
             $stripped = preg_replace_callback('/@font-face\s*\{[^}]*\}/is', function ($m) use ($covered, $faceKeyOf, &$coveredStripped, $dataSkip) {
@@ -9404,7 +8229,7 @@ SCRIPT;
                 if (!preg_match($dataSkip, $m[0])) { return $m[0]; }
                 list($fam, $lo, $hi, $st) = $faceKeyOf($m[0]);
                 if ($fam === '') { return $m[0]; }
-                
+
                 for ($w = $lo; $w <= $hi; $w += 100) {
                     if (empty($covered[$fam . '|' . $w . '|' . $st])) {
                         return $m[0];
@@ -9413,9 +8238,7 @@ SCRIPT;
                 $coveredStripped++;
                 return '';
             }, $crit);
-            
-            
-            
+
             if ($coveredStripped > 0 && is_string($stripped) && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('crit-fullface-covered', ['dropped' => $coveredStripped], true);
             }
@@ -9425,11 +8248,6 @@ SCRIPT;
         }
     }
 
-    
-    
-    
-    
-    
     public static function wpc_lcp_heal_fetch($d, $mode = 'inline')
     {
         try {
@@ -9526,7 +8344,6 @@ SCRIPT;
             $table = [];
         }
 
-
         $genericFamilies = ['sans-serif' => 1, 'serif' => 1, 'monospace' => 1, 'cursive' => 1, 'fantasy' => 1,
             'sys' . 'tem-ui' => 1, '-apple-sys' . 'tem' => 1, 'blinkmacsystemfont' => 1, 'inherit' => 1, 'initial' => 1,
             'unset' => 1, 'arial' => 1, 'helvetica' => 1, 'helvetica neue' => 1, 'georgia' => 1, 'times' => 1,
@@ -9549,17 +8366,9 @@ SCRIPT;
             if (is_string($tk) && $tk !== '' && is_array($tv)) { $tlc[strtolower($tk)] = $tv; }
         }
 
-
         static $emittedFaces = [];
         $faces = '';
-        
-        
-        
-        
-        
-        
-        
-        
+
         $faceEvidence = $critBlob . (string) $pageHtml;
         foreach ($cands as $lc => $fam) {
             if (apply_filters('wpc_fallback_requires_face', true)) {
@@ -9582,11 +8391,6 @@ SCRIPT;
                 }
             }
 
-            
-            
-            
-            
-            
             $weightFaces = '';
             foreach ($tlc as $weightKey => $weightMetrics) {
                 if (count($emittedFaces) >= 24) { break; }
@@ -9601,12 +8405,7 @@ SCRIPT;
                     if (!empty($weightMetrics[$k2]) && preg_match('/^[0-9.]+%$/', (string) $weightMetrics[$k2])) { $weightDecl .= $k2 . ':' . $weightMetrics[$k2] . ';'; }
                 }
                 if ($weightDecl === '') { continue; }
-                
-                
-                
-                
-                
-                
+
                 $weightLocalFont = (isset($weightMetrics['local']) && is_string($weightMetrics['local']) && preg_match('/^[A-Za-z ]{3,32}$/', $weightMetrics['local']))
                     ? $weightMetrics['local']
                     : ((is_array($m) && isset($m['local']) && is_string($m['local']) && preg_match('/^[A-Za-z ]{3,32}$/', $m['local']))
@@ -9619,8 +8418,6 @@ SCRIPT;
 
             if ($decl === '' && $weightFaces === '') { continue; }
 
-            
-            
             if ($decl !== '') {
                 $wpc_lf = (isset($m['local']) && is_string($m['local']) && preg_match('/^[A-Za-z ]{3,32}$/', $m['local']))
                     ? $m['local'] : 'Arial';
@@ -9631,7 +8428,6 @@ SCRIPT;
             }
             $faces .= $weightFaces;
 
-
             $chainedBlob = preg_replace(
                 '/font-family\s*:\s*([\'"]?)' . preg_quote($fam, '/') . '\1\s*,/i',
                 'font-family:$1' . $fam . '$1,"' . $fb . '",',
@@ -9640,8 +8436,7 @@ SCRIPT;
             if (is_string($chainedBlob)) {
                 $critBlob = $chainedBlob;
             }
-            
-            
+
             $maskedFaces = [];
             $singleFamilyBlob = preg_replace_callback('/@font-face\s*\{[^}]*\}/is', function ($mm) use (&$maskedFaces) {
                 $maskedFaces[] = $mm[0];
@@ -9682,8 +8477,6 @@ SCRIPT;
         }
         return $faces !== '' ? '<style id="wpc-font-fallbacks">' . $faces . '</style>' : '';
     }
-
-
 
     public static function wpc_font_weight_gaps($evidence, $tableLc)
     {
@@ -9750,15 +8543,6 @@ SCRIPT;
         return $out;
     }
 
-    
-
-
-
-
-
-
-
-
     public static function wpc_used_css_source_basename($tag, $href)
     {
         $handle = '';
@@ -9777,26 +8561,16 @@ SCRIPT;
         return strtolower((string) strtok(basename((string) parse_url($src, PHP_URL_PATH)), '?'));
     }
 
-    
-
-
-
-
-
-
-
-
     public static function wpc_lcp_img_responsive($html, $url, $want = 'srcset')
     {
         if (!is_string($html) || $html === '' || !is_string($url) || $url === '') { return ''; }
         $file = basename((string) preg_replace('/\?.*$/', '', $url));
         if ($file === '') { return ''; }
-        
+
         $stem = (string) preg_replace('/\.[a-z0-9]+$/i', '', $file);
         $stem = (string) preg_replace('/-\d+x\d+$/', '', $stem);
         if (strlen($stem) < 3) { return ''; }
-        
-        
+
         $wpc_re = '#/' . preg_quote($stem, '#') . '(?:-\d+x\d+)?\.[a-z0-9]+#i';
         if (!preg_match_all('#' . self::IMG_TAG . '#i', $html, $wpc_m)) { return ''; }
         foreach ($wpc_m[0] as $tag) {
@@ -9812,7 +8586,6 @@ SCRIPT;
         return '';
     }
 
-    
     private static function wpc_bg_selector_token($selector)
     {
         if (preg_match('/#([A-Za-z_][\w-]*)/', (string) $selector, $idMatch)) {
@@ -9823,10 +8596,6 @@ SCRIPT;
         }
         return '';
     }
-
-    
-
-
 
     public static function wpc_lcp_bg_pin_settle($html)
     {
@@ -9862,10 +8631,6 @@ SCRIPT;
         }
         return $html;
     }
-
-    
-
-
 
     private static function wpc_lcp_bg_rules_paint_host($critText, array $edits, $authoritySelector, $layer = false)
     {
@@ -9962,13 +8727,6 @@ SCRIPT;
 
     private const BG_IMPORTANT_SUFFIX = '/(?:\s*!\s*important)++\s*\z/i';
 
-    
-    
-    
-    
-    
-    
-    
     protected static function wpc_bg_pin_declaration($selector, $imageUrl, $cssHaystack, &$evidence = null)
     {
         try {
@@ -9999,15 +8757,7 @@ SCRIPT;
             $gradientLayer = '';
             $gradientShorthand = false;
             $scanOffset = 0;
-            
-            
-            
-            
-            
-            
-            
-            
-            
+
             $haystackLength = strlen($cssHaystack);
             $tokenLength = strlen($selectorToken);
             while (($tokenPos = strpos($cssHaystack, $selectorToken, $scanOffset)) !== false) {
@@ -10081,11 +8831,7 @@ SCRIPT;
             if ($gradientShorthand) {
                 return '';
             }
-            
-            
-            
-            
-            
+
             if (!$sawBackgroundImage && function_exists('get_transient')) {
                 $sheetPinCacheKey = 'wpc_bgpin104_' . md5($selector . '|' . $imageUrl);
                 $cachedPin = get_transient($sheetPinCacheKey);
@@ -10159,11 +8905,6 @@ SCRIPT;
         }
     }
 
-    
-    
-    
-    
-    
     private static function wpc_bg_rule_boxes($css, $tokenPos, $openBrace, $token)
     {
         $windowStart = max(0, $tokenPos - 1500);
@@ -10221,12 +8962,6 @@ SCRIPT;
         }
     }
 
-    
-
-
-
-
-
     public static function wpc_lcp_density_cap()
     {
         $lever = function_exists('wpc_lever') ? wpc_lever('lcp_density_cap') : null;
@@ -10237,12 +8972,6 @@ SCRIPT;
         return ($cap >= 1.0 && $cap <= 4.0) ? $cap : 0.0;
     }
 
-    
-    
-    
-    
-    
-    
     public static function wpc_is_lcp_preload_in_doc($html, $url, $strict = false)
     {
         if (!apply_filters('wpc_lcp_preload_doc_gate', true) || !is_string($html) || $html === '') {
@@ -10252,15 +8981,14 @@ SCRIPT;
             return wps_ic_image_preload_set::documentNames($html, (string) $url);
         }
         $u = (string) $url;
-        
+
         $p = strrpos($u, '/u:http');
         if ($p !== false) {
             $u = substr($u, $p + 3);
         }
         $path = (string) parse_url($u, PHP_URL_PATH);
         $base = rawurldecode(basename($path));
-        
-        
+
         $stem = preg_replace('/\.[a-z0-9]{2,5}$/i', '', $base);
         $stem = preg_replace('/-\d{2,4}x\d{2,4}$/', '', (string) $stem);
         if (!is_string($stem) || strlen($stem) < 8) {
@@ -10305,7 +9033,6 @@ SCRIPT;
         return (bool) apply_filters('wpc_lcp_paint_exact', $on);
     }
 
-    
     public static function slider_config_kind($body)
     {
         $body = (string) $body;
@@ -10314,14 +9041,6 @@ SCRIPT;
         }
         return preg_match('/fl-slideshow|bb-slideshow|bbslideshow|flbuilderslideshow/i', $body) ? 'bb' : '';
     }
-
-    
-
-
-
-
-
-
 
     public static function slider_config_urls($js, $zone, array $siteHosts, array $zoneHosts, &$first, &$moved = 0)
     {
@@ -10383,7 +9102,6 @@ SCRIPT;
         return is_string($out) ? $out : $js;
     }
 
-    
     private static function slider_json_object($js, $start)
     {
         $depth = 0;
@@ -10414,7 +9132,6 @@ SCRIPT;
         return '';
     }
 
-    
     private static function slider_sr7_first_slide_span($json, array $slides, $base)
     {
         $from = 0;
@@ -10434,12 +9151,6 @@ SCRIPT;
         }
         return null;
     }
-
-    
-
-
-
-
 
     public static function slider_sr7_first_slide($js, &$span = null)
     {
@@ -10478,7 +9189,6 @@ SCRIPT;
         return null;
     }
 
-    
     public static function slider_bb_layout_first_url($js)
     {
         if (!preg_match('/\burls["\']?\s*:\s*\[\s*\{(.*?)\}/s', (string) $js, $slide)
@@ -10489,12 +9199,6 @@ SCRIPT;
 
         return is_string($url) ? trim($url) : '';
     }
-
-    
-
-
-
-
 
     public static function slider_bb_layout_text($html, array $siteHosts)
     {
@@ -10528,11 +9232,6 @@ SCRIPT;
         return is_string($text) ? $text : '';
     }
 
-    
-
-
-
-
     public static function slider_first_url_form($url, $zone, array $siteHosts, array $zoneHosts)
     {
         $url = trim((string) $url);
@@ -10550,14 +9249,6 @@ SCRIPT;
 
         return $out;
     }
-
-    
-
-
-
-
-
-
 
     public static function slider_page_first_slide($html, $zone, array $siteHosts, array $zoneHosts)
     {
@@ -10707,7 +9398,6 @@ SCRIPT;
         }
         $home  = strtolower((string) parse_url(home_url(), PHP_URL_HOST));
         $strip = function ($x) { return strpos($x, 'www.') === 0 ? substr($x, 4) : $x; };
-
 
         $ok = false;
         if ($home !== '') {
@@ -10885,11 +9575,9 @@ SCRIPT;
         return $pageUrl;
     }
 
-
     public static function wpc_read_atf_glyphs($critDir)
     {
-        
-        
+
         if (function_exists('wpc_atf_glyphs_read')) {
             return wpc_atf_glyphs_read($critDir);
         }
@@ -10910,10 +9598,103 @@ SCRIPT;
         return [];
     }
 
+    private static function wpc_consent_policy($html)
+    {
+        if (!preg_match_all('/<script\b[^>]*>\s*var\s+cookieadmin_policy\s*=\s*\{/i', $html, $found, PREG_OFFSET_CAPTURE) || count($found[0]) !== 1) {
+            return null;
+        }
+        $start = $found[0][0][1] + strlen($found[0][0][0]) - 1;
+        $depth = 0;
+        $inString = false;
+        for ($i = $start, $n = strlen($html); $i < $n; $i++) {
+            $c = $html[$i];
+            if ($inString) {
+                if ($c === '\\') {
+                    $i++;
+                } elseif ($c === '"') {
+                    $inString = false;
+                }
+            } elseif ($c === '"') {
+                $inString = true;
+            } elseif ($c === '{') {
+                $depth++;
+            } elseif ($c === '}' && --$depth === 0) {
+                $policy = json_decode(substr($html, $start, $i - $start + 1), true);
+                return is_array($policy) ? $policy : null;
+            }
+        }
+        return null;
+    }
 
-    
-    
-    
+    public static function wpc_consent_prefill($html)
+    {
+        if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('consent_prefill') !== 1 || isset($_COOKIE['cookieadmin_consent'])
+            || stripos($html, 'cookieadmin_law_container') === false || !function_exists('json_decode')) {
+            return $html;
+        }
+        $policy = self::wpc_consent_policy($html);
+        if ($policy === null || !empty($policy['hide_banner']) || !isset($policy['cookieadmin_layout']) || $policy['cookieadmin_layout'] === 'popup'
+            || !is_string($policy['cookieadmin_layout']) || !preg_match('/^[A-Za-z0-9-]+$/', $policy['cookieadmin_layout'])) {
+            return $html;
+        }
+        $classes = [];
+        if (!empty($policy['cookieadmin_position'])) {
+            if (!is_string($policy['cookieadmin_position'])) {
+                return $html;
+            }
+            foreach (explode('_', $policy['cookieadmin_position']) as $part) {
+                if (!preg_match('/^[A-Za-z0-9-]+$/', $part)) {
+                    return $html;
+                }
+                $classes[] = 'cookieadmin_' . $part;
+            }
+        }
+        $classes[] = 'cookieadmin_' . $policy['cookieadmin_layout'];
+        $edits = [];
+        foreach (['cookieadmin_notice_title', 'cookieadmin_notice'] as $key) {
+            if (!isset($policy[$key]) || !is_string($policy[$key]) || preg_match('/<!--|<\/?(?:p|div|script|style|template|noscript|textarea|iframe|table|ul|ol|li|h[1-6]|form|section|article|header|footer|nav|main|aside|pre|button|plaintext|xmp|listing|noembed|noframes|title|math|svg)\b/i', $policy[$key])
+                || preg_match_all('/\bid\s*=\s*["\']' . $key . '["\']/i', $html) !== 1 || preg_match_all('/\bclass\s*=\s*["\'][^"\']*(?<![\w-])' . $key . '(?![\w-])/i', $html) !== 0
+                || !preg_match('/(<([a-z][a-z0-9]*)\b[^>]*\bid\s*=\s*["\']' . $key . '["\'][^>]*>)\s*<\/\2\s*>/i', $html, $el, PREG_OFFSET_CAPTURE)) {
+                return $html;
+            }
+            $edits[$el[0][1]] = [strlen($el[0][0]), $el[1][0] . $policy[$key] . '</' . $el[2][0] . '>'];
+        }
+        if (preg_match_all('/<[a-z][a-z0-9]*\b[^>]*\bclass\s*=\s*(["\'])[^"\']*(?<![\w-])cookieadmin_law_container(?![\w-])[^"\']*\1[^>]*>/i', $html, $box, PREG_OFFSET_CAPTURE) !== 1
+            || !preg_match('/\bclass\s*=\s*(["\'])([^"\']*)\1/i', $box[0][0][0], $cls, PREG_OFFSET_CAPTURE)) {
+            return $html;
+        }
+        $tokens = preg_split('/\s+/', trim($cls[2][0]), -1, PREG_SPLIT_NO_EMPTY);
+        foreach ($classes as $class) {
+            if (!in_array($class, $tokens, true)) {
+                $tokens[] = $class;
+            }
+        }
+        $edits[$box[0][0][1] + $cls[2][1]] = [strlen($cls[2][0]), implode(' ', $tokens)];
+        krsort($edits);
+        foreach ($edits as $at => $edit) {
+            $html = substr($html, 0, $at) . $edit[1] . substr($html, $at + $edit[0]);
+        }
+        return $html;
+    }
+
+    public static function wpc_consent_sheet_tokens()
+    {
+        return array_values(array_diff(wpc_consent_root_tokens(), array_map('strtolower', wpc_consent_family_tokens())));
+    }
+
+    public static function wpc_consent_sheet($s)
+    {
+        if (self::wpc_consent_family($s)) {
+            return true;
+        }
+        foreach (self::wpc_consent_sheet_tokens() as $t) {
+            if (stripos((string) $s, $t) !== false) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function wpc_consent_family($s)
     {
         if (!class_exists('wps_ic_js_delay_v3', false) && defined('WPS_IC_DIR')) {
@@ -10935,23 +9716,6 @@ SCRIPT;
         return false;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function wpc_sel_addresses_one($sel, $meta = null, $leg = '', $verdicts = null)
     {
         if (is_array($meta) && array_key_exists('sel_unique', $meta)) {
@@ -10961,12 +9725,7 @@ SCRIPT;
             }
             return $serviceVerdict;
         }
-        
-        
-        
-        
-        
-        
+
         if (is_array($verdicts) && isset($verdicts[(string) $sel])) {
             $artifactVerdict = (bool) $verdicts[(string) $sel];
             if (!$artifactVerdict && function_exists('wpc_cache_first_log')) {
@@ -10977,19 +9736,11 @@ SCRIPT;
         if (strpos((string) $sel, '#') !== false) {
             return true;
         }
-        
-        
-        
-        
-        
-        
-        
-        
+
         if (preg_match('/(?:(?<![\w-])elementor-element-[a-f0-9]{6,8}(?![\w-])|(?<![\w-])et_pb_[a-z]+_\d+(?![\w-]))/i', (string) $sel)) {
             return true;
         }
-        
-        
+
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('reserve-sel-refused', $leg, '', ['why' => 'unproven', 'sel' => substr((string) $sel, 0, 80)]);
         }
@@ -11002,7 +9753,7 @@ SCRIPT;
             return '';
         }
         $dir = rtrim((string) $critDir, '/') . '/';
-        
+
         $j = @is_readable($dir . 'delay.json') ? json_decode((string) @file_get_contents($dir . 'delay.json'), true) : [];
         if (!is_array($j)) {
             $j = [];
@@ -11019,22 +9770,14 @@ SCRIPT;
         if (wps_ic_atf_observation::census_fallback($j)) {
             $shifts = [];
         }
-        
-        
 
-        
-        
-        
-        
-        
         $selectorVerdicts = [];
         $harvestVerdicts = function ($node) use (&$harvestVerdicts, &$selectorVerdicts) {
             if (is_array($node)) {
                 if (isset($node['sel']) && is_string($node['sel']) && $node['sel'] !== ''
                     && array_key_exists('sel_unique', $node)) {
                     $nodeSelector = $node['sel'];
-                    
-                    
+
                     if (!isset($selectorVerdicts[$nodeSelector]) || $selectorVerdicts[$nodeSelector]) {
                         $selectorVerdicts[$nodeSelector] = (bool) $node['sel_unique'];
                     }
@@ -11045,7 +9788,7 @@ SCRIPT;
             }
         };
         $harvestVerdicts($j);
-        
+
         $pageHasObservation = @is_readable($dir . 'lcp.json');
         if ($pageHasObservation) {
             foreach (wps_ic_atf_observation::selectorVerdicts() as $observedSelector => $observedVerdict) {
@@ -11068,26 +9811,10 @@ SCRIPT;
                 continue;
             }
 
-
             if (array_key_exists('sel_unique', $s) && !$s['sel_unique']) {
                 continue;
             }
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
-            
+
             if (!self::wpc_sel_addresses_one($sel, $s, 'shifts', $selectorVerdicts)) {
                 continue;
             }
@@ -11107,14 +9834,6 @@ SCRIPT;
             }
         }
 
-        
-        
-        
-        
-
-        
-        
-        
         $concealMax = function_exists('wpc_lever_num') ? wpc_lever_num('atf_conceal_max', 12, 12, 48, $device) : 12;
         $concealHeightMax = function_exists('wpc_lever_num') ? wpc_lever_num('atf_conceal_h_max', 600, 600, 1600, $device) : 600;
         if (count($rules) < $concealMax && $pageHasObservation) {
@@ -11124,18 +9843,12 @@ SCRIPT;
                 if (strlen($csel) > 200 || !preg_match($selRx, $csel)) {
                     continue;
                 }
-                
+
                 $ch = (int) round($ch);
                 if ($ch < 10 || $ch > $concealHeightMax) {
                     continue;
                 }
-                
-                
-                
-                
-                
-                
-                
+
                 $fixedChromeType = '';
                 if (preg_match('/(?:\.uicore-header-wrapper|#wrapper-navbar)(?![\w-])/', $csel)) {
                     $fixedChromeType = 'uicore-header';
@@ -11159,14 +9872,9 @@ SCRIPT;
             }
         }
 
-        
-        
-        
         $prescriptionRules = [];
         $prescriptionsRaw = @is_readable($dir . 'prescriptions.json') ? (string) @file_get_contents($dir . 'prescriptions.json') : '';
-        
-        
-        
+
         $artifactVersionTag = $prescriptionsRaw !== '' ? substr(md5($prescriptionsRaw), 0, 12) : '';
         if ($prescriptionsRaw !== '' && apply_filters('wpc_prescriptions_reserve', true)) {
             $prescriptionsJson = json_decode($prescriptionsRaw, true);
@@ -11176,11 +9884,7 @@ SCRIPT;
                     $seenSelectors[strtolower((string) substr($existingRule, 0, (int) strpos($existingRule, '{')))] = 1;
                 }
                 $knownClasses = function_exists('wpc_presc_known_classes') ? wpc_presc_known_classes() : [];
-                
-                
-                
-                
-                
+
                 static $notUniqueIds = null;
                 if ($notUniqueIds === null) {
                     $notUniqueIds = (function_exists('wpc_presc_notuniq_get')) ? wpc_presc_notuniq_get()
@@ -11216,7 +9920,7 @@ SCRIPT;
                     if (isset($notUniqueIds[$prescriptionId])
                         && ($notUniqueIds[$prescriptionId] === 1 || (string) $notUniqueIds[$prescriptionId] === $artifactVersionTag)) {
                         continue; 
-                        
+
                     }
                     $reserveSelector = isset($prescription['fix']['payload']['sel']) ? trim((string) $prescription['fix']['payload']['sel']) : '';
                     $reserveHeightPx  = isset($prescription['fix']['payload']['min_height_px']) ? $prescription['fix']['payload']['min_height_px'] : null;
@@ -11227,7 +9931,7 @@ SCRIPT;
                     if ($reserveHeightPx < 24 || $reserveHeightPx > 2000) {
                         continue;
                     }
-                    
+
                     if (isset($prescription['width']) && is_numeric($prescription['width'])
                         && ($isMobile ? (int) $prescription['width'] >= 768 : (int) $prescription['width'] < 768)) {
                         continue;
@@ -11263,12 +9967,7 @@ SCRIPT;
                 . 'try{navigator.sendBeacon&&navigator.sendBeacon(' . wp_json_encode($ajaxUrl) . ',new URLSearchParams({action:"wpc_presc_seen",id:bi.jo' . 'in(","),skipped:"not-unique",av:' . wp_json_encode($artifactVersionTag) . ',k:' . wp_json_encode($pageKey)
                 . ($prescReportNonce !== '' ? ',rn:' . wp_json_encode($prescReportNonce) : '') . '}))}catch(e){}}';
             $reserveMarkup .= "\r\n" . '<style id="' . $prescriptionStyleId . '">@media ' . $media . '{' . $prescriptionCss . '}</style>'
-                
-                
-                
-                
-                
-                
+
                 . '<script id="wpc-presc-guard-' . ($isMobile ? 'm' : 'd') . '">(function(){var T=Date.now(),L=T,O=null;'
                 . 'try{O=new MutationObserver(function(){L=Date.now()});O.observe(document.documentElement,{childList:!0,subtree:!0})}catch(e){}'
                 . 'var F=function(){try{'
@@ -11289,7 +9988,6 @@ SCRIPT;
         }
         return $reserveMarkup;
     }
-
 
     public static function wpc_trim_preset_vars($crit, $usageHaystack)
     {
@@ -11314,7 +10012,6 @@ SCRIPT;
             return $crit;
         }
     }
-
 
     public static function wpc_trim_crit_fontface($crit, $critDir)
     {
@@ -11341,9 +10038,6 @@ SCRIPT;
         if (empty($usedFam)) {
             return $crit;
         }
-
-        
-
 
         $keptFam = [];
         if (preg_match_all('/@font-face\s*\{[^}]*\}/is', $crit, $wpc_all)) {
@@ -11373,18 +10067,12 @@ SCRIPT;
             $trimmed++;
             return '';
         }, $crit);
-        
-        
+
         if ($trimmed > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('crit-fontface-trimmed', ['dropped' => $trimmed], true);
         }
         return is_string($out) ? $out : $crit;
     }
-
-
-    
-
-
 
     public static function wpc_phone_hero_blob_url($blob, array $phone)
     {
@@ -11400,7 +10088,6 @@ SCRIPT;
         return [];
     }
 
-    
     public static function wpc_lcp_rung_synth_on()
     {
         return self::cdn_on() && (!function_exists('wpc_cdn_drives_images') || wpc_cdn_drives_images())
@@ -11408,7 +10095,6 @@ SCRIPT;
             && apply_filters('wpc_lcp_rung_synth', true);
     }
 
-    
     public static function wpc_rung_zone_lane($url)
     {
         $url = (string) $url;
@@ -11416,16 +10102,6 @@ SCRIPT;
             && (!self::wpc_lcp_bg_path_exact_on() || self::wpc_lcp_rung_synth_path_ok($url))
             && self::isImage($url) && !self::isExcluded($url) && !self::isExcludedFrom('cdn', $url);
     }
-
-    
-
-
-
-
-
-
-
-
 
     public static function wpc_phone_hero_rung($cssUrl, array $phone)
     {
@@ -11522,11 +10198,7 @@ SCRIPT;
             return '';
         }
         $registered = [];
-        
-        
-        
-        
-        
+
         $originBase = (string) preg_replace('/\.[^.\/]+$/', '', (string) parse_url($origin, PHP_URL_PATH));
         foreach ($meta['sizes'] as $sz) {
             if (!is_array($sz) || empty($sz['width']) || empty($sz['height'])) {
@@ -11581,32 +10253,29 @@ SCRIPT;
             return null;
         }
 
-
         $off = PREG_OFFSET_CAPTURE | PREG_SET_ORDER;
         if (!preg_match_all('/class="[^"]*elementor-element-([0-9a-f]{4,})[^"]*"[^>]*data-element_type="container"[^>]*data-settings="([^"]*background_background[^"]*classic[^"]*)"/i', $html, $mm, $off)
             && !preg_match_all('/class="[^"]*elementor-element-([0-9a-f]{4,})[^"]*"[^>]*data-settings="([^"]*background_background[^"]*classic[^"]*)"/i', $html, $mm, $off)) {
             return null;
         }
 
-
         $bodyPos   = class_exists('wps_ic_js_delay_v3') ? wps_ic_js_delay_v3::wpc_real_body_offset($html) : stripos($html, '<body');
         $bodyStart = ($bodyPos !== false) ? $bodyPos : 0;
         $bodyLen   = strlen($html) - $bodyStart;
         $id = '';
         foreach ($mm as $m) {
-            
+
             if (preg_match('/menu|navbar|nav-|site-header|elementor-location-header|sticky-header/i', $m[0][0])) {
                 continue;
             }
-            
-            
+
             $before   = substr($html, 0, $m[0][1]);
             $navOpen  = max((int) strripos($before, '<header'), (int) strripos($before, '<nav'));
             $navClose = max((int) strripos($before, '</header'), (int) strripos($before, '</nav'));
             if ($navOpen > 0 && $navOpen > $navClose) {
                 continue;
             }
-            
+
             if ($bodyLen > 0 && ($m[0][1] - $bodyStart) > (int) ($bodyLen * 0.55)) {
                 continue;
             }
@@ -11617,13 +10286,6 @@ SCRIPT;
             return null;
         }
         $sel = '.elementor-element-' . $id;
-        
-
-        
-
-        
-
-        
 
         $rx  = '/\.elementor-element-' . preg_quote($id, '/') . '(?![0-9a-fx])[^{]*\{[^}]*background-image\s*:\s*url\(\s*["\']?([^"\')\s]+\.(?:jpe?g|png|webp|avif|svg)(?:[?#][^"\')\s]*)?)["\']?\s*\)/i';
         $url = '';
@@ -11638,16 +10300,13 @@ SCRIPT;
         return ['type' => 'bg', 'url' => $url, 'sel' => $sel, 'css_w' => 0, 'css_h' => 0];
     }
 
-
     public static function logo_rightsize($html, $ctx = null)
     {
         if (!is_string($html) || $html === '' || stripos($html, 'logo') === false
             || !apply_filters('wpc_logo_rightsize', true)) {
             return $html;
         }
-        
-        
-        
+
         $logoDims = function ($tag) use ($ctx) {
             $src = preg_match('/\ssrc="([^"]*)"/i', $tag, $sm) ? $sm[1] : '';
             $class = preg_match('/\sclass="([^"]*)"/i', $tag, $cm) ? $cm[1] : '';
@@ -11661,9 +10320,6 @@ SCRIPT;
         $out = preg_replace_callback('/' . self::IMG_TAG . '/i', function ($m) use ($logoDims, &$loadingFlipped) {
             $tag = $m[0];
 
-            
-            
-            
             if (stripos($tag, 'data-wpc-nd') !== false || stripos($tag, 'data-wpc-md') !== false) {
                 return $tag;
             }
@@ -11679,7 +10335,6 @@ SCRIPT;
                 || preg_match('/sizes="[^"]*100vw[^"]*"/i', $tag);
             if (!$over) {
 
-
                 if (!preg_match('/\bwidth\s*=\s*["\']?\d+/i', $tag) || !preg_match('/\bheight\s*=\s*["\']?\d+/i', $tag)) {
                     list($logoWidth, $logoHeight) = $logoDims($tag);
                     if ($logoWidth > 0 && $logoHeight > 0) {
@@ -11692,13 +10347,11 @@ SCRIPT;
             if (stripos($tag, 'id="wpc-lcp') !== false) {
                 return $tag;
             }
-            
-            
+
             if (class_exists('wps_ic_lazy_verdict') && wps_ic_lazy_verdict::listMatches($tag,
                     preg_match('/\ssrc="([^"]*)"/i', $tag, $listSrcMatch) ? $listSrcMatch[1] : '')) {
                 return $tag;
             }
-
 
             $wpc_lw = preg_match('/\bwidth\s*=\s*["\']?(\d+)/i', $tag, $widthMatch) ? (int) $widthMatch[1] : 0;
             $wpc_lh = preg_match('/\bheight\s*=\s*["\']?(\d+)/i', $tag, $heightMatch) ? (int) $heightMatch[1] : 0;
@@ -11734,14 +10387,12 @@ SCRIPT;
             }
             return is_string($o) ? self::unmaskValues($o, $held) : $tag;
         }, $html);
-        
-        
+
         if ($loadingFlipped > 0 && function_exists('wpc_belt_receipt')) {
             wpc_belt_receipt('logo-rightsize-loading', ['n' => $loadingFlipped]);
         }
         return is_string($out) ? $out : $html;
     }
-
 
     public static function wpc_lcp_repair_cio_transform($basename)
     {
@@ -11774,8 +10425,6 @@ SCRIPT;
         return $n;
     }
 
-
-    
     public static function wpc_lcp_heal_budget_ok()
     {
         $b = get_option('wpc_lcp_heal_budget');
@@ -11805,7 +10454,7 @@ SCRIPT;
         if (is_string($hit)) {
             return $hit === (string) $cleanUrl ? '' : $hit;
         }
-        
+
         $wpc_psw = (int) get_option('wpc_painted_sweep_at');
         if (time() - $wpc_psw < 60) {
             return '';
@@ -11854,7 +10503,6 @@ SCRIPT;
         return ($found === (string) $cleanUrl) ? '' : $found;
     }
 
-
     public static function wpc_lcp_sized_sibling($cssUrl, $needW, $needH)
     {
         $needW = (int) $needW;
@@ -11887,7 +10535,6 @@ SCRIPT;
         if (empty($glob)) {
             return '';
         }
-
 
         $maxUp = (float) apply_filters('wpc_lcp_bg_max_upscale', 2.0);
         $bestSuff  = '';
@@ -11923,7 +10570,6 @@ SCRIPT;
         return str_replace('/' . $file, '/' . $best, $cssUrl);
     }
 
-    
     public static function wpc_lcp_size_floor_on()
     {
         return !((defined('WPC_LCP_SIZE_FLOOR_OFF') && WPC_LCP_SIZE_FLOOR_OFF)
@@ -12038,7 +10684,6 @@ SCRIPT;
         return $pick;
     }
 
-    
     public static function wpc_used_css_sheet_url($sheetPath, $baseUrl)
     {
         $copy = (class_exists('wps_cdn_rewrite') && method_exists('wps_cdn_rewrite', 'wpc_used_css_bg_copy_url'))
@@ -12102,23 +10747,6 @@ REGEX;
         }
         return $excludedDepth === null ? $visible . substr($css, $visibleFrom) : $visible;
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     private static function wpc_lcp_bg_plan($deviceKey, $servedCrit, $combinedCritServed)
     {
@@ -12187,8 +10815,7 @@ REGEX;
             $neededHeight = $cssBoxHeight > 0 ? (int) ceil($cssBoxHeight * $densityCap) : 0;
         }
         $plan['phone'] = $phone;
-        
-        
+
         $originalFile = basename((string) parse_url($lcpUrl, PHP_URL_PATH));
         $pathExact = self::wpc_lcp_bg_path_exact_on();
         if ($pathExact) {
@@ -12222,8 +10849,7 @@ REGEX;
             }
         }
         if (!$namedInCrit) {
-            
-            
+
             if (function_exists('wpc_cache_first_log')) {
                 wpc_cache_first_log('lcp-bg-not-in-crit', $deviceKey, substr((string) $lcpUrl, -120), []);
             }
@@ -12237,9 +10863,6 @@ REGEX;
             return $plan;
         }
         $plan['css_url'] = $cssUrl;
-
-        
-
 
         if (self::wpc_lcp_repair_cio_transform($originalFile) > 0
             && apply_filters('wpc_lcp_repair_bump', false)) {
@@ -12258,19 +10881,8 @@ REGEX;
             }
         }
 
-
-        
-        
-        
-        
-        
         $authoritySelector = wps_ic_atf_observation::paintSelector($deviceKey);
 
-
-        
-        
-        
-        
         $authorityOk = ($authoritySelector !== '' && strlen($authoritySelector) <= 240
             && preg_match('/^[A-Za-z0-9 _\-#.\[\]="\':,>+~()]+$/', $authoritySelector)
             && apply_filters('wpc_lcp_bg_authority', true));
@@ -12293,11 +10905,6 @@ REGEX;
             wpc_cache_first_log('phone-hero-held', $deviceKey, substr((string) $cssUrl, 0, 180), ['why' => $authorityOk ? 'no-rendition' : 'no-pin', 'w' => (int) $phone['w']]);
         }
 
-
-        
-        
-        
-        
         if ($exactNeedPx === 0 && $authorityOk && $sizedSibling === '' && $neededWidth >= 64 && $neededHeight >= 64
             && $neededWidth <= 2560 && $neededHeight <= 2560
             && self::wpc_lcp_rung_synth_on()
@@ -12309,22 +10916,10 @@ REGEX;
                 ? wpc_v2_adaptive_variant_suffix((int) $neededWidth, null)
                 : '-' . (int) $neededWidth . 'x' . (int) $neededHeight) . '.' . $synthMatch[2];
         }
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         if ($exactNeedPx === 0 && $deviceKey !== 'mobile'
             && !apply_filters('wpc_lcp_bg_small_desktop_pin', false)) {
-            
-            
-            
+
             $rungWidthOf = function ($u) {
                 if (preg_match('/-(\d+)x\d+\.(?:webp|avif|jpe?g|png)(?:[?#]|$)/i', (string) $u, $m)) { return (int) $m[1]; }
                 if (preg_match('/\/w:(\d+)\//i', (string) $u, $m)) { return (int) $m[1]; }
@@ -12339,10 +10934,7 @@ REGEX;
             }
             $paintedRungWidth = $rungWidthOf($paintedForm);
             if ($paintedForm !== '' && $paintedRungWidth > 1 && $paintedRungWidth < 1000) {
-                
-                
-                
-                
+
                 $plan['edits'][] = [$paintedForm, $cssUrl];
                 if (function_exists('wpc_cache_first_log')) {
                     wpc_cache_first_log('lcp-candidate-undersized-drop', $deviceKey, substr((string) $paintedForm, -80), ['w' => $paintedRungWidth, 'form' => 'painted-unrung']);
@@ -12377,7 +10969,6 @@ REGEX;
         return $plan;
     }
 
-    
     private static function wpc_lcp_bg_apply_edits($critText, array $edits)
     {
         foreach ($edits as $edit) {
@@ -12389,14 +10980,12 @@ REGEX;
     public function maybeInlineGoogleFontFaces($html, $criticalCss)
     {
 
-
         $preloadCritFonts = isset(self::$settings['preload-crit-fonts']) ? (string) self::$settings['preload-crit-fonts'] : '';
         if ($preloadCritFonts === '' && isset(self::$settings['replace-fonts']) && self::$settings['replace-fonts'] === 'local'
             && apply_filters('wpc_atf_faces_auto', true)) {
             $preloadCritFonts = '1';
         }
         if ($preloadCritFonts !== '1') return '';
-
 
         $rf = isset(self::$settings['replace-fonts']) ? (string) self::$settings['replace-fonts'] : '';
         if ($rf === 'local') return $this->inlineLocalAtfFaces($criticalCss, $html);
@@ -12407,11 +10996,9 @@ REGEX;
             return wpc_asset_fetch_url(html_entity_decode($url, ENT_QUOTES), ['fonts.googleapis.com']) !== '';
         });
 
-
         list($atfFamilies, $atfPairs) = self::atfFontsFromCss($criticalCss, $html);
         if (empty($atfFamilies)) return '';
 
-        
         $faces = [];
         $cold = [];
         foreach ($urls as $u) {
@@ -12425,16 +11012,14 @@ REGEX;
         }
         if (empty($faces)) return '';
 
-
         $atf_inline_cap = (int) apply_filters('wpc_atf_inline_faces_cap', function_exists('wpc_lever_num') ? wpc_lever_num('atf_inline_faces_cap', 24, 6, 96) : 24);
         $keep = self::pickAtfFaces($faces, $atfFamilies, $atfPairs, $atf_inline_cap);
         if (empty($keep)) return '';
 
-
         $faceDisplay = self::gfontKeptSuffix() !== '' ? '' : (string) apply_filters('wpc_atf_face_display', 'swap');
         if ($faceDisplay !== '' && preg_match('/^[a-z-]+$/', $faceDisplay)) {
             foreach ($keep as $wpc_ki => $wpc_kf) {
-                
+
                 $wpc_kf = preg_replace('/font-display\s*:\s*[^;}]+;?/i', '', $wpc_kf);
                 $keep[$wpc_ki] = preg_replace('/@font-face\s*\{/i', '@font-face{font-display:' . $faceDisplay . ';', $wpc_kf, 1);
             }
@@ -12442,10 +11027,6 @@ REGEX;
 
         return '<style id="wpc-gfont-atf">' . implode('', $keep) . '</style>';
     }
-
-    
-
-
 
     public static function gfontWarm($urls)
     {
@@ -12458,7 +11039,6 @@ REGEX;
             $key = 'wpc_gff_' . md5($u) . self::gfontKeptSuffix();
             if (get_transient($key) !== false) continue;
             $css = '';
-
 
             $fetchUrl = html_entity_decode((string) $u, ENT_QUOTES);
             if (strpos($fetchUrl, 'wght@') !== false) {
@@ -12475,19 +11055,17 @@ REGEX;
                 }
             }
             $faces = self::gfontParseFaces($css, self::gfontKeptSuffix() !== '' ? '' : 'swap');
-            
+
             set_transient($key, $faces, !empty($faces) ? WEEK_IN_SECONDS : HOUR_IN_SECONDS);
         }
         delete_transient('wpc_gff_warming');
     }
 
-    
     private static function gfontKeptSuffix()
     {
         return (function_exists('wpc_font_display_site_kept') && wpc_font_display_site_kept()) ? '_declared' : '';
     }
 
-    
     private static function gfontParseFaces($css, $display = 'swap')
     {
         $out = [];
@@ -12510,7 +11088,6 @@ REGEX;
                 $latin = (stripos($um[1], 'U+0000') !== false || stripos($um[1], 'U+00-') !== false || stripos($um[1], 'U+0-') !== false);
             }
 
-
             $clean = trim($raw);
             if ($display !== '') {
                 $clean = preg_replace('/font-display\s*:\s*[^;]+;?/i', '', $clean);
@@ -12521,12 +11098,10 @@ REGEX;
         return $out;
     }
 
-
     public function inlineLocalAtfFaces($criticalCss, $html = '')
     {
         if (!defined('WPS_IC_FONTS_MAP') || !defined('WPS_IC_FONTS_DIR') || !defined('WPS_IC_FONTS_URL')) return '';
         if (!function_exists('get_option')) return '';
-
 
         list($atfFamilies, $atfPairs) = self::atfFontsFromCss($criticalCss, $html);
         if (empty($atfFamilies)) return '';
@@ -12534,7 +11109,6 @@ REGEX;
         $map = get_option(WPS_IC_FONTS_MAP);
         if (!is_array($map) || empty($map)) return '';
 
-        
         $faces = [];
         foreach ($map as $rd) {
             if (empty($rd['dir']) || empty($rd['filename'])) continue;
@@ -12543,14 +11117,12 @@ REGEX;
             $css = @file_get_contents($cssFile);
             if (!is_string($css) || $css === '') continue;
 
-
             foreach (self::gfontParseFaces($css, self::gfontKeptSuffix() !== '' ? '' : (string) apply_filters('wpc_atf_face_display', 'swap')) as $f) {
                 if (!self::localFaceWoff2Exists($f['raw'])) continue;
                 $faces[] = $f;
             }
         }
         if (empty($faces)) return '';
-
 
         $atf_inline_cap = (int) apply_filters('wpc_atf_inline_faces_cap', function_exists('wpc_lever_num') ? wpc_lever_num('atf_inline_faces_cap', 24, 6, 96) : 24);
         $keep = self::pickAtfFaces($faces, $atfFamilies, $atfPairs, $atf_inline_cap);
@@ -12563,7 +11135,6 @@ REGEX;
         return $style;
     }
 
-    
     private static function localFaceWoff2Exists($rawFace)
     {
         if (!preg_match('/url\(\s*[\'"]?([^)\'"]+?\.woff2)/i', $rawFace, $m)) return false;
@@ -12572,27 +11143,13 @@ REGEX;
         if ($own ? !wps_ic_fonts::mentions($url) : strpos($url, WPS_IC_FONTS_URL) === false) return false;
         $path = strtok($own ? wps_ic_fonts::fileOf($url) : str_replace(WPS_IC_FONTS_URL, WPS_IC_FONTS_DIR, $url), '?');
         $exists = is_string($path) && $path !== '' && file_exists($path);
-        
-        
+
         if (!$exists && function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('atf-local-face-missing', ['n' => 1, 'file' => substr(basename((string) $path), 0, 80)]);
         }
         return $exists;
     }
 
-
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_align_crit_urls_to_zone($css)
     {
         try {
@@ -12608,9 +11165,7 @@ REGEX;
                 }
                 return is_string($u) && $u !== '' ? 'url(' . $m[1] . $u . $m[3] . ')' : $m[0];
             }, $css);
-            
-            
-            
+
             if ($aligned > 0 && is_string($out) && function_exists('wpc_render_belt_note')) {
                 wpc_render_belt_note('crit-urls-aligned', ['n' => $aligned], true);
             }
@@ -12633,21 +11188,14 @@ REGEX;
             }
             $minSheets = (int) apply_filters('wpc_parked_css_combine_min', 4);
             $homeHost = strtolower((string) parse_url(home_url('/'), PHP_URL_HOST));
-            
-            
-            
-            
-            
+
             $zoneHosts = [];
             if (!empty(self::$zoneName)) { $zoneHosts[strtolower((string) self::$zoneName)] = 1; }
             foreach (['ic_custom_cname', 'ic_cdn_zone_name'] as $zoneOption) {
                 $zoneHost = function_exists('get_option') ? strtolower(trim((string) get_option($zoneOption))) : '';
                 if ($zoneHost !== '') { $zoneHosts[$zoneHost] = 1; }
             }
-            
-            
-            
-            
+
             $candidateTags = [];
             foreach ($parkedLinkMatches[0] as $matchIndex => $linkTag) {
                 $candidateTags[] = [$linkTag, strtolower((string) $parkedLinkMatches[1][$matchIndex])];
@@ -12710,14 +11258,6 @@ REGEX;
         }
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
     private static function wpc_split_combine_runs($html, $parts)
     {
         $pos = [];
@@ -12775,7 +11315,6 @@ REGEX;
         return $runs;
     }
 
-    
     private static function wpc_cmb_fallback_hrefs($parts, $keptParts)
     {
         $hrefs = [];
@@ -12805,22 +11344,10 @@ REGEX;
             }
             $partSignatures = [];
             foreach ($parts as $part) {
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
+
                 $partSignatures[] = $part['web'] . ':' . $part['mt'] . ':' . strtok((string) $part['u'], '?');
             }
-            
-            
-            
+
             $fontDelivery = wps_cdn_rewrite::font_delivery_policy();
             $fontKey = wps_cdn_rewrite::font_delivery_cache_key($fontDelivery);
             $bundleKey = md5($lane . '|bgp261|iso|' . implode('|', $partSignatures) . $fontKey);
@@ -12868,16 +11395,11 @@ REGEX;
                 if (!is_dir($bundleDir) && function_exists('wp_mkdir_p')) {
                     @wp_mkdir_p($bundleDir);
                 }
-                
-                
+
                 if (function_exists('wpc_fast404_bundle_rules_write')) {
                     wpc_fast404_bundle_rules_write();
                 }
-                
-                
-                
-                
-                
+
                 if (function_exists('wpc_park_used_css_backgrounds')) {
                     $bundleCss = (string) wpc_park_used_css_backgrounds($bundleCss);
                 }
@@ -12926,14 +11448,7 @@ REGEX;
             if ($localBundleUrl !== '') { $bundleUrl = $localBundleUrl; }
             $absorbedCount = count($parts) - count($keptParts);
             $bundleLink = '<link rel="wpc-' . $lane . '-stylesheet" id="wpc-cmb225-' . $lane . '" href="' . esc_url($bundleUrl) . '" media="all" data-wpc-n="' . (int) $absorbedCount . '"' . $bundleFallback . ' />';
-            
-            
-            
-            
-            
-            
-            
-            
+
             $lastAbsorbedIndex = -1;
             foreach ($parts as $partIndex => $part) {
                 if (!isset($keptParts[$partIndex])) {
@@ -13057,23 +11572,7 @@ WPCJS;
 
     public function wpc_used_css_droplist_pass($html)
     {
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         $startedAt = microtime(true);
         $GLOBALS['wpc_droplist_budget_deadline'] = $startedAt
             + ((float) apply_filters('wpc_used_css_droplist_budget_ms', 400) / 1000);
@@ -13082,28 +11581,18 @@ WPCJS;
                 || !function_exists('wpc_used_css_path') || !defined('WPS_IC_CRITICAL_URL')) {
                 return $html;
             }
-            
-            
-            
-            
-            
+
             $critFiles = (new wps_criticalCss())->criticalExists(true);
             if (empty($critFiles['desktop'])) {
                 return $html;
             }
             $critDir = dirname($critFiles['desktop']) . '/';
-            
-            
-            
-            
-            
+
             if (stripos($critDir, 'http:') === 0 || stripos($critDir, 'https:') === 0
                 || strpos($critDir, '://') !== false) {
                 return $html;
             }
-            
-            
-            
+
             $templateKey = @is_file($critDir . 'tpl.txt')
                 ? trim((string) @file_get_contents($critDir . 'tpl.txt')) : '';
             if (!empty($GLOBALS['wpc_ucss_twin_tpl'][$critDir]) && is_string($GLOBALS['wpc_ucss_twin_tpl'][$critDir])) {
@@ -13116,7 +11605,6 @@ WPCJS;
                 }
                 return $html;
             }
-
 
             $usedCssFile = $templateKey !== '' ? wpc_used_css_path($templateKey, $this->isMobile() ? 'mobile' : 'desktop') : '';
             if ($usedCssFile === '' || !(@filesize($usedCssFile) > 64)) {
@@ -13133,8 +11621,6 @@ WPCJS;
             $absorbedSheets = [];
             foreach ($usedCssSheets as $sheet) {
 
-
-                
                 $disposition = isset($sheet['disposition']) ? strtolower(trim((string) $sheet['disposition'])) : '';
                 if ($disposition === 'keep' || ($disposition === '' && !empty($sheet['skip']))) {
                     continue;
@@ -13142,22 +11628,19 @@ WPCJS;
                 if (!empty($sheet['url'])) {
                     $sheetBasename = strtok(basename((string) parse_url((string) $sheet['url'], PHP_URL_PATH)), '?');
                     if ($sheetBasename !== '' && $sheetBasename !== false) {
-                        
-                        
+
                         $absorbedSheets[strtolower($sheetBasename)] = 0;
                     }
                 }
             }
-            
-            
+
             if (empty($absorbedSheets) && function_exists('wpc_used_css_sheets_path')
                 && ((function_exists('wp_doing_ajax') && wp_doing_ajax())
                     || (defined('DOING_CRON') && DOING_CRON)
                     || wpc_warm_request())) {
                 $sheetsManifestUrl = trim((string) @file_get_contents($critDir . 'used_css_sheets_url.txt'));
                 if ($sheetsManifestUrl === '' || strpos($sheetsManifestUrl, 'http') !== 0) {
-                    
-                    
+
                     foreach (['used_css_desktop_url.txt', 'used_css_mobile_url.txt'] as $usedCssUrlFile) {
                         $usedCssUrl = trim((string) @file_get_contents($critDir . $usedCssUrlFile));
                         if ($usedCssUrl !== '' && strpos($usedCssUrl, 'http') === 0
@@ -13206,7 +11689,6 @@ WPCJS;
             $ucssHealInline = 0;
             $optOutParents = wpc_css_opt_out_parents($html);
 
-            
             $latestStaleMark = 0;
             foreach (['upgrade', 'all'] as $staleScope) {
                 $staleMark = (int) get_transient('wpc_crit_stale_' . md5($staleScope));
@@ -13216,9 +11698,7 @@ WPCJS;
             }
             $critFresh = !$latestStaleMark || ((int) @filemtime($critFiles['desktop']) > $latestStaleMark);
 
-
             if ($haveSheetList) {
-
 
                 if (microtime(true) > $GLOBALS['wpc_droplist_budget_deadline']) { return $html; }
                 $rewritten = preg_replace_callback('~<link\b(?=[^>]*rel=["\']preload["\'])' . WPC_CSS_TAG_ATTRIBUTES . '>~i', function ($m) use ($absorbedSheets, $critFresh) {
@@ -13228,7 +11708,7 @@ WPCJS;
                     if (stripos($m[0], 'fonts.googleapis') !== false || stripos($m[0], 'fonts.bunny') !== false) {
                         return $m[0];
                     }
-                    if (self::wpc_consent_family($m[0])) {
+                    if (self::wpc_consent_sheet($m[0])) {
                         return $m[0];
                     }
                     if (!preg_match('/href=["\']([^"\']+)["\']/i', $m[0], $hm)) {
@@ -13243,7 +11723,7 @@ WPCJS;
                         if ($wpc_psrc !== '' && isset($absorbedSheets[$wpc_psrc])) { $wpc_pbn = $wpc_psrc; }
                     }
                     if ($wpc_pbn === '' || !isset($absorbedSheets[$wpc_pbn])) {
-                        
+
                         if ($critFresh && !empty($absorbedSheets) && strpos($hm[1], 'wp-content/') !== false && apply_filters('wpc_unlisted_css_late', true)) {
                             $wpc_pt = preg_replace('/(rel)=(["\'])preload\2/i', '$1=$2wpc-late-stylesheet$2', $m[0]);
                             $wpc_pt = preg_replace('/\s+onload=("[^"]*"|\'[^\']*\')/i', '', $wpc_pt);
@@ -13254,7 +11734,7 @@ WPCJS;
                     if ($absorbedSheets[$wpc_pbn] === 0) {
                         return ''; 
                     }
-                    
+
                     $wpc_pt = preg_replace('/(rel)=(["\'])preload\2/i', '$1=$2wpc-late-stylesheet$2', $m[0]);
                     $wpc_pt = preg_replace('/\s+onload=("[^"]*"|\'[^\']*\')/i', '', $wpc_pt);
                     $wpc_pt = preg_replace('/\s+as=(["\'])style\1/i', '', $wpc_pt);
@@ -13262,12 +11742,7 @@ WPCJS;
                 }, $html);
                 $html = is_string($rewritten) ? $rewritten : $html;
             }
-            
-            
-            
-            
-            
-            
+
             $rewritten = preg_replace_callback('~<link\b(?=[^>]*(?:rel|type)=["\']wpc-(?:mobile-|late-)?stylesheet["\'])' . WPC_CSS_TAG_ATTRIBUTES . '>~i', function ($m) use ($absorbedSheets, $haveSheetList, $critFresh, $ucssHeal, &$ucssHealCount) {
                 if (wpc_css_opt_out($m[0]) || self::wpc_plan_forced_mark($m[0]) || stripos($m[0], 'fonts.googleapis') !== false || stripos($m[0], 'fonts.bunny') !== false) {
                     return $m[0];
@@ -13283,7 +11758,7 @@ WPCJS;
                             if ($sourceBasename !== '' && isset($absorbedSheets[$sourceBasename])) { $linkBasename = $sourceBasename; }
                         }
                         if (!isset($absorbedSheets[$linkBasename])) {
-                            
+
                             if ($critFresh && !empty($absorbedSheets) && strpos($hm[1], 'wp-content/') !== false && apply_filters('wpc_unlisted_css_late', true)) {
                                 return preg_replace('/(rel|type)=(["\'])wpc-(?:mobile-)?stylesheet\2/i', '$1=$2wpc-late-stylesheet$2', $m[0]);
                             }
@@ -13298,8 +11773,7 @@ WPCJS;
                         return $m[0];
                     }
                 }
-                
-                
+
                 if (!$haveSheetList) {
                     return $m[0];
                 }
@@ -13308,15 +11782,14 @@ WPCJS;
             }, $html);
             $html = is_string($rewritten) ? $rewritten : $html;
 
-
             if ($haveSheetList) {
                 $rewritten = preg_replace_callback('~<style\b(?=[^>]*\btype=["\']wpc-(?:mobile-)?stylesheet["\'])' . WPC_CSS_TAG_ATTRIBUTES . '>.*?</style>~is', function ($m) use ($absorbedSheets, $ucssHeal, &$ucssHealCount, &$ucssHealInline, $optOutParents) {
                     if (wpc_css_opt_out($m[0], $optOutParents) || !preg_match('/\bid=["\']([^"\']+)["\']/i', $m[0], $im)) {
                         return $m[0];
                     }
                     $styleId = strtolower(trim((string) $im[1]));
-                    
-                    if (strpos($styleId, 'wp-emoji') !== false || strpos($styleId, 'global-styles') !== false || self::wpc_consent_family($styleId)) {
+
+                    if (strpos($styleId, 'wp-emoji') !== false || strpos($styleId, 'global-styles') !== false || self::wpc_consent_sheet($styleId)) {
                         return $m[0];
                     }
                     if ($styleId === '' || !isset($absorbedSheets[$styleId])) {
@@ -13349,43 +11822,14 @@ WPCJS;
         }
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
     public function lazyCSS($html, $parkAllowed, wps_ic_font_face_set $fontFaces, $imageReader = null, $planRules = null)
     {
         wpc_css_lanes_inputs($html);
-        
-        
-        
-        
-        
+
         if (!preg_match('/id=(["\'])wpc-critical-css\1/si', $html)) {
             return $html;
         }
 
-
-        
-        
-        
-        
-        
-        
-        
-        
-        
-        
         $witness = $imageReader === null ? $html : $imageReader->imageReadDocument($html, false);
         if (apply_filters('wpc_icon_content_audit', true)) {
             static $iconAuditDone = false;
@@ -13402,8 +11846,7 @@ WPCJS;
                 }
             }
         }
-        
-        
+
         $previousParkAllowed = self::set_park_allowed($parkAllowed);
         self::wpc_lscwp_keep_inline_arm($parkAllowed);
         $previousKeptFamilies = self::set_kept_families($parkAllowed && class_exists('wps_ic_js_delay_v3') ? wps_ic_js_delay_v3::wpc_kept_families($witness) : []);
@@ -13422,6 +11865,7 @@ WPCJS;
         self::$linkInertRanges = [];
         self::$consentInlineOk = false;
         $html = is_string($rewrittenHtml) ? $rewrittenHtml : $html;
+        $html = self::wpc_consent_prefill($html);
         $textRanges = null;
         if ($parkAllowed && stripos($html, '@font-face') !== false && function_exists('wpc_face_block_live_on') && wpc_face_block_live_on()) {
             $textRanges = self::wpc_inert_text_ranges($html);
@@ -13440,10 +11884,6 @@ WPCJS;
         $html = is_string($rewrittenHtml) ? $rewrittenHtml : $html;
         self::set_park_allowed($previousParkAllowed);
 
-
-        
-        
-        
         if ($parkAllowed) {
             $html = $this->wpc_used_css_droplist_pass($html);
         }
@@ -13457,12 +11897,7 @@ WPCJS;
                     return $m[0];
                 }
                 $critCss = self::wpc_align_crit_urls_to_zone($m[2]);
-                
-                
-                
-                
-                
-                
+
                 if (apply_filters('wpc_crit_faces_relocate', true) && stripos($critCss, '@font-face') !== false) {
                     $critCss = (string) preg_replace_callback('/@font-face\s*\{[^}]*\}/is', function ($f) use (&$relocatedCritFaces) {
                         if (stripos($f[0], 'url(') === false || wpc_css_has_data_url($f[0])) {
@@ -13475,10 +11910,7 @@ WPCJS;
                 return $m[1] . $critCss . $m[3];
             }, $html);
             $html = is_string($alignedHtml) ? $alignedHtml : $html;
-            
-            
-            
-            
+
             if (stripos($html, 'data-wpc-endbody="1"') !== false && function_exists('wpc_inject_before_body_close')) {
                 $endBodyTags = [];
                 $htmlWithoutEndBodyTags = preg_replace_callback('~<(?:link|style)\b(?=[^>]*data-wpc-endbody="1")' . WPC_CSS_TAG_ATTRIBUTES . '>(?:</style>)?~i', function ($m) use (&$endBodyTags, $optOutParents) {
@@ -13493,13 +11925,11 @@ WPCJS;
                 }
             }
             if (!empty($relocatedCritFaces)) {
-                
-                
+
                 $fontFaces->add(implode('', $relocatedCritFaces), 'crit-tag-relocation', false);
             }
         } catch (\Throwable $e) {
         }
-
 
         try {
             $deferredHrefs = [];
@@ -13557,7 +11987,6 @@ WPCJS;
         return $html;
     }
 
-
     public static function wpc_own_style_tag_id($fullTag)
     {
         if (!is_string($fullTag) || $fullTag === '') {
@@ -13585,15 +12014,6 @@ WPCJS;
         return (bool) apply_filters('wpc_own_guard_style_live', true, $ownStyleId);
     }
 
-    
-    
-    
-    
-    
-    
-    
-    
-    
     public static function wpc_etcache_sheet($fullTag)
     {
         if (stripos($fullTag, '/et-cache/') !== false) {
@@ -13610,13 +12030,11 @@ WPCJS;
         return preg_match('/^et-(?:core-unified|divi-dynamic|divi-customizer)-/i', basename($path)) === 1;
     }
 
-    
     public static function wpc_divi_live_css_off()
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('divi_live_css_off') === 1;
     }
 
-    
     public static function wpc_etcache_kept_live($fullTag)
     {
         return apply_filters('wpc_etcache_live', true) && !self::wpc_divi_live_css_off() && self::wpc_etcache_sheet($fullTag);
@@ -13729,7 +12147,6 @@ WPCJS;
         }
     }
 
-    
     public static function wpc_theme_critical_kept_live($fullTag)
     {
         if (!apply_filters('wpc_theme_critical_live', true)) {
@@ -13745,13 +12162,6 @@ WPCJS;
         $withoutDesign = preg_replace('/\bid=(["\'])(?:divi-dynamic-critical-inline-css|et-critical-inline-css|divi-style-parent-inline(?:-inline)?(?:-css)?)\1/i', '', (string) $fullTag);
         return is_string($withoutDesign) && preg_match($declares, $withoutDesign) === 1;
     }
-
-    
-
-
-
-
-
 
     public static function wpc_css_hides_until_js($css)
     {
@@ -13794,26 +12204,17 @@ WPCJS;
         return false;
     }
 
-    
     public static function wpc_hide_reader_parts()
     {
         $on = function_exists('wpc_safe_delay_on') && wpc_safe_delay_on('families');
         return ['init' => $on ? ['n2-ss-loaded'] : [], 'opacity' => $on ? '(?:0(?![.\d])|0?\.0{2,}\d*)' : '0(?![.\d])'];
     }
 
-    
     public static function wpc_script_init_classes()
     {
         return array_values(array_filter((array) apply_filters('wpc_script_init_classes', array_merge(['slick-initialized', 'swiper-initialized', 'swiper-container-initialized',
             'owl-loaded', 'flickity-enabled', 'splide--initialized', 'tns-slider', 'glide--slider'], self::wpc_hide_reader_parts()['init'])), 'is_string'));
     }
-
-    
-
-
-
-
-
 
     public static function wpc_css_hide_until_js_pairs($css)
     {
@@ -14035,7 +12436,6 @@ WPCJS;
             return $fullTag;
         }
 
-        
         if (!self::$parkAllowed) {
             return $fullTag;
         }
@@ -14044,9 +12444,7 @@ WPCJS;
             return $fullTag;
         }
 
-        
         $lazyCss = 'wpc-stylesheet';
-
 
         if (strpos($fullTag, 'wpc-critical-css') !== false
             || strpos($fullTag, 'data-wpc-family-inline=') !== false
@@ -14054,42 +12452,28 @@ WPCJS;
             || strpos($fullTag, 'wpc-elementor-anim-start') !== false
             || strpos($fullTag, 'wpc-atf-reveal') !== false
             || strpos($fullTag, 'wpc-font-fallbacks') !== false
-            
-            
+
             || strpos($fullTag, 'wpc-font-carrier') !== false
-            
-            
+
             || strpos($fullTag, 'wpc-body-guard') !== false
             || strpos($fullTag, 'wpc-lazy-thumb-bgfix') !== false
-
 
             || strpos($fullTag, 'wpc-lcp-bg-authority') !== false
             || strpos($fullTag, 'wpc-bgvideo-contain') !== false
 
-
             || strpos($fullTag, 'wpc-cls-reserve') !== false
             || strpos($fullTag, 'wpc-presc-reserve') !== false
-            
-            
-            
+
             || strpos($fullTag, 'wpc-cv-guard') !== false
-            
+
             || strpos($fullTag, 'wpc-icon-guard') !== false
 
-
             || strpos($fullTag, 'wpc-late-faces') !== false
-            
-            
-            
-            
-            
-            
+
             || strpos($fullTag, 'wpc-fonts-css') !== false
-            
-            
+
             || strpos($fullTag, 'wpc-icon-faces') !== false
-            
-            
+
             || strpos($fullTag, 'wpc-anim-reveal') !== false
             || strpos($fullTag, 'wpc-emoji-guard') !== false
             || strpos($fullTag, 'wp-emoji') !== false
@@ -14097,12 +12481,9 @@ WPCJS;
 
             || self::wpc_is_own_style_live($fullTag)
 
-            || self::wpc_consent_family($fullTag)
+            || self::wpc_consent_sheet($fullTag)
             || strpos($fullTag, 'wpc-font-subsets') !== false
 
-
-            
-            
             || strpos($fullTag, 'wpc-used-css') !== false
             || strpos($fullTag, 'data-wpc-ucss') !== false
             || (function_exists('wpc_font_localizer_sheet') && wpc_font_localizer_sheet($fullTag))) {
@@ -14110,41 +12491,18 @@ WPCJS;
         }
 
         if (strpos($fullTag, 'rs6') !== false) {
-            
-            
+
         }
 
-        
-        
-        
-        
-        
-        
-        
-        
         if (self::wpc_theme_critical_kept_live($fullTag)) {
             return $fullTag;
         }
 
-        
-        
-        
-        
-        
         if (stripos($fullTag, '<link') !== false
             && self::wpc_etcache_kept_live($fullTag)) {
             return $fullTag;
         }
 
-        
-        
-        
-        
-        
-        
-        
-        
-        
         if (apply_filters('wpc_inline_geometry_live', true)
             && strlen($fullTag) <= 3072
             && preg_match('/<style\b[^>]*>(.*?)<\/style>/is', $fullTag, $geometryStyleMatch)
@@ -14153,15 +12511,13 @@ WPCJS;
             return $fullTag;
         }
 
-        
-        
-        
-        
-        
-        
         if ((stripos($fullTag, 'sb-youtube') !== false || stripos($fullTag, 'sby_styles') !== false
                 || stripos($fullTag, 'sby-styles') !== false)
             && apply_filters('wpc_keep_sby_family', true)) {
+            return $fullTag;
+        }
+
+        if (strpos($fullTag, '--gb-carousel-') !== false) {
             return $fullTag;
         }
 
@@ -14170,7 +12526,6 @@ WPCJS;
         } elseif (strpos($fullTag, 'preload') !== false) {
             $lazyCss = 'wpc-mobile-stylesheet';
         }
-
 
         if (stripos($fullTag, 'fontawesome') !== false || stripos($fullTag, 'font-awesome') !== false) {
             $wpc_fao = get_option(defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings');
@@ -14196,10 +12551,9 @@ WPCJS;
         }
 
         if (preg_match('/<style\b[^>]*\btype\s*=/i', $fullTag)) {
-            
+
             $pattern = '/<style(\s*[^>]*)\s+type=("|\')text\/css("|\')([^>]*)>/i';
 
-            
             $fullTag = preg_replace($pattern, '<style$1 type=\'' . $lazyCss . '\'$4>', $fullTag);
         } else {
             $fullTag = preg_replace('/<style\b/i', '<style type="' . $lazyCss . '"', $fullTag, 1);
@@ -14209,21 +12563,12 @@ WPCJS;
             $fullTag = preg_replace('/<style\b([^>]*)>/i', '<style$1 data-wpc-hold="js">', $fullTag, 1);
         }
 
-        
-        
-        
-        
-        
-        
-        
-        
         if (strpos($fullTag, $lazyCss) !== false
             && apply_filters('wpc_theme_state_eager', true)
             && preg_match('/\[data-(?:[a-z]+-)?theme[=\]]|\[data-dark|\.dark-mode/i', $fullTag)
             && preg_match('/<style\b[^>]*>(.*?)<\/style>/is', $fullTag, $themeStyleMatch)) {
             $themeStateRules = '';
-            
-            
+
             $topLevelCss = preg_replace('/@[^{}]*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/s', '', (string) $themeStyleMatch[1]);
             if (preg_match_all('/([^{}@]+)(\{[^{}]*\})/s', (string) $topLevelCss, $ruleMatches, PREG_SET_ORDER)) {
                 foreach ($ruleMatches as $rule) {
@@ -14244,26 +12589,15 @@ WPCJS;
         return $fullTag;
     }
 
-
     public static function wpc_maximum_mobile_on()
     {
         $s = function_exists('get_option') ? get_option(defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings') : [];
         return is_array($s) && !empty($s['maximum-mobile']) && $s['maximum-mobile'] == '1';
     }
 
-    
-
-
-
-
-
-
-
-
     public static function printThenAllAsPlainSheet($fullTag)
     {
-        
-        
+
         $onloadAttribute = '/\s*(?<![\w.$-])onload\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>][^\s>]*))/i';
         if (!preg_match('/(?<![\w.$-])rel\s*=\s*(["\'])stylesheet\1/i', $fullTag)
             || !preg_match('/(?<![\w.$-])media\s*=\s*(["\'])\s*print\s*\1/i', $fullTag)
@@ -14276,14 +12610,6 @@ WPCJS;
             return $fullTag;
         }
 
-        
-        
-        
-        
-        
-        
-        
-        
         $literal = '(["\'])([\w\s(),:.\-]+)';
         $flip = '/^(?:this\s*\.\s*)?media\s*=\s*' . $literal . '\1$/i';
         $loadCss = '/^if\s*\(\s*(?:this\s*\.\s*)?media\s*!==?\s*' . $literal . '\1\s*\)\s*\{?\s*(?:this\s*\.\s*)?media\s*=\s*(["\'])\2\3\s*;?\s*\}?$/i';
@@ -14301,9 +12627,7 @@ WPCJS;
             $kept[] = $statement;
         }
         if ($media === '') {
-            
-            
-            
+
             $media = preg_match('/(?<![\w$.])(?:this\s*\.\s*)?media\s*=\s*' . $literal . '\1/i', $handler, $assigned) ? trim($assigned[2]) : 'all';
         }
         if (strtolower($media) === 'print') {
@@ -14313,10 +12637,6 @@ WPCJS;
         $fullTag = (string) preg_replace_callback($onloadAttribute, function () use ($onloadReplacement) { return $onloadReplacement; }, $fullTag, 1);
         return (string) preg_replace('/(?<![\w.$-])media\s*=\s*(["\'])\s*print\s*\1/i', 'media=${1}' . addcslashes($media, '\\$') . '${1}', $fullTag, 1);
     }
-
-    
-
-
 
     private static function wpc_onload_statements($handler)
     {
@@ -14359,7 +12679,6 @@ WPCJS;
 
     private static $consentInlineOk = false;
 
-    
     private static function wpc_consent_css_inline_ok($html)
     {
         if (!function_exists('wpc_policy_cohort') || wpc_policy_cohort('consent_css_inline') !== 1) {
@@ -14424,7 +12743,6 @@ WPCJS;
         return $edits === [] ? [] : ['out' => $edits['out'], 'style_drop' => $edits['style_drop']];
     }
 
-    
     private function wpc_plan_v2_link($tag, $mode, array $ids)
     {
         self::$linkInert = false;
@@ -14478,7 +12796,6 @@ WPCJS;
         return is_array($a) && isset($a['rel'], $a['href']) && strtolower(trim($a['rel'])) === 'stylesheet' ? trim($a['href']) : '';
     }
 
-    
     private static function wpc_plan_inline($fullTag, $cspBlocks, $copy = null, $strict = false, array $ids = [])
     {
         $href = self::wpc_plan_stylesheet_href($fullTag);
@@ -14651,14 +12968,10 @@ WPCJS;
             return $fullTag;
         }
 
-        
         if (!self::$parkAllowed) {
             return $fullTag;
         }
 
-        
-        
-        
         $keptLive = self::wpc_etcache_kept_live($fullTag) || self::wpc_kept_family_sheet($fullTag);
         if (self::$planForced && $keptLive) {
             self::$planBypassed = true;
@@ -14671,28 +12984,25 @@ WPCJS;
             return $wpcFamilyInline !== '' ? $wpcFamilyInline : $fullTag;
         }
 
-        if (!self::$planForced && self::$consentInlineOk && !self::$linkInert && strpos($fullTag, 'wpc-') === false && self::wpc_consent_family($fullTag)) {
+        if (!self::$planForced && self::$consentInlineOk && !self::$linkInert && strpos($fullTag, 'wpc-') === false && self::wpc_consent_sheet($fullTag)) {
             $consentInline = self::wpc_consent_sheet_inline($fullTag);
             if ($consentInline !== '') {
                 return $consentInline;
             }
         }
 
-        
         $lazyCss = 'wpc-stylesheet';
 
-        if (self::$planForced && self::wpc_consent_family($fullTag)) {
+        if (self::$planForced && self::wpc_consent_sheet($fullTag)) {
             self::$planBypassed = true;
         }
-        if (self::wpc_structural_sheet($fullTag) || (!self::$planForced && self::wpc_consent_family($fullTag))) {
+        if (self::wpc_structural_sheet($fullTag) || (!self::$planForced && self::wpc_consent_sheet($fullTag))) {
             return $fullTag;
         }
 
         if (strpos($fullTag, 'rs6') !== false) {
-            
-            
-        }
 
+        }
 
         if (strpos($fullTag, 'elementor-post') !== false || strpos($fullTag, '/elementor/') !== false || strpos($fullTag, 'admin-bar') !== false) {
             $lazyCss = 'wpc-mobile-stylesheet';
@@ -14723,9 +13033,8 @@ WPCJS;
 
         if (!empty($href[2])) {
 
-            
             if (strpos($href[2], 'fonts.googleapis.com/css') !== false) {
-                
+
                 if (preg_match('/([?&](?:amp;)?)display=[a-z]+/i', $href[2])) {
                     $newHref = preg_replace('/([?&](?:amp;)?)display=[a-z]+/i', '$1display=swap', $href[2]);
                 } elseif (strpos($href[2], '?') !== false) {
@@ -14738,18 +13047,12 @@ WPCJS;
                 $gfonts = '<link rel="wpc-mobile-stylesheet"' . $fontsIdAttr . $fontsMediaAttr . ' href="' . esc_url($newHref) . '" as="style" onload="this.onload=null;this.rel=\'stylesheet\'"/>';
                 return $gfonts;
             } elseif (strpos($href[2], self::$siteUrl) === false) {
-                
-                
+
                 $lazyCss = 'wpc-mobile-stylesheet';
             } else {
                 $lazyCss = 'wpc-mobile-stylesheet';
             }
         }
-
-
-        
-        
-
 
         if (preg_match('/font-?awesome|elementor-icons-fa-|\/fa-(?:solid|regular|brands)[^\/]*\.css/i', $fullTag)) {
             $fa_settings = get_option(defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings');
@@ -14757,7 +13060,6 @@ WPCJS;
                 $lazyCss = 'wpc-late-stylesheet';
             }
         }
-
 
         if (function_exists('wpc_icon_kit_after_hero_on') && wpc_icon_kit_after_hero_on() && class_exists('wps_ic_js_delay_v3')
             && preg_match('/\bhref\s*=\s*(["\'])(.*?)\1/is', $fullTag, $wpcKitHref) && wps_ic_js_delay_v3::wpc_icon_kit_host($wpcKitHref[2])) {
@@ -14779,7 +13081,7 @@ WPCJS;
 
                 if ($relValue == 'stylesheet') {
                     $newTag = str_replace($relValue, $lazyCss, $relTag);
-                    
+
                     $fullTag = preg_replace('/(?<![\w.$])' . preg_quote($relTag, '/') . '/', addcslashes($newTag, '\\$'), $fullTag, 1);
                     static $prefetchedHrefs = [];
                     if (!empty($href[2]) && count($prefetchedHrefs) < 20 && !isset($prefetchedHrefs[$href[2]])
@@ -14880,7 +13182,6 @@ WPCJS;
             return $extraImage;
         }
 
-
         $image[0] = trim($image[0]);
         $addslashes = false;
 
@@ -14894,8 +13195,7 @@ WPCJS;
         }
 
         if (strpos($image[0], '//') !== false) {
-            
-            
+
             $image[0] = preg_replace('/(["\']|\s|=)\/\/([a-zA-Z0-9.-]+\.[a-zA-Z]{2,}\/[^"\'\s>]*)/', '$1https://$2', $image[0]);
         }
 
@@ -14905,14 +13205,12 @@ WPCJS;
             return $image[0];
         }
 
-        
         if ($this->defaultExcluded($image[0])) {
             $image[0] = $this->maybe_addslashes($image[0], $addslashes);
 
             return $image[0];
         }
 
-        
         if (!self::isImage($image[0])) {
             $image[0] = $this->maybe_addslashes($image[0], $addslashes);
 
@@ -14925,7 +13223,6 @@ WPCJS;
             return $image[0];
         }
 
-        
         if (self::isExcluded($image[0])) {
             $image[0] = $this->maybe_addslashes($image[0], $addslashes);
 
@@ -15134,12 +13431,6 @@ WPCJS;
         return (bool) apply_filters('wpc_picture_skip_img', $skip, $tag);
     }
 
-    
-
-
-
-
-
     public static function pageDataSrcAttribute($tag)
     {
         $tag = (string) $tag;
@@ -15149,16 +13440,6 @@ WPCJS;
         }
         return ' data-src=' . $dataSrcMatch[1] . $dataSrcMatch[2] . $dataSrcMatch[1];
     }
-
-    
-
-
-
-
-
-
-
-
 
     public static function resizeSourceFor($src, $pageDataSrcUrl)
     {
@@ -15181,16 +13462,6 @@ WPCJS;
         return ($srcWidth > 0 && $dataSrcWidth > $srcWidth) ? $pageDataSrcUrl : $src;
     }
 
-    
-
-
-
-
-
-
-
-
-
     public static function resolvedSlotWidth($widthAttribute, $imageSource)
     {
         $width = !empty(self::$settings['maxWidth']) ? (int) self::$settings['maxWidth'] : 2560;
@@ -15207,7 +13478,6 @@ WPCJS;
         return $width;
     }
 
-    
     public static function withPageDataSrc($builtTag, $pageDataSrc)
     {
         if ($pageDataSrc === '') {
@@ -15230,7 +13500,6 @@ WPCJS;
 
     const IMG_TAG = '<img\b' . self::TAG_TAIL;
 
-    
     public static function openTag($names)
     {
         return '<(?:' . $names . ')\b' . self::TAG_TAIL;
@@ -15242,7 +13511,6 @@ WPCJS;
 
     const READ_ATTRIBUTES = ['src', 'srcset', 'data-src', 'data-srcset', 'sizes', 'data-sizes', 'class', 'style', 'width', 'height', 'loading', 'fetchpriority', 'decoding'];
 
-    
     public static function tagAttributes($tag)
     {
         $found = [];
@@ -15267,7 +13535,6 @@ WPCJS;
         return $found;
     }
 
-    
     public static function tagAttribute($tag, $name)
     {
         foreach (self::tagAttributes($tag) as $attribute) {
@@ -15278,7 +13545,6 @@ WPCJS;
         return null;
     }
 
-    
     public static function ownAttribute($tag, $name, $prefixed = false)
     {
         if (strpos((string) $tag, $name) === false) {
@@ -15293,7 +13559,6 @@ WPCJS;
         return null;
     }
 
-    
     public static function attributeText($raw, $flags = null)
     {
         return $flags === null ? html_entity_decode((string) $raw) : html_entity_decode((string) $raw, $flags);
@@ -15318,7 +13583,6 @@ WPCJS;
         }, str_replace(["\r\n", "\r"], "\n", $raw));
     }
 
-    
     public static function attributeToken($name, $raw)
     {
         if ($raw === null) {
@@ -15334,7 +13598,6 @@ WPCJS;
         return $name . '="' . str_replace('"', '&quot;', $raw) . '"';
     }
 
-    
     public static function copiedAttribute($name, $value, array $pageTags, $escapeAll = false)
     {
         if (!$escapeAll && is_string($value) && isset($pageTags[$name]) && $pageTags[$name] === $value && !in_array($name, self::URL_ATTRIBUTES, true)) {
@@ -15342,11 +13605,6 @@ WPCJS;
         }
         return $name . '="' . esc_attr($value) . '" ';
     }
-
-    
-
-
-
 
     public static function maskValues($tag, &$held)
     {
@@ -15383,7 +13641,6 @@ WPCJS;
         return $held ? strtr((string) $tag, $held) : $tag;
     }
 
-    
     public static function editMasked($tag, $edit)
     {
         $held = [];
@@ -15395,7 +13652,6 @@ WPCJS;
         return is_string($edited) ? self::unmaskValues($edited, $held) : $tag;
     }
 
-    
     public static function attributeMap($tag, array $ignoreTags = [], $decodeFlags = null)
     {
         $found = [];
@@ -15464,11 +13720,7 @@ WPCJS;
         $found_tags = [];
         $image = html_entity_decode($image);
 
-        
         preg_match_all('/<source[^>]*srcset="([^"]+)"/is', $image, $image_tags);
-
-        
-        
 
         if (!empty($image_tags)) {
             $attributes = $image_tags[1];
@@ -15487,12 +13739,8 @@ WPCJS;
         return false;
     }
 
-
-    
-
     public function defferFontAwesome($html)
     {
-        
 
         if (preg_match("/<script\b[^>]*\bsrc=['\"]([^'\"]*kit\.fontawesome[^'\"]*)['\"][^>]*>.*?<\/script>/si", $html, $matches)) {
             $scriptTag = $matches[0];
@@ -15529,7 +13777,7 @@ WPCJS;
 
     public function defferAssets($html)
     {
-        
+
         return $html;
     }
 
@@ -15539,11 +13787,6 @@ WPCJS;
         $html = preg_replace_callback('/data-settings=(["\'])(.*?)\1/i', [__CLASS__, 'replaceBackgroundDataSetting'], $html);
         return $html;
     }
-
-    
-
-
-
 
     public function backgroundSlideshowOnly($html)
     {
@@ -15559,7 +13802,6 @@ WPCJS;
         return $html;
     }
 
-    
     public function rewriteLocalBackgroundDeclarations($css, $sheet_url = '', $encoded = false, $park = false)
     {
         if (!wps_cdn_rewrite::local_bg_carriers_active() || !is_string($css) || stripos($css, 'background') === false) {
@@ -15676,7 +13918,6 @@ WPCJS;
         return $raw;
     }
 
-    
     public function ruleBackgroundValue($property, $value)
     {
         if (!is_string($value) || strlen($value) > 8192 || preg_match('/[<>{}\x00]/', $value) || strpos($value, '/*') !== false) { return ''; }
@@ -15697,7 +13938,6 @@ WPCJS;
         return 'background-image:' . implode(',', $images) . $important;
     }
 
-    
     public function rewriteLocalBackgroundAttributes($html)
     {
         $out = preg_replace_callback('~<!--.*?-->|<(?:script|style|textarea)\b[^>]*>.*?</(?:script|style|textarea)\s*>|<[a-z][a-z0-9:-]*(?:[^>"\']|"[^"]*"|\'[^\']*\')*>~is', function ($tag) {
@@ -15722,7 +13962,6 @@ WPCJS;
         return is_string($out) ? $out : $html;
     }
 
-    
     private function localBackgroundSplit($value, $separator)
     {
         $out = [];
@@ -15749,7 +13988,6 @@ WPCJS;
         return $quote === '' && $depth === 0 ? $out : null;
     }
 
-    
     private function localBackgroundLayer($layer, $shorthand, $last)
     {
         $tokens = $this->localBackgroundSplit(trim($layer), ' ');
@@ -15807,7 +14045,6 @@ WPCJS;
         return $image !== '' ? $image : ($shorthand ? 'none' : null);
     }
 
-    
     private function localBackgroundResolvedUrl($url, $sheet_url)
     {
         if ($url === '' || strpos($url, '\\') !== false || preg_match('/[\x00-\x20]/', $url) || $url[0] === '#') { return ''; }
@@ -15853,12 +14090,11 @@ CSS;
         $original_url = $url;
 
         if (!strpos($url, self::$zoneName)) {
-            
+
             if ($this->defaultExcluded($url)) {
                 return $tag;
             }
 
-            
             if (!self::isImage($url)) {
                 return $tag;
             }
@@ -15872,7 +14108,6 @@ CSS;
             return $tag;
         }
 
-        
         if ((empty(self::$externalUrlEnabled) || self::$externalUrlEnabled == 'false' || self::$externalUrlEnabled == '0')
             && wp_parse_url($url, PHP_URL_HOST) && !self::imageUrlMatchingSiteUrl($url)) {
             return $tag;
@@ -15906,13 +14141,11 @@ CSS;
 
                     if (!empty($slides)) {
 
-
                         $cf_zone = self::zone_is_cf();
                         foreach ($slides as $i => $slide) {
                             $origin = isset($slide->url) ? (string) $slide->url : '';
-                            
-                            $newSlideUrl = 'https://' . self::$zoneName . '/m:0/a:' . self::reformatUrl($origin);
 
+                            $newSlideUrl = 'https://' . self::$zoneName . '/m:0/a:' . self::reformatUrl($origin);
 
                             if ($origin !== '' && self::imageUrlMatchingSiteUrl($origin) && self::$zoneName !== ''
                                 && !(defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL)) {
@@ -15921,12 +14154,10 @@ CSS;
                                 $natural = (strpos($cleanOrigin, $slideSiteHost) === 0)
                                     ? 'https://' . self::$zoneName . substr($cleanOrigin, strlen($slideSiteHost))
                                     : '';
-                                
-                                
+
                                 $slideOriginExt = strtolower((string) pathinfo($cleanOrigin, PATHINFO_EXTENSION));
                                 if (is_string($natural) && $natural !== '' && strpos($natural, '/m:') === false
                                     && self::natural_lane_takes_source($slideOriginExt)) {
-
 
                                     $newSlideUrl = $natural;
                                     $cur_ext = strtolower(pathinfo(preg_replace('/\?.*$/', '', $natural), PATHINFO_EXTENSION));
@@ -15949,7 +14180,6 @@ CSS;
             }
         }
 
-        
         return $image[0];
     }
 
@@ -16046,12 +14276,11 @@ CSS;
 
             if (!empty($url)) {
                 if (!strpos($url, self::$zoneName)) {
-                    
+
                     if ($this->defaultExcluded($url)) {
                         return $tag;
                     }
 
-                    
                     if (!self::isImage($url)) {
                         return $tag;
                     }
@@ -16063,7 +14292,6 @@ CSS;
                     if (self::isExcludedFrom('cdn', $url)) {
                         return $tag;
                     }
-
 
                     if ((empty(self::$externalUrlEnabled) || self::$externalUrlEnabled == 'false' || self::$externalUrlEnabled == '0')
                         && wp_parse_url($url, PHP_URL_HOST) && !self::imageUrlMatchingSiteUrl($url)) {
@@ -16098,8 +14326,6 @@ CSS;
         return $html;
     }
 
-    
-    
     public static function maskMediaScripts($html, &$mask)
     {
         static $gen = 0;
@@ -16128,12 +14354,6 @@ CSS;
         return (is_array($mask) && $mask) ? strtr($html, $mask) : $html;
     }
 
-    
-
-
-
-
-
     public function replaceImageTags($html, $isAmp = null, $pictureWebpEnabled = null, $lazyVerdict = null)
     {
         if ($isAmp === null) {
@@ -16145,7 +14365,7 @@ CSS;
         if (!($lazyVerdict instanceof wps_ic_lazy_verdict)) {
             $lazyVerdict = wps_ic_lazy_verdict::forRequest();
         }
-        
+
         $deviceHiddenImages = function_exists('wpc_device_hidden_image_set')
             ? wpc_device_hidden_image_set($lazyVerdict->imageReadDocument($html), (bool) $this->isMobile()) : [];
         wps_ic_picture_wrap::scan($html);
@@ -16164,11 +14384,6 @@ CSS;
         return $html;
     }
 
-    
-
-
-
-
     public function replaceImageTagsDoSlash($image, $lazyVerdict = null)
     {
         if (self::isExcludedImageTag($image[0])) {
@@ -16178,7 +14393,6 @@ CSS;
         if ($hasExtra) {
             return $extraImage;
         }
-
 
         if (isset($image[0]) && strpos($image[0], 'data-wpc-nd') !== false) {
             return $image[0];
@@ -16217,11 +14431,6 @@ CSS;
         } else {
             $newImageElement = '<img data-image-el-count="' . self::$imageCounter . '"';
 
-            
-            
-            
-            
-            
             $preferredSrc = '';
             $dataSrcIsSlot = false;
             if (isset($original_img_tag['original_tags']['src']) && isset($original_img_tag['original_tags']['data-src'])) {
@@ -16231,11 +14440,9 @@ CSS;
                     : self::resizeSourceFor($original_img_tag['original_tags']['src'], $original_img_tag['original_tags']['data-src']);
             }
 
-
             foreach ($original_img_tag['original_tags'] as $tag => $value) {
                 if ($tag == 'src') {
                     $src = ($preferredSrc) ? $preferredSrc : $value;
-
 
                     if (!self::isImage($src)) {
                         $newImageElement .= 'src="' . $src . '" ';
@@ -16258,7 +14465,7 @@ CSS;
                     $src = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $slashWidth . '/u:' . self::uForCdn($src);
                     $newImageElement .= 'src="' . $src . '" ';
                 } else if ($tag == 'data-src' && $dataSrcIsSlot && $preferredSrc) {
-                    
+
                     continue;
                 } else if (!is_null($value) && in_array($tag, self::URL_ATTRIBUTES, true)) {
                     $newImageElement .= $tag . '="' . htmlspecialchars($value, ENT_QUOTES, 'UTF-8') . '" ';
@@ -16274,14 +14481,12 @@ CSS;
             $newImageElement = $lazyVerdict->applyLoading($newImageElement, $lazyVerdict->forTag($imageElement, $slashSource, false));
         }
 
-
         $slashHeld = [];
         $newImageElement = self::maskValues($newImageElement, $slashHeld);
         $newImageElement = self::maybe_naturalize_single_src($newImageElement);
         $newImageElement = self::naturalize_svg_src($newImageElement);
         $newImageElement = self::activate_lazy_srcset_auto($newImageElement);
         $newImageElement = self::naturalize_srcset_widths($newImageElement);
-
 
         $newImageElement = self::auto_sizes_for_lazy_img($newImageElement);
         $newImageElement = self::unmaskValues($newImageElement, $slashHeld);
@@ -16299,7 +14504,6 @@ CSS;
         return preg_match($pattern, $string) > 0;
     }
 
-    
     private static function stripOwnSrcset($markup, $keepLcp)
     {
         $out = preg_replace_callback('/' . self::openTag('source|img') . '/i', function ($m) use ($keepLcp) {
@@ -16316,11 +14520,8 @@ CSS;
 
     public function replaceSourceTags($html)
     {
-        
-        
 
         if (self::$isMobile) {
-
 
             $html[0] = self::stripOwnSrcset($html[0], !empty(self::$settings['optimize-lcp']));
         }
@@ -16344,7 +14545,7 @@ CSS;
         }
 
         if (strpos($url, self::$zoneName) !== false) {
-            
+
             return $url;
         }
 
@@ -16352,7 +14553,6 @@ CSS;
             return $url;
         }
 
-        
         if (!self::isImage($url)) {
             return $url;
         }
@@ -16373,7 +14573,6 @@ CSS;
         $newUrl = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $this::getCurrentMaxWidth(1, self::isExcludedFrom('adaptive', $url)) . '/u:' . self::uForCdn($url);
         return $newUrl;
     }
-
 
     public static function widest_srcset_candidate_of_file($srcset, $src)
     {
@@ -16424,11 +14623,6 @@ CSS;
         }
         return $best;
     }
-
-    
-
-
-
 
     public static function wpc_srcset_fit_url($srcset, $width)
     {
@@ -16526,8 +14720,7 @@ CSS;
             if (!apply_filters('wpc_measured_dims', true)) {
                 return $m;
             }
-            
-            
+
             foreach (['mobile', 'desktop'] as $dev) {
                 $lcpElement = wps_ic_atf_observation::lcpElement($dev, true);
                 if (isset($lcpElement['type']) && $lcpElement['type'] === 'img' && !empty($lcpElement['stem'])) {
@@ -16550,13 +14743,6 @@ CSS;
         }
         return isset($m['lcp'][self::wpc_image_stem($src)]);
     }
-
-    
-
-
-
-
-
 
     public static function wpc_backfill_img_dimensions($tags)
     {
@@ -16596,24 +14782,17 @@ CSS;
         }
         if ($lazyVerdict->planKeepsLoading($image[0])) { return $image[0]; }
 
-
         if (isset($image[0]) && strpos($image[0], 'data-wpc-nd') !== false) {
             return $image[0];
         }
 
-
-        
-        
-        
         if (isset($image[0]) && wps_ic_lazy_verdict::alreadyBuilt($image[0])) {
             return $image[0];
         }
 
-        
         $lazyEnabled = self::$lazyEnabled;
         $adaptiveEnabled = self::$adaptiveEnabled;
         $bufferTag = $image[0];
-
 
         $image[0] = self::editMasked($image[0], function ($maskedTag) {
             if (preg_match('/<img[^>]+src="([^"]+)"[^>]*>/i', $maskedTag, $matches)) {
@@ -16646,9 +14825,7 @@ CSS;
             return print_r([$_SERVER, wp_doing_ajax(), self::$isAjax, $image[0]], true);
         }
 
-        
         if (strpos($image[0], 'attachment-woocommerce') !== false) {
-
 
         }
 
@@ -16657,32 +14834,23 @@ CSS;
             return $AjaxImage;
         }
 
-
         if (strpos($_SERVER['REQUEST_URI'], 'pjax=') !== false) {
             $adaptiveEnabled = '0';
         }
 
-
-        
-        
         $pageTag = $image[0];
 
         if (wps_ic_lazy_verdict::isPlaceholderTag($image[0]) || wps_ic_lazy_verdict::namesNoImage($image[0])) {
             return $image[0];
         }
 
-        
-        
         $hiddenReason = $lazyVerdict->hiddenReason($image[0], $deviceHiddenImages);
         $isHiddenOrBelowFold = $hiddenReason !== '';
 
         if (!$isHiddenOrBelowFold) {
             self::$lazyLoadedImages++;
         }
-        
-        
-        
-        
+
         $leadingCount = $lazyVerdict->leadingCountAfterNegotiated(self::$lazyLoadSkipFirstImages);
 
         $skipLazy = false;
@@ -16690,12 +14858,11 @@ CSS;
         $isSlider = false;
 
         if (!strpos($image[0], self::$zoneName)) {
-            
+
             if ($this->defaultExcluded($image[0])) {
                 return $image[0];
             }
 
-            
             if (!self::isImage($image[0])) {
                 return $image[0];
             }
@@ -16712,20 +14879,16 @@ CSS;
             }
         }
 
-        
         if (strpos($image[0], 'cookie') !== false) {
             $image[0] = stripslashes($image[0]);
             return $image[0];
         }
 
-
-        
-        
         $removedSrcsetValue = '';
         $removeSrcsetOn = !empty(self::$settings['remove-srcset']) && self::$settings['remove-srcset'] == '1';
         $image[0] = self::editMasked($image[0], function ($maskedTag) use ($removeSrcsetOn, &$removedSrcsetValue) {
             $maskedTag = preg_replace('/\bfetchpriority=(?:"[^"]*"|\'[^\']*\')\s*/si', '', $maskedTag);
-            
+
             $maskedTag = preg_replace('/\bdecoding="[^"]*"\s*/si', '', $maskedTag);
 
             if ($removeSrcsetOn) {
@@ -16738,17 +14901,11 @@ CSS;
             return $maskedTag;
         });
 
-
         $original_img_tag = [];
         $original_img_tag['original_tags'] = $this->getAllTags($image[0], []);
         $pageAttributes = $original_img_tag['original_tags'];
         $pageHasTranslation = strpos($image[0], 'trp-gettext') !== false;
-        
-        
-        
-        
-        
-        
+
         $pageDataSrc = self::pageDataSrcAttribute($image[0]);
         $pageDataSrcUrl = '';
         if ($pageDataSrc !== '') {
@@ -16765,19 +14922,12 @@ CSS;
             }
         }
 
-
-        
-        
-
         if (!empty($original_img_tag['original_tags']['src'])) {
-            
+
             if (strpos($original_img_tag['original_tags']['src'], ' ') !== false || strpos($original_img_tag['original_tags']['src'], '%20') !== false) {
                 return $image[0];
             }
         }
-
-        
-
 
         $image_source = '';
         if (wps_ic_lazy_verdict::isImageAddress($original_img_tag['original_tags']['src'] ?? '')) {
@@ -16788,7 +14938,7 @@ CSS;
             } elseif (!empty($original_img_tag['original_tags']['data-cp-src'])) {
                 $image_source = $original_img_tag['original_tags']['data-cp-src'];
             } elseif (!empty($original_img_tag['original_tags']['data-oi'])) {
-                
+
                 $image_source = $original_img_tag['original_tags']['data-oi'];
             }
         }
@@ -16797,7 +14947,6 @@ CSS;
             $image_source = $original_img_tag['original_tags']['data-src'];
         }
 
-
         if (!empty($original_img_tag['original_tags']['data-mk-image-src-set'])) {
             $jsonString = htmlspecialchars_decode($original_img_tag['original_tags']['data-mk-image-src-set']);
             $decodedArray = json_decode($jsonString, true);
@@ -16805,7 +14954,6 @@ CSS;
                 $image_source = $decodedArray['default'];
             }
         }
-
 
         if (!wps_ic_lazy_verdict::isImageAddress($image_source)) {
             return $pageTag;
@@ -16824,15 +14972,10 @@ CSS;
         $original_img_tag['original_src'] = $image_source;
         $original_img_tag['original_srcset'] = !empty($original_img_tag['original_tags']['srcset'])
             ? $original_img_tag['original_tags']['srcset'] : '';
-        
-        
-        
+
         if ($pageDataSrc !== '') {
             $image_source = self::resizeSourceFor($image_source, $pageDataSrcUrl);
         }
-
-        
-
 
         $originalSizeTags = false;
         if (!empty($original_img_tag['original_tags']['width'])) {
@@ -16844,7 +14987,6 @@ CSS;
             $size = self::get_image_size($image_source);
         }
 
-        
         $source_svg = 'data:image/svg+xml;base64,' . base64_encode(((int) $size[0] > 0 && (int) $size[1] > 0)
             ? '<svg xmlns="http://www.w3.org/2000/svg" width="' . $size[0] . '" height="' . $size[1] . '"><path d="M2 2h' . $size[0] . 'v' . $size[1] . 'H2z" fill="#fff" opacity="0"/></svg>'
             : '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
@@ -16884,15 +15026,7 @@ CSS;
         }
 
         $lowerClass = strtolower($original_img_tag['original_tags']['class']);
-        
-        
-        
-        
-        
-        
-        
-        
-        
+
         $isFragileSliderClass = (bool) preg_match('/(?:^|[^a-z0-9])rs[-_]|revslider|rev_slider|lgx_app|dynamic-image|breakdance/', $lowerClass);
         $isSlideClass = strpos($lowerClass, 'slide') !== false || strpos($lowerClass, 'swiper') !== false;
         if ($isFragileSliderClass || ($isSlideClass && !apply_filters('wpc_park_slider_imgs', true))) {
@@ -16912,7 +15046,6 @@ CSS;
             $original_img_tag['additional_tags']['sizes'] = $original_img_tag['sizes'];
         }
 
-
         $webp = '/wp:' . self::$webp;
         $webpExcluded = self::$excludes_class->isWebpExcluded($image_source, $original_img_tag['original_tags']['class']);
         foreach ([$original_img_tag['original_src'], $pageDataSrcUrl] as $webpExclusionLink) {
@@ -16926,20 +15059,13 @@ CSS;
             $original_img_tag['additional_tags']['wpc-data'] = 'excluded-webp ';
         }
 
-        
-        
-        
         $leadingSlot = !$isHiddenOrBelowFold && self::$lazyLoadedImages <= $leadingCount;
         $lazyVerdictForTag = $lazyVerdict->forTag($pageTag, $image_source, $leadingSlot, $hiddenReason);
         $slotTrimmed = $leadingSlot && $lazyVerdictForTag['why'] === 'fold-below';
         if ($slotTrimmed) {
             $leadingSlot = false;
         }
-        
-        
-        
-        
-        
+
         $pastLeadingCount = self::$lazyLoadedImages > $leadingCount || $slotTrimmed;
         if ($lazyVerdictForTag['why'] === 'override') {
             $lazyEnabled = '0';
@@ -16950,16 +15076,13 @@ CSS;
             $lazyEnabled = '0';
             $adaptiveEnabled = '0';
         }
-        
-        
-        
-        
+
         $pageDataSrcWidth = 0;
         if ($pageDataSrc !== '') {
             $lazyEnabled = '0';
             $adaptiveEnabled = '0';
             $lazyVerdict->notePageDataSrcKept();
-            
+
             $pageDataSrcWidth = self::resolvedSlotWidth(
                 !empty($original_img_tag['original_tags']['width']) ? (int) $original_img_tag['original_tags']['width'] : 0, $image_source);
         }
@@ -16968,14 +15091,11 @@ CSS;
             $original_img_tag['additional_tags']['data-wpc-loaded'] = 'true';
         }
 
-
-        
         if (!$isSlider && !empty($lazyEnabled) && $lazyEnabled == '1' && !self::$lazyOverride) {
 
             if ($isLogo) {
-                
+
                 $logoWidth = $this::getCurrentMaxWidth('logo');
-                
 
                 $original_img_tag['src'] = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $logoWidth . '/u:' . self::uForCdn($image_source);
                 $original_img_tag['original_tags']['src'] = $original_img_tag['src'];
@@ -16983,8 +15103,7 @@ CSS;
                 $original_img_tag['additional_tags']['wpc-data'] = 'excluded-adaptive';
                 unset($original_img_tag['additional_tags']['data-wpc-loaded']);
             } else if ($leadingSlot) {
-                
-                
+
                 $original_img_tag['src'] = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $this::getCurrentMaxWidth('logo') . '/u:' . self::uForCdn($image_source);
                 $original_img_tag['original_tags']['src'] = $original_img_tag['src'];
                 $original_img_tag['additional_tags']['class'] = 'wps-ic-live-cdn wpc-excluded-adaptive wpc-lazy-skipped1';
@@ -16992,13 +15111,13 @@ CSS;
                 unset($original_img_tag['additional_tags']['data-wpc-loaded']);
             } else {
                 if ($isHiddenOrBelowFold || self::$lazyLoadedImages > self::$lazyLoadedImagesLimit) {
-                    
+
                     $maxWidth = $this::getCurrentMaxWidth(1, $adaptiveExcluded);
                     $original_img_tag['src'] = $source_svg;
                     $original_img_tag['data-src'] = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $maxWidth . '/u:' . self::uForCdn($image_source);
                     $original_img_tag['additional_tags']['class'] = 'wps-ic-live-cdn wps-ic-lazy-image';
                 } else {
-                    
+
                     $original_img_tag['src'] = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $this::getCurrentMaxWidth(1, true) . '/u:' . self::uForCdn($image_source);
                     $original_img_tag['data-src'] = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $this::getCurrentMaxWidth(1, true) . '/u:' . self::uForCdn($image_source);
                     $original_img_tag['additional_tags']['class'] = 'wps-ic-live-cdn wpc-excluded-adaptive wpc-lazy-skipped2';
@@ -17006,22 +15125,18 @@ CSS;
                     unset($original_img_tag['additional_tags']['data-wpc-loaded']);
                 }
 
-                
                 if (!empty($original_img_tag['original_tags']['data-cp-src'])) {
                     $original_img_tag['original_tags']['data-cp-src'] = $original_img_tag['data-src'];
                 }
             }
         } else {
-            
+
             if (!$isSlider && !empty($adaptiveEnabled) && $adaptiveEnabled == '1') {
                 $original_img_tag['src'] = $source_svg;
                 $original_img_tag['additional_tags']['class'] = 'wps-ic-cdn';
 
-                
-
-
                 if ($isLogo || strpos($lowerImageUrl, 'logo') !== false) {
-                    
+
                     $maxWidth = $this::getCurrentMaxWidth(1, $adaptiveExcluded);
                     $original_img_tag['src'] = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $maxWidth . '/u:' . self::uForCdn($image_source);
                     $original_img_tag['original_tags']['src'] = $original_img_tag['src'];
@@ -17030,13 +15145,12 @@ CSS;
                     $original_img_tag['src'] = $source_svg;
                     $original_img_tag['data-src'] = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $maxWidth . '/u:' . self::uForCdn($image_source);
 
-                    
                     if (!empty($original_img_tag['original_tags']['data-cp-src'])) {
                         $original_img_tag['original_tags']['data-cp-src'] = $original_img_tag['data-src'];
                     }
                 }
             } else {
-                
+
                 $original_img_tag['additional_tags']['class'] = 'wps-ic-cdn';
 
                 if (strpos($lowerClass, 'lazy') !== false) {
@@ -17052,7 +15166,6 @@ CSS;
                     $original_img_tag['original_tags']['data-src'] = $original_img_tag['data-src'];
                     $original_img_tag['src'] = $original_img_tag['data-src'];
 
-                    
                     if (!empty($original_img_tag['original_tags']['data-cp-src'])) {
                         $original_img_tag['original_tags']['data-cp-src'] = $original_img_tag['data-src'];
                     }
@@ -17060,7 +15173,6 @@ CSS;
                     $maxWidth = ($pageDataSrc !== '' && !$adaptiveExcluded) ? $pageDataSrcWidth : $this::getCurrentMaxWidth(1, $adaptiveExcluded);
                     $original_img_tag['src'] = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $maxWidth . '/u:' . self::uForCdn($image_source);
 
-                    
                     if (!empty($original_img_tag['original_tags']['data-cp-src'])) {
                         $original_img_tag['original_tags']['data-cp-src'] = $original_img_tag['src'];
                     }
@@ -17068,8 +15180,6 @@ CSS;
             }
         }
 
-
-        
         $forceEagerLcp = !$isHiddenOrBelowFold && ($lazyVerdictForTag['priority'] !== '' || in_array($lazyVerdictForTag['why'], ['measured-above', 'measured-first-screen'], true));
         $prioritySettingOn = !empty(self::$settings['fetchpriority-high']) && self::$settings['fetchpriority-high'] == '1';
         $heroPriority = $lazyVerdict->heroPriorityOn()
@@ -17089,21 +15199,13 @@ CSS;
                 $original_img_tag['additional_tags']['fetchpriority'] = 'high';
             }
 
-
             if (!empty(self::$settings['optimize-lcp'])) {
                 $mode = !empty(self::$zoneName) ? 'cdn' : 'local';
                 if ($mode === 'cdn') {
 
-
                     $fallbackWidth = self::resolvedSlotWidth(
                         !empty($original_img_tag['original_tags']['width']) ? (int) $original_img_tag['original_tags']['width'] : 0, $image_source);
-                    
-                    
-                    
-                    
-                    
-                    
-                    
+
                     $measuredRungWidths = self::cappedRungTargets($image_source);
                     $original_img_tag['src'] = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $fallbackWidth . '/u:' . self::uForCdn($image_source);
                     $measuredRungSrcset = '';
@@ -17119,10 +15221,7 @@ CSS;
                         ksort($measuredRungCandidates);
                         $measuredRungSrcset = implode(', ', $measuredRungCandidates);
                     }
-                    
-                    
-                    
-                    
+
                     $lcpSourceIsVector = (bool) preg_match('/\.svgz?(?:[?#&]|$)/i', (string) preg_replace('#^.*/(?:u|a):#i', '', (string) $image_source));
                     $pageSrcset = isset($original_img_tag['original_tags']['srcset']) ? (string) $original_img_tag['original_tags']['srcset'] : '';
                     $measuredSlotSizesApplied = false;
@@ -17130,7 +15229,7 @@ CSS;
                         $original_img_tag['original_tags']['srcset'] = $measuredRungSrcset !== ''
                             ? $measuredRungSrcset
                             : self::buildLcpSrcset($image_source, !empty($original_img_tag['original_tags']['width']) ? (int) $original_img_tag['original_tags']['width'] : 0);
-                        
+
                         if ($measuredRungSrcset !== '') {
                             $measuredSlotSizes = self::wpc_census_slot_sizes($image_source, '');
                             if (is_string($measuredSlotSizes) && $measuredSlotSizes !== '') {
@@ -17147,35 +15246,24 @@ CSS;
                     }
                 } else {
 
-
                     self::apply_lcp_fallback_sizes($original_img_tag, isset($original_img_tag['original_tags']['srcset']) ? (string) $original_img_tag['original_tags']['srcset'] : '', $image_source);
                     if (function_exists('wpc_diagnostic_log')) {
                         wpc_diagnostic_log('LCP_BETA', 'local-mode img#' . self::$lazyLoadedImages . ' src=' . basename(parse_url($image_source, PHP_URL_PATH) ?: $image_source));
                     }
                 }
                 $original_img_tag['original_tags']['class'] .= ' wpc-lcp-optimized wpc-lazy-skipped3';
-                
 
-
-                
-                
-                
-                
                 if (!empty($original_img_tag['original_tags']['loading'])) {
                     $original_img_tag['original_tags']['loading'] = 'eager';
                 } else {
                     $original_img_tag['additional_tags']['loading'] = 'eager';
                 }
-                
-                
-                
-                
-                
+
                 if (apply_filters('wpc_lcp_fetchpriority', true) && ($heroPriority === null || $heroPriority === 'high') && $firstNHigh) {
                     $original_img_tag['additional_tags']['fetchpriority'] = 'high';
                 }
             } else {
-                
+
                 $original_img_tag['original_tags']['class'] .= ' wpc-excluded-adaptive wpc-lazy-skipped3';
                 $original_img_tag['additional_tags']['wpc-data'] = 'excluded-adaptive';
             }
@@ -17195,10 +15283,6 @@ CSS;
             return ['loading' => $loading, 'fetchpriority' => $isHiddenOrBelowFold ? ($heroPriority === 'low' && $prioritySettingOn ? 'low' : null) : $priority];
         }
 
-
-        
-        
-        
         if ($isHiddenOrBelowFold) {
             if (!empty($original_img_tag['original_tags']['fetchpriority'])) {
                 $original_img_tag['original_tags']['fetchpriority'] = 'low';
@@ -17212,11 +15296,6 @@ CSS;
             }
         }
 
-        
-        
-        
-        
-        
         if (!$isHiddenOrBelowFold && function_exists('wpc_svg_inline_data') && empty($original_img_tag['data-src']) && $pageDataSrc === '') {
             $loadingAttr = $lazyVerdictForTag['loading'] !== 'keep' ? $lazyVerdictForTag['loading']
                 : (!empty($original_img_tag['additional_tags']['loading'])
@@ -17235,7 +15314,6 @@ CSS;
             }
         }
 
-        
         if (empty($originalSizeTags)) {
             if (isset($maxWidth) && $maxWidth > 1 && !empty($original_img_tag['original_tags']['width']) && !empty($original_img_tag['original_tags']['height'])) {
                 $originalWidth = $original_img_tag['original_tags']['width'];
@@ -17245,24 +15323,20 @@ CSS;
             }
         }
 
-        
         if (empty($originalSizeTags)) {
             if (empty(self::$settings['add-image-sizes']) || self::$settings['add-image-sizes'] == '0') {
                 unset($original_img_tag['original_tags']['width'], $original_img_tag['original_tags']['height']);
             }
         } else {
-            
+
             $original_img_tag['original_tags']['wpc-size'] = 'preserve';
         }
-
 
         if ($adaptiveEnabled == '0') {
             $original_img_tag['original_tags']['class'] .= ' wpc-excluded-adaptive';
             $original_img_tag['additional_tags']['wpc-data'] = 'excluded-adaptive';
         }
 
-
-        
         if (self::$perfMattersActive) {
             if (!empty($original_img_tag['data-src'])) {
                 $original_img_tag['original_tags']['src'] = $original_img_tag['data-src'];
@@ -17279,35 +15353,30 @@ CSS;
 		    $original_img_tag['original_tags']['data-srcset'] = '';
 	    }
 
-
         $isLcpOptimized = !empty(self::$settings['optimize-lcp'])
             && strpos($original_img_tag['original_tags']['class'], 'wpc-lcp-optimized') !== false;
 
         if (!$isLcpOptimized && !$adaptiveExcluded && !self::$excludes_class->isAdaptiveExcluded($image_source, $original_img_tag['original_tags']['class'])) {
-            
-            
-            
+
             $original_img_tag['original_tags']['srcset'] = ($pageDataSrc !== '' && !preg_match('/\.svgz?(?:[?#&]|$)/i', (string) $image_source))
                 ? self::buildLcpSrcset($image_source, !empty($original_img_tag['original_tags']['width']) ? (int) $original_img_tag['original_tags']['width'] : 0)
                 : $this->rewriteSrcset($original_img_tag, $original_img_tag['original_tags']['srcset']);
 
             $original_img_tag['original_tags']['data-srcset'] = $this->cdnSrcsetOnly($original_img_tag['original_tags']['data-srcset']);
         } elseif ($isLcpOptimized) {
-            
+
             $original_img_tag['original_tags']['data-srcset'] = $this->cdnSrcsetOnly($original_img_tag['original_tags']['data-srcset']);
             if (function_exists('wpc_diagnostic_log')) {
                 wpc_diagnostic_log('LCP_SRCSET_PRESERVED', 'bypassed rewriteSrcset mobile-bail for ' . basename(parse_url($image_source, PHP_URL_PATH) ?: $image_source));
             }
         } else {
-            
+
             $original_img_tag['original_tags']['class'] .= ' wpc-excluded-adaptive';
             $original_img_tag['additional_tags']['wpc-data'] = 'excluded-adaptive';
             $original_img_tag['additional_tags']['data-excluded-adaptive'] = 'true';
 
-            
             $unresizedSource = ($pageDataSrc !== '') ? $this->specialChars($original_img_tag['original_src']) : $image_source;
             $original_img_tag['src'] = $unresizedSource;
-
 
             if (($pictureWebpEnabled || self::$pictureAvifEnabled)
                 && self::$zoneName !== ''
@@ -17316,7 +15385,6 @@ CSS;
                 $ea_clean = preg_replace('/\?.*$/', '', (string) $unresizedSource);
                 $ea_path  = (string) wp_parse_url($ea_clean, PHP_URL_PATH);
                 $ea_ohost = (string) wp_parse_url($ea_clean, PHP_URL_HOST);
-
 
                 $ea_bases = function_exists('wpc_v2_upload_base_paths') ? (array) wpc_v2_upload_base_paths() : ['/wp-content/uploads'];
                 $ea_in_base = false;
@@ -17329,7 +15397,7 @@ CSS;
                     && (strcasecmp($ea_ohost, (string) self::$zoneName) === 0
                         || ($ea_siteHost !== '' && strcasecmp($ea_ohost, $ea_siteHost) === 0));
                 if ($ea_in_base && $ea_host_ok) {
-                    
+
                     $original_img_tag['src'] = preg_replace('#^https?://[^/]+#', 'https://' . self::$zoneName, $ea_clean);
                 }
             }
@@ -17337,16 +15405,10 @@ CSS;
 
         $build_image_tag = '<img ';
 
-        
         unset($original_img_tag['original_tags']['fetchpriority'], $original_img_tag['original_tags']['decoding']);
-        
+
         unset($original_img_tag['original_tags']['data-bricks-logo']);
 
-
-        
-        
-        
-        
         if ((self::$lazyLoadedImages > $leadingCount || $slotTrimmed)
             && !empty(self::$nativeLazyEnabled) && self::$nativeLazyEnabled == '1'
             && $lazyVerdictForTag['loading'] === 'lazy') {
@@ -17370,7 +15432,7 @@ CSS;
         }
 
         if (self::isExcluded($original_img_tag['original_src'], $original_img_tag['original_src'])) {
-            
+
             if (!empty($original_img_tag['original_src'])) {
                 $original_img_tag['src'] = $original_img_tag['original_src'];
             } elseif (!empty($original_img_tag['data-src'])) {
@@ -17379,9 +15441,7 @@ CSS;
         }
 
         if ($isLogo || !empty(self::$removeSrcset) && self::$removeSrcset == '1') {
-            
-            
-            
+
             unset($original_img_tag['original_tags']['srcset'], $original_img_tag['original_tags']['data-srcset'],
                 $original_img_tag['original_tags']['sizes'], $original_img_tag['original_tags']['data-sizes']);
         } elseif (!empty($lazyEnabled) && $lazyEnabled == '1' && !$skipLazy) {
@@ -17404,7 +15464,6 @@ CSS;
             }
         }
 
-        
         if (empty(self::$removeSrcset)) {
             $srcSetTag = 'srcset';
 
@@ -17421,18 +15480,13 @@ CSS;
             }
         }
 
-
         if (empty($original_img_tag['data-src'])) {
             $original_img_tag['data-src'] = '';
         }
 
-        
-
-
         if (strpos(strtolower($original_img_tag['original_tags']['class']), 'rs-lazyload') !== false || strpos(strtolower($original_img_tag['original_tags']['class']), 'rs') !== false || strpos(strtolower($image_source), 'logo') !== false || strpos(strtolower($original_img_tag['class']), 'logo') !== false) {
             $logoSrc = $original_img_tag['original_tags']['src'];
 
-            
             if (strpos($logoSrc, '//') === 0 && strpos($logoSrc, 'https://') !== 0 && strpos($logoSrc, 'http://') !== 0) {
                 $logoSrc = 'https:' . $logoSrc;
             }
@@ -17441,20 +15495,7 @@ CSS;
         } else {
 
             if (!empty($lazyEnabled) && $lazyEnabled == '1') {
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
-                
+
                 $parkUntilViewport = (!$skipLazy && !$isLogo
                     && (self::$lazyLoadedImages > $leadingCount || $slotTrimmed)
                     && $lazyVerdictForTag['loading'] === 'lazy' && $lazyVerdictForTag['why'] !== 'slide-below' 
@@ -17511,7 +15552,6 @@ CSS;
             unset($original_img_tag['additional_tags']['data-wpc-loaded']);
         }
 
-
         foreach ($original_img_tag['additional_tags'] as $tag => $value) {
             if ($tag == 'class') {
                 $tag = 'class';
@@ -17528,7 +15568,6 @@ CSS;
                 continue;
             }
 
-
             $value = trim($value);
             if (!empty($value)) {
                 $build_image_tag .= $tag . '="' . esc_attr($value) . '" ';
@@ -17543,10 +15582,6 @@ CSS;
             ? self::attributeToken('alt', $pageAttributes['alt']) . ' '
             : 'alt="' . esc_attr($original_img_tag['original_tags']['alt']) . '" ';
 
-        
-        
-        
-        
         if ((strpos($build_image_tag, ' src=') === false || strpos($build_image_tag, 'src=""') !== false)
             && preg_match('/\bwidth="(\d+)"/', $build_image_tag, $widthAttrMatch)
             && preg_match('/\bheight="(\d+)"/', $build_image_tag, $heightAttrMatch)
@@ -17564,9 +15599,6 @@ CSS;
         $heldValues = [];
         $build_image_tag = self::maskValues($build_image_tag, $heldValues);
 
-        
-        
-        
         $loadingWriter = $readOnly ? clone $lazyVerdict : $lazyVerdict;
         $build_image_tag = $loadingWriter->applyLoading($build_image_tag, $lazyVerdictForTag);
 
@@ -17575,9 +15607,7 @@ CSS;
         $build_image_tag = self::activate_lazy_srcset_auto($build_image_tag);
         $build_image_tag = self::naturalize_srcset_widths($build_image_tag);
 
-
         $build_image_tag = self::auto_sizes_for_lazy_img($build_image_tag);
-
 
         static $wpc_nat_upbases = null;
         if ($wpc_nat_upbases === null) {
@@ -17590,11 +15620,9 @@ CSS;
             if (strpos($build_image_tag, $wpc_nb . '/') !== false) { $wpc_nat_in_base = true; break; }
         }
 
-
         $wpc_img_is_lazy = (strpos($build_image_tag, 'data-src=') !== false)
             || (strpos($build_image_tag, 'data-wpc-loaded="true"') !== false)
             || (strpos($build_image_tag, "data-wpc-loaded='true'") !== false);
-
 
         $wpc_img_otf_source = ((bool) preg_match('/\.(jpe?g|png)(\?|#|$)/i', (string) $image_source)
                 || ((self::wpc_webp_otf_ready() || self::wpc_natural_nw()) && (bool) preg_match('/\.webp(\?|#|$)/i', (string) $image_source)))
@@ -17609,15 +15637,11 @@ CSS;
             $skipFormats = (strpos($lowerSrc, '.svg') !== false
                          || strpos($lowerSrc, '.gif') !== false
                          || strpos($lowerSrc, '.ico') !== false);
-            
-            
-            
-            
+
             if (!$skipFormats && preg_match('/\.avif(?:[?#&]|$)/i', (string) preg_replace('#^.*/(?:u|a):#', '', $lowerSrc))
                 && !self::natural_lane_takes_source('avif')) {
                 $skipFormats = true;
             }
-
 
             if (!$skipFormats && !empty($original_img_tag['original_tags']['class'])
                 && self::wpc_hard_crop_img($image_source, (string) $original_img_tag['original_tags']['class'])) {
@@ -17641,21 +15665,18 @@ CSS;
                 || ($wpc_own_host !== '' && strcasecmp(preg_replace('/^www\./i', '', $wpc_src_host), preg_replace('/^www\./i', '', $wpc_own_host)) === 0);
 
             if (!$skipFormats) {
-                
+
                 $fallbackTag = preg_replace('#(://[^"\'>\s]*/wp):1/#', '$1:0/', $build_image_tag);
 
-                
                 $sourceSrcset = '';
                 if (preg_match('/(data-)?srcset="([^"]*)"/', $build_image_tag, $srcsetMatch)) {
                     $srcsetAttr = $srcsetMatch[1] ? 'data-srcset' : 'srcset';
                     $sourceSrcset = ' ' . $srcsetAttr . '="' . $srcsetMatch[2] . '"';
                 }
 
-                
                 if (empty($sourceSrcset)) {
                     $srcAttrName = (strpos($build_image_tag, 'data-src="') !== false) ? 'data-srcset' : 'srcset';
                     if (preg_match('/(data-)?src="([^"]*)"/', $build_image_tag, $srcMatch)) {
-
 
                         $singleWebpSrc = $srcMatch[2];
                         if (self::picture_webp_natural_full_ok()
@@ -17666,7 +15687,7 @@ CSS;
                             $webpSiteHostS   = rtrim(trailingslashit(site_url()), '/');
                             if (strpos($natWebpSingle, $webpSiteHostS) === 0
                                 && !self::twin_rival_owned(str_replace(trailingslashit(site_url()), trailingslashit(ABSPATH), $natWebpSingle), $cleanWebpSingle, 'webp')) {
-                                
+
                                 $singleSourceExt = strtolower((string) pathinfo($cleanWebpSingle, PATHINFO_EXTENSION));
                                 $singleWebpSrc = 'https://' . self::$zoneName . str_replace($webpSiteHostS, '', $natWebpSingle)
                                     . ($singleSourceExt !== '' && $singleSourceExt !== 'webp' ? self::src_hint_qs($singleSourceExt) : '');
@@ -17675,10 +15696,6 @@ CSS;
                         $sourceSrcset = ' ' . $srcAttrName . '="' . $singleWebpSrc . '"';
                     }
                 }
-
-
-                
-
 
                 $sizesFromCensus = false;
                 if (!empty($image_source)) {
@@ -17698,11 +15715,9 @@ CSS;
                     }
                 }
 
-
                 $sourceSizes = '';
                 if (preg_match('/sizes="([^"]*)"/', $build_image_tag, $sizesMatch)) {
                     $sizes_value = $sizesMatch[1];
-
 
                     $is_eager_lcp = (stripos($build_image_tag, 'wpc-lcp-optimized') !== false)
                         && (stripos($build_image_tag, 'loading="lazy"') === false);
@@ -17712,7 +15727,6 @@ CSS;
                     }
                     $sourceSizes = ' sizes="' . $sizes_value . '"';
                 }
-
 
                 $pictureFacts = self::picture_source_facts($image_source, $original_img_tag);
                 $avif_attachment_id = $pictureFacts['attachment_id'];
@@ -17734,7 +15748,6 @@ CSS;
                     $avifTwinOnDisk = wpc_nextgen_variant_exists(str_replace($avifSiteUrl, trailingslashit(ABSPATH), $cleanSource), 'avif');
                     $avif_src_rival = self::twin_rival_owned($avifPath, $cleanSource, 'avif');
 
-
                     $avif_src_transcodable = true;
                     if ((bool) apply_filters('wpc_avif_webp_native_floor', true)) {
                         $avif_tc_att = 0;
@@ -17745,29 +15758,24 @@ CSS;
                             ? (string) get_post_mime_type($avif_tc_att)
                             : '';
 
-
                         $avif_from_webp_ok = self::wpc_webp_otf_ready() || self::wpc_natural_nw()
                             || apply_filters('wpc_avif_from_webp', get_option('wpc_avif_from_webp') === '1');
                         if ($avif_tc_mime !== '') {
 
-
                             $avif_src_transcodable = in_array($avif_tc_mime, ['image/jpeg', 'image/jpg', 'image/png'], true)
                                 || ($avif_from_webp_ok && $avif_tc_mime === 'image/webp');
                         } else {
-                            
+
                             $avif_src_transcodable = (bool) preg_match('/\.(jpe?g|png)$/i', $cleanSource)
                                 || ($avif_from_webp_ok && (bool) preg_match('/\.webp$/i', $cleanSource));
                         }
                     }
 
-
                     $optimistic_avif = $wpc_src_is_own
                                        && function_exists('wpc_v2_get_lazy_enabled')
                                        && wpc_v2_get_lazy_enabled();
 
-
                     $avif_otf_live = $wpc_src_is_own && self::picture_avif_natural_ok();
-
 
                     if (!$avif_src_transcodable) {
                         $optimistic_avif = false;
@@ -17775,19 +15783,13 @@ CSS;
                     }
                     $avif_emit_natural = $wpc_src_is_own && self::picture_avif_emit_natural() && $avif_src_transcodable;
 
-
                     $avif_ceiling_on = (self::$pictureAvifEnabled === true) && (self::$zoneName !== '')
                         && !(defined('WPC_NEGOTIATED_KILL') && WPC_NEGOTIATED_KILL);
 
-
                     if ($avifTwinOnDisk || (($optimistic_avif || $avif_otf_live || $avif_ceiling_on) && $avif_src_transcodable)) {
-
 
                         $avifZoneBase = 'https://' . self::$zoneName;
                         $avifSiteHost = rtrim($avifSiteUrl, '/');
-
-                        
-
 
                         $avif_original_u_url = '';
                         if ($avif_attachment_id > 0
@@ -17801,7 +15803,6 @@ CSS;
                                 $avif_original_u_url = $orig_u;
                             }
                         }
-
 
                         $avif_land_class = (string) (isset($original_img_tag['original_tags']['class'])
                             ? $original_img_tag['original_tags']['class'] : '');
@@ -17817,12 +15818,7 @@ CSS;
                             wpc_v2_sized_trigger_queue($avif_attachment_id, $w, $w);
                         };
 
-
-                        
-                        
-
                         if (self::wpc_natural_nw() && !$avif_src_rival) {
-
 
                             $avif_nw_entries = [];
                             $avif_nw_emitted_widths = [];
@@ -17833,9 +15829,6 @@ CSS;
                                 $avif_queue_w($nw_w);
                                 $avif_nw_emitted_widths[(int) $nw_w] = 1;
                             }
-
-                            
-
 
                             foreach (self::wpc_census_rung_targets($cleanSource) as $avif_census_w) {
                                 $avif_census_w = (int) $avif_census_w;
@@ -17848,17 +15841,6 @@ CSS;
                                 $avif_nw_emitted_widths[$avif_census_w] = 1;
                             }
 
-
-                            
-                            
-                            
-                            
-                            
-                            
-                            
-                            
-                            
-                            
                             if ($avif_nw_cap > 0 && !self::wpc_census_rung_targets($cleanSource)) {
                                 foreach (self::wpc_nw_default_rungs() as $avif_default_rung_w) {
                                     $avif_default_rung_w = (int) $avif_default_rung_w;
@@ -17895,7 +15877,6 @@ CSS;
                                     $avifSizePath = str_replace($avifSiteUrl, trailingslashit(ABSPATH), $avifSrcUrl);
                                     $avifSizeOnDisk = wpc_nextgen_variant_exists(str_replace($avifSiteUrl, trailingslashit(ABSPATH), $srcUrl), 'avif');
 
-
                                     if ($avifSizeOnDisk
                                         && !self::picture_variant_dims_ok($avifSizePath, $avif_native_w, $avif_native_h)) {
                                         continue;
@@ -17903,10 +15884,8 @@ CSS;
 
                                     if ($avifSizeOnDisk) {
 
-
                                         $is_width_desc = (bool) preg_match('/^(\d+)w$/', trim((string) $descriptor), $avif_dm);
                                         $desc_w_of     = $is_width_desc ? (int) $avif_dm[1] : 0;
-
 
                                         $avif_entry_basename   = basename($srcUrl);
                                         $is_registered_subsize = false;
@@ -17924,14 +15903,11 @@ CSS;
                                                 ? wpc_v2_adaptive_variant_suffix($desc_w_of, $avif_aspect_meta)
                                                 : '';
 
-
                                             $avif_sized_wxh = (bool) preg_match('/-(?:\d+x\d+|\d+w)$/', $avif_sized_suffix);
                                             if (($avif_emit_natural || $avif_otf_live) && $avif_sized_wxh) {
 
-
                                                 $avif_base_no_ext = preg_replace('/-scaled$/', '', preg_replace('/\.avif$/i', '', $avifSrcUrl));
                                                 $avif_sized_url   = $avif_base_no_ext . $avif_sized_suffix . '.avif';
-
 
                                                 list($avif_sized_url, ) = self::recoverAdaptiveVariant($avif_sized_url, $avif_base_no_ext, $desc_w_of, 'avif');
                                                 if (self::twin_rival_owned(str_replace($avifSiteUrl, trailingslashit(ABSPATH), $avif_sized_url), $srcUrl, 'avif')) {
@@ -17941,11 +15917,9 @@ CSS;
                                                 $avif_queue_w($desc_w_of);
                                             } else {
 
-
                                                 continue;
                                             }
                                         } else {
-
 
                                             if ($avifSizeOnDisk
                                                 && !self::picture_variant_dims_ok($avifSizePath, $avif_native_w, $avif_native_h)) {
@@ -17956,12 +15930,10 @@ CSS;
                                         }
                                     } elseif ($optimistic_avif || $avif_otf_live || $avif_emit_natural) {
 
-
                                         $width = (int) preg_replace('/[^\d]/', '', (string) $descriptor);
                                         if ($width <= 0) $width = 1;
                                         $u_src = $avif_original_u_url !== '' ? $avif_original_u_url : $srcUrl;
                                         $u_src_via_cdn = preg_replace('#^https?://[^/]+#', 'https://' . self::$zoneName, $u_src);
-
 
                                         $main_is_wxh       = (bool) preg_match('/-\d+x\d+\.avif$/i', $avifSrcUrl);
                                         $main_is_nw        = (bool) preg_match('/-\d+w\.avif$/i', $avifSrcUrl);
@@ -17973,18 +15945,16 @@ CSS;
 
                                             $avifEntries[] = $avifZoneBase . str_replace($avifSiteHost, '', $avifSrcUrl) . self::src_hint_qs($src_hint_ext) . ' ' . $descriptor;
                                         } else {
-                                            
+
                                             $avifEntries[] = $avifZoneBase . '/q:i/r:0/wp:2/w:' . $width . '/u:' . self::uForCdn($u_src_via_cdn) . ' ' . $descriptor;
                                         }
                                     }
                                 }
                             }
 
-
                             $final_srcset_avif = isset($original_img_tag['original_tags']['srcset'])
                                 ? (string) $original_img_tag['original_tags']['srcset']
                                 : '';
-
 
                             $avif_has_census_rungs = !empty(self::wpc_census_rung_targets($cleanSource));
                             if ($final_srcset_avif !== '' || $avif_has_census_rungs) {
@@ -18007,9 +15977,6 @@ CSS;
                                 $base_url_for_avif_natural = $avif_original_u_url !== '' ? $avif_original_u_url : $cleanSource;
                                 $base_no_ext_for_avif = preg_replace('/\.(jpe?g|png|webp)$/i', '', $base_url_for_avif_natural);
 
-
-                                
-                                
                                 $avif_census_synth_entries = '';
                                 foreach (self::wpc_census_rung_targets($cleanSource) as $avif_census_target_w) {
                                     if ($avif_census_target_w < 48) { continue; }
@@ -18037,7 +16004,6 @@ CSS;
                                     if (isset($extra_seen_avif[$extra_width])) continue;
                                     $extra_seen_avif[$extra_width] = true;
 
-
                                     $natural_url_avif = '';
                                     if (is_array($meta_for_extra_avif) && !empty($meta_for_extra_avif['sizes']) && $upload_baseurl_for_extra_avif !== '') {
                                         foreach ($meta_for_extra_avif['sizes'] as $sz_extra) {
@@ -18054,12 +16020,11 @@ CSS;
                                             }
                                         }
                                     }
-                                    
+
                                     if ($natural_url_avif === '') {
                                         $natural_url_avif = self::natural_ladder_url($base_no_ext_for_avif, $extra_width, $avif_aspect_meta, 'avif');
                                     }
                                     list($natural_url_avif, $natural_path_avif) = self::recoverAdaptiveVariant($natural_url_avif, $base_no_ext_for_avif, $extra_width, 'avif');
-
 
                                     $extra_is_wxh = (bool) preg_match('/-\d+x\d+\.avif$/i', $natural_url_avif);
                                     $extra_rival = self::twin_rival_owned($natural_path_avif, $base_url_for_avif_natural, 'avif');
@@ -18073,11 +16038,10 @@ CSS;
 
                                             $avifEntries[] = $avifZoneBase . str_replace($avifSiteHost, '', $natural_url_avif) . self::src_hint_qs($src_hint_ext) . ' ' . $extra_width . 'w';
                                         } else {
-                                            
+
                                             $avifEntries[] = $avifZoneBase . '/q:i/r:0/wp:2/w:' . $extra_width . '/u:' . self::uForCdn($u_src_extra_via_cdn) . ' ' . $extra_width . 'w';
                                         }
                                     } elseif ($em[1] === 'wpc-census') {
-
 
                                         $u_src_census = $avif_original_u_url !== '' ? $avif_original_u_url : $cleanSource;
                                         $u_src_census_via_cdn = preg_replace('#^https?://[^/]+#', 'https://' . self::$zoneName, $u_src_census);
@@ -18086,7 +16050,6 @@ CSS;
                                     $avif_queue_w($extra_width);
                                 }
                             }
-
 
                             if (($optimistic_avif || $avif_otf_live || $avif_emit_natural) && !empty($avifEntries)) {
                                 $maxW_uni = !empty(self::$settings['maxWidth']) ? (int) self::$settings['maxWidth'] : 2560;
@@ -18101,21 +16064,19 @@ CSS;
                                         $effective_max_uni = (int) floor($maxW_uni * ($sw_uni / $sh_uni));
                                     }
                                 }
-                                
-                                
+
                                 if ($avif_src_w_cap > 0) $effective_max_uni = min($effective_max_uni, $avif_src_w_cap);
-                                
+
                                 $ladder_uni = [400, 480, 640, 720, 800, 960, 1100, 1200, 1280, 1366, 1440, 1600, 1800, 2048, 2560];
-                                
+
                                 foreach ($existing_widths_in_avif as $ww => $_) {
                                     $ladder_uni[] = (int) $ww * 2;
                                 }
 
-
                                 foreach (self::wpc_census_rung_targets($cleanSource) as $avif_ladder_census_w) {
                                     if ((int) $avif_ladder_census_w >= 48) { $ladder_uni[] = (int) $avif_ladder_census_w; }
                                 }
-                                
+
                                 if (self::$isMobile && self::$adaptiveEnabled) {
                                     $mob_cap = (int) apply_filters('wpc_mobile_srcset_cap',
                                         (int) get_option('wpc-min-mobile-width', 400),
@@ -18127,24 +16088,22 @@ CSS;
                                         if (empty($ladder_uni)) $ladder_uni = [$mob_cap];
                                     }
                                 }
-                                
+
                                 $ladder_uni = array_values(array_unique(array_map(function ($w) use ($effective_max_uni) {
                                     return min($w, $effective_max_uni);
                                 }, $ladder_uni)));
                                 sort($ladder_uni);
-                                
+
                                 foreach ($ladder_uni as $w_uni) {
                                     if ($w_uni <= 0) continue;
                                     if (isset($existing_widths_in_avif[$w_uni])) continue;
                                     $existing_widths_in_avif[$w_uni] = true;
-                                    
-                                    
+
                                     $base_url_uni = $avif_original_u_url !== '' ? $avif_original_u_url : $cleanSource;
                                     $base_no_ext_uni = preg_replace('/\.(jpe?g|png|webp)$/i', '', $base_url_uni);
                                     $natural_url_uni = self::natural_ladder_url($base_no_ext_uni, $w_uni, $avif_aspect_meta, 'avif');
                                     list($natural_url_uni, $natural_path_uni) = self::recoverAdaptiveVariant($natural_url_uni, $base_no_ext_uni, $w_uni, 'avif');
-                                    
-                                    
+
                                     $uni_is_wxh = (bool) preg_match('/-\d+x\d+\.avif$/i', $natural_url_uni);
                                     $uni_rival = self::twin_rival_owned($natural_path_uni, $base_url_uni, 'avif');
                                     if (!$uni_rival && @file_exists($natural_path_uni)) {
@@ -18157,14 +16116,13 @@ CSS;
 
                                             $avifEntries[] = $avifZoneBase . str_replace($avifSiteHost, '', $natural_url_uni) . self::src_hint_qs($src_hint_ext) . ' ' . $w_uni . 'w';
                                         } else {
-                                            
+
                                             $avifEntries[] = $avifZoneBase . '/q:i/r:0/wp:2/w:' . $w_uni . '/u:' . self::uForCdn($u_src_uni_via_cdn) . ' ' . $w_uni . 'w';
                                         }
                                     }
                                     $avif_queue_w($w_uni);
                                 }
                             }
-
 
                             if (!empty($avifEntries) && $avif_attachment_id > 0
                                 && function_exists('wp_get_attachment_metadata')
@@ -18176,11 +16134,9 @@ CSS;
                                     $avif_native_w = (int) $avif_meta_ceil['width'];
                                     $avif_full_src = wp_get_attachment_image_url($avif_attachment_id, 'full');
 
-
                                     if ($avif_full_src && strpos((string) $avif_full_src, $avifSiteHost) === 0) {
                                         $avif_full_url  = preg_replace('/\.(jpe?g|png|webp)$/i', '.avif', preg_replace('/[?#].*$/', '', $avif_full_src));
                                         $avif_full_disk = str_replace($avifSiteUrl, trailingslashit(ABSPATH), $avif_full_url);
-
 
                                         $avif_full_reach = (wpc_nextgen_variant_exists(str_replace($avifSiteUrl, trailingslashit(ABSPATH), preg_replace('/[?#].*$/', '', (string) $avif_full_src)), 'avif')
                                                 && self::picture_variant_dims_ok($avif_full_disk, $avif_native_w, $avif_native_h))
@@ -18192,7 +16148,6 @@ CSS;
                                     }
                                 }
                                 if ($avif_native_w > 0 && $avif_full_nat !== '') {
-
 
                                     $avif_kept_ceil = [];
                                     $avif_collapsed = false;
@@ -18210,15 +16165,13 @@ CSS;
                                 }
                             }
 
-
                             $avif_deep_enough = $optimistic_avif || $avif_otf_live || $avif_emit_natural || count($avifEntries) >= 2;
                             if (!empty($avifEntries) && $avif_deep_enough) {
                                 $avifSource = '<source ' . self::picture_source_srcset_attr($build_image_tag) . '="' . implode(', ', $avifEntries) . '"' . self::picture_source_sizes($sourceSizes, implode(', ', $avifEntries), $image_source, $original_img_tag['original_tags']['class'] ?? '', $original_img_tag['original_srcset'] ?? ($original_img_tag['original_tags']['srcset'] ?? '')) . ' type="image/avif">';
                             }
                         } else {
-                            
-                            $avifCdnUrl = '';
 
+                            $avifCdnUrl = '';
 
                             $avif_single_ok = $avifTwinOnDisk
                                 && self::picture_variant_dims_ok($avifPath, $avif_native_w, $avif_native_h);
@@ -18227,11 +16180,9 @@ CSS;
                                 $avifCdnUrl = $avifZoneBase . $pathPart;
                             } elseif (self::picture_avif_natural_full_ok() && $avif_src_transcodable && !$avif_src_rival) {
 
-
                                 $pathPart   = self::avif_single_pathpart($avifUrl, $avifZoneBase, $avifSiteHost);
                                 $avifCdnUrl = $avifZoneBase . $pathPart;
                             } elseif ($optimistic_avif) {
-
 
                                 $single_is_wxh = (bool) preg_match('/-\d+x\d+\.avif$/i', $avifUrl);
                                 if ($single_is_wxh && self::picture_natural_fleet_enabled() && $avif_src_transcodable && !$avif_src_rival) {
@@ -18250,13 +16201,10 @@ CSS;
                     }
                 }
 
-                
-                
                 $webp_src_clean = preg_replace('/[?#].*$/', '', (string) $image_source);
                 $webp_src_rival = $webp_src_clean !== ''
                     && self::twin_rival_owned(str_replace(trailingslashit(site_url()), trailingslashit(ABSPATH), preg_replace('/\.(jpe?g|png|avif)$/i', '.webp', $webp_src_clean)), $webp_src_clean, 'webp');
                 if (self::wpc_natural_nw() && !$webp_src_rival) {
-
 
                     $cleanSource = $pictureFacts['clean'];
                     $webp_nw_cap  = (int) $pictureFacts['nw_cap'];
@@ -18313,9 +16261,7 @@ CSS;
                     $webpSiteHost = rtrim($webpSiteUrl, '/');
                     $webpZoneBase = 'https://' . self::$zoneName;
 
-
                     $webpSrcsetAttr = self::picture_source_srcset_attr($build_image_tag);
-
 
                     $webp_attachment_id = 0;
                     if (!empty($original_img_tag['original_tags']['class'])) {
@@ -18343,8 +16289,6 @@ CSS;
                         $webpDisk = str_replace($webpSiteUrl, trailingslashit(ABSPATH), $webpUrl);
                         $webpOnDisk = wpc_nextgen_variant_exists(str_replace($webpSiteUrl, trailingslashit(ABSPATH), $jpgUrl), 'webp');
 
-                        
-                        
                         if ($webpOnDisk) {
                             $wnw_meta = ($webp_attachment_id > 0 && function_exists('wp_get_attachment_metadata'))
                                 ? wp_get_attachment_metadata($webp_attachment_id) : false;
@@ -18360,7 +16304,6 @@ CSS;
                             $webpEntries[] = $webpZoneBase . $pathPart . ' ' . $descriptor;
                         } else {
 
-
                             $main_wp_is_wxh       = (bool) preg_match('/-\d+x\d+\.webp$/i', $webpUrl);
                             $main_wp_is_nw        = (bool) preg_match('/-\d+w\.webp$/i', $webpUrl);
                             $main_wp_is_bare_full = !$main_wp_is_wxh && !$main_wp_is_nw;
@@ -18371,8 +16314,7 @@ CSS;
                                 $pathPart = str_replace($webpSiteHost, '', $webpUrl);
                                 $webpEntries[] = $webpZoneBase . $pathPart . self::src_hint_qs($src_hint_ext) . ' ' . $descriptor;
                             } else {
-                                
-                                
+
                                 $width = (int) preg_replace('/[^\d]/', '', (string) $descriptor);
                                 if ($width <= 0) $width = 1;
                                 $u_src = $webp_original_u_url !== '' ? $webp_original_u_url : $jpgUrl;
@@ -18382,13 +16324,10 @@ CSS;
                         }
                     }
 
-                    
-                    
                     $final_srcset_webp = isset($original_img_tag['original_tags']['srcset'])
                         ? (string) $original_img_tag['original_tags']['srcset']
                         : '';
 
-                    
                     $webp_has_census_rungs = !empty(self::wpc_census_rung_targets($image_source));
                     if ($final_srcset_webp !== '' || $webp_has_census_rungs) {
                         $existing_widths_in_webp = [];
@@ -18408,11 +16347,6 @@ CSS;
 
                         $base_url_for_webp_natural = $webp_original_u_url !== '' ? $webp_original_u_url : preg_replace('/\?.*$/', '', $image_source);
                         $base_no_ext_for_webp = preg_replace('/\.(jpe?g|png|avif)$/i', '', $base_url_for_webp_natural);
-
-
-                        
-                        
-
 
                         $webp_census_synth_entries = '';
                         foreach (self::wpc_census_rung_targets($image_source) as $webp_census_target_w) {
@@ -18461,8 +16395,7 @@ CSS;
                                 $natural_url_webp = self::natural_ladder_url($base_no_ext_for_webp, $extra_width_wp, $avif_aspect_meta, 'webp');
                             }
                             list($natural_url_webp, $natural_path_webp) = self::recoverAdaptiveVariant($natural_url_webp, $base_no_ext_for_webp, $extra_width_wp, 'webp');
-                            
-                            
+
                             $extra_wp_is_wxh = (bool) preg_match('/-\d+x\d+\.webp$/i', $natural_url_webp);
 
                             $extra_wp_rival = self::twin_rival_owned($natural_path_webp, $base_url_for_webp_natural, 'webp');
@@ -18471,12 +16404,11 @@ CSS;
                                 $webpEntries[] = $webpZoneBase . $pathPart_extra_wp . self::src_hint_qs($src_hint_ext, true) . ' ' . $extra_width_wp . 'w';
                             } else {
 
-
                                 if (self::picture_webp_natural_ok() && $extra_wp_is_wxh && !$extra_wp_rival) {
                                     $pathPart_extra_wp = str_replace($webpSiteHost, '', $natural_url_webp);
                                     $webpEntries[] = $webpZoneBase . $pathPart_extra_wp . self::src_hint_qs($src_hint_ext) . ' ' . $extra_width_wp . 'w';
                                 } else {
-                                    
+
                                     $u_src_extra_wp = $webp_original_u_url !== '' ? $webp_original_u_url : preg_replace('/\?.*$/', '', $image_source);
                                     $u_src_extra_wp_via_cdn = preg_replace('#^https?://[^/]+#', 'https://' . self::$zoneName, $u_src_extra_wp);
                                     $webpEntries[] = $webpZoneBase . '/q:i/r:0/wp:1/w:' . $extra_width_wp . '/u:' . self::uForCdn($u_src_extra_wp_via_cdn) . ' ' . $extra_width_wp . 'w';
@@ -18484,7 +16416,6 @@ CSS;
                             }
                         }
                     }
-
 
                     if (!empty($webpEntries)) {
                         $maxW_uni_wp = !empty(self::$settings['maxWidth']) ? (int) self::$settings['maxWidth'] : 2560;
@@ -18499,13 +16430,13 @@ CSS;
                                 $effective_max_uni_wp = (int) floor($maxW_uni_wp * ($sw_uni_wp / $sh_uni_wp));
                             }
                         }
-                        
+
                         if ($avif_src_w_cap > 0) $effective_max_uni_wp = min($effective_max_uni_wp, $avif_src_w_cap);
                         $ladder_uni_wp = [400, 480, 640, 720, 800, 960, 1100, 1200, 1280, 1366, 1440, 1600, 1800, 2048, 2560];
                         foreach ($existing_widths_in_webp as $ww_wp => $_) {
                             $ladder_uni_wp[] = (int) $ww_wp * 2;
                         }
-                        
+
                         if (self::$isMobile && self::$adaptiveEnabled) {
                             $mob_cap_wp = (int) apply_filters('wpc_mobile_srcset_cap',
                                 (int) get_option('wpc-min-mobile-width', 400),
@@ -18529,8 +16460,7 @@ CSS;
                             $base_no_ext_uni_wp = preg_replace('/\.(jpe?g|png|avif)$/i', '', $base_url_uni_wp);
                             $natural_url_uni_wp = self::natural_ladder_url($base_no_ext_uni_wp, $w_uni_wp, $avif_aspect_meta, 'webp');
                             list($natural_url_uni_wp, $natural_path_uni_wp) = self::recoverAdaptiveVariant($natural_url_uni_wp, $base_no_ext_uni_wp, $w_uni_wp, 'webp');
-                            
-                            
+
                             $uni_wp_is_wxh = (bool) preg_match('/-\d+x\d+\.webp$/i', $natural_url_uni_wp);
                             $uni_wp_rival = self::twin_rival_owned($natural_path_uni_wp, $base_url_uni_wp, 'webp');
                             if (!$uni_wp_rival && @file_exists($natural_path_uni_wp)) {
@@ -18538,12 +16468,11 @@ CSS;
                                 $webpEntries[] = $webpZoneBase . $pathPart_uni_wp . self::src_hint_qs($src_hint_ext, true) . ' ' . $w_uni_wp . 'w';
                             } else {
 
-
                                 if (self::picture_webp_natural_ok() && $uni_wp_is_wxh && !$uni_wp_rival) {
                                     $pathPart_uni_wp = str_replace($webpSiteHost, '', $natural_url_uni_wp);
                                     $webpEntries[] = $webpZoneBase . $pathPart_uni_wp . self::src_hint_qs($src_hint_ext) . ' ' . $w_uni_wp . 'w';
                                 } else {
-                                    
+
                                     $u_src_uni_wp = $webp_original_u_url !== '' ? $webp_original_u_url : preg_replace('/\?.*$/', '', $image_source);
                                     $u_src_uni_wp_via_cdn = preg_replace('#^https?://[^/]+#', 'https://' . self::$zoneName, $u_src_uni_wp);
                                     $webpEntries[] = $webpZoneBase . '/q:i/r:0/wp:1/w:' . $w_uni_wp . '/u:' . self::uForCdn($u_src_uni_wp_via_cdn) . ' ' . $w_uni_wp . 'w';
@@ -18551,7 +16480,6 @@ CSS;
                             }
                         }
                     }
-
 
                     if (!empty($webpEntries) && $webp_attachment_id > 0
                         && function_exists('wp_get_attachment_metadata')
@@ -18562,13 +16490,11 @@ CSS;
                         if (is_array($webp_meta_ceil) && !empty($webp_meta_ceil['width'])) {
                             $webp_native_w = (int) $webp_meta_ceil['width'];
                             $webp_full_src = wp_get_attachment_image_url($webp_attachment_id, 'full');
-                            
-                            
+
                             if ($webp_full_src && strpos((string) $webp_full_src, $webpSiteHost) === 0) {
                                 $webp_full_url  = preg_replace('/\.(jpe?g|png|avif)$/i', '.webp', preg_replace('/\?.*$/', '', $webp_full_src));
                                 $webp_full_disk = str_replace($webpSiteUrl, trailingslashit(ABSPATH), $webp_full_url);
-                                
-                                
+
                                 $webp_native_h_ceil = (is_array($webp_meta_ceil) && !empty($webp_meta_ceil['height'])) ? (int) $webp_meta_ceil['height'] : 0;
                                 $webp_full_reach = (wpc_nextgen_variant_exists(str_replace($webpSiteUrl, trailingslashit(ABSPATH), preg_replace('/\?.*$/', '', (string) $webp_full_src)), 'webp')
                                         && self::picture_variant_dims_ok($webp_full_disk, $webp_native_w, $webp_native_h_ceil))
@@ -18601,9 +16527,7 @@ CSS;
                     }
                 }
 
-
                 if (!(class_exists('WPC_Negotiated_Delivery') && WPC_Negotiated_Delivery::is_active())) {
-
 
                     if (!empty($image_source) && strpos($fallbackTag, 'data-wpc-fb=') === false && stripos($fallbackTag, '<img') !== false) {
                         $wpc_fb_origin  = esc_attr(preg_replace('/\?.*$/', '', (string) $image_source));
@@ -18611,9 +16535,7 @@ CSS;
                         $fallbackTag = preg_replace('/<img\b/i', '<img data-wpc-fb="' . $wpc_fb_origin . '" onerror="' . $wpc_fb_handler . '"', $fallbackTag, 1);
                     }
 
-
                     if ((self::picture_natural_fleet_enabled() || self::wpc_natural_nw()) && self::$zoneName !== '') {
-
 
                         $fallbackTag = preg_replace_callback(
                             '#https?://' . preg_quote(self::$zoneName, '#') . '/[^"\x27\s,>]*?(?:/w:(\d+))?/u:(https?://[^"\x27\s,>]+?\.(?:webp|avif|jpe?g|png|gif)(?![\w-]))(?:\?[^"\x27\s,>]*)?#i',
@@ -18624,7 +16546,7 @@ CSS;
                                 $ext = strtolower((string) pathinfo($path, PATHINFO_EXTENSION));
                                 if ($ext === '') $ext = 'webp';
                                 $noext = preg_replace('/\.[a-z0-9]+$/i', '', $path);
-                                
+
                                 if ($w > 5 && preg_match('#^(.*)-(\d+)x(\d+)$#', $noext, $d) && (int) $d[2] > 0) {
                                     $sw = (int) $d[2]; $sh = (int) $d[3];
                                     $h  = (int) round($w * $sh / $sw);
@@ -18640,12 +16562,6 @@ CSS;
                                     }
                                 }
 
-                                
-                                
-
-
-                                
-                                
                                 if ($w > 0) {
                                     return $m[0];
                                 }
@@ -18654,7 +16570,6 @@ CSS;
                             $fallbackTag
                         );
                     }
-
 
                     $fallback_src = (string) $image_source;
                     if ($fallback_src !== '' && stripos($fallback_src, '/u:') !== false
@@ -18680,7 +16595,6 @@ CSS;
                         );
                     }
 
-
                     if (!empty($image_source)
                         && preg_match('/\.webp$/i', (string) preg_replace('/[?#].*$/', '', (string) $image_source))
                         && $sourceSrcset !== ''
@@ -18697,9 +16611,6 @@ CSS;
                             $fallbackTag, 1);
                     }
 
-
-                    
-                    
                     $mobile_slot_sources = '';
                     try {
                         if (apply_filters('wpc_precise_slot_arm', true) && !empty($image_source)) {
@@ -18708,7 +16619,6 @@ CSS;
                             $slot_stem = (string) preg_replace('/(?:-\d+x\d+)?$/', '', (string) preg_replace('/-scaled$/', '', $slot_stem), 1);
                             $mobile_slot_w = (int) self::wpc_census_slot(wps_ic_atf_observation::joinKey((string) $image_source, $slot_stem))['m'];
                             if ($mobile_slot_w >= 24) {
-
 
                                 $mobile_slot_w2x = $mobile_slot_w * 2;
                                 foreach ([['tag' => $avifSource, 'type' => 'avif'], ['tag' => '<source' . $sourceSrcset . $sourceSizes . '>', 'type' => 'webp']] as $source_lane) {
@@ -18734,12 +16644,6 @@ CSS;
                         $mobile_slot_sources = '';
                     }
 
-                    
-                    
-                    
-                    
-                    
-                    
                     $single_rung_dpr_guard = function ($tag) {
                         if (!is_string($tag) || $tag === '' || stripos($tag, ' media=') !== false
                             || !preg_match('/srcset="([^"]*)"/i', $tag, $g1m)
@@ -18761,7 +16665,6 @@ CSS;
                 }
             }
         }
-
 
         if (!empty($_GET['dbgAjaxEnd']) && function_exists('current_user_can') && current_user_can('manage_options')) {
             return esc_html(print_r([$_POST, $_GET, wp_doing_ajax(), self::$isAjax, $image[0]], true));
@@ -18808,7 +16711,7 @@ CSS;
 
             foreach ($original_img_tag['original_tags'] as $tag => $value) {
                 if ($tag == 'src') {
-                    
+
                 } elseif ($tag == 'data-src') {
                     $src = $value;
 
@@ -18817,7 +16720,6 @@ CSS;
                         $webp = '/wp:0';
                     }
 
-                    
                     if (!(preg_match('/\.gif(\?|#|$)/i', $src) && !self::cf_is_delivery())) {
                         $src = self::$apiUrl . '/r:' . self::$isRetina . $webp . '/w:' . $this::getCurrentMaxWidth(1, self::isExcludedFrom('adaptive', $src)) . '/u:' . self::uForCdn($src);
                     }
@@ -18844,12 +16746,7 @@ CSS;
         if (isset($matches[1]) && isset($matches[2])) {
             return [$matches[1], $matches[2]];
         }
-        
-        
-        
-        
-        
-        
+
         if (class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_true_image_dimensions')) {
             $trueDimensions = wps_rewriteLogic::wpc_true_image_dimensions($url);
             if (is_array($trueDimensions) && !empty($trueDimensions['width']) && !empty($trueDimensions['height'])) {
@@ -18880,8 +16777,7 @@ CSS;
         }
 
         if (self::$isMobile) {
-            
-            
+
             return '';
         }
 
@@ -18889,12 +16785,10 @@ CSS;
 
         preg_match_all('/((https?\:\/\/|\/\/)[^\s]+\S+\.(' . (function_exists('wpc_image_extension_pattern') ? wpc_image_extension_pattern('jpg|jpeg|png|gif|svg|webp') : 'jpg|jpeg|png|gif|svg|webp') . '))\s(\d{1,5}+[wx])/si', $srcset, $srcset_links);
 
-        
         $maxWidthMatches = [];
         if (!empty($original_img_tag['original_tags']['sizes'])) {
             preg_match('/max-width:\s*(\d+)px/si', $original_img_tag['original_tags']['sizes'], $maxWidthMatches);
         }
-
 
         $largestWidth = 0;
         $largestSrc = '';
@@ -18907,7 +16801,6 @@ CSS;
                 $url = trim($parts[0]);
                 $w = trim($parts[1]);
 
-                
                 if (strpos($w, 'w') !== false) {
                     $wi = (int)str_replace('w', '', $w);
                     if ($wi > $largestWidth) {
@@ -18920,7 +16813,6 @@ CSS;
 
         $originalSrc = $original_img_tag['original_src'] ?? '';
 
-        
         $originalLooksResized = false;
         $originalWidthFromName = 0;
 
@@ -18931,10 +16823,8 @@ CSS;
             }
         }
 
-        
         $fullSrc = $originalSrc;
 
-        
         if (!empty($largestSrc)) {
             if (empty($fullSrc)) {
                 $fullSrc = $largestSrc;
@@ -18945,7 +16835,6 @@ CSS;
             }
         }
 
-
         if ($fullSrc !== '' && $largestSrc !== ''
             && ((!empty($original_img_tag['original_tags']['class'])
                 && self::wpc_hard_crop_img($originalSrc, (string) $original_img_tag['original_tags']['class']))
@@ -18955,11 +16844,9 @@ CSS;
 
         $retina_native_w = (int) $largestWidth;
 
-
         if (!apply_filters('wpc_retina_clamp_enabled', true)) {
             $retina_native_w = 0;
         }
-
 
         if (!empty($srcset_links[0])) {
             $hasXDescriptor = false;
@@ -18976,7 +16863,6 @@ CSS;
                     continue;
                 }
 
-
                 $webp = '/wp:' . self::$webp;
                 if (self::isExcludedFrom('webp', $srcset_url)) {
                     $webp = '';
@@ -18987,7 +16873,6 @@ CSS;
                     continue;
                 }
 
-                
                 $isXDescriptor = (strpos($srcset_width, 'x') !== false);
 
                 if ($isXDescriptor) {
@@ -18999,18 +16884,15 @@ CSS;
                     $extension = 'w';
                 }
 
-                
                 if (strpos($srcset_url, self::$zoneName) !== false) {
                     $newSrcSet .= $srcset_url . ' ' . $width_val . $extension . ', ';
                     continue;
                 }
 
-                
                 if (strpos($srcset_url, '.svg') !== false) {
                     $newSrcSet .= wpc_asset_zone_url(self::$zoneName, 'm:0', self::reformatUrl($srcset_url), $srcset_url) . ' ' . $width_val . $extension . ', ';
                     continue;
                 }
-
 
                 if ($isXDescriptor) {
                     $isRetina = ($width_val >= 2) ? '1' : '0';
@@ -19026,17 +16908,13 @@ CSS;
                     continue;
                 }
 
-
                 $width_url = $width_val;
                 $srcsetWidthExtension = $width_val . 'w';
 
-                
                 $newSrcSet .= self::$apiUrl . '/r:0' . $webp . '/w:' . self::getCurrentMaxWidth($width_url, self::isExcludedFrom('adaptive', $srcset_url)) . '/u:' . self::uForCdn($srcset_url) . ' ' . $srcsetWidthExtension . ', ';
 
-                
                 if (wpc_retina_on(self::$settings, 'retina-in-srcset') && !empty($fullSrc)) {
                     $retinaWidth = (int)$width_url * 2;
-
 
                     if ($retina_native_w <= 0 || $retinaWidth <= $retina_native_w) {
                         $newSrcSet .= self::$apiUrl . '/r:1' . $webp . '/w:' . self::getCurrentMaxWidth($retinaWidth, self::isExcludedFrom('adaptive', $fullSrc)) . '/u:' . self::uForCdn($fullSrc) . ' ' . ($retinaWidth . 'w') . ', ';
@@ -19044,16 +16922,12 @@ CSS;
                 }
             }
 
-            
-
-
             if (!$hasXDescriptor && !empty($maxWidthMatches[1]) && (int)$maxWidthMatches[1] >= 480 && !empty($fullSrc)) {
 
                 $webp = '/wp:' . self::$webp;
                 if (self::isExcludedFrom('webp', $fullSrc)) {
                     $webp = '';
                 }
-
 
                 if (($retina_native_w <= 0 || 480 <= $retina_native_w)
                     && apply_filters('wpc_inject_480', true, $fullSrc)) {
@@ -19081,19 +16955,17 @@ CSS;
         if (!apply_filters('wpc_inject_480', true, $srcset)) {
             return $srcset;
         }
-        
+
         if (preg_match('/\s480w/', $srcset)) {
             return $srcset;
         }
 
-        
         preg_match_all('/w:(\d+)/si', $srcset, $w_matches); 
         preg_match_all('/(\S+)\s(\d+)w/si', $srcset, $srcset_matches); 
 
         $w_widths = array_map('intval', $w_matches[1]); 
         $srcset_widths = array_map('intval', $srcset_matches[2]);
 
-        
         $nearest = null;
         foreach ($srcset_widths as $width) {
             if ($width > 480 && ($nearest === null || $width < $nearest)) {
@@ -19101,7 +16973,6 @@ CSS;
             }
         }
 
-        
         $nearest_w = null;
         foreach ($w_widths as $w_width) {
             if ($w_width > 480 && ($nearest_w === null || $w_width < $nearest_w)) {
@@ -19109,31 +16980,26 @@ CSS;
             }
         }
 
-        
         if ($nearest !== null) {
             preg_match('/(.*\s)' . $nearest . 'w/', $srcset, $matches);
             if (!empty($matches)) {
                 $url_pattern = $matches[1];
-                
+
                 $new_480w_entry = $url_pattern . '480w';
 
-                
                 $srcset = str_replace($url_pattern . $nearest . 'w', $new_480w_entry . ', ' . $url_pattern . $nearest . 'w', $srcset);
             }
         }
 
-        
         if ($nearest_w !== null) {
-            
+
             preg_match('/(.*w:)' . $nearest_w . '(.*)/', $srcset, $url_matches);
             if (!empty($url_matches)) {
                 $before_w = $url_matches[1];
                 $after_w = $url_matches[2];
 
-                
                 $new_url = str_replace('w:' . $nearest_w, 'w:480', $url_matches[0]);
 
-                
                 $parts = explode($url_matches[0], $srcset, 2);
                 $srcset = $parts[0] . $new_url . ', ' . $url_matches[0] . (isset($parts[1]) ? $parts[1] : '');
             }
@@ -19156,7 +17022,6 @@ CSS;
                 continue;
             }
 
-            
             if (!preg_match('/^\s*(\S+)(?:\s+(.+))?\s*$/', $candidate, $m)) {
                 $rebuilt[] = $candidate;
                 continue;
@@ -19169,32 +17034,26 @@ CSS;
                 continue;
             }
 
-
-            
             if (strpos($url, self::$zoneName) !== false) {
                 $rebuilt[] = trim($url . ' ' . $descriptor);
                 continue;
             }
 
-            
             if ($this->defaultExcluded($url) || self::isExcluded($url) || self::isExcludedFrom('cdn', $url)) {
                 $rebuilt[] = trim($url . ' ' . $descriptor);
                 continue;
             }
 
-            
             if (!self::isImage($url)) {
                 $rebuilt[] = trim($url . ' ' . $descriptor);
                 continue;
             }
 
-            
             if ((self::$externalUrlEnabled == 'false' || self::$externalUrlEnabled == '0') && !self::imageUrlMatchingSiteUrl($url)) {
                 $rebuilt[] = trim($url . ' ' . $descriptor);
                 continue;
             }
 
-            
             if (stripos($url, '.svg') !== false) {
                 $cdnUrl = wpc_asset_zone_url(self::$zoneName, 'm:0', self::reformatUrl($url), $url);
             } else {
@@ -19215,6 +17074,5 @@ CSS;
 
         return implode(', ', $rebuilt);
     }
-
 
 }

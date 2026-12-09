@@ -4,24 +4,12 @@
  * File: addons/cf-sdk/cf-sdk.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
 if (!function_exists('wpc_cf_permission_rows')) {
-    
-
-
-
-
-
-
-
-
-
-
 
     function wpc_cf_permission_rows()
     {
@@ -88,10 +76,6 @@ if (!function_exists('wpc_cf_permission_rows')) {
 }
 
 if (!function_exists('wpc_cf_permission_row_lines')) {
-    
-
-
-
 
     function wpc_cf_permission_row_lines($row)
     {
@@ -104,10 +88,6 @@ if (!function_exists('wpc_cf_permission_row_lines')) {
 }
 
 if (!function_exists('wpc_cf_store_privileges')) {
-    
-
-
-
 
     function wpc_cf_store_privileges($privs)
     {
@@ -120,10 +100,6 @@ if (!function_exists('wpc_cf_store_privileges')) {
 }
 
 if (!function_exists('wpc_cf_permission_verdict')) {
-    
-
-
-
 
     function wpc_cf_permission_verdict($tests)
     {
@@ -150,9 +126,6 @@ if (!function_exists('wpc_cf_permission_verdict')) {
     }
 }
 
-
-
-
 const WPC_BYPASS_RULE_REF = 'wpc-bypass-cache';
 const WPC_STATIC_RULE_REF = 'wpc-static-assets';
 const WPC_HOMEPAGE_RULE_REF = 'wpc-homepage-html';
@@ -160,12 +133,9 @@ const WPC_FULLHTML_RULE_REF = 'wpc-full-html';
 const WPC_CONFIG_INJECT_RULE_REF = 'wpc-config-inject'; 
 const WPC_ROBOTS_RULE_REF = 'wpc-robots-sitemap';
 
-
-
 if (!class_exists('wps_ic_cf_rules') && defined('WPS_IC_DIR') && function_exists('wpc_plugin_dependency_load')) {
     wpc_plugin_dependency_load('classes/cf_rules.class.php', 'class', 'wps_ic_cf_rules');
 }
-
 
 class WPC_CloudflareAPI
 {
@@ -180,22 +150,16 @@ class WPC_CloudflareAPI
     private $apiToken;
     private $apiBase = 'https://api.cloudflare.com/client/v4/';
 
-    
-
-
-
-
     public function __construct($apiToken = '')
     {
 
         if (empty($apiToken)) {
-            
+
             return false;
         }
 
         $this->apiToken = $apiToken;
     }
-
 
     public function configureCF($htmlCacheMode, $staticAssetsEnabled)
     {
@@ -211,12 +175,6 @@ class WPC_CloudflareAPI
         $siteUrl = site_url();
         $zoneName = str_replace(array('http://', 'https://', '/'), '', $siteUrl);
 
-        
-        
-        
-        
-        
-        
         $keys = $requests->keys('updateCFConfig', ['token' => $token, 'zone' => $zoneInput, 'zoneName' => $zoneName, 'siteUrl' => $siteUrl, 'apikey' => $apikey, 'time' => microtime(true), 'staticAssets' => $staticAssetsEnabled, 'htmlCache' => $htmlCacheMode], (int) apply_filters('wpc_cf_keys_timeout', 15));
 
         if ($keys['ok']) {
@@ -224,12 +182,6 @@ class WPC_CloudflareAPI
         }
         return new WP_Error('wpc_cf_config_failed', 'Cloudflare configuration was not applied (' . (string) $keys['why'] . ')', ['why' => (string) $keys['why'], 'code' => (string) ($keys['code'] ?? '')]);
     }
-
-
-    
-
-
-
 
     public function checkRocketLoader($zoneId)
     {
@@ -239,13 +191,12 @@ class WPC_CloudflareAPI
             if (function_exists('wpc_net_breaker_refused') && wpc_net_breaker_refused($rlResp)) {
                 return $rlResp;
             }
-            
+
             $results[$zoneId] = new WP_Error('cloudflare_api_error', "Failed to fetch Rocket Loader " . $rlResp->get_error_message());
 
             return 'failed to fetch rocket loader';
         }
 
-        
         if (!empty($rlResp['result']) && isset($rlResp['result']['value'])) {
             $results[$zoneId] = ['value' => $rlResp['result']['value'],       
                 'modified_on' => $rlResp['result']['modified_on'] ?? null, 'editable' => $rlResp['result']['editable'] ?? null,];
@@ -257,7 +208,6 @@ class WPC_CloudflareAPI
             return false;
         }
     }
-
 
     private function getRequest($endpoint, $query = [], $requireHttpSuccess = false, $includeHttpError = false)
     {
@@ -284,21 +234,10 @@ class WPC_CloudflareAPI
         return new WP_Error('cloudflare_api_error', 'unsuccessful response (http ' . $status . ')');
     }
 
-    
-
-
-
-
     private function getHeaders()
     {
         return ['Authorization' => 'Bearer ' . $this->apiToken, 'Content-Type' => 'application/json',];
     }
-
-    
-
-
-
-
 
     private function processResponse($response)
     {
@@ -306,9 +245,6 @@ class WPC_CloudflareAPI
             return $response;
         }
 
-        
-        
-        
         if ((int) wp_remote_retrieve_response_code($response) === 429) {
             return new WP_Error('cloudflare_rate_limited', 'rate limited (http 429)', ['retry_after' => wp_remote_retrieve_header($response, 'retry-after')]);
         }
@@ -316,8 +252,6 @@ class WPC_CloudflareAPI
         $body = wp_remote_retrieve_body($response);
         $data = json_decode($body, true);
 
-        
-        
         if (!is_array($data)) {
             return new WP_Error('cloudflare_api_error', 'non-json response (http ' . (int) wp_remote_retrieve_response_code($response) . ')');
         }
@@ -335,7 +269,6 @@ class WPC_CloudflareAPI
         return $data;
     }
 
-
     public static function classifyResult($result)
     {
         if ($result === true) {
@@ -351,7 +284,7 @@ class WPC_CloudflareAPI
         if (is_wp_error($result)) {
             $code = (string) $result->get_error_code();
             $msg  = (string) $result->get_error_message();
-            
+
             if ($code === 'http_request_failed'
                 || stripos($msg, 'timed out') !== false || stripos($msg, 'timeout') !== false
                 || stripos($msg, 'could not resolve') !== false || stripos($msg, 'failed to connect') !== false
@@ -359,7 +292,7 @@ class WPC_CloudflareAPI
                 return ['ok' => false, 'mode' => 'unreachable',
                     'detail' => 'Could not reach Cloudflare (' . ($msg !== '' ? $msg : 'no response') . '). This is usually transient — try Reconnect again.'];
             }
-            
+
             $data  = $result->get_error_data();
             $codes = [];
             if (is_array($data)) {
@@ -392,11 +325,6 @@ class WPC_CloudflareAPI
             'detail' => 'Could not complete — no Cloudflare response captured (likely a token or connection issue). Try Reconnect again.'];
     }
 
-    
-
-
-
-
     public function listZones($page = 1)
     {
         return $this->getRequest('zones', ['per_page' => 50, 'page' => $page]);
@@ -418,19 +346,12 @@ class WPC_CloudflareAPI
         return is_wp_error($answer) ? '' : (string) ($answer['result']['plan']['legacy_id'] ?? '');
     }
 
-    
-
-
-
-
-
     public function purgeCache($zoneId)
     {
         $wpc_r = $this->postRequest("zones/$zoneId/purge_cache", ['purge_everything' => true,]);
         $this->wpc_ledger('purge_everything', 'zone', 1, $wpc_r, '');
         return $wpc_r;
     }
-
 
     public function purgeSiteHosts($zoneId, $deferred = false)
     {
@@ -442,14 +363,11 @@ class WPC_CloudflareAPI
             (int) apply_filters('wpc_cf_async_purge_timeout', 3));
     }
 
-
     public function purgeFilesAsync($zoneId, $files)
     {
         if (empty($files) || !is_array($files)) return null;
         $url = $this->apiBase . "zones/$zoneId/purge_cache";
 
-        
-        
         $wpc_blk = (bool) apply_filters('wpc_cf_purge_blocking', true); 
         $response = wp_remote_post($url, [
             'headers'  => $this->getHeaders(),
@@ -462,7 +380,6 @@ class WPC_CloudflareAPI
         return $wpc_r;
     }
 
-
     public function purgeByTags($zoneId, $tags)
     {
         $tags = array_values(array_unique(array_filter(array_map('strval', (array) $tags), 'strlen')));
@@ -472,13 +389,11 @@ class WPC_CloudflareAPI
             'body'    => json_encode(['tags' => array_slice($tags, 0, 100)]), 
             'timeout' => (int) apply_filters('wpc_cf_async_purge_timeout', 3),
         ]);
-        
-        
+
         $wpc_r = $this->processResponse($response);
         $this->wpc_ledger('tags', 'tag', count($tags), $wpc_r, implode(' ', array_slice($tags, 0, 3)));
         return $wpc_r;
     }
-
 
     public function purgeByPrefixes($zoneId, $prefixes)
     {
@@ -495,7 +410,6 @@ class WPC_CloudflareAPI
         $this->wpc_ledger('prefixes', 'prefix', count($prefixes), $wpc_r, implode(' ', array_slice($prefixes, 0, 3)));
         return $wpc_r;
     }
-
 
     public function purgeByHosts($zoneId, $hosts, $blocking = true, $timeout = null)
     {
@@ -518,9 +432,6 @@ class WPC_CloudflareAPI
         return $wpc_r;
     }
 
-    
-    
-    
     public static function authRefusal($result)
     {
         if (!is_wp_error($result)) {
@@ -542,13 +453,11 @@ class WPC_CloudflareAPI
         if (!function_exists('wpc_purge_ledger_add')) {
             return;
         }
-        
-        
+
         if (is_array($response) && !empty($response['fire_and_forget'])) { $method .= ':async'; }
         $wpc_ok = !is_wp_error($response) && is_array($response) && !empty($response['success']);
         wpc_purge_ledger_add($method, $scope, $count, $wpc_ok, $sample);
     }
-
 
     private function postRequest($endpoint, $body = [], $timeout = null)
     {
@@ -559,7 +468,6 @@ class WPC_CloudflareAPI
         return $this->noteWrite($endpoint, $body, $this->processResponse($response));
     }
 
-
     public function purgeFiles($zoneId, $files)
     {
         $wpc_r = $this->postRequest("zones/$zoneId/purge_cache", ['files' => $files,]);
@@ -567,13 +475,11 @@ class WPC_CloudflareAPI
         return $wpc_r;
     }
 
-
     public function purgeScoped($zoneId, $hosts)
     {
         $hosts = array_values(array_filter(array_unique(array_map('strval', (array) $hosts)), 'strlen'));
         return ['scoped' => !empty($hosts), 'hosts' => $hosts, 'result' => $this->purgeByHosts($zoneId, $hosts)];
     }
-
 
     public function verifyCfCnameLive($cfCname, $tries = 3, $timeout = 8)
     {
@@ -581,13 +487,9 @@ class WPC_CloudflareAPI
         if ($cfCname === '' || !function_exists('wp_remote_get')) {
             return false;
         }
-        
+
         $probe = 'https://' . $cfCname . '/wp-content/uploads/wpc-cname-verify.png?cb=' . (function_exists('wp_rand') ? wp_rand() : 1);
-        
-        
-        
-        
-        
+
         $probeHeaders = [];
         $storedCname = (defined('WPS_IC_CF_CNAME') && function_exists('get_option')) ? strtolower(trim((string) get_option(WPS_IC_CF_CNAME, ''))) : '';
         $tokenHostOk = $storedCname !== '' && $storedCname === strtolower($cfCname);
@@ -603,9 +505,7 @@ class WPC_CloudflareAPI
         $challengeWitness = null;
         $probe_code = 0;
         $probe_why = '';
-        
-        
-        
+
         $probe_rr = '';
         for ($i = 0; $i < max(1, (int) $tries); $i++) {
             $r = wpc_tls_request('wp_remote_get', $probe, ['timeout' => max(2, (int) $timeout), 'sslverify' => true, 'redirection' => 0, 'headers' => $probeHeaders]);
@@ -621,7 +521,6 @@ class WPC_CloudflareAPI
                 $cfMitigated = (string) wp_remote_retrieve_header($r, 'cf-mitigated');
                 $through_cf = !empty($cfRay);
                 $site_not_found = (stripos($body, 'Site not found') !== false) || (stripos($body, '"hasApikey":false') !== false);
-
 
                 $resolved_status = ($code === 404) || ($code === 200 && stripos($ctype, 'image/') !== false) || in_array($code, [301, 302, 307, 308], true);
                 if ($through_cf && !$site_not_found && $resolved_status) {
@@ -641,8 +540,7 @@ class WPC_CloudflareAPI
                 wpc_diag_sleep(2, 'cf-cname-verify');
             }
         }
-        
-        
+
         if ($challengeWitness !== null && function_exists('update_option')) {
             update_option('wpc_cf_verify_challenged2114', $challengeWitness, false);
         }
@@ -652,30 +550,17 @@ class WPC_CloudflareAPI
         return false;
     }
 
-    
-
-
-
-
-
     public function getCdnBypassToken() {
         $data = $this->cdnBypassReply('getCdnBypassToken');
         if ($data === false) {
             return false;
         }
 
-        
-        
         if (function_exists('update_option')) {
             update_option('wpc_cf_bypass_tok2114', (string) $data['token'], false);
         }
         return $data['token'];
     }
-
-    
-
-
-
 
     public function getCdnBypassState()
     {
@@ -689,7 +574,6 @@ class WPC_CloudflareAPI
         return ['token' => (string) $data['token'], 'rotate_due' => $flag('rotate_due'), 'synced' => array_key_exists('pods_synced', $data) && $data['pods_synced'] !== null ? $data['pods_synced'] === true : null];
     }
 
-    
     public static function isBypassToken($token)
     {
         return is_string($token) && preg_match('/^[A-Za-z0-9_.\-]{8,128}$/', $token) === 1;
@@ -724,7 +608,6 @@ class WPC_CloudflareAPI
         }
         return (array) $body['data'];
     }
-
 
     public function retireRendererAllowRule($zoneId)
     {
@@ -763,7 +646,6 @@ class WPC_CloudflareAPI
         return $clean;
     }
 
-    
     private function bypassRuleHeldReason($zoneId)
     {
         $presented = (string) get_option('wpc_cf_bypass_tok2114', '');
@@ -876,12 +758,6 @@ class WPC_CloudflareAPI
         return $packed === false ? $ip : (string) inet_ntop($packed);
     }
 
-    
-    
-    
-    
-    
-    
     public function addCdnHostExemptRule($zoneId) {
         if (!apply_filters('wpc_cf_cdn_host_exempt', true)) {
             return false;
@@ -986,14 +862,6 @@ class WPC_CloudflareAPI
         return $result;
     }
 
-    
-
-
-
-
-
-
-
     public function addCdnBypassRule($zoneId) {
         $skip = wps_ic_cf_rules::converge_skip($this, $zoneId);
         if (function_exists('wpc_cache_first_log')) {
@@ -1004,13 +872,6 @@ class WPC_CloudflareAPI
         }
         return $skip['result'];
     }
-
-    
-
-    
-
-
-
 
     public function getFirewallCustomEntrypoint($zoneId)
     {
@@ -1026,7 +887,6 @@ class WPC_CloudflareAPI
             'rules' => isset($answer['result']['rules']) && is_array($answer['result']['rules']) ? $answer['result']['rules'] : []];
     }
 
-    
     public function postFirewallCustomRule($zoneId, $rulesetId, array $rule)
     {
         if ($rulesetId === '') {
@@ -1045,7 +905,6 @@ class WPC_CloudflareAPI
         return $this->deleteRequest("zones/$zoneId/rulesets/$rulesetId/rules/$ruleId");
     }
 
-    
     public function hasLegacyBypassRule($zoneId)
     {
         $legacy = $this->getRequest('zones/' . $zoneId . '/firewall/rules');
@@ -1097,18 +956,6 @@ class WPC_CloudflareAPI
         return $found;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
     public function rotateCdnBypassToken($zoneId, $tighten = true)
     {
         $options = get_option(WPS_IC_OPTIONS);
@@ -1121,8 +968,6 @@ class WPC_CloudflareAPI
             return false;
         }
 
-        
-        
         $deployedRule = $this->wpc_find_bypass_rule($zoneId);
         if ($deployedRule['rule'] === '') {
             if ($deployedRule['legacy']) {
@@ -1174,13 +1019,6 @@ class WPC_CloudflareAPI
                 'pods_synced' => $synced];
     }
 
-    
-
-
-
-
-
-
     public function adoptCdnBypassToken($zoneId, $token, array $deployedRule, $synced = false)
     {
         $token = (string) $token;
@@ -1200,7 +1038,6 @@ class WPC_CloudflareAPI
         return 'any(http.request.headers["x-origin-auth"][*] == "' . $token . '")';
     }
 
-    
     public static function bypassMembers($expression)
     {
         if (preg_match_all('/headers\["x-origin-auth"\]\[\*\]\s*==\s*"([^"]+)"/', (string) $expression, $found) < 1) {
@@ -1208,12 +1045,6 @@ class WPC_CloudflareAPI
         }
         return array_values(array_unique($found[1]));
     }
-
-    
-
-
-
-
 
     public function scheduleBypassNarrow($zoneId, $token, $deployedExpression)
     {
@@ -1232,7 +1063,6 @@ class WPC_CloudflareAPI
         return 'scheduled';
     }
 
-    
     private function widenBypassRule($zoneId, array $deployedRule, $newToken, $newExpression)
     {
         $unionExpression = $newExpression;
@@ -1280,10 +1110,6 @@ class WPC_CloudflareAPI
         );
     }
 
-    
-
-
-
     public function tightenCdnBypassRule($zoneId, $expression)
     {
         $deployedRule = $this->wpc_find_bypass_rule($zoneId);
@@ -1297,18 +1123,11 @@ class WPC_CloudflareAPI
         return $this->wpc_write_bypass_expression($zoneId, $deployedRule, $expression);
     }
 
-    
-
-
-
-
-
     public function removeCdnBypassRule($zoneId) {
         $out = $this->removeOwnedFirewallRules($zoneId, [self::BYPASS_DESCRIPTION]);
         return $out['removed'] > 0;
     }
 
-    
     public function removeOwnedFirewallRules($zoneId, array $descriptions)
     {
         $out = ['removed' => 0, 'failed' => 0, 'read_failed' => false];
@@ -1350,7 +1169,6 @@ class WPC_CloudflareAPI
         return $out;
     }
 
-    
     public static function teardownOwned($token, $zoneId, $cnameHost = '')
     {
         $steps = [];
@@ -1417,7 +1235,6 @@ class WPC_CloudflareAPI
             }
         }
     }
-
 
     public function whitelistIPs($zoneId, ?array $list = null)
     {
@@ -1522,12 +1339,10 @@ class WPC_CloudflareAPI
         return $note === self::WHITELIST_NOTE || strpos($note, self::WHITELIST_NOTE . ' v:') === 0;
     }
 
-
     public function removeWhitelistIP($zoneId)
     {
         $r = [];
         $r[] = $this->removeIpAccessRuleByNote($zoneId, 'WP Compress API Endpoint');
-
 
         return $r;
     }
@@ -1540,7 +1355,7 @@ class WPC_CloudflareAPI
         $perPage = 50; 
 
         do {
-            
+
             $response = $this->getRequest($url . "?page=$page&per_page=$perPage");
 
             if (is_wp_error($response)) {
@@ -1582,7 +1397,6 @@ class WPC_CloudflareAPI
     {
         $url = 'zones/' . $zoneId . '/firewall/rules';
 
-        
         $response = $this->getRequest($url);
 
         if (is_wp_error($response)) {
@@ -1619,7 +1433,7 @@ class WPC_CloudflareAPI
         $body = ["mode" => 'whitelist', "configuration" => ["target" => filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? "ip6" : "ip", "value" => $ip,], "notes" => $note];
 
         $response = $this->postRequest($url, $body);
-        
+
         if (is_wp_error($response)) {
 
             if ($response->get_error_message() == 'firewallaccessrules.api.duplicate_of_existing') {
@@ -1637,7 +1451,6 @@ class WPC_CloudflareAPI
     {
         $url = 'zones/' . $zoneId . '/firewall/access_rules/rules';
 
-        
         $response = $this->getRequest($url);
 
         if (is_wp_error($response)) {
@@ -1654,7 +1467,7 @@ class WPC_CloudflareAPI
 
                     $ruleId = $rule['id'];
                     $r = 'found ip ' . $ip . "\r\n";
-                    
+
                     return $r;
                 }
             }
@@ -1663,16 +1476,15 @@ class WPC_CloudflareAPI
 
     public function expandIPv6($ip)
     {
-        
+
         $segments = explode(':', $ip);
 
-        
         if (strpos($ip, '::') !== false) {
             $missingSegments = 8 - count($segments) + 1; 
             $expandedSegments = [];
             foreach ($segments as $segment) {
                 if ($segment === '') {
-                    
+
                     for ($i = 0; $i < $missingSegments; $i++) {
                         $expandedSegments[] = '0000';
                     }
@@ -1683,15 +1495,12 @@ class WPC_CloudflareAPI
             $segments = $expandedSegments;
         }
 
-        
         foreach ($segments as &$segment) {
             $segment = str_pad($segment, 4, '0', STR_PAD_LEFT);
         }
 
-        
         return implode(':', $segments);
     }
-
 
     public function setRocketLoader($zoneId, $value)
     {
@@ -1702,7 +1511,6 @@ class WPC_CloudflareAPI
         return $this->patchRequest("zones/$zoneId/settings/rocket_loader", ['value' => $value]);
     }
 
-
     private function patchRequest($endpoint, $body = [])
     {
         $url = $this->apiBase . $endpoint;
@@ -1712,20 +1520,16 @@ class WPC_CloudflareAPI
         return $this->noteWrite($endpoint, $body, $this->processResponse($response));
     }
 
-
     public function updateWPCCacheConfig($zoneId, $staticAssetsEnabled, $htmlCacheMode)
     {
         $results = [];
         $results['debug'] = [];
 
-        
         $results['debug']['input'] = ['zoneId' => $zoneId, 'staticAssetsEnabled' => $staticAssetsEnabled, 'htmlCacheMode' => $htmlCacheMode];
 
-        
         $anyCacheEnabled = $staticAssetsEnabled || ($htmlCacheMode !== 'off');
         $results['debug']['anyCacheEnabled'] = $anyCacheEnabled;
 
-        
         if ($anyCacheEnabled) {
             $results['debug']['bypass_action'] = 'ensuring current domain is in rule';
             $bypassResult = $this->addCacheRule($zoneId, $this->getBypassRule(), ['index' => 1]);
@@ -1738,7 +1542,6 @@ class WPC_CloudflareAPI
             $results['bypass'] = $this->deleteCacheRuleByRef($zoneId, WPC_BYPASS_RULE_REF);
         }
 
-        
         if ($staticAssetsEnabled) {
             $results['debug']['static_action'] = 'ensuring current domain is in rule';
             $staticResult = $this->addCacheRule($zoneId, $this->getStaticAssetsRule());
@@ -1751,7 +1554,6 @@ class WPC_CloudflareAPI
             $results['static'] = $this->deleteCacheRuleByRef($zoneId, WPC_STATIC_RULE_REF);
         }
 
-        
         if ($htmlCacheMode === 'home' || $htmlCacheMode === 'all') {
             $results['debug']['homepage_action'] = 'ensuring current domain is in rule';
             $homepageResult = $this->addCacheRule($zoneId, $this->getHomepageHTMLRule());
@@ -1766,7 +1568,6 @@ class WPC_CloudflareAPI
             $results['homepage'] = $this->deleteCacheRuleByRef($zoneId, WPC_HOMEPAGE_RULE_REF);
         }
 
-        
         if ($htmlCacheMode === 'all') {
             $results['debug']['fullhtml_action'] = 'ensuring current domain is in rule';
             $fullhtmlResult = $this->addCacheRule($zoneId, $this->getFullHTMLRule());
@@ -1781,19 +1582,16 @@ class WPC_CloudflareAPI
             $results['fullhtml'] = $this->deleteCacheRuleByRef($zoneId, WPC_FULLHTML_RULE_REF);
         }
 
-
         $results['debug']['tiered_cache_action'] = 'enabling (tag purge is tier-agnostic)';
         $results['tiered_cache'] = $this->enableTieredCache($zoneId);
 
         return $results;
     }
 
-
     public function addCacheRule($zoneId, $rule, $position = null)
     {
         $ruleRef = $rule['ref'];
 
-        
         $existingRule = $this->findCacheRuleByRef($zoneId, $ruleRef);
 
         if ($existingRule) {
@@ -1802,25 +1600,20 @@ class WPC_CloudflareAPI
             return $this->addDomainsToRule($zoneId, $ruleRef, $currentDomains);
         }
 
-        
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
 
-        
         if (is_wp_error($rulesetId)) {
             return $this->writeCacheRule($zoneId, $ruleRef, 'postRequest', "zones/$zoneId/rulesets", ['name' => 'Cache Rules', 'kind' => 'zone', 'phase' => 'http_request_cache_settings', 'rules' => [$rule]]);
         }
 
-        
         $body = $rule;
         if ($position !== null) {
             $body['position'] = $position;
         }
 
-        
         return $this->writeCacheRule($zoneId, $ruleRef, 'postRequest', "zones/$zoneId/rulesets/$rulesetId/rules", $body);
     }
 
-    
     public function patchCacheRule($zoneId, $ruleId, array $rule)
     {
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
@@ -1828,12 +1621,10 @@ class WPC_CloudflareAPI
         return $this->writeCacheRule($zoneId, $rule['ref'] ?? '', 'patchRequest', "zones/$zoneId/rulesets/$rulesetId/rules/$ruleId", $rule);
     }
 
-
     public function listPageRules($zoneId)
     {
         return $this->getRequest("zones/$zoneId/pagerules");
     }
-
 
     public function getZoneCacheState($zoneId)
     {
@@ -1845,12 +1636,10 @@ class WPC_CloudflareAPI
         $cr = $this->getRequest("zones/$zoneId/cache/cache_reserve");
         $out['cache_reserve'] = is_wp_error($cr) ? ('ERR: ' . $cr->get_error_message()) : ($cr['result']['value'] ?? ($cr['value'] ?? 'unknown'));
 
-
         $tc = $this->getRequest("zones/$zoneId/argo/tiered_caching");
         $out['tiered_caching'] = is_wp_error($tc) ? ('ERR: ' . $tc->get_error_message()) : ($tc['result']['value'] ?? ($tc['value'] ?? 'unknown'));
         $st = $this->getRequest("zones/$zoneId/cache/tiered_cache_smart_topology_enable");
         $out['smart_tiered_topology'] = is_wp_error($st) ? ('ERR: ' . $st->get_error_message()) : ($st['result']['value'] ?? ($st['value'] ?? 'unknown'));
-
 
         $rt = $this->getRequest("zones/$zoneId/cache/regional_tiered_cache");
         $out['regional_tiered_cache'] = is_wp_error($rt) ? ('ERR: ' . $rt->get_error_message()) : ($rt['result']['value'] ?? ($rt['value'] ?? 'unknown'));
@@ -1866,7 +1655,6 @@ class WPC_CloudflareAPI
         return $out;
     }
 
-
     public function enableTieredCache($zoneId)
     {
         $out = [];
@@ -1877,25 +1665,12 @@ class WPC_CloudflareAPI
         return $out;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
-
     public function probeDeviceKeySupport($zoneId)
     {
         $ref = self::DEVICE_KEY_PROBE_REF;
         $out = ['supported' => false, 'detail' => ''];
         try {
-            
+
             $rule = [
                 'ref'         => $ref,
                 'action'      => 'set_cache_settings',
@@ -1933,18 +1708,10 @@ class WPC_CloudflareAPI
             $out['detail'] = 'threw: ' . substr($e->getMessage(), 0, 90);
             return $out;
         } finally {
-            
+
             try { $this->deleteCacheRuleByRef($zoneId, $ref); } catch (\Throwable $e) {}
         }
     }
-
-    
-
-
-
-
-
-
 
     public function getTieredCacheState($zoneId)
     {
@@ -2202,17 +1969,11 @@ class WPC_CloudflareAPI
         return $state;
     }
 
-    
-
-
-
-
     public function getCacheVariants($zoneId, $requireHttpSuccess = false)
     {
         return $this->getRequest("zones/$zoneId/cache/variants", [], $requireHttpSuccess);
     }
 
-    
     public function patchCacheVariants($zoneId, array $value)
     {
         return $this->patchRequest("zones/$zoneId/cache/variants", ['value' => $value]);
@@ -2256,13 +2017,12 @@ class WPC_CloudflareAPI
         return null;
     }
 
-
     public function listCacheRules($zoneId)
     {
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
 
         if (is_wp_error($rulesetId)) {
-            
+
             if ($rulesetId->get_error_code() === 'no_ruleset') {
                 return [];
             }
@@ -2289,16 +2049,10 @@ class WPC_CloudflareAPI
         return $ruleset['rules'] ?? [];
     }
 
-    
-
-
-
-
     private function getCurrentDomainVariations()
     {
         $domain = $this->getDomain();
 
-        
         if (strpos($domain, 'www.') === 0) {
             $base_domain = substr($domain, 4);
             return [$domain, $base_domain];
@@ -2308,12 +2062,10 @@ class WPC_CloudflareAPI
         }
     }
 
-
     public function getDomain()
     {
         $current_host = parse_url(get_site_url(), PHP_URL_HOST);
 
-        
         if (strpos($current_host, 'www.') === 0) {
             $current_host = substr($current_host, 4);
         }
@@ -2321,25 +2073,20 @@ class WPC_CloudflareAPI
         return $current_host;
     }
 
-
     private function addDomainsToRule($zoneId, $ruleRef, $newDomains)
     {
-        
+
         $rule = $this->findCacheRuleByRef($zoneId, $ruleRef);
         if (!$rule) {
             return new WP_Error('rule_not_found', "Rule with ref '$ruleRef' not found");
         }
 
-        
         $currentDomains = $this->extractDomainsFromExpression($rule['expression']);
 
-        
         $allDomains = array_unique(array_merge($currentDomains, $newDomains));
 
-        
         $rule['expression'] = $this->updateDomainsInExpression($rule['expression'], $allDomains);
 
-        
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
         if (is_wp_error($rulesetId)) {
             return $rulesetId;
@@ -2348,34 +2095,30 @@ class WPC_CloudflareAPI
         return $this->writeCacheRule($zoneId, $ruleRef, 'patchRequest', "zones/$zoneId/rulesets/$rulesetId/rules/{$rule['id']}", $rule);
     }
 
-
     private function extractDomainsFromExpression($expression)
     {
-        
+
         if (preg_match('/http\.host in \{([^}]+)\}/', $expression, $matches)) {
             $domainString = $matches[1];
-            
+
             preg_match_all('/"([^"]+)"/', $domainString, $domainMatches);
             return $domainMatches[1];
         }
         return [];
     }
 
-
     private function updateDomainsInExpression($expression, $domains, $limit = -1)
     {
-        
+
         $domainList = array_map(function ($domain) {
             return '"' . $domain . '"';
         }, $domains);
         $domainString = implode(' ', $domainList);
 
-        
         return preg_replace('/http\.host\s+in\s*\{[^}]+\}/i', 'http.host in {' . $domainString . '}', $expression, $limit);
     }
 
     private function getBypassRule()        { return wps_ic_cf_rules::bypass_rule(); }
-
 
     public function deleteCacheRuleByRef($zoneId, $ref)
     {
@@ -2383,31 +2126,25 @@ class WPC_CloudflareAPI
         return $this->removeDomainsFromRule($zoneId, $ref, $currentDomains);
     }
 
-
     private function removeDomainsFromRule($zoneId, $ruleRef, $domainsToRemove)
     {
-        
+
         $rule = $this->findCacheRuleByRef($zoneId, $ruleRef);
         if (!$rule) {
-            
+
             return ['success' => true, 'message' => 'Rule not found, nothing to remove'];
         }
 
-        
         $currentDomains = $this->extractDomainsFromExpression($rule['expression']);
 
-        
         $remainingDomains = array_diff($currentDomains, $domainsToRemove);
 
-        
         if (empty($remainingDomains)) {
             return $this->deleteCacheRule($zoneId, $rule['id'], $ruleRef, $rule);
         }
 
-        
         $rule['expression'] = $this->updateDomainsInExpression($rule['expression'], $remainingDomains);
 
-        
         $rulesetId = $this->getCacheRulesRulesetId($zoneId);
         if (is_wp_error($rulesetId)) {
             return $rulesetId;
@@ -2415,7 +2152,6 @@ class WPC_CloudflareAPI
 
         return $this->writeCacheRule($zoneId, $ruleRef, 'patchRequest', "zones/$zoneId/rulesets/$rulesetId/rules/{$rule['id']}", $rule);
     }
-
 
     public function deleteCacheRule($zoneId, $ruleId, $ref = '', array $rule = [])
     {
@@ -2427,7 +2163,6 @@ class WPC_CloudflareAPI
 
         return $this->writeCacheRule($zoneId, $ref, 'deleteRequest', "zones/$zoneId/rulesets/$rulesetId/rules/$ruleId", $rule);
     }
-
 
     private function getCacheRulesRulesetId($zoneId)
     {
@@ -2453,11 +2188,9 @@ class WPC_CloudflareAPI
 
     private function getStaticAssetsRule()  { return wps_ic_cf_rules::static_assets_rule(); }
 
-
     private function getHomepageHTMLRule()  { return wps_ic_cf_rules::homepage_html_rule(); }
 
     private function getFullHTMLRule()      { return wps_ic_cf_rules::full_html_rule(); }
-
 
     public function setTieredCache($zoneId, $enabled)
     {
@@ -2538,18 +2271,15 @@ class WPC_CloudflareAPI
         return $out;
     }
 
-
     public function checkWPCCacheRulesStatus($zoneId)
     {
         return ['bypass' => $this->findCacheRuleByRef($zoneId, WPC_BYPASS_RULE_REF) !== null, 'static' => $this->findCacheRuleByRef($zoneId, WPC_STATIC_RULE_REF) !== null, 'homepage' => $this->findCacheRuleByRef($zoneId, WPC_HOMEPAGE_RULE_REF) !== null, 'fullhtml' => $this->findCacheRuleByRef($zoneId, WPC_FULLHTML_RULE_REF) !== null,];
     }
 
-
     public function deleteDNSRecord($zoneId, $recordId)
     {
         return $this->deleteRequest("zones/$zoneId/dns_records/$recordId");
     }
-
 
     public function addCfCname($zoneId, $recordId = false, $persist = true)
     {
@@ -2561,7 +2291,6 @@ class WPC_CloudflareAPI
 
         $target = (string) apply_filters('wpc_cf_cname_target', 'cdn-mc.zapwp.net');
 
-        
         $existingRecord = $this->findDNSRecord($zoneId, $cdn_subdomain, 'CNAME');
 
         if ($existingRecord && strcasecmp(rtrim((string) ($existingRecord['content'] ?? ''), '.'), $target) !== 0) {
@@ -2569,23 +2298,21 @@ class WPC_CloudflareAPI
                 ['name' => $cdn_subdomain, 'content' => rtrim((string) ($existingRecord['content'] ?? ''), '.')]);
         }
 
-        
         $sslCheck = $this->checkAndSetSSL($zoneId);
         if (is_wp_error($sslCheck)) {
             return $sslCheck;
         }
 
         if ($existingRecord) {
-            
+
             $result = $this->updateDNSRecord($zoneId, $existingRecord['id'], ['type' => 'CNAME', 'name' => $cdn_subdomain, 'content' => $target, 'ttl' => 1, 
                 'proxied' => true]);
         } else {
-            
+
             $result = $this->addDNSRecord($zoneId, ['type' => 'CNAME', 'name' => $cdn_subdomain, 'content' => $target, 'ttl' => 1, 
                 'proxied' => true]);
         }
 
-        
         if ($persist && !is_wp_error($result) && !empty($result['success'])) {
 			wpc_cf_cname_persist($cdn_subdomain, 'cf-dns-record');
         }
@@ -2593,12 +2320,10 @@ class WPC_CloudflareAPI
         return $result;
     }
 
-
     public function getCfCname()
     {
 		$cfCname = get_option(WPS_IC_CF_CNAME);
 
-        
         if (!empty($cfCname)) {
             return $cfCname;
         }
@@ -2606,24 +2331,17 @@ class WPC_CloudflareAPI
         $current_host = $this->getDomain();
         $root_domain = $this->getRootDomain();
 
-        
-        
         if ($current_host !== $root_domain && strpos($current_host, '.' . $root_domain) !== false) {
-            
+
             $subdomain = str_replace('.' . $root_domain, '', $current_host);
             $cdn_subdomain = 'cdn-' . $subdomain . '.' . $root_domain;
         } else {
-            
+
             $cdn_subdomain = 'cdn.' . $root_domain;
         }
 
         return $cdn_subdomain;
     }
-
-    
-
-
-
 
     private function getRootDomain()
     {
@@ -2631,48 +2349,37 @@ class WPC_CloudflareAPI
         return $cf['zoneName']; 
     }
 
-    
-
-
-
-
-
     private function checkAndSetSSL($zoneId)
     {
-        
+
         $response = $this->getRequest("zones/$zoneId/settings/ssl");
 
         if (is_wp_error($response)) {
             return new WP_Error('cloudflare_ssl_check_error', 'Failed to check SSL/TLS setting: ' . $response->get_error_message());
         }
 
-        
         if (empty($response['result']) || !isset($response['result']['value'])) {
             return new WP_Error('cloudflare_ssl_check_error', 'Unexpected response while checking SSL/TLS setting');
         }
 
         $currentSslMode = $response['result']['value'];
 
-        
         if (in_array($currentSslMode, ['full', 'strict'])) {
             return true;
         }
 
-        
         $setResponse = $this->patchRequest("zones/$zoneId/settings/ssl", ['value' => 'full']);
 
         if (is_wp_error($setResponse)) {
             return new WP_Error('cloudflare_ssl_set_error', 'Failed to set SSL/TLS to Full: ' . $setResponse->get_error_message());
         }
 
-        
         if (empty($setResponse['success'])) {
             return new WP_Error('cloudflare_ssl_set_error', 'Failed to set SSL/TLS to Full. Please set SSL/TLS encryption mode to "Full" in your Cloudflare dashboard under SSL/TLS settings.');
         }
 
         return true;
     }
-
 
     public function findDNSRecord($zoneId, $name, $type)
     {
@@ -2689,18 +2396,15 @@ class WPC_CloudflareAPI
         return null;
     }
 
-
     public function listDNSRecords($zoneId, $filters = [])
     {
         return $this->getRequest("zones/$zoneId/dns_records", $filters);
     }
 
-
     public function updateDNSRecord($zoneId, $recordId, $record)
     {
         return $this->putRequest("zones/$zoneId/dns_records/$recordId", $record);
     }
-
 
     private function putRequest($endpoint, $body = [])
     {
@@ -2711,10 +2415,9 @@ class WPC_CloudflareAPI
         return $this->noteWrite($endpoint, $body, $this->processResponse($response));
     }
 
-
     public function addDNSRecord($zoneId, $record)
     {
-        
+
         $required = ['type', 'name', 'content'];
         foreach ($required as $field) {
             if (empty($record[$field])) {
@@ -2722,13 +2425,11 @@ class WPC_CloudflareAPI
             }
         }
 
-        
         $validTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'SRV', 'CAA', 'PTR'];
         if (!in_array(strtoupper($record['type']), $validTypes)) {
             return new WP_Error('invalid_type', 'Invalid DNS record type');
         }
 
-        
         $defaults = ['ttl' => 1, 
             'proxied' => false];
 
@@ -2736,12 +2437,6 @@ class WPC_CloudflareAPI
 
         return $this->postRequest("zones/$zoneId/dns_records", $record);
     }
-
-    
-
-
-
-
 
     public function removeCfCname($zoneId)
     {
@@ -2753,42 +2448,35 @@ class WPC_CloudflareAPI
             return null;
         }
 
-
         return null; 
     }
 
-
     public function getZoneAnalytics($from, $to)
     {
-        
+
         $cf = get_option(WPS_IC_CF);
         if (!$cf || empty($cf['zone'])) {
             return new WP_Error('missing_zone', 'Cloudflare zone ID not found in settings');
         }
         $zoneId = $cf['zone'];
 
-        
         $hostname = $this->getDomain();
         $cdnCname = $this->getCfCname();
 
-        
         $fromDate = new DateTime($from, new DateTimeZone('UTC'));
         $toDate = new DateTime($to, new DateTimeZone('UTC'));
         $toDate->setTime(23, 59, 59); 
 
         $combined = [];
 
-        
         $currentDate = clone $fromDate;
         while ($currentDate <= $toDate) {
             $dayStart = $currentDate->format('Y-m-d') . 'T00:00:00Z';
             $dayEnd = $currentDate->format('Y-m-d') . 'T23:59:59Z';
 
-            
             $nonWwwStats = $this->fetchHostnameStatsForDay($zoneId, $dayStart, $dayEnd, $hostname);
             $wwwStats = $this->fetchHostnameStatsForDay($zoneId, $dayStart, $dayEnd, 'www.' . $hostname);
             $cdnStats = $this->fetchHostnameStatsForDay($zoneId, $dayStart, $dayEnd, $cdnCname);
-
 
             if (is_wp_error($nonWwwStats)) {
                 return $nonWwwStats;
@@ -2802,11 +2490,9 @@ class WPC_CloudflareAPI
                 return $cdnStats;
             }
 
-            
             $date = $currentDate->format('Y-m-d');
             $combined[$date] = ['bytes' => 0, 'requests' => 0];
 
-            
             if (!empty($nonWwwStats)) {
                 foreach ($nonWwwStats as $stat) {
                     $combined[$date]['bytes'] += $stat['sum']['edgeResponseBytes'] ?? 0;
@@ -2814,7 +2500,6 @@ class WPC_CloudflareAPI
                 }
             }
 
-            
             if (!empty($wwwStats)) {
                 foreach ($wwwStats as $stat) {
                     $combined[$date]['bytes'] += $stat['sum']['edgeResponseBytes'] ?? 0;
@@ -2822,7 +2507,6 @@ class WPC_CloudflareAPI
                 }
             }
 
-            
             if (!empty($cdnStats)) {
                 foreach ($cdnStats as $stat) {
                     $combined[$date]['bytes'] += $stat['sum']['edgeResponseBytes'] ?? 0;
@@ -2830,14 +2514,12 @@ class WPC_CloudflareAPI
                 }
             }
 
-            
             $currentDate->modify('+1 day');
         }
 
         ksort($combined);
         return $combined;
     }
-
 
     private function fetchHostnameStatsForDay($zoneId, $dayStart, $dayEnd, $hostname)
     {
@@ -2876,7 +2558,6 @@ GQL;
             return $response;
         }
 
-        
         if (isset($response['errors']) && !empty($response['errors'])) {
             $errorMessages = array_map(function ($error) {
                 return $error['message'] ?? 'Unknown GraphQL error';
@@ -2885,16 +2566,11 @@ GQL;
             return new WP_Error('cloudflare_graphql_error', implode(', ', $errorMessages), $response['errors']);
         }
 
-        
         $series = $response['data']['viewer']['zones'][0]['httpRequestsAdaptiveGroups'] ?? [];
 
         return $series;
     }
 
-
-    
-    
-    
     public function wpc_cf_inspect_security_layers($zoneId, $cdnHost = '')
     {
         $out = ['rules' => null, 'bot' => null, 'seclevel' => null, 'events' => null, 'errors' => []];
@@ -2959,12 +2635,6 @@ GQL;
 
         return $this->processResponse($response);
     }
-
-    
-
-
-
-
 
     public static function wpc_log_cf_rule_error($lane, $err)
     {
@@ -3053,7 +2723,7 @@ GQL;
 
     public function checkPrivileges($zoneId = null)
     {
-        
+
         if (!$zoneId) {
             $cf = get_option(WPS_IC_CF);
             $zoneId = $cf['zone'] ?? null;
@@ -3066,13 +2736,6 @@ GQL;
         $missingPermissions = [];
         $permissionTests = [];
 
-
-        
-        
-        
-        
-        
-        
         $cfOk = function ($response) {
             if (is_wp_error($response) || !is_array($response)) {
                 return false;
@@ -3080,7 +2743,6 @@ GQL;
             return !isset($response['success']) || $response['success'] === true;
         };
 
-        
         $authFail = function ($response) {
             if (!is_wp_error($response)) {
                 return false;
@@ -3097,15 +2759,13 @@ GQL;
                     }
                 }
             }
-            
-            
-            
+
             foreach ([6003, 6103, 6111, 9103, 9106, 10000] as $a) {
                 if (in_array($a, $codes, true)) {
                     return true;
                 }
             }
-            
+
             return !$codes && strpos((string) $response->get_error_message(), 'non-json') !== false;
         };
 
@@ -3165,7 +2825,6 @@ GQL;
             return isset($writeSeen[$key]) ? ['verified', 'write'] : ['unknown', 'read-only'];
         };
 
-        
         $zonesResponse = $this->getRequest('zones', ['per_page' => 1]);
         if ($authFail($zonesResponse)) {
             return new WP_Error('cloudflare_invalid_token',
@@ -3177,7 +2836,6 @@ GQL;
             $missingPermissions[] = 'Zone - Zone - Read';
         }
 
-        
         $settingsResponse = $this->getRequest("zones/{$zoneId}/settings/rocket_loader");
         list($state, $why) = $writeStateOf('Zone Settings Edit', $settingsResponse);
         $recordProbe('Zone Settings Edit', $state, $why);
@@ -3185,9 +2843,6 @@ GQL;
             $missingPermissions[] = 'Zone - Zone Settings - Edit';
         }
 
-        
-        
-        
         $cacheResponse = $this->postRequest("zones/{$zoneId}/purge_cache", ['files' => []]);
         if (!is_wp_error($cacheResponse) && is_array($cacheResponse)) {
             $state = 'verified'; $why = 'probe';
@@ -3215,7 +2870,6 @@ GQL;
             $missingPermissions[] = 'Zone - Cache Purge - Purge';
         }
 
-        
         $firewallResponse = $this->getRequest("zones/{$zoneId}/firewall/access_rules/rules", ['per_page' => 1]);
         list($state, $why) = $writeStateOf('Firewall Services Edit', $firewallResponse);
         $recordProbe('Firewall Services Edit', $state, $why);
@@ -3223,7 +2877,6 @@ GQL;
             $missingPermissions[] = 'Zone - Firewall Services - Edit';
         }
 
-        
         $dnsResponse = $this->getRequest("zones/{$zoneId}/dns_records", ['per_page' => 1]);
         list($state, $why) = $writeStateOf('DNS Edit', $dnsResponse);
         $recordProbe('DNS Edit', $state, $why);
@@ -3231,7 +2884,6 @@ GQL;
             $missingPermissions[] = 'Zone - DNS - Edit';
         }
 
-        
         $zoneDetailsResponse = $this->getRequest("zones/{$zoneId}");
         $analyticsResponse = $this->graphqlRequest(
             'query($zoneTag: String!, $d: Date!) { viewer { zones(filter: { zoneTag: $zoneTag }) { httpRequests1dGroups(limit: 1, filter: { date_geq: $d }) { sum { requests } } } } }',
@@ -3252,7 +2904,6 @@ GQL;
             $missingPermissions[] = 'Zone - Analytics - Read';
         }
 
-        
         $rulesetsResponse = $this->getRequest("zones/{$zoneId}/rulesets");
         list($state, $why) = $writeStateOf('Cache Rules Edit', $rulesetsResponse);
         $recordProbe('Cache Rules Edit', $state, $why);
@@ -3281,11 +2932,8 @@ GQL;
             $missingPermissions[] = 'Zone - Zone WAF - Edit';
         }
 
-
         $criticalRefs = ['Zone - Zone - Read', 'Zone - Cache Purge - Purge'];
 
-
-        
         $cfLabel = [
             'Zone - Zone - Read'              => 'Zone → Read',
             'Zone - Cache Purge - Purge'      => 'Cache Purge → Purge',
@@ -3315,9 +2963,6 @@ GQL;
             }
         }
 
-        
-        
-        
         $accountId = (is_array($zoneDetailsResponse) && !empty($zoneDetailsResponse['result']['account']['id']))
             ? (string) $zoneDetailsResponse['result']['account']['id'] : '';
 
@@ -3340,11 +2985,6 @@ GQL;
             'token'            => $this->verifyToken($accountId),
         ];
     }
-
-    
-
-
-
 
     public function verifyToken($accountId = '')
     {
@@ -3374,17 +3014,15 @@ GQL;
         return ['id' => '', 'status' => 'unverified', 't' => time()];
     }
 
-
     public function getZoneAnalyticsUnfiltered($from, $to)
     {
-        
+
         $cf = get_option(WPS_IC_CF);
         if (!$cf || empty($cf['zone'])) {
             return new WP_Error('missing_zone', 'Cloudflare zone ID not found in settings');
         }
         $zoneId = $cf['zone'];
 
-        
         $fromDate = new DateTime($from, new DateTimeZone('UTC'));
         $toDate = new DateTime($to, new DateTimeZone('UTC'));
 
@@ -3429,7 +3067,6 @@ GQL;
             return $response;
         }
 
-        
         if (isset($response['errors']) && !empty($response['errors'])) {
             $errorMessages = array_map(function ($error) {
                 return $error['message'] ?? 'Unknown GraphQL error';
@@ -3438,14 +3075,13 @@ GQL;
             return new WP_Error('cloudflare_graphql_error', implode(', ', $errorMessages), $response['errors']);
         }
 
-        
         $series = $response['data']['viewer']['zones'][0]['httpRequests1dGroups'] ?? [];
 
         $formatted = [];
         foreach ($series as $dataPoint) {
             $date = $dataPoint['dimensions']['date'] ?? null;
             if ($date) {
-                
+
                 $formatted[$date] = ['bytes' => (int)($dataPoint['sum']['bytes'] ?? 0), 'requests' => (int)($dataPoint['sum']['requests'] ?? 0), 'cached_bytes' => (int)($dataPoint['sum']['cachedBytes'] ?? 0), 'cached_requests' => (int)($dataPoint['sum']['cachedRequests'] ?? 0),];
             }
         }
@@ -3453,7 +3089,6 @@ GQL;
         ksort($formatted);
         return $formatted;
     }
-
 
     public function getDomainsInRule($zoneId, $ruleRef)
     {
@@ -3466,7 +3101,6 @@ GQL;
         return $this->extractDomainsFromExpression($rule['expression']);
     }
 
-
     public function formatError($wp_error, $context = '', $required_permission = '')
     {
         if (!is_wp_error($wp_error)) {
@@ -3477,7 +3111,6 @@ GQL;
         $error_code = null;
         $error_message = '';
 
-        
         if (!empty($error_data[0]['code'])) {
             $error_code = $error_data[0]['code'];
         }
@@ -3485,7 +3118,6 @@ GQL;
             $error_message = $error_data[0]['message'];
         }
 
-        
         $permission_codes = [9109, 10000, 1095, 9103];
         if (in_array($error_code, $permission_codes)) {
             $msg = $context ? "{$context}: API token is missing required permissions" : "API token is missing required permissions";
@@ -3495,14 +3127,12 @@ GQL;
             return $msg;
         }
 
-        
         if (empty($error_message)) {
             $error_message = $wp_error->get_error_message();
         }
 
         return $context ? "{$context}: {$error_message}" : $error_message;
     }
-
 
     public function ensureWpcConfigInjection($zoneId, $signedValue)
     {
@@ -3529,10 +3159,9 @@ GQL;
             ],
         ];
 
-        
         $rulesetId = $this->getTransformRulesRulesetId($zoneId);
         if (is_wp_error($rulesetId)) {
-            
+
             return $this->postRequest("zones/$zoneId/rulesets", [
                 'name'  => 'WP Compress Transform Rules',
                 'kind'  => 'zone',
@@ -3541,14 +3170,12 @@ GQL;
             ]);
         }
 
-        
         $existing = $this->findTransformRuleByRef($zoneId, $rulesetId, WPC_CONFIG_INJECT_RULE_REF);
         if ($existing && !empty($existing['id'])) {
             return $this->patchRequest("zones/$zoneId/rulesets/$rulesetId/rules/{$existing['id']}", $rule);
         }
         return $this->postRequest("zones/$zoneId/rulesets/$rulesetId/rules", $rule);
     }
-
 
     public function removeWpcConfigInjection($zoneId)
     {
@@ -3563,7 +3190,6 @@ GQL;
         }
         return false;
     }
-
 
     private function getTransformRulesRulesetId($zoneId)
     {
@@ -3582,7 +3208,6 @@ GQL;
 
         return new WP_Error('no_ruleset', 'No http_request_late_transform ruleset found');
     }
-
 
     private function findTransformRuleByRef($zoneId, $rulesetId, $ref)
     {

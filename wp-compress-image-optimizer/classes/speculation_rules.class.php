@@ -4,46 +4,10 @@
  * File: classes/speculation_rules.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 class wps_ic_speculation_rules
 {
-    
-
-
-
-
-
 
     public static function register_hooks($settings)
     {
@@ -56,7 +20,7 @@ class wps_ic_speculation_rules
     {
         if (isset($_GET['disableSpeculation'])) return false; 
         if (is_user_logged_in()) return false;
-        
+
         if (isset($page_excludes['speculation_rules'])) {
             if ($page_excludes['speculation_rules'] == '0') return false;
             if ($page_excludes['speculation_rules'] == '1') return true;
@@ -70,9 +34,6 @@ class wps_ic_speculation_rules
         if (stripos($html, 'type="speculationrules"') !== false) return $html; 
         if (stripos($html, "type='speculationrules'") !== false) return $html; 
 
-        
-        
-        
         $base = '';
         if (function_exists('home_url')) {
             $p = parse_url(home_url('/'), PHP_URL_PATH);
@@ -82,15 +43,13 @@ class wps_ic_speculation_rules
         $exclude = array(
             array('href_matches' => $base . '/wp-admin/*'),
             array('href_matches' => $base . '/wp-login.php*'),
-            
+
             array('href_matches' => '/*\\?(.+)'),
             array('href_matches' => $base . '/cart/*'), array('href_matches' => $base . '/checkout/*'),
             array('href_matches' => $base . '/my-account/*'), array('href_matches' => $base . '/account/*'),
             array('selector_matches' => '.no-prerender, .no-prerender a, [rel~=nofollow]'),
         );
 
-        
-        
         if (function_exists('wc_get_page_id') && function_exists('get_permalink')) {
             foreach (array('cart', 'checkout', 'myaccount') as $wcPage) {
                 $pid = wc_get_page_id($wcPage);
@@ -115,7 +74,6 @@ class wps_ic_speculation_rules
         if (!$json) return $html; 
         $tag = '<script type="speculationrules" id="wpc-speculation-rules">' . $json . '</script>';
 
-        
         $pos = stripos($html, '</head>');
         if ($pos === false) return $html;
         return substr_replace($html, $tag, $pos, 0);

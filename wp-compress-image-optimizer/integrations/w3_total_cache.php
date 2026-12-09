@@ -4,9 +4,8 @@
  * File: integrations/w3_total_cache.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (!defined('ABSPATH')) {
     exit; 
 }
@@ -18,11 +17,11 @@ class wps_ic_w3_total_cache extends wps_ic_integrations {
     }
 
     public function do_checks() {
-        
+
     }
 
     public function fix_setting($setting) {
-        
+
     }
 
     public function add_admin_hooks() {
@@ -36,12 +35,11 @@ class wps_ic_w3_total_cache extends wps_ic_integrations {
     }
 
     public function purge_cache($url_key = false) {
-        
+
         if (function_exists('w3tc_pgcache_flush')) {
             w3tc_pgcache_flush();
         }
 
-        
         if (class_exists('W3_Plugin_TotalCacheAdmin')) {
             $plugin_totalcacheadmin = &w3_instance('W3_Plugin_TotalCacheAdmin');
             $plugin_totalcacheadmin->flush_all();

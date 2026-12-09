@@ -4,9 +4,8 @@
  * File: addons/v2/origin-reach.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
@@ -14,15 +13,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-
-
-
-
-
-
 if (!function_exists('wpc_origin_reach_state')) {
-    
-    
+
     function wpc_origin_reach_state()
     {
         if (!function_exists('wpc_v2_get_zone_id')) {
@@ -55,17 +47,10 @@ if (!function_exists('wpc_origin_reach_act_on_state')) {
             return 'no-op';
         }
         if ($state === 'blocked') {
-            
+
             return wpc_switch_delivery_lane_to_local('blocked');
         }
 
-        
-        
-        
-        
-        
-        
-        
         if (get_option('wpc_origin_heal_off') === '1' || !apply_filters('wpc_origin_heal', true)) {
             return 'heal-off';
         }
@@ -74,22 +59,17 @@ if (!function_exists('wpc_origin_reach_act_on_state')) {
         $hs = get_option($hs_key);
         $hs = is_array($hs) ? $hs : [];
         if (!empty($hs['at']) && (time() - (int) $hs['at']) < DAY_IN_SECONDS) {
-            
-            
+
             return 'heal-cooldown';
         }
 
         update_option($hs_key, ['at' => time(), 'verified' => null, 'state' => $state], false);
         $cf = defined('WPS_IC_CF') ? get_option(WPS_IC_CF) : null;
         if (!is_array($cf) || empty($cf['token']) || empty($cf['zone'])) {
-            
-            
-            
+
             wpc_log_origin_reach_event('heal-skip', $state, ['why' => 'no-cf-zone']);
         } else {
-            
-            
-            
+
             if (!class_exists('WPC_CloudflareAPI') && defined('WPS_IC_DIR') && is_file(WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php')) {
                 include_once WPS_IC_DIR . 'addons/cf-sdk/cf-sdk.php';
             }
@@ -100,7 +80,7 @@ if (!function_exists('wpc_origin_reach_act_on_state')) {
             }
             wpc_log_origin_reach_event('heal-fired', $state, ['skip' => $skipOutcome !== '' ? $skipOutcome : (string) $converged['why']]);
         }
-        
+
         if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')
             && !wp_next_scheduled('wpc_origin_reach_verify')) {
             wp_schedule_single_event(time() + 90, 'wpc_origin_reach_verify');
@@ -110,9 +90,7 @@ if (!function_exists('wpc_origin_reach_act_on_state')) {
 }
 
 if (!function_exists('wpc_origin_reach_verify')) {
-    
-    
-    
+
     function wpc_origin_reach_verify()
     {
         $state = wpc_origin_reach_state();
@@ -166,16 +144,11 @@ if (!function_exists('wpc_origin_reach_verify')) {
 }
 
 if (!function_exists('wpc_switch_delivery_lane_to_local')) {
-    
-    
-    
+
     function wpc_switch_delivery_lane_to_local($reason)
     {
         if (get_option('wpc_delivery_lane') === 'local') {
-            
-            
-            
-            
+
             $current_settings = get_option(WPS_IC_SETTINGS);
             if (!is_array($current_settings) || empty($current_settings['live-cdn']) || $current_settings['live-cdn'] === '0') {
                 return 'already-local';
@@ -210,14 +183,13 @@ if (!function_exists('wpc_switch_delivery_lane_to_local')) {
 }
 
 if (!function_exists('wpc_on_origin_reach_recovered')) {
-    
-    
+
     function wpc_on_origin_reach_recovered()
     {
         if (get_option('wpc_delivery_lane') === 'local' && get_option('wpc_lane_recover_seen') !== '1') {
             update_option('wpc_lane_recover_notice', '1', false);
         }
-        
+
         $zid = function_exists('wpc_v2_get_zone_id') ? (string) wpc_v2_get_zone_id() : '';
         if ($zid !== '') {
             delete_option('wpc_origin_heal_state_' . sanitize_key($zid));
@@ -240,8 +212,6 @@ if (!function_exists('wpc_log_origin_reach_event')) {
 add_action('wpc_origin_reach_act', 'wpc_origin_reach_act_on_state');
 add_action('wpc_origin_reach_verify', 'wpc_origin_reach_verify');
 
-
-
 add_action('admin_init', function () {
     if (wp_doing_ajax() || get_transient('wpc_origin_reach_tick68')) {
         return;
@@ -256,7 +226,6 @@ add_action('admin_init', function () {
         wp_schedule_single_event(time() + 10, 'wpc_origin_reach_act');
     }
 }, 30);
-
 
 add_action('admin_init', function () {
     if (empty($_GET['wpc_lane_notice_dismiss']) || !current_user_can('manage_options')

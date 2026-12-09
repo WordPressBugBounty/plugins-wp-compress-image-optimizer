@@ -4,21 +4,8 @@
  * File: addons/doctor/compartments/render.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
-
 if (!class_exists('wps_ic_doctor_render')) {
     class wps_ic_doctor_render extends wps_ic_doctor_compartment
     {
@@ -41,7 +28,7 @@ if (!class_exists('wps_ic_doctor_render')) {
             } elseif (!function_exists('wpc_url_is_excluded')) {
                 $facts[] = self::fact('URL exclude match', self::unavailable('wpc_url_is_excluded'), 'fn:wpc_url_is_excluded');
             } else {
-                
+
                 $hostPath = (string) parse_url($ctx->url, PHP_URL_HOST) . (string) parse_url($ctx->url, PHP_URL_PATH);
                 $matched = wpc_url_is_excluded($hostPath, $patterns);
                 $facts[] = self::fact('URL exclude match', $matched === false ? 'none' : $matched, 'fn:wpc_url_is_excluded');
@@ -90,12 +77,6 @@ if (!class_exists('wps_ic_doctor_render')) {
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => []];
         }
 
-        
-
-
-
-
-
         public function probe(wps_ic_doctor_context $ctx)
         {
             $started = time();
@@ -125,15 +106,10 @@ if (!class_exists('wps_ic_doctor_render')) {
                 $out[$device] = $row;
             }
             $out['ended'] = gmdate('Y-m-d H:i:s\Z');
-            
+
             $out['receipts_since_start'] = wps_ic_doctor_cache::receipts_since($ctx, $started);
             return $out;
         }
-
-        
-
-
-
 
         public static function stage_rows($html)
         {

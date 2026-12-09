@@ -4,10 +4,8 @@
  * File: classes/plan_rules.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_plan_rules
 {
     const STUB_RESERVED = ['break', 'case', 'catch', 'class', 'const', 'continue', 'debugger', 'default', 'delete', 'do', 'else', 'enum', 'export', 'extends', 'false',
@@ -134,7 +132,6 @@ class wps_ic_plan_rules
         return strpos($text, '\\u') !== false ? null : str_replace('\\/', '/', $text) . "\0" . str_replace('\\/', '/', html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
-    
     public static function swapScan($html)
     {
         self::$scans++;
@@ -184,7 +181,6 @@ class wps_ic_plan_rules
         return ['html' => $html, 'toks' => $toks, 'idx' => $idx, 'pics' => $pics, 'ov' => []];
     }
 
-    
     public static function swapJob(array $scan, $from, $to, $scope, array $ids, $sizer, array &$counts, array $skip = [])
     {
         $resize = function ($tag, $candidate) use ($sizer) {
@@ -307,7 +303,6 @@ class wps_ic_plan_rules
         return $edits;
     }
 
-    
     public static function swapCommit(array &$scan, array $edits)
     {
         foreach ($edits as $at => $edit) { $scan['ov'][$at] = [$edit[0], $edit[1], self::swapHay($edit[1])]; }
@@ -425,7 +420,6 @@ class wps_ic_plan_rules
         return array_fill_keys(['attr', 'srcset', 'preload', 'json', 'style', 'body', 'unsized'], 0);
     }
 
-    
     public static function swapRun($html, $from, $to, $scope, array $ids, $sizer, &$counts)
     {
         $counts = self::swapCounts();
@@ -437,7 +431,6 @@ class wps_ic_plan_rules
         return (int) ($counts['attr'] + $counts['srcset'] + $counts['preload'] + $counts['json'] + $counts['style'] + $counts['body']);
     }
 
-    
     public static function swapVisible($scope, array $counts)
     {
         switch ($scope) {
@@ -459,7 +452,6 @@ class wps_ic_plan_rules
         return $scope === 'img' ? 'image' : ($scope === 'font' ? 'font' : '');
     }
 
-    
     public static function swapHeaderHits($from, $scope)
     {
         $as = self::swapHeaderScope($scope);
@@ -481,7 +473,6 @@ class wps_ic_plan_rules
         });
     }
 
-    
     public static function swapTarget($to)
     {
         $absolute = self::absolute($to);
@@ -491,7 +482,6 @@ class wps_ic_plan_rules
         return isset(self::deliveryHosts(false)[$authority]) || isset(self::deliveryHosts(true)[$authority]);
     }
 
-    
     public static function markEdit($tag, array $ids)
     {
         $end = strrpos((string) $tag, '>');
@@ -604,7 +594,6 @@ class wps_ic_plan_rules
         }
     }
 
-    
     public function item($verb, $device, $index, $why = '', array $extra = [])
     {
         if (!isset($this->items[$device][$verb][$index])) { return; }
@@ -617,7 +606,6 @@ class wps_ic_plan_rules
         unset($row);
     }
 
-    
     public static function itemWord($why, $acted)
     {
         if ($acted) { return 'acted'; }
@@ -627,7 +615,6 @@ class wps_ic_plan_rules
         return $words[$why] ?? 'plan';
     }
 
-    
     public function items()
     {
         $out = [];
@@ -1203,7 +1190,6 @@ class wps_ic_plan_rules
         return count($out) === count($this->plans) ? $out : [];
     }
 
-    
     public function ownCopy(array $link, $at)
     {
         if ($this->ownEntries($link, $at) === []) { return null; }
@@ -1212,7 +1198,6 @@ class wps_ic_plan_rules
         return ['url' => $found[0], 'file' => (string) ($found[2] ?? '')];
     }
 
-    
     public function ownInlined(array $link, $at)
     {
         $this->claim('own_host', $this->ownEntries($link, $at), '');
@@ -1393,7 +1378,6 @@ class wps_ic_plan_rules
         return self::edit($html, $edits);
     }
 
-    
     public function fontTargets(array $faces, callable $missing)
     {
         $bound = [];
@@ -1424,7 +1408,6 @@ class wps_ic_plan_rules
         return $bound;
     }
 
-    
     public function fontBytes($at, $bytes)
     {
         foreach ($this->boundItems['font_after_lcp'][$at] ?? [] as $device => $indexes) {
@@ -1540,7 +1523,6 @@ class wps_ic_plan_rules
         return self::edit($html, $edits);
     }
 
-    
     public static function hintLinks($html, array $rels)
     {
         $links = self::tags($html, 'link');
@@ -1550,7 +1532,6 @@ class wps_ic_plan_rules
         return $links;
     }
 
-    
     public static function dropGuard(array $attributes, wps_ic_image_preload_set $preloads, array $userNames)
     {
         $href = html_entity_decode((string) ($attributes['href'] ?? ''), ENT_QUOTES);

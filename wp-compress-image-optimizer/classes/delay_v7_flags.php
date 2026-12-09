@@ -4,10 +4,8 @@
  * File: classes/delay_v7_flags.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 trait WpcDelayV7Flags
 {
     public static function wpc_v7_flag_names()
@@ -63,7 +61,7 @@ trait WpcDelayV7Flags
         $file = __DIR__ . '/../assets/js/v7/delay-v7-dom.min.js';
         $code = is_file($file) ? (string) file_get_contents($file) : '';
         if ($code === '' || stripos($code, '</script') !== false) { return ''; }
-        
+
         $dom = ['diviMenuGuard' => empty($flags['diviMenuGuard']) ? 0 : 1, 'menuResizeGuard' => empty($flags['menuResizeGuard']) ? 0 : 1];
         return '<script id="wpc-v7-dom" data-no-optimize="1">window.wpcV7Flags=' . json_encode($dom) . ';' . $code . '</script>';
     }

@@ -4,11 +4,8 @@
  * File: api/v2/bg_swap.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 define('WPC_V2_DIRECT_ENTRY', true);
 require __DIR__ . '/_shared.php';
 if (is_file(__DIR__ . '/../../addons/cache/wpc-trace.php')) {
@@ -42,7 +39,6 @@ $imageID    = isset($body['imageID']) ? (int) $body['imageID'] : 0;
 $size_label = isset($body['sizeLabel']) ? preg_replace('/[^a-z0-9_\-]/i', '', (string) $body['sizeLabel']) : '';
 $format     = isset($body['format']) ? strtolower(preg_replace('/[^a-z]/i', '', (string) $body['format'])) : '';
 
-
 $filename   = '';
 if (isset($body['filename']) && (string) $body['filename'] !== '') {
     $filename = wpc_v2_direct_safe_filename((string) $body['filename']);
@@ -71,7 +67,6 @@ if ($jobId !== '') {
 }
 
 wpc_v2_direct_require_journal_room($imageID, $jobId);
-
 
 if (!empty($body['noImprovement']) || (isset($body['bumped']) && (string) $body['bumped'] === 'source_already_optimal')) {
     $reason = !empty($body['noImprovement'])
@@ -102,8 +97,6 @@ if (!empty($body['noImprovement']) || (isset($body['bumped']) && (string) $body[
     wpc_v2_direct_respond(200, ['ok' => true, 'kind' => $reason, 'direct_entry' => true]);
 }
 
-
-
 if ($filename === '') {
     $filename = wpc_v2_direct_derive_filename($imageID, $size_label, $format);
     if ($filename === '') {
@@ -111,13 +104,11 @@ if ($filename === '') {
     }
 }
 
-
 $raw = null;
 if ($b64 !== '') {
     $raw = base64_decode($b64, true);
     if ($raw === false) wpc_v2_direct_respond(400, ['error' => 'invalid_base64']);
 } elseif ($fetch_url !== '') {
-
 
     $raw = wpc_v2_pull_read_url($fetch_url);
     if ($raw === false || $raw === '') wpc_v2_direct_respond(502, ['error' => 'fetch_url_failed']);
@@ -133,10 +124,9 @@ if (!wpc_v2_journal_ensure_dir()) {
     wpc_v2_direct_respond(503, ['error' => 'journal_unavailable', 'retry_via' => 'rest']);
 }
 
-
 $persist = wpc_v2_direct_persist_bytes($imageID, $filename, $raw, $size_label, $format, 'direct_bg_swap', wpc_v2_variant_claim($body), $jobId);
 if (($persist['refused'] ?? '') !== '') {
-    
+
     $journal_file = wpc_v2_journal_write($imageID, $jobId, [
         'flush_reason' => 'single',
         'received_ms'  => (int) round($entry_t * 1000),
@@ -180,7 +170,6 @@ wpc_trace_log(sprintf(
     !empty($persist['idempotent']) ? 'idempotent_noop' : 'persisted',
     (microtime(true) - $entry_t) * 1000
 ));
-
 
 $threshold = defined('WPC_V2_JOURNAL_DRAIN_THRESHOLD') ? (int) WPC_V2_JOURNAL_DRAIN_THRESHOLD : 5;
 if (wpc_v2_journal_count() >= $threshold) {

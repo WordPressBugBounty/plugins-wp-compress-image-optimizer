@@ -4,24 +4,16 @@
  * File: classes/queue.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
 class wps_ic_queue extends wps_ic {
 
   public static $options;
   public $queue_table;
 
-
   public function __construct() {
     if (!is_admin()) return;
   }
-
 
   public function remove_queue_type($type) {
     global $wpdb;
@@ -49,7 +41,6 @@ class wps_ic_queue extends wps_ic {
     return false;
   }
 
-
   public function clear_queue($type, $meta = false) {
     global $wpdb, $wps_ic;
 
@@ -64,7 +55,6 @@ class wps_ic_queue extends wps_ic {
 
     return false;
   }
-
 
   public function add_queue($attachment_id, $type, $status = 'queued') {
     global $wpdb;
@@ -81,7 +71,6 @@ class wps_ic_queue extends wps_ic {
                              $type,
                              $status);
 
-
     $insert = $wpdb->query($insert);
 
     if ($insert) {
@@ -90,7 +79,6 @@ class wps_ic_queue extends wps_ic {
       return false;
     }
   }
-
 
   public function update_compress_queue($attachment_id, $status = '1', $new_meta = '') {
     global $wpdb;
@@ -109,22 +97,14 @@ class wps_ic_queue extends wps_ic {
     return false;
   }
 
-
   public function remove_restore_queue($attachment_id) {
     $this->remove_queue($attachment_id);
   }
-
-
-  
-
-
-
 
   public function change_queue_status($attachment_id, $status, $message, $type = '', $queue_id = 0) {
     global $wpdb;
     $attachment_id = (int)$attachment_id;
     $message       = json_encode($message);
-
 
     if ($status == 'restored' || $status == 'compressed') {
       $queues_running = get_option('wps_ic_queues_running');
@@ -143,7 +123,6 @@ class wps_ic_queue extends wps_ic {
     return true;
   }
 
-
   public function remove_queue($attachment_id, $return = true, $type = '') {
     global $wpdb;
 
@@ -157,7 +136,6 @@ class wps_ic_queue extends wps_ic {
       $delete = $wpdb->query($delete);
     }
 
-    
     delete_post_meta($attachment_id, 'wps_ic_started');
     delete_post_meta($attachment_id, 'wps_ic_reset');
     delete_post_meta($attachment_id, 'wps_ic_times');
@@ -174,21 +152,17 @@ class wps_ic_queue extends wps_ic {
     return false;
   }
 
-
   public function remove_compress_queue($attachment_id) {
     $this->remove_queue($attachment_id);
   }
-
 
   public function remove_compress_preview_queue($attachment_id) {
     $this->remove_queue($attachment_id);
   }
 
-
   public function get_restore_queue($attachment_id = '') {
     return $this->get_queue('restore', $attachment_id);
   }
-
 
   public function get_last_queue($type, $attachment_id = '') {
     global $wpdb;
@@ -202,13 +176,11 @@ class wps_ic_queue extends wps_ic {
 
     $args[] = $type;
 
-    
     if ( ! empty($attachment_id) && $attachment_id != 0) {
       $where_attach_id = ' AND attachment_ID=%s';
       $args[]          = $attachment_id;
     }
 
-    
     $fetch = $wpdb->prepare("SELECT attachment_ID, type, status FROM " . $wpdb->prefix . "ic_queue WHERE type=%s" . $where_attach_id, $args);
     $fetch = $wpdb->get_results($fetch);
 
@@ -228,7 +200,6 @@ class wps_ic_queue extends wps_ic {
       return false;
     }
   }
-
 
   public function get_next_queue($type, $attachment_id = '') {
     global $wpdb;
@@ -242,13 +213,11 @@ class wps_ic_queue extends wps_ic {
 
     $args[] = $type;
 
-    
     if ( ! empty($attachment_id) && $attachment_id != 0) {
       $where_attach_id = ' AND attachment_ID=%s';
       $args[]          = $attachment_id;
     }
 
-    
     $fetch = $wpdb->prepare("SELECT attachment_ID, type, status FROM " . $wpdb->prefix . "ic_queue WHERE type=%s" . $where_attach_id, $args);
     $fetch = $wpdb->get_results($fetch);
 
@@ -268,7 +237,6 @@ class wps_ic_queue extends wps_ic {
       return false;
     }
   }
-
 
   public function get_done_queue($type) {
     global $wpdb, $wps_ic;
@@ -296,7 +264,6 @@ class wps_ic_queue extends wps_ic {
     return $queue;
   }
 
-
   public function get_queue($type, $attachment_id = '', $status = 'queued') {
     global $wpdb;
 
@@ -310,13 +277,11 @@ class wps_ic_queue extends wps_ic {
     $args[] = $type;
     $args[] = $status;
 
-    
     if ( ! empty($attachment_id) && $attachment_id != 0) {
       $where_attach_id = ' AND attachment_ID=%s';
       $args[]          = $attachment_id;
     }
 
-    
     $fetch = $wpdb->prepare("SELECT attachment_ID, type, status, hash FROM " . $wpdb->prefix . "ic_queue WHERE type=%s AND status=%s" . $where_attach_id . " ORDER BY attachment_ID DESC", $args);
     $fetch = $wpdb->get_results($fetch);
 
@@ -333,26 +298,21 @@ class wps_ic_queue extends wps_ic {
     }
   }
 
-
   public function get_hidden_restore_bulk_queue($attachment_id = '') {
     return $this->get_queue('hidden_restore_bulk', $attachment_id);
   }
-
 
   public function get_restore_bulk_queue($attachment_id = '') {
     return $this->get_queue('restore_bulk', $attachment_id);
   }
 
-
   public function get_hidden_regenerate_bulk_queue($attachment_id = '') {
     return $this->get_queue('hidden_regenerate', $attachment_id);
   }
 
-
   public function get_hidden_compress_bulk_queue($attachment_id = '') {
     return $this->get_queue('hidden_compress_bulk', $attachment_id);
   }
-
 
   public
   function get_compress_bulk_queue(
@@ -361,14 +321,12 @@ class wps_ic_queue extends wps_ic {
     return $this->get_queue('compress_bulk', $attachment_id);
   }
 
-
   public
   function get_compress_queue(
     $attachment_id = ''
   ) {
     return $this->get_queue('compress', $attachment_id);
   }
-
 
   public
   function get_compress_preview_queue(

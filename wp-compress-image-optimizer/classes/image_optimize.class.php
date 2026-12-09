@@ -4,89 +4,28 @@
  * File: classes/image_optimize.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 class wps_ic_image_optimize
 {
     const LOCK_STALE_SECONDS = 300;
 
-    
     const DEDUPLICATED = 'deduplicated';
-
-    
-
-
 
     const SERVICE_HOLD_OPTION = 'wpc_v2_service_hold';
 
-    
     const INVALID_KEY_HOLD_SECONDS = 3600;
     const BUSY_EXHAUSTED = 'busy_retries_exhausted';
-
-    
-
-
-
-
-
-
-
-
-
-
 
     const GATES = [
         'upload'        => ['not-attachment', 'source-missing', 'excluded', 'restored', 'service-hold', 'attempts', 'in-flight', 'parked', 'journal', 'job-pending', 'restoring'],
         'bulk'          => ['not-attachment', 'source-missing', 'service-hold', 'attempts', 'in-flight', 'parked', 'job-pending', 'restoring'],
         'lazy'          => ['not-attachment', 'source-missing', 'excluded', 'restored', 'service-hold', 'attempts', 'in-flight', 'parked', 'journal', 'job-pending', 'restoring'],
-        
-        
-        
-        
-        
+
         'ladder'        => ['not-attachment', 'source-missing', 'ladder-retired'],
         'sized-trigger' => ['not-attachment', 'source-missing', 'excluded', 'restored', 'parked', 'journal', 'restoring'],
         'ml-button'     => ['not-attachment', 'source-missing', 'in-flight'],
@@ -95,17 +34,9 @@ class wps_ic_image_optimize
         'cli'           => ['not-attachment', 'source-missing', 'in-flight'],
     ];
 
-    
     const INTENT_REASONS = ['bulk', 'ml-button', 'edit', 'cli'];
 
-    
     const INTENT_META = 'wpc_reopt_intent';
-
-    
-
-
-
-
 
     public static function dispatch($id, $reason, array $opts = [])
     {
@@ -139,8 +70,7 @@ class wps_ic_image_optimize
                 ];
             }
             if (self::answered($id, $reason, $result) === self::DEDUPLICATED) {
-                
-                
+
                 if (function_exists('wpc_v2_pull_enabled') && wpc_v2_pull_enabled() && function_exists('wpc_v2_pull_drain_fire')) {
                     wpc_v2_pull_drain_fire();
                 }
@@ -162,12 +92,6 @@ class wps_ic_image_optimize
             delete_option(self::lock_key($id));
         }
     }
-
-    
-
-
-
-
 
     public static function dispatch_batch(array $opts_by_id, $reason)
     {
@@ -214,11 +138,6 @@ class wps_ic_image_optimize
         return $out;
     }
 
-    
-
-
-
-
     public static function dispatch_sized(array $items)
     {
         $apikey = function_exists('wpc_v2_get_apikey') ? (string) wpc_v2_get_apikey() : '';
@@ -262,11 +181,6 @@ class wps_ic_image_optimize
         return $answer;
     }
 
-    
-
-
-
-
     public static function refusal($id, $reason)
     {
         $id = (int) $id;
@@ -284,12 +198,6 @@ class wps_ic_image_optimize
         return null;
     }
 
-    
-
-
-
-
-
     public static function admit($id, $reason)
     {
         $gate = self::refusal($id, $reason);
@@ -306,7 +214,6 @@ class wps_ic_image_optimize
             || (string) get_post_meta($id, 'ic_status', true) === 'in_queue';
     }
 
-    
     private static $attempt_verdict = 'attempts';
 
     private static function gate_refuses($id, $gate, $reason = '')
@@ -341,10 +248,7 @@ class wps_ic_image_optimize
             case 'journal':
                 return function_exists('wpc_v2_journal_has_image') && wpc_v2_journal_has_image($id);
             case 'job-pending':
-                
-                
-                
-                
+
                 wp_cache_delete($id, 'post_meta');
                 $pending = get_transient('wpc_v2_pending_' . $id);
                 if (is_array($pending) && !empty($pending['pending'])) {
@@ -361,11 +265,6 @@ class wps_ic_image_optimize
         return false;
     }
 
-    
-
-
-
-
     public static function service_hold()
     {
         $hold = get_option(self::SERVICE_HOLD_OPTION, null);
@@ -374,11 +273,6 @@ class wps_ic_image_optimize
         }
         return $hold;
     }
-
-    
-
-
-
 
     private static function after_answer($id, $reason, array $result)
     {
@@ -396,21 +290,6 @@ class wps_ic_image_optimize
         }
         return $result;
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     private static function hold_on_refusal($id, $reason, array $result)
     {
@@ -463,7 +342,6 @@ class wps_ic_image_optimize
         }
     }
 
-    
     private static function refund_attempt($id)
     {
         $a = get_post_meta($id, 'ic_v2_attempts', true);
@@ -475,17 +353,6 @@ class wps_ic_image_optimize
         $a['n'] = $n - 1;
         update_post_meta($id, 'ic_v2_attempts', $a);
     }
-
-    
-
-
-
-
-
-
-
-
-
 
     private static function resend_scaled($id, $reason, array $prep, array $result)
     {
@@ -514,7 +381,6 @@ class wps_ic_image_optimize
         return 'wpc_v2_inflight_' . (int) $id;
     }
 
-    
     private static function take_lock($id)
     {
         $key = self::lock_key($id);
@@ -528,14 +394,6 @@ class wps_ic_image_optimize
         delete_option($key);
         return (bool) add_option($key, time(), '', 'no');
     }
-
-    
-
-
-
-
-
-
 
     private static function failed($id, $reason, array $result)
     {
@@ -556,7 +414,6 @@ class wps_ic_image_optimize
         ]);
     }
 
-    
     private static function clear_intent($id, $reason)
     {
         if (in_array((string) $reason, self::INTENT_REASONS, true) || self::releases((int) $id, (string) $reason)) {
@@ -564,7 +421,6 @@ class wps_ic_image_optimize
         }
     }
 
-    
     private static function restore_held($id)
     {
         if (class_exists('wps_ic_image_variants')) {
@@ -573,18 +429,12 @@ class wps_ic_image_optimize
         return (string) get_post_meta($id, 'ic_status', true) === 'restored';
     }
 
-    
     private static function releases($id, $reason)
     {
         return in_array($reason, ['lazy', 'sized-trigger', 'hero'], true)
             && (string) get_post_meta($id, 'ic_status', true) === 'restored'
             && !self::restore_held($id);
     }
-
-    
-
-
-
 
     public static function release_restored($id, $reason)
     {
@@ -594,7 +444,6 @@ class wps_ic_image_optimize
         }
     }
 
-    
     private static function snippet($text)
     {
         $text = (string) $text;
@@ -627,10 +476,6 @@ class wps_ic_image_optimize
             'imageID' => (int) $id,
         ];
     }
-
-    
-
-
 
     private static function prepare($id, $reason, array $opts)
     {
@@ -677,8 +522,7 @@ class wps_ic_image_optimize
         }
         if (function_exists('wpc_cache_first_log')) {
             $receipt = ['id' => (int) $id, 'src' => (string) $reason, 'level' => (string) ($prep['options']['level'] ?? '')];
-            
-            
+
             if (!in_array('journal', self::GATES[$reason], true) && function_exists('wpc_v2_journal_image_files')) {
                 $pending = count(wpc_v2_journal_image_files($id));
                 if ($pending > 0) {
@@ -689,12 +533,6 @@ class wps_ic_image_optimize
         }
         return $prep;
     }
-
-    
-
-
-
-
 
     private static function answered($id, $reason, array $result)
     {
@@ -713,11 +551,6 @@ class wps_ic_image_optimize
         }
         return self::DEDUPLICATED;
     }
-
-    
-
-
-
 
     private static function send_batch(array $preps, $reason)
     {
@@ -810,7 +643,7 @@ class wps_ic_image_optimize
             }
             if (empty($result['ok'])) {
                 if ($http_code === 0) {
-                    
+
                     $result = ['ok' => false, 'error' => 'transport', 'http_code' => 0, 'detail' => (string) curl_error($h['ch'])];
                 }
                 self::failed($id, $reason, $result);

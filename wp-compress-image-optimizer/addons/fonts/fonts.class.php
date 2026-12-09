@@ -4,16 +4,12 @@
  * File: addons/fonts/fonts.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../cache/wpc-shim.php';
-
-
 
 class wps_ic_fonts
 {
-
 
     public $stylesheet;
     public $stylesheetMap;
@@ -26,8 +22,6 @@ class wps_ic_fonts
     const SEEN_SHEETS = 'wpc_font_page_sheets';
     const SEEN_MAX = 100;
 
-
-    
     public static function font_rt_code($seen = true)
     {
         return 'function h(l){var u=l.getAttribute("href")||"";if(u.indexOf("fonts.googleapis.com/css")===-1&&u.indexOf("fonts.bunny.net/css")===-1)return;'
@@ -260,7 +254,6 @@ class wps_ic_fonts
         return '(?i:(?:www\.)?(?:' . implode('|', $hosts) . '))(?::(?:' . implode('|', $ports) . '))?';
     }
 
-    
     public static function fileCheckOn()
     {
         return !function_exists('wpc_policy_cohort') || wpc_policy_cohort('off_font_file_check') !== 1;
@@ -295,7 +288,6 @@ class wps_ic_fonts
         return $state['exists'];
     }
 
-    
     public static function checkedFaceSources($block, $lane)
     {
         if (!self::fileCheckOn()) { return $block; }
@@ -320,7 +312,6 @@ class wps_ic_fonts
         return $changed && !preg_match('~\b(?:url|local)\s*\(~i', $out) ? '' : $out;
     }
 
-    
     public static function sheetFontsOnDisk($sheetPath)
     {
         $css = (string) @file_get_contents($sheetPath, false, null, 0, 262144);
@@ -343,12 +334,10 @@ class wps_ic_fonts
         return true;
     }
 
-    
     private $path;
     private $mimeMap = ['font/woff2' => 'woff2', 'application/font-woff2' => 'woff2', 'font/woff' => 'woff', 'application/font-woff' => 'woff',
         'font/ttf' => 'ttf', 'application/x-font-ttf' => 'ttf', 'font/sfnt' => 'sfnt', 'application/font-sfnt' => 'sfnt',
         'font/otf' => 'otf', 'application/x-font-opentype' => 'otf', 'application/vnd.ms-fontobject' => 'eot'];
-
 
     public function __construct()
     {
@@ -356,14 +345,13 @@ class wps_ic_fonts
         $this->stylesheetMap = get_option(WPS_IC_FONTS_MAP);
     }
 
-
     public function isActive() {
         $options = get_option(WPS_IC_SETTINGS);
         if (function_exists('wpc_fonts_origin_settings')) {
             $options = wpc_fonts_origin_settings($options);
         }
         if (!empty($options) && !empty($options['replace-fonts'])) {
-            
+
             if ($options['replace-fonts'] == 'local') {
                 return 'local';
             } else if ($options['replace-fonts'] == 'bunny') {
@@ -374,14 +362,10 @@ class wps_ic_fonts
         return false;
     }
 
-
     public function listFoundFonts()
     {
         return $this->stylesheetMap;
     }
-
-
-    
 
     public function replaceFrontend($html, wps_ic_font_face_set $fontFaces)
     {
@@ -396,11 +380,6 @@ class wps_ic_fonts
                     continue;
                 }
 
-                
-                
-                
-                
-                
                 if (stripos((string) $style, 'fonts.googleapis.com/css') !== false
                     || stripos((string) $style, 'fonts.bunny.net/css') !== false) {
                     continue;
@@ -416,11 +395,9 @@ class wps_ic_fonts
                 $replaceUrl = WPS_IC_FONTS_URL . $replaceData['dir'] . '/' . $replaceData['filename'];
                 $styleEncoded = str_replace('&', '&#038;', $style);
 
-                
                 $html = str_replace($styleEncoded, $replaceUrl, $html);
                 $html = str_replace($style, $replaceUrl, $html);
             }
-
 
             $fixed = preg_replace_callback(
                 '~(' . self::urlPattern('~') . '[^"\'\s>()]+?\.css)(?:[?&](?:#038;)?[^"\'\s>()]*)?~i',
@@ -436,7 +413,6 @@ class wps_ic_fonts
             }
         }
 
-
         if (!empty($this->stylesheetMap)
             && (stripos($html, 'fonts.googleapis.com/css') !== false || stripos($html, 'fonts.bunny.net/css') !== false)) {
             $familiesInFontsUrl = function ($u) {
@@ -444,13 +420,7 @@ class wps_ic_fonts
                 if (!preg_match_all('/family=([^&]+)/i', $u, $familyParams)) { return []; }
                 $out = [];
                 foreach ($familyParams[1] as $familyParam) {
-                    
-                    
-                    
-                    
-                    
-                    
-                    
+
                     foreach (explode('|', urldecode($familyParam)) as $familySegment) {
                         $n = strtolower(trim(str_replace('+', ' ', explode(':', $familySegment)[0])));
                         if ($n !== '') { $out[$n] = 1; }
@@ -464,11 +434,7 @@ class wps_ic_fonts
                 $localSheetPath = WPS_IC_FONTS_DIR . $sheetData['dir'] . '/' . $sheetData['filename'];
                 if (!file_exists($localSheetPath)) { continue; }
                 if ((self::sameOriginOn() || self::fileCheckOn()) && !self::sheetFontsOnDisk($localSheetPath)) { continue; }
-                
-                
-                
-                
-                
+
                 $declaredFamilies = [];
                 $sheetCss = (string) @file_get_contents($localSheetPath, false, null, 0, 262144);
                 if ($sheetCss !== ''
@@ -496,7 +462,6 @@ class wps_ic_fonts
             }
         }
 
-
         if (stripos($html, 'fonts.googleapis.com/css') !== false
             && apply_filters('wpc_font_auto_rescan', true)
             && function_exists('get_transient') && !get_transient('wpc_font_rescan_lock')
@@ -506,7 +471,6 @@ class wps_ic_fonts
                 wp_schedule_single_event(time() + 60, 'wpc_font_rescan');
             }
         }
-
 
         if (apply_filters('wpc_font_runtime_intercept', true)
             && stripos($html, '</body>') !== false && stripos($html, 'wpc-font-rt') === false) {
@@ -531,15 +495,11 @@ class wps_ic_fonts
             $html = wpc_inject_before_body_close($html, $wpc_rt_js . "\n");
         }
 
-
         $html = $this->replaceInlineFonts($html);
-
 
         $html = $this->wpc_inline_fonts_css($html, $fontFaces);
 
-
         $html = $this->wpc_fontsheet_external_sweep($html);
-
 
         if (function_exists('wpc_perf_debug_is_allowed') && wpc_perf_debug_is_allowed()) {
             $wpc_fmap = get_option(self::INLINE_MAP);
@@ -556,7 +516,6 @@ class wps_ic_fonts
         return $html;
     }
 
-
     public function wpc_inline_fonts_css($html, wps_ic_font_face_set $fontFaces)
     {
         try {
@@ -571,7 +530,6 @@ class wps_ic_fonts
             }
 
             $inlineMaxBytes = (int) apply_filters('wpc_fonts_css_inline_max', function_exists('wpc_lever_num') ? wpc_lever_num('fonts_css_inline_max', 24576, 6144, 98304) : 24576);
-
 
             $critTagPresent = (strpos($html, 'id="wpc-critical-css"') !== false);
             $deferredFontSheetHref = '';
@@ -589,40 +547,13 @@ class wps_ic_fonts
                     }
                     if (is_string($css) && $css !== '' && strlen($css) <= $inlineMaxBytes
                         && stripos($css, '</style') === false && stripos($css, '<script') === false) {
-                        
-                        
-                        
-                        
-                        
-                        
-                        
+
                         $atfFaceSplit = self::wpc_scope_faces_to_atf_glyphs($css, $html);
                         if ($atfFaceSplit !== null) {
-                            
-                            
-                            
-                            
-                            
-                            
-                            
-                            
-                            
-                            
-                            
+
                             if (trim((string) $atfFaceSplit['atf']) === ''
                                 && apply_filters('wpc_defer_link_over_inline', true)) {
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
-                                
+
                                 self::registerLiveFaces($atfFaceSplit['rest'], wps_ic_font_face_set::ORIGIN_DISPLAY_INJECTED, $fontFaces);
                                 if (preg_match('/(?<![\w.$])(?:rel|type)\s*=\s*(["\'])wpc-(?:mobile-)?stylesheet\1/i', $m[0])) {
                                     $deferredFontSheetHref = $m[1];
@@ -640,15 +571,12 @@ class wps_ic_fonts
                             }
                             self::registerLiveFaces($atfFaceSplit['rest'], wps_ic_font_face_set::ORIGIN_DISPLAY_INJECTED, $fontFaces);
 
-                            
-                            
                             return wps_rewriteLogic::harvestFontFaces(
                                 '<style id="wpc-fonts-css">' . $atfFaceSplit['atf'] . '</style>', 'fonts-css-atf', $fontFaces);
                         }
                         return wps_rewriteLogic::harvestFontFaces('<style id="wpc-fonts-css">' . $css . '</style>', 'fonts-css', $fontFaces);
                     }
 
-                    
                     if ($critTagPresent && preg_match('/(?<![\w.$])rel\s*=\s*(["\'])stylesheet\1/i', $m[0])) {
                         $deferredFontSheetHref = $m[1];
                         return (string) preg_replace('/(?<![\w.$])rel\s*=\s*(["\'])stylesheet\1/i', 'rel="wpc-mobile-stylesheet"', $m[0], 1);
@@ -659,7 +587,6 @@ class wps_ic_fonts
             if (is_string($inlinedHtml)) {
                 $html = $inlinedHtml;
             }
-
 
             if ($deferredFontSheetHref !== '' || strpos($html, 'id="wpc-fonts-css"') !== false) {
                 $preloadsDroppedHtml = preg_replace_callback(
@@ -679,27 +606,8 @@ class wps_ic_fonts
         }
     }
 
-
     const INLINE_DIR = 'inline';
     const INLINE_MAP = 'wps_ic_fonts_inline_map';
-
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public function wpc_fontsheet_external_sweep($html)
     {
@@ -855,7 +763,6 @@ class wps_ic_fonts
         }
     }
 
-    
     private static function inlineSwapPairs()
     {
         $pairs = [];
@@ -880,7 +787,6 @@ class wps_ic_fonts
         return $pairs;
     }
 
-    
     public function localizeFaceUrls($css)
     {
         if (!is_string($css) || stripos($css, 'fonts.gstatic.com') === false
@@ -913,15 +819,6 @@ class wps_ic_fonts
             }
         }
 
-
-        
-        
-        
-        
-        
-        
-        
-        
         if (self::mentions($html)) {
             $faceKeyOf = function ($block) {
                 $fam = preg_match('/font-family\s*:\s*[\'"]?([^;\'"}]+)/i', $block, $m1) ? strtolower(trim($m1[1])) : '';
@@ -947,9 +844,7 @@ class wps_ic_fonts
             foreach (array_keys($embeddedFaceKeys) as $embeddedKey) {
                 $embeddedFamilies[strtok((string) $embeddedKey, '|')] = 1;
             }
-            
-            
-            
+
             $localFaceKeys = [];
             if (preg_match_all('#@font-face\s*\{[^{}]*\}#i', $html, $faceMatches)) {
                 foreach ($faceMatches[0] as $faceBlock) {
@@ -1002,15 +897,10 @@ class wps_ic_fonts
                 $html = $rewrittenHtml;
             }
         }
-        
+
         $this->maybeScheduleInlineLocalize($html);
         return $html;
     }
-
-    
-
-
-
 
     private function mappedFilesMissing($map)
     {
@@ -1027,13 +917,6 @@ class wps_ic_fonts
         return $missing;
     }
 
-    
-
-
-
-
-
-
     public function maybeScheduleInlineLocalize($html)
     {
         if ($this->isActive() !== 'local' || !apply_filters('wpc_localize_inline_fonts', true)) {
@@ -1043,13 +926,10 @@ class wps_ic_fonts
             return;
         }
 
-        
         if (function_exists('wpc_under_pressure') && wpc_under_pressure()) {
             return;
         }
 
-        
-        
         $lastInlineLocalizeAt = (int) get_option('wpc_font_inline_at');
         if (time() - $lastInlineLocalizeAt < 15 * MINUTE_IN_SECONDS) {
             return;
@@ -1077,7 +957,6 @@ class wps_ic_fonts
         }
         set_transient('wpc_font_inline_lock', 1, 30 * MINUTE_IN_SECONDS);
 
-
         $wpc_inline_html = $html;
         $wpc_can_flush = (function_exists('fastcgi_finish_request') || function_exists('litespeed_finish_request')) && function_exists('register_shutdown_function');
         if ($wpc_can_flush) {
@@ -1092,7 +971,6 @@ class wps_ic_fonts
                     }
                     if ($n > 0) {
 
-
                         delete_transient('wpc_font_inline_lock');
                     }
                     if ($n > 0 && function_exists('wpc_cache_first_log')) {
@@ -1102,7 +980,7 @@ class wps_ic_fonts
                 }
             });
         }
-        
+
         if (function_exists('wp_schedule_single_event') && function_exists('wp_next_scheduled')
             && !wp_next_scheduled('wpc_font_inline_localize_cron')) {
             wp_schedule_single_event(time() + ($wpc_can_flush ? 90 : 15), 'wpc_font_inline_localize_cron');
@@ -1111,7 +989,6 @@ class wps_ic_fonts
             }
         }
     }
-
 
     public function findInlineGstaticFaces($html)
     {
@@ -1138,7 +1015,6 @@ class wps_ic_fonts
         return array_keys($out);
     }
 
-    
     protected function isLatinRange($range)
     {
         if (!preg_match_all('/U\+([0-9A-Fa-f]{1,6})/', (string) $range, $m)) {
@@ -1151,7 +1027,6 @@ class wps_ic_fonts
         }
         return false;
     }
-
 
     public function localizeInlineFonts($html = '')
     {
@@ -1197,16 +1072,6 @@ class wps_ic_fonts
         }
         return $done;
     }
-
-
-    
-
-
-
-
-
-
-
 
     public function localScan($url)
     {
@@ -1265,13 +1130,6 @@ class wps_ic_fonts
         return $found;
     }
 
-    
-
-
-
-
-
-
     public function scanAndLocalize($url, $purgeFirst = false, $verify = false)
     {
         $found = $this->localScan($url);
@@ -1316,7 +1174,6 @@ class wps_ic_fonts
         return $result;
     }
 
-    
     private function importedProviderSheets($css)
     {
         $out = [];
@@ -1337,7 +1194,6 @@ class wps_ic_fonts
         return $out;
     }
 
-    
     private function gstaticIn($text)
     {
         if (preg_match_all('/https?:\/\/fonts\.gstatic\.com\/[^"\'\s)>{}]+\.woff2?/i', (string) $text, $gm)) {
@@ -1346,7 +1202,6 @@ class wps_ic_fonts
         return [];
     }
 
-    
     private function linkedSheets($html)
     {
         $out = [];
@@ -1374,18 +1229,14 @@ class wps_ic_fonts
                     $refused++;
                     continue;
                 }
-                
+
                 $this->stylesheet = null;
                 $download = $this->read($font);
 
-                
-                
                 if (!empty($download['error']) || !is_string($this->stylesheet) || $this->stylesheet === '') {
                     continue;
                 }
 
-                
-                
                 $stylesheetDir = md5($font);
                 $urlReplacements = [];
                 $allFontsDownloaded = true;
@@ -1425,10 +1276,9 @@ class wps_ic_fonts
 
     public function read($stylesheet)
     {
-        
+
         $css_url = str_replace('&#038;', '&', $stylesheet);
 
-        
         if (str_starts_with($css_url, '//')) {
             $css_url = 'https:' . $css_url;
         }
@@ -1453,8 +1303,6 @@ class wps_ic_fonts
 
         $this->stylesheet = $css;
 
-        
-        
         preg_match_all('/url\(\s*([\'"]?)([^\'")]+)\1\s*\)/i', $css, $matches);
 
         $urls = [];
@@ -1462,17 +1310,14 @@ class wps_ic_fonts
             foreach ($matches[2] as $u) {
                 $u = trim($u);
 
-                
                 if (str_starts_with($u, 'data:')) {
                     continue;
                 }
 
-                
                 if (str_starts_with($u, '//')) {
                     $u = 'https:' . $u;
                 }
 
-                
                 $u = esc_url_raw($u);
 
                 if ($u) {
@@ -1481,10 +1326,8 @@ class wps_ic_fonts
             }
         }
 
-        
         $urls = array_values(array_unique($urls));
 
-        
         $out = ['all' => $urls, 'woff2' => [], 'woff' => [], 'ttf' => [], 'otf' => [], 'eot' => [], 'svg' => [], 'unknown' => [],];
 
         foreach ($urls as $u) {
@@ -1523,27 +1366,21 @@ class wps_ic_fonts
     {
         $stylesheetPath = WPS_IC_FONTS_DIR . $dir . '/';
 
-        
         $stylesheetFilename = md5(basename($styleSheetURL)) . '.css';
 
-        
         if (!$this->mapStylesheets($styleSheetURL, $dir, $stylesheetFilename)) {
             return false;
         }
 
-        
         wp_mkdir_p($stylesheetPath);
-
 
         if (file_exists($stylesheetPath . $stylesheetFilename)) {
             unlink($stylesheetPath . $stylesheetFilename);
         }
 
-
         $fdOpts = function_exists('get_option') ? get_option(WPS_IC_SETTINGS) : [];
         $fd = (is_array($fdOpts) && !empty($fdOpts['font-display'])) ? strtolower((string) $fdOpts['font-display']) : 'swap';
-        
-        
+
         $fdKept = function_exists('wpc_font_display_site_kept')
             && wpc_font_display_site_kept(is_array($fdOpts) && isset($fdOpts['font-display']) ? $fdOpts['font-display'] : '');
         if ($fd !== 'off' && function_exists('wpc_font_display_effective')) { $fd = wpc_font_display_effective($fd); }
@@ -1552,11 +1389,7 @@ class wps_ic_fonts
             if (!in_array($fd, ['swap', 'block', 'auto', 'optional', 'fallback'], true)) {
                 $fd = 'swap';
             }
-            
-            
-            
-            
-            
+
             $fdRaw = $fd;
             $baked = preg_replace_callback('/@font-face\s*\{[^}]*\}/is', function ($m) use ($fdRaw) {
                 $fam = preg_match('/font-family\s*:\s*["\']?([^"\';}]+)/i', $m[0], $fm)
@@ -1576,11 +1409,9 @@ class wps_ic_fonts
             }
         }
 
-        
         if (wpc_fs_put($stylesheetPath . $stylesheetFilename, $stylesheetCSS, LOCK_EX) === false) {
             return false;
         }
-
 
         if (defined('WPS_IC_FONTS_DIR') && function_exists('wpc_fonts_htaccess_ensure')) {
             wpc_fonts_htaccess_ensure(WPS_IC_FONTS_DIR);
@@ -1588,7 +1419,6 @@ class wps_ic_fonts
 
         return ['stylesheetPath' => $stylesheetPath . $stylesheetFilename];
     }
-
 
     public function rebakeFontDisplay($confirmed = false)
     {
@@ -1662,7 +1492,6 @@ class wps_ic_fonts
             }
         }
 
-
         if ($fdKept) {
             return $confirmed && !$ok ? false : $rebakedCount;
         }
@@ -1698,7 +1527,6 @@ class wps_ic_fonts
         return $confirmed && !$ok ? false : $rebakedCount;
     }
 
-    
     private static function providerDeclaredDisplay($sheetUrl)
     {
         $sheetUrl = html_entity_decode((string) $sheetUrl, ENT_QUOTES);
@@ -1712,7 +1540,6 @@ class wps_ic_fonts
         return '';
     }
 
-    
     public static function providerSheetsIn($html)
     {
         $out = [];
@@ -1725,14 +1552,12 @@ class wps_ic_fonts
         return array_values(array_unique($out));
     }
 
-    
     public static function isProviderSheet($url)
     {
         return is_string($url) && $url !== '' && strlen($url) <= 700
             && preg_match('#^https://fonts\.(googleapis\.com|bunny\.net)/css2?\?[A-Za-z0-9&=:;,+%@._\-]+$#', $url) === 1;
     }
 
-    
     public function noteSheets(array $urls)
     {
         $known = get_option(self::SEEN_SHEETS);
@@ -1752,13 +1577,11 @@ class wps_ic_fonts
         return count($added);
     }
 
-    
     public static function beaconSeenRequired()
     {
         return !(function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_font_seen_only') === 1);
     }
 
-    
     public function seenOnly(array $urls)
     {
         if (!self::beaconSeenRequired()) {
@@ -1775,7 +1598,6 @@ class wps_ic_fonts
         }));
     }
 
-    
     public function beaconAdmits($url, $queued)
     {
         $map = get_option(WPS_IC_FONTS_MAP);
@@ -1802,7 +1624,6 @@ class wps_ic_fonts
         return true;
     }
 
-
     public function removeFont($fontId)
     {
         $this->stylesheetMap = get_option(WPS_IC_FONTS_MAP);
@@ -1810,47 +1631,12 @@ class wps_ic_fonts
         update_option(WPS_IC_FONTS_MAP, $this->stylesheetMap);
     }
 
-    
-
-
-
-
-
-
-
-    
-
-
-
-
-
-
     private static function wpc_log_atf_scope_branch($why, $key = '')
     {
         if (function_exists('wpc_cache_first_log')) {
             try { wpc_cache_first_log('atf-scope-open', (string) $key, '', ['why' => (string) $why]); } catch (\Throwable $e) {}
         }
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     private static function registerLiveFaces($faces, $origin, wps_ic_font_face_set $fontFaces)
     {
@@ -1877,14 +1663,7 @@ class wps_ic_fonts
                 return null;
             }
             $critDir = rtrim(WPS_IC_CRITICAL, '/') . '/' . $urlKey . '/';
-            
-            
-            
-            
-            
-            
-            
-            
+
             if (!function_exists('wpc_atf_glyphs_read')) {
                 self::wpc_log_atf_scope_branch('no-reader');
                 return null;
@@ -1906,7 +1685,7 @@ class wps_ic_fonts
                 self::wpc_log_atf_scope_branch('empty-family-list', $urlKey);
                 return null;
             }
-            
+
             $atfCss = '';
             $restCss = '';
             $offset = 0;
@@ -1941,21 +1720,13 @@ class wps_ic_fonts
                 else { $restCss .= $faceBlock; }
                 $offset = $blockEnd;
             }
-            
+
             if (trim($restCss) === '') {
                 return null;
             }
-            
-            
-            
-            
-            
-            
+
             if (!$anyAtfFace) {
-                
-                
-                
-                
+
                 $coverageSource = (is_string($html) ? $html : '');
                 foreach (['font-subsets.css', 'critical_desktop.css', 'critical_mobile.css'] as $artifactFile) {
                     if (@is_readable($critDir . $artifactFile)) {
@@ -2010,10 +1781,6 @@ class wps_ic_fonts
         $hash = hash('sha256', $request_url);
         $temp_filename = $dir . $hash . '.' . uniqid('', true) . '.tmp';
 
-        
-        
-        
-        
         $args = ['timeout' => (int) apply_filters('wpc_font_download_timeout', 20), 'stream' => true, 'filename' => $temp_filename, 'headers' => [
             'User-Agent' => 'Mozilla/5.0 (compatible; WordPress; +https://wordpress.org/)', 'Accept' => 'text/css,*/*;q=0.1',],];
 
@@ -2034,7 +1801,6 @@ class wps_ic_fonts
                 unlink($temp_filename);
             }
 
-            
             $server_msg = wp_remote_retrieve_header($response, 'status');
             return ['error' => true, 'msg' => 'Response code: ' . $code . ' ' . (is_string($server_msg) ? $server_msg : '')];
         }
@@ -2079,7 +1845,6 @@ class wps_ic_fonts
             }
             return ['error' => true, 'msg' => 'Unable to rename file'];
         }
-
 
         return ['url' => $request_url, 'path' => $final_path, 'uriPath' => WPS_IC_FONTS_URL . $subdir, 'filename' => $filename];
     }
@@ -2260,7 +2025,7 @@ class wps_ic_fonts
     {
         if (!empty($array['googleFontsStylesheets'])) {
             foreach ($array['googleFontsStylesheets'] as $font) {
-                
+
                 $download = $this->download($font);
                 if (!empty($download) && empty($download['error'])) {
                     echo 'Download successful!' . "\r\n";
@@ -2270,6 +2035,5 @@ class wps_ic_fonts
             }
         }
     }
-
 
 }

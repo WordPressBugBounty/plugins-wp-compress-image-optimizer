@@ -4,10 +4,8 @@
  * File: classes/htaccess.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
@@ -15,7 +13,6 @@ if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
 class wps_ic_htaccess extends wps_ic
 {
 
-    
     const WEBP_MARKER = 'WPC Serve WebP';
     const AVIF_MIME_MARKER = 'WPC AVIF MIME';
     const STATIC_RETIRE_NEXT = 'wpc_static_serve_retire_next';
@@ -35,7 +32,6 @@ class wps_ic_htaccess extends wps_ic
         }
     }
 
-
     public function isApache() {
         $serverSoftware = isset($_SERVER['SERVER_SOFTWARE']) ? $_SERVER['SERVER_SOFTWARE'] : '';
         if (!empty($serverSoftware)) {
@@ -51,7 +47,6 @@ class wps_ic_htaccess extends wps_ic
         return $this->isApache;
     }
 
-
     public function addGzip()
     {
         $error = false;
@@ -60,13 +55,11 @@ class wps_ic_htaccess extends wps_ic
             return;
         }
 
-        
         if ($this->exists($this->htaccessPath) && !$this->isWriteable($this->htaccessPath)) {
             $error = true;
             $this->notice('not-writeable-htaccess');
         }
 
-        
         if ($this->exists($this->htaccessPath) && !$this->isReadble($this->htaccessPath)) {
             $error = true;
             $this->notice('not-readable-htaccess');
@@ -74,21 +67,16 @@ class wps_ic_htaccess extends wps_ic
 
         if ($error) return;
 
-        
         $this->htaccessContent = $this->getContents($this->htaccessPath);
 
-        
         if (!empty($this->htaccessContent)) {
 
-            
             if (strpos($this->htaccessContent, 'mod_deflate') === false) {
 
                 $rules = $this->modifyModDeflate();
 
-                
                 $newHtaccessContent = rtrim($this->htaccessContent) . "\n\n" . $rules;
 
-                
                 if (!empty($newHtaccessContent) && $newHtaccessContent !== $this->htaccessContent) {
                     wpc_fs_put($this->htaccessPath, $newHtaccessContent);
                 }
@@ -180,13 +168,11 @@ class wps_ic_htaccess extends wps_ic
             return;
         }
 
-        
         if ($this->exists($this->htaccessPath) && !$this->isWriteable($this->htaccessPath)) {
             $error = true;
             $this->notice('not-writeable-htaccess');
         }
 
-        
         if ($this->exists($this->htaccessPath) && !$this->isReadble($this->htaccessPath)) {
             $error = true;
             $this->notice('not-readable-htaccess');
@@ -194,20 +180,16 @@ class wps_ic_htaccess extends wps_ic
 
         if ($error) return;
 
-        
         $this->htaccessContent = $this->getContents($this->htaccessPath);
 
-        
         if (!empty($this->htaccessContent)) {
-            
 
             if (!$this->hasRewriteMods() || !empty($_GET['rebuildHtaccess'])) {
                 $this->modifyHtaccess();
             }
 
-            
             if ($this->hasRewriteMods() && !empty($_GET['removeHtaccess'])) {
-                
+
                 $this->removeHtaccessRules();
             }
         }
@@ -243,7 +225,6 @@ class wps_ic_htaccess extends wps_ic
         }
     }
 
-
     const WPC_BC_START = '#StartWPC-BrowserCache';
     const WPC_BC_END   = '#EndWPC-BrowserCache';
 
@@ -257,17 +238,10 @@ class wps_ic_htaccess extends wps_ic
         return (bool) apply_filters('wpc_browser_cache_headers', $on);
     }
 
-    
     public function wpcBrowserCacheOldForm()
     {
         return function_exists('wpc_policy_cohort') && (int) wpc_policy_cohort('off_bc_htaccess') === 1;
     }
-
-    
-
-
-
-
 
     public function wpcSyncBrowserCacheForm()
     {
@@ -332,12 +306,6 @@ class wps_ic_htaccess extends wps_ic
         );
     }
 
-    
-
-
-
-
-
     public function wpcApplyBrowserCache($force = false, $by = '')
     {
         try {
@@ -356,8 +324,7 @@ class wps_ic_htaccess extends wps_ic
             if ($content === '') {
                 return false;
             }
-            
-            
+
             $desired = rtrim($this->wpcStripBcBlock($content)) . PHP_EOL . PHP_EOL . $this->wpcBrowserCacheRules();
             if (trim($desired) === trim($content)) {
                 return true;
@@ -371,7 +338,6 @@ class wps_ic_htaccess extends wps_ic
                 }
                 return false;
             }
-
 
             $wpc_probes = [
                 add_query_arg('wpc_bc_probe', (string) time(), home_url('/')),
@@ -416,10 +382,6 @@ class wps_ic_htaccess extends wps_ic
             return false;
         }
     }
-
-    
-
-
 
     private function wpcRestoreBrowserCache($path, $content)
     {
@@ -643,17 +605,6 @@ HTACCESS;
         return $rules;
     }
 
-    
-
-
-
-
-
-
-
-
-
-
     public static function storedHomeUrl()
     {
         $home = function_exists('get_option') ? (string) get_option('home') : '';
@@ -663,7 +614,6 @@ HTACCESS;
         return untrailingslashit($home);
     }
 
-    
     public static function storedSiteUrl()
     {
         $site = function_exists('get_option') ? (string) get_option('siteurl') : '';
@@ -673,7 +623,6 @@ HTACCESS;
         return untrailingslashit($site);
     }
 
-    
     public static function storedHomeHost()
     {
         $host = (string) preg_replace('#^(https?:)?//#i', '', self::storedHomeUrl());
@@ -682,19 +631,17 @@ HTACCESS;
 
     public function modifyForCaching()
     {
-        
+
         if (is_multisite()) {
             return;
         }
 
-        
         if ('ko_KR' === get_locale() || (defined('WPLANG') && 'ko_KR' === WPLANG)) {
             return;
         }
 
         $siteHome = self::storedHomeUrl();
 
-        
         $homeRoot = $this->extractUrlComponent($siteHome, PHP_URL_PATH);
         $homeRoot = isset($homeRoot) ? trailingslashit($homeRoot) : '/';
 
@@ -707,13 +654,11 @@ HTACCESS;
             $cacheRoot = '/' . ltrim($siteRoot . str_replace(ABSPATH, '', WPS_IC_CACHE), '/');
         }
 
-
         $wpc_abs_cache = @realpath(WPS_IC_CACHE);
         $wpc_abs_dr    = isset($_SERVER['DOCUMENT_ROOT']) ? @realpath($_SERVER['DOCUMENT_ROOT']) : '';
         if ($wpc_abs_cache && $wpc_abs_dr && strpos($wpc_abs_cache, $wpc_abs_dr) === 0) {
             $cacheRoot = '/' . trim(str_replace('\\', '/', substr($wpc_abs_cache, strlen($wpc_abs_dr))), '/') . '/';
         }
-
 
         $http_host = self::storedHomeHost();
         $homeIsHttps = stripos($siteHome, 'https://') === 0;
@@ -743,12 +688,7 @@ HTACCESS;
         $rules .= 'RewriteEngine On' . PHP_EOL;
         $rules .= 'RewriteBase ' . $homeRoot . PHP_EOL;
         $rules .= $this->sslRewrite();
-        
-        
-        
-        
-        
-        
+
         if ($homeIsHttps) {
             $rules .= 'RewriteCond %{ENV:WPC_SSL} !=-https' . PHP_EOL;
             $rules .= 'RewriteCond %{REQUEST_METHOD} GET' . PHP_EOL;
@@ -757,9 +697,8 @@ HTACCESS;
         $rules .= $this->webpRewrite($cache_dir_path);
         $rules .= $gzip_rules;
 
-        
         $mobileCacheEnabled = false;
-        
+
         $mobilePatterns = wpc_ua_mobile_patterns();
         $rules .= 'RewriteCond %{HTTP_USER_AGENT} "' . $mobilePatterns['contains'] . '|' . $mobilePatterns['tokens'] . '" [NC,OR]' . PHP_EOL;
         $rules .= 'RewriteCond %{HTTP_USER_AGENT} "^(' . $mobilePatterns['prefix'] . ')" [NC]' . PHP_EOL;
@@ -786,7 +725,6 @@ HTACCESS;
         $rules .= 'RewriteCond "' . wpc_crit_mode_pending_file() . '" !-f' . PHP_EOL;
         $rules .= 'RewriteCond "' . $cache_dir_path . '/%{ENV:WPC_MOBILE}index.html' . $enc . '" -s' . PHP_EOL;
         $rules .= 'RewriteRule .* "' . $cacheRoot . $http_host . '%{REQUEST_URI}/%{ENV:WPC_MOBILE}index.html' . $enc . '" [L]' . PHP_EOL;
-        
 
         $rules .= $hostCond;
         $rules .= 'RewriteCond %{REQUEST_METHOD} GET' . PHP_EOL;
@@ -794,14 +732,8 @@ HTACCESS;
         $rules .= 'RewriteCond %{QUERY_STRING} ^$' . PHP_EOL;
         $rules .= $sslCond;
 
-        
-        
-        
-        
-        
         $rules .= 'RewriteCond %{ENV:WPC_MOBILE} ^$' . PHP_EOL;
 
-        
         if ($cookies) {
             $rules .= 'RewriteCond %{HTTP:Cookie} !(' . $cookies . ') [NC]' . PHP_EOL;
         }
@@ -814,20 +746,10 @@ HTACCESS;
         return self::scopeRules($rules, [], trim($hostCond));
     }
 
-
-    
     private static function withoutStaticServeBlock($content)
     {
         return ltrim((string) preg_replace('/\s*#StartWPC-StaticServe.*#EndWPC-StaticServe\s*?/isU', PHP_EOL, (string) $content));
     }
-
-    
-
-
-
-
-
-
 
     private function writeStaticServeBlock($rules = null)
     {
@@ -838,8 +760,7 @@ HTACCESS;
         $block   = '#StartWPC-StaticServe' . PHP_EOL . $rules . '#EndWPC-StaticServe' . PHP_EOL . PHP_EOL;
         $changed = false;
         $ok = self::rewriteLocked($this->htaccessPath, function ($content) use ($block, &$changed) {
-            
-            
+
             if (strpos($content, rtrim($block)) !== false) {
                 return $content;
             }
@@ -853,7 +774,6 @@ HTACCESS;
         return $changed ? 'written' : 'unchanged';
     }
 
-    
     public function applyStaticServe()
     {
         if (self::pageCacheBlocked()) {
@@ -872,7 +792,6 @@ HTACCESS;
             return ['ok' => false, 'reason' => 'not-writeable'];
         }
 
-
         $wpc_dr = !empty($_SERVER['DOCUMENT_ROOT']) ? @realpath($_SERVER['DOCUMENT_ROOT']) : '';
         $wpc_ap = @realpath(ABSPATH);
         if ($wpc_dr && $wpc_ap && strpos($wpc_ap, $wpc_dr) !== 0 && strpos($wpc_dr, $wpc_ap) !== 0) {
@@ -883,11 +802,10 @@ HTACCESS;
             return ['ok' => false, 'reason' => 'write-failed'];
         }
 
-
         if (class_exists('wps_cacheHtml') && method_exists('wps_cacheHtml', 'ensureStaticMirrorHeaderHtaccess')) {
             wps_cacheHtml::ensureStaticMirrorHeaderHtaccess();
         }
-        
+
         if (!$this->staticServeSelfTest()) {
             $this->removeStaticServe(); 
             $wpc_probe = get_option('wpc_static_serve_probe');
@@ -896,11 +814,6 @@ HTACCESS;
         update_option('wpc_static_serve_active', 1, false);
         delete_option('wpc_static_serve_failed');
 
-
-        
-        
-        
-        
         if (empty($was_active)) {
             if (class_exists('wps_ic_cache') && method_exists('wps_ic_cache', 'removeHtmlCacheFiles')) {
                 try {
@@ -915,15 +828,11 @@ HTACCESS;
         return ['ok' => true];
     }
 
-    
     public function removeStaticServe()
     {
         $this->htaccessPath = $this->getHtaccessPath();
         delete_option('wpc_static_serve_active');
-        
-        
-        
-        
+
         delete_option('wpc_ttfb_ss_auto');
         if (empty($this->htaccessPath) || !$this->isWriteable($this->htaccessPath)) {
             return;
@@ -1005,12 +914,6 @@ HTACCESS;
         return preg_match('/define\(\s*[\'"]WP_CACHE[\'"]\s*,\s*true\s*\)\s*;[ \t]*\/\/\s*WP Compress Cache/i', (string) @file_get_contents($path)) === 1;
     }
 
-    
-
-
-
-
-
     public function retireForBlockedPageCache()
     {
         $retired = [];
@@ -1046,20 +949,12 @@ HTACCESS;
         return wpc_fs_put($path, $next) !== false;
     }
 
-    
-
-
-
-
-
     public function staticServeSelfTest()
     {
         if (!$this->isApache || !defined('WPS_IC_CACHE') || !function_exists('home_url')) {
             return false;
         }
-        
-        
-        
+
         $siteHome = self::storedHomeUrl();
         $host = self::storedHomeHost();
         if (!class_exists('wps_cacheHtml') || $host === '' || $host[0] === '.' || preg_match('/[\\\\\/\x00-\x20\x7f]/', $host) === 1) {
@@ -1106,12 +1001,10 @@ HTACCESS;
                       . ' — rules did not serve the test file (rewrite not matching on this host)';
             }
 
-
             if (strpos((string) $this->getContents($this->getHtaccessPath()), '#StartWPC-StaticServe') === false) {
                 $wpc_probe .= ' | rules-block-missing-from-htaccess';
             }
-            
-            
+
             $server_software = (string) ($_SERVER['SERVER_SOFTWARE'] ?? '?');
             $wpc_probe .= ' | srv:' . substr(preg_replace('/[^a-zA-Z0-9 .\/_-]/', '', $server_software), 0, 40)
                 . (isset($_SERVER['HTTP_CF_RAY']) ? ' cf-fronted' : '');
@@ -1142,12 +1035,6 @@ HTACCESS;
         $url = preg_replace('#^(https?:)?\/\/#im', '', $url);
         return $url;
     }
-
-    
-
-
-
-
 
     public function sslRewrite()
     {
@@ -1347,13 +1234,6 @@ HTACCESS;
         return implode('|', array_unique($cookies));
     }
 
-    
-
-
-
-
-
-
     private function dropInCookieLists()
     {
         if (!class_exists('wps_ic_url_key') && defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . 'traits/url_key.php')) {
@@ -1378,12 +1258,6 @@ HTACCESS;
         ];
     }
 
-    
-
-
-
-
-
     private function mandatoryCookieConditions()
     {
         $rules = '';
@@ -1392,11 +1266,6 @@ HTACCESS;
         }
         return $rules;
     }
-
-    
-
-
-
 
     public function refreshStaticServeBlock()
     {
@@ -1429,7 +1298,6 @@ HTACCESS;
         return $wrote;
     }
 
-    
     public function reprobeStaticServe()
     {
         if ((int) get_option('wpc_static_serve_active', 0) !== 1) {
@@ -1456,7 +1324,6 @@ HTACCESS;
         $this->htaccessPath = $this->getHtaccessPath();
         if (!$this->htaccessPath) return;
 
-        
         $this->htaccessContent = $this->getContents($this->htaccessPath);
 
         if (!$this->htaccessContent || empty($this->htaccessContent)) return;
@@ -1473,17 +1340,6 @@ HTACCESS;
             $this->fileSystem()->put_contents($this->htaccessPath, $cleanedHtaccessContent);
         }
     }
-
-    
-
-
-
-
-
-
-
-
-
 
     private static function pageCacheBlocked()
     {
@@ -1576,12 +1432,6 @@ HTACCESS;
         }
         return $status ? 'written' : 'disabled';
     }
-
-
-    
-
-
-
 
     public function getConfigPath()
     {
@@ -1725,7 +1575,6 @@ HTACCESS;
         }
         return $path;
     }
-
 
     private static function bakedList($items)
     {
@@ -1928,11 +1777,10 @@ HTACCESS;
         $config_file = $this->advancedCacheFilePath();
 
         if (!file_exists($config_file)) {
-            
+
             global $wp_filesystem;
             WP_Filesystem();
             $wp_filesystem->put_contents($config_file, "", 0644);
-
 
             if (!file_exists($config_file)) {
                 return false;
@@ -1952,13 +1800,11 @@ HTACCESS;
             return true;
         }
 
-        
         if ($this->exists($this->advancedCachePath) && !$this->isWriteable($this->advancedCachePath)) {
             $error = true;
             $this->notice('not-writeable-adv-cache');
         }
 
-        
         if ($this->exists($this->advancedCachePath) && !$this->isReadble($this->advancedCachePath)) {
             $error = true;
             $this->notice('not-readable-adv-cache');
@@ -1969,13 +1815,6 @@ HTACCESS;
         $this->fileSystem()->put_contents($this->advancedCachePath, '');
         delete_option(self::DROPIN_BAKE_OPTION);
     }
-
-    
-
-
-
-
-
 
     public function syncWebpReplace($settings)
     {
@@ -2003,9 +1842,6 @@ HTACCESS;
 
         $this->htaccessContent = $this->getContents($this->htaccessPath);
 
-        
-        
-        
         $policyWhy = '';
         $policy = class_exists('WPC_Delivery_Resolver') ? WPC_Delivery_Resolver::negotiated_cache_policy($policyWhy) : 'private';
         $rules = self::getWebpReplaceRules($policy);
@@ -2035,8 +1871,6 @@ HTACCESS;
         return $written;
     }
 
-    
-
     public static function markerBlockLines($content, $marker = self::WEBP_MARKER)
     {
         $q = preg_quote($marker, '/');
@@ -2057,12 +1891,6 @@ HTACCESS;
         return $out;
     }
 
-    
-    
-    
-    
-    
-    
     public function applyMissingVariantFallback()
     {
         try {
@@ -2074,13 +1902,29 @@ HTACCESS;
             }
             $c = (string) $this->getContents($this->htaccessPath);
             $rules = self::getMissingVariantFallbackRules();
-            if (self::markerBlockLines($c, 'WPC Missing Variant Fallback') === self::ruleLines(implode("\n", $rules))) {
+
+            $marker = 'WPC Missing Variant Fallback';
+            $anchorAt = function ($text) use ($marker) {
+                $found = -1;
+                foreach (['# BEGIN WPC Host Fast 404', '# BEGIN WordPress'] as $next) {
+                    if (preg_match('/^' . preg_quote($next, '/') . '[ \t]*\R/m', $text, $hit, PREG_OFFSET_CAPTURE) && ($found < 0 || (int) $hit[0][1] < $found)) {
+                        $found = (int) $hit[0][1];
+                    }
+                }
+                return $found;
+            };
+            $nextAt = $anchorAt($c);
+            $ownAt = strpos($c, '# BEGIN ' . $marker);
+            if ($ownAt !== false && ($nextAt < 0 || $ownAt < $nextAt)
+                && self::markerBlockLines($c, $marker) === self::ruleLines(implode("\n", $rules))) {
                 return true;
             }
-            if (!function_exists('insert_with_markers')) {
-                require_once ABSPATH . 'wp-admin/includes/misc.php';
-            }
-            return (bool) insert_with_markers($this->htaccessPath, 'WPC Missing Variant Fallback', $rules);
+            return self::rewriteLocked($this->htaccessPath, function ($content) use ($marker, $rules, $anchorAt) {
+                $stripped = self::stripMarkerBlock($content, $marker);
+                $block = '# BEGIN ' . $marker . "\n" . implode("\n", $rules) . "\n# END " . $marker . "\n\n";
+                $at = max(0, $anchorAt($stripped));
+                return substr($stripped, 0, $at) . $block . substr($stripped, $at);
+            });
         } catch (\Throwable $e) {
             return false;
         }
@@ -2095,6 +1939,10 @@ HTACCESS;
         $r[] = 'RewriteCond %{REQUEST_FILENAME} !-f';
         $r[] = 'RewriteCond %{QUERY_STRING} (?:^|&)src=(jpe?g|png|gif)(?:&|$)';
         $r[] = 'RewriteRule ^(.*wp-content/uploads/.+)\.(?:avif|webp)$ $1.%1 [R=302,L]';
+
+        $r[] = 'RewriteCond %{REQUEST_FILENAME} !-f';
+        $r[] = 'RewriteCond %{QUERY_STRING} (?:^|&)src=webp(?:&|$)';
+        $r[] = 'RewriteRule ^(.*wp-content/uploads/.+)\.avif$ $1.webp? [R=302,L]';
         $r[] = '# unhinted: fall to a jpg/png twin when one exists';
         $r[] = 'RewriteCond %{REQUEST_FILENAME} !-f';
         $r[] = 'RewriteCond %{REQUEST_URI} ^(.+/wp-content/uploads/.+)\.(?:avif|webp)$ [OR]';
@@ -2110,13 +1958,11 @@ HTACCESS;
         return self::scopeRules($r, self::uploadHostUrls());
     }
 
-    
     public static function getWebpReplaceRules($policy = 'private')
     {
 
         $webp_rules = '<IfModule mod_rewrite.c>'.PHP_EOL;
         $webp_rules .= 'RewriteEngine On'.PHP_EOL;
-
 
         $wpc_avif_ok = !class_exists('WPC_Delivery_Resolver')
             || WPC_Delivery_Resolver::effective_ceiling(get_option(WPS_IC_SETTINGS)) === 'avif';
@@ -2143,30 +1989,22 @@ HTACCESS;
         $webp_rules .= '<IfModule mod_mime.c>'.PHP_EOL;
         $webp_rules .= 'AddType image/webp .webp'.PHP_EOL;
 
-
         $webp_rules .= 'AddType image/avif .avif'.PHP_EOL;
         $webp_rules .= '</IfModule>'.PHP_EOL;
         $webp_rules .= '<IfModule mod_headers.c>'.PHP_EOL;
         $webp_rules .= 'Header append Vary Accept env=REDIRECT_webp'.PHP_EOL;
 
-
         if ($wpc_avif_ok) {
             $webp_rules .= 'Header append Vary Accept env=REDIRECT_avif'.PHP_EOL;
         }
-        
-        
-        
-        
-        
-        
+
         $cacheControl = $policy === 'shared-ok' ? 'public, max-age=31536000' : 'private, max-age=31536000';
         $webp_rules .= 'Header set Cache-Control "' . $cacheControl . '" env=REDIRECT_webp'.PHP_EOL;
         if ($wpc_avif_ok) {
             $webp_rules .= 'Header set Cache-Control "' . $cacheControl . '" env=REDIRECT_avif'.PHP_EOL;
         }
         if ($policy === 'shared-ok') {
-            
-            
+
             $webp_rules .= '<FilesMatch "\.(jpe?g|png|gif)$">'.PHP_EOL;
             $webp_rules .= 'Header append Vary Accept'.PHP_EOL;
             $webp_rules .= '</FilesMatch>'.PHP_EOL;
@@ -2176,13 +2014,11 @@ HTACCESS;
         return self::scopeRules($webp_rules, self::uploadHostUrls());
     }
 
-    
     public static function getAvifMimeRules()
     {
         return ['<IfModule mod_mime.c>', 'AddType image/avif .avif', 'AddType image/avif-sequence .avifs', '</IfModule>'];
     }
 
-    
     public function writeAvifMime()
     {
         if (!$this->isApache()) {
@@ -2232,7 +2068,5 @@ HTACCESS;
             insert_with_markers($this->htaccessPath, self::WEBP_MARKER, []);
         }
     }
-
-
 
 }

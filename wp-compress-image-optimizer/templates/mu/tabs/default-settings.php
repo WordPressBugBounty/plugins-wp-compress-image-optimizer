@@ -1,17 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/mu/tabs/default-settings.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 switch_to_blog(1);
 $options = new wps_ic_options();
 
@@ -151,7 +145,6 @@ $delayEnabled = $gui::isFeatureEnabled('delay-js');
                 </div>
             </div>
         </div>
-
 
     </div>
 

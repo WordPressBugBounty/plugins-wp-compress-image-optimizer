@@ -4,27 +4,11 @@
  * File: classes/cf_rules.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 class wps_ic_cf_rules
 {
@@ -49,24 +33,16 @@ class wps_ic_cf_rules
     private const DESCRIPTION_BROWSER_TTL_MEDIA = 'WPC Browser TTL Media [DO NOT EDIT]';
     private const DESCRIPTION_BROWSER_TTL_STATIC = 'WPC Browser TTL Static [DO NOT EDIT]';
 
-    
-
-
-
-
     const SKIP_KEY = 'wpc-origin-bypass';
     const SKIP_DESCRIPTION = 'Optimizer Bypass [DO NOT EDIT]';
-    
+
     const SKIP_TOKEN_SLOT = '{bypass-token}';
     const SKIP_PHASES = ['http_request_firewall_managed', 'http_ratelimit', 'http_request_sbfm'];
 
-    
     const EDGE_MODES = ['off', 'home', 'all'];
 
-    
     const QUERY_BYPASS = 'lower(http.request.uri.query) contains "nocache=" or lower(http.request.uri.query) contains "no-cache=" or lower(http.request.uri.query) contains "wc-ajax=" or lower(http.request.uri.query) contains "add-to-cart=" or lower(http.request.uri.query) contains "edd_action=" or lower(http.request.uri.query) contains "preview=" or lower(http.request.uri.query) contains "currency=" or lower(http.request.uri.query) contains "wc-api="';
 
-    
     const COOKIE_BYPASS = 'http.cookie contains "wordpress_logged_in_" or http.cookie contains "wordpress_sec_" or http.cookie contains "wp-postpass_" or http.cookie contains "woocommerce_cart_hash" or http.cookie contains "woocommerce_items_in_cart" or http.cookie contains "wp_woocommerce_session_" or http.cookie contains "wp_woocs_session_" or http.cookie contains "edd_"'
         . ' or http.cookie contains "comment_author_"';
 
@@ -82,7 +58,6 @@ class wps_ic_cf_rules
 
     const AUTHORIZATION_BYPASS = 'any(http.request.headers["authorization"][*] ne "") or any(http.request.headers["authorization"][*] eq "")';
 
-    
     public static function hosts()
     {
         $host = (string) parse_url(get_site_url(), PHP_URL_HOST);
@@ -126,11 +101,6 @@ class wps_ic_cf_rules
         return wpc_cf_deploy_combined();
     }
 
-    
-
-
-
-
     public static function edge_mode($value, $keep = 'off')
     {
         if (is_scalar($value) && ((string) $value === '' || (string) $value === '0')) {
@@ -142,10 +112,6 @@ class wps_ic_cf_rules
         return (is_string($keep) && in_array($keep, self::EDGE_MODES, true)) ? $keep : 'off';
     }
 
-    
-
-
-
     public static function edge_value_kept($value)
     {
         if (is_int($value)) {
@@ -153,10 +119,6 @@ class wps_ic_cf_rules
         }
         return is_string($value) && $value !== '0' && !in_array($value, self::EDGE_MODES, true) && preg_match('/^[A-Za-z0-9_.-]{1,32}$/', $value) === 1;
     }
-
-    
-
-
 
     public static function edge_mode_saved($value, $stored = 'off')
     {
@@ -168,11 +130,6 @@ class wps_ic_cf_rules
         }
         return self::edge_mode($value, $stored);
     }
-
-    
-
-
-
 
     private static function panel_settings()
     {
@@ -187,10 +144,6 @@ class wps_ic_cf_rules
         }
         return ['assets' => (string) ($settings['assets'] ?? '1') !== '0', 'edge-cache' => $edge];
     }
-
-    
-    
-    
 
     public static function private_request_expression()
     {
@@ -217,11 +170,6 @@ class wps_ic_cf_rules
             'action_parameters' => ['cache' => false]];
     }
 
-    
-
-
-
-
     public static function static_assets_rule()
     {
         return ['ref' => WPC_STATIC_RULE_REF, 'action' => 'set_cache_settings', 'description' => self::DESCRIPTION_STATIC, 'enabled' => true,
@@ -232,11 +180,6 @@ class wps_ic_cf_rules
                 'cache_key' => ['ignore_query_strings_order' => true]]];
     }
 
-    
-
-
-
-
     public static function robots_rule()
     {
         return ['ref' => WPC_ROBOTS_RULE_REF, 'action' => 'set_cache_settings', 'description' => self::DESCRIPTION_ROBOTS, 'enabled' => true,
@@ -246,16 +189,6 @@ class wps_ic_cf_rules
                 'edge_ttl' => ['mode' => 'override_origin', 'default' => (int) apply_filters('wpc_cf_robots_edge_ttl', 3600)],
                 'browser_ttl' => ['mode' => 'respect_origin']]];
     }
-
-    
-
-
-
-
-
-
-
-
 
     private static function html_action_parameters()
     {
@@ -283,11 +216,6 @@ class wps_ic_cf_rules
             'action_parameters' => self::html_action_parameters()];
     }
 
-    
-
-
-
-
     public static function browser_ttl_rules()
     {
         return [
@@ -305,18 +233,6 @@ class wps_ic_cf_rules
         return 'any(http.request.headers["x-origin-auth"][*] == "' . $token . '")';
     }
 
-    
-
-
-
-
-
-
-
-
-
-
-
     public static function skip_rule()
     {
         return ['action' => 'skip', 'description' => self::SKIP_DESCRIPTION, 'enabled' => true,
@@ -324,16 +240,6 @@ class wps_ic_cf_rules
             'action_parameters' => ['products' => ['zoneLockdown', 'uaBlock', 'bic', 'hot', 'securityLevel', 'rateLimit', 'waf'],
                 'phases' => self::SKIP_PHASES, 'ruleset' => 'current']];
     }
-
-    
-
-
-
-
-
-
-
-
 
     public static function desired($zoneId)
     {
@@ -373,7 +279,6 @@ class wps_ic_cf_rules
         return $set;
     }
 
-    
     public static function fingerprint($zoneId)
     {
         $set = self::desired($zoneId);
@@ -398,11 +303,6 @@ class wps_ic_cf_rules
         unset($child);
     }
 
-    
-
-
-
-
     public static function needs_converge($zoneId)
     {
         $record = get_option(self::OPTION_CONVERGED);
@@ -412,13 +312,6 @@ class wps_ic_cf_rules
         return (string) ($record['fp'] ?? '') !== self::fingerprint($zoneId);
     }
 
-    
-
-    
-
-
-
-
     private static function governed_keys(array $desired)
     {
         $keys = array_keys($desired['action_parameters']);
@@ -427,11 +320,6 @@ class wps_ic_cf_rules
         }
         return $keys;
     }
-
-    
-
-
-
 
     private static function find_deployed(array $deployed, array $desired)
     {
@@ -479,7 +367,6 @@ class wps_ic_cf_rules
         return $copies;
     }
 
-    
     private static function expression_hosts($expression)
     {
         if (!preg_match('/http\.host in \{([^}]*)\}/', (string) $expression, $m)) {
@@ -489,19 +376,11 @@ class wps_ic_cf_rules
         return $hosts[1];
     }
 
-    
     private static function with_hosts($expression, array $hosts)
     {
         $list = implode(' ', array_map(function ($host) { return '"' . $host . '"'; }, $hosts));
         return preg_replace('/http\.host in \{[^}]*\}/', 'http.host in {' . $list . '}', (string) $expression, 1);
     }
-
-    
-
-
-
-
-
 
     private static function expression_ok(array $deployed, array $desired)
     {
@@ -527,7 +406,7 @@ class wps_ic_cf_rules
                     if (!empty($have)) { return false; }
                     continue;
                 }
-                
+
                 foreach ((array) $want as $flag => $v) { if (($have[$flag] ?? null) != $v) { return false; } }
                 if (!isset($want['cache_by_device_type']) && !empty($have['cache_by_device_type'])) { return false; }
                 continue;
@@ -536,11 +415,6 @@ class wps_ic_cf_rules
         }
         return !empty($deployed['enabled']) === !empty($desired['enabled']);
     }
-
-    
-
-
-
 
     private static function patch_body(array $rule, array $desired, $expressionOk)
     {
@@ -564,10 +438,6 @@ class wps_ic_cf_rules
         unset($patch['last_updated'], $patch['version']);
         return $patch;
     }
-
-    
-
-
 
     private static function other_mode_html_rule(array $desiredSet)
     {
@@ -602,11 +472,6 @@ class wps_ic_cf_rules
         return $off;
     }
 
-    
-
-
-
-
     public static function apply_panel_result($result, array $stored, $newAssets, $newEdgeCache, $sdk)
     {
         $out = ['settings' => $stored, 'errors' => [], 'failed' => false];
@@ -635,13 +500,6 @@ class wps_ic_cf_rules
         return $out;
     }
 
-    
-
-
-
-
-
-
     private static function remove_other_mode_rule($sdk, $zoneId, array $leftover, $ref)
     {
         $deployedHosts = self::expression_hosts($leftover['expression'] ?? '');
@@ -663,20 +521,10 @@ class wps_ic_cf_rules
         return $openUntil > time() && $refused > 0 && $failed === $refused ? max(1, $openUntil - time()) : HOUR_IN_SECONDS;
     }
 
-    
     private static function write_ok($resp)
     {
         return !is_wp_error($resp) && (!is_array($resp) || !array_key_exists('success', $resp) || $resp['success']);
     }
-
-    
-
-
-
-
-
-
-
 
     public static function converge($zoneId, $reason)
     {
@@ -757,10 +605,6 @@ class wps_ic_cf_rules
         self::receipt($reason, $report, $t0, $patched, $created, $failed, $removed);
         return $report;
     }
-
-    
-
-
 
     private static function converge_cache_rules($sdk, $zoneId, array $desiredSet, array &$report)
     {
@@ -877,9 +721,6 @@ class wps_ic_cf_rules
         return true;
     }
 
-    
-
-    
     public static function vary_images_value()
     {
         return [
@@ -889,20 +730,6 @@ class wps_ic_cf_rules
             'gif'  => ['image/webp', 'image/avif'],
         ];
     }
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function converge_vary_images($sdk, $zoneId)
     {
@@ -938,7 +765,6 @@ class wps_ic_cf_rules
             is_wp_error($readback) ? self::vary_images_refusal($readback)[1] : '', false);
     }
 
-    
     private static function vary_images_cover($value)
     {
         if (!is_array($value)) { return false; }
@@ -947,8 +773,6 @@ class wps_ic_cf_rules
         }
         return true;
     }
-
-    
 
     private static function vary_images_refusal($resp)
     {
@@ -981,24 +805,6 @@ class wps_ic_cf_rules
         }
         return ['result' => $result, 'code' => $code];
     }
-
-
-    
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     public static function audit($zoneId)
     {
@@ -1076,7 +882,6 @@ class wps_ic_cf_rules
         return $record;
     }
 
-    
     private static function audit_failure($error)
     {
         $class = WPC_CloudflareAPI::classifyResult($error);
@@ -1201,13 +1006,6 @@ class wps_ic_cf_rules
         return $out;
     }
 
-    
-
-
-
-
-
-
     private static function audit_rotate($sdk, $zoneId, array &$checks, array &$issues, array &$unanswered, array &$rotate)
     {
         $out = ['rotated' => false, 'retry_at' => 0];
@@ -1276,31 +1074,6 @@ class wps_ic_cf_rules
         $checks['cname'] = 'ok';
     }
 
-    
-
-    
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
     public static function converge_skip($sdk, $zoneId, ?array $desired = null)
     {
         $desired = $desired ?: self::skip_rule();
@@ -1335,20 +1108,11 @@ class wps_ic_cf_rules
         return $answer;
     }
 
-    
     private static function skip_token_due()
     {
         $record = get_option(self::AUDIT_OPTION);
         return is_array($record) && in_array('skip-token-differs', (array) ($record['issues'] ?? []), true);
     }
-
-    
-
-
-
-
-
-
 
     private static function skip_token_follow($sdk, $zoneId, array $entry, $index)
     {
@@ -1374,7 +1138,6 @@ class wps_ic_cf_rules
         return $out;
     }
 
-    
     private static function converge_skip_found($sdk, $zoneId, array $desired, array $entry, $index)
     {
         if ($index === null) {
@@ -1410,28 +1173,22 @@ class wps_ic_cf_rules
                 $rest['rules'] = array_values($rest['rules']);
                 return self::skip_write_outcome('recreated', self::create_skip_first($sdk, $zoneId, $rest, $rule));
             }
-            
+
         }
         $patch = ['action' => 'skip', 'description' => self::SKIP_DESCRIPTION, 'enabled' => true, 'expression' => $expression,
             'action_parameters' => array_merge($params, ['phases' => self::SKIP_PHASES, 'ruleset' => 'current'])];
         $resp = $sdk->patchFirewallCustomRule($zoneId, $entry['ruleset'], $deployed['id'], $patch);
         if (!self::write_ok($resp) || empty($resp['success'])) {
-            
+
             $patch['action_parameters']['phases'] = array_values(array_diff(self::SKIP_PHASES, ['http_request_sbfm']));
             $resp = $sdk->patchFirewallCustomRule($zoneId, $entry['ruleset'], $deployed['id'], $patch);
         }
         if (self::write_ok($resp) && !empty($resp['success'])) {
             return ['outcome' => 'patched', 'result' => $resp];
         }
-        
-        
+
         return ['outcome' => 'kept:' . self::why($resp), 'result' => true];
     }
-
-    
-
-
-
 
     private static function create_skip_first($sdk, $zoneId, array $entry, array $rule)
     {
@@ -1485,7 +1242,6 @@ class wps_ic_cf_rules
         return ['version' => 'static', 'ips' => array_values($ips)];
     }
 
-    
     public static function egress_list($fetch = false)
     {
         if ($fetch) { return self::egress_fetch(); }
@@ -1523,10 +1279,6 @@ class wps_ic_cf_rules
         return $list;
     }
 
-    
-
-
-
     public static function converge_ip_allow($sdk, $zoneId)
     {
         $list = self::egress_list(true);
@@ -1552,7 +1304,6 @@ class wps_ic_cf_rules
         return $state;
     }
 
-    
     public static function refresh_ip_allow($zoneId)
     {
         $cf = get_option(WPS_IC_CF);
@@ -1562,7 +1313,6 @@ class wps_ic_cf_rules
         return self::converge_ip_allow(new WPC_CloudflareAPI($cf['token']), $zoneId);
     }
 
-    
     public static function ip_allow_receipt()
     {
         $receipt = self::ip_allow_state_receipt();

@@ -4,20 +4,11 @@
  * File: addons/doctor/compartments/cache.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../../cache/wpc-shim.php')) {
     include __DIR__ . '/../../cache/wpc-shim.php';
 }
-
-
-
-
-
-
-
-
 
 if (!class_exists('wps_ic_doctor_cache')) {
     class wps_ic_doctor_cache extends wps_ic_doctor_compartment
@@ -28,13 +19,10 @@ if (!class_exists('wps_ic_doctor_cache')) {
         const EVENTS = ['store-verdict', 'store-refusal', 'copy-', 'mirror-', 'stale-serve-', 'warm-', 'hit-kick', 'cc-headers-sent', 'wpcache-verdict',
             'purge-soft-', 'purge-page'];
 
-        
         const DEVICE_PREFIX = ['desktop' => '', 'mobile' => 'mobile_'];
 
-        
         const PROBE_HEADERS = ['x-wpc-cc', 'cache-control', 'server-timing', 'x-cache-by', 'x-wpc-cache', 'x-wpc-update-window', 'x-wpc-cache-save', 'age', 'cf-cache-status'];
 
-        
         const PROBE_AGENTS = [
             'desktop' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36 wpc-doctor',
             'mobile'  => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 wpc-doctor',
@@ -55,7 +43,6 @@ if (!class_exists('wps_ic_doctor_cache')) {
             $facts[] = self::fact('cache by cookie', ['option' => get_option('wps_ic_cache_cookies', []), 'baked' => defined('WPC_CACHE_COOKIES') ? WPC_CACHE_COOKIES : 'not baked'], 'option:wps_ic_cache_cookies, const:WPC_CACHE_COOKIES');
             $facts[] = self::fact('cache by query parameter', class_exists('wps_ic_url_key') ? wps_ic_url_key::cacheQueryParams() : self::unavailable('wps_ic_url_key'), 'fn:wps_ic_url_key::cacheQueryParams');
 
-            
             $copies = [];
             $haveCopy = false;
             $localOnly = [];
@@ -89,7 +76,6 @@ if (!class_exists('wps_ic_doctor_cache')) {
                 $facts[] = self::fact('copies', $copies, 'fn:wpc_copy_family_on_disk + wpc_copy_names under ' . self::relative($ctx->cache_dir));
             }
 
-            
             $mirrorOn = function_exists('apply_filters') ? (bool) apply_filters('wpc_static_serve', defined('WPC_STATIC_SERVE') && WPC_STATIC_SERVE) : false;
             $mirror = 'off';
             if ($mirrorOn && defined('WPS_IC_CACHE')) {
@@ -140,17 +126,11 @@ if (!class_exists('wps_ic_doctor_cache')) {
             return ['verdict' => $verdict, 'facts' => $facts, 'artifacts' => $artifacts];
         }
 
-        
-
-
-
-
         public function probe(wps_ic_doctor_context $ctx)
         {
             return self::fetch_pages($ctx, $ctx->url, true);
         }
 
-        
         public static function fetch_pages(wps_ic_doctor_context $ctx, $url, $twice)
         {
             $started = time();
@@ -163,7 +143,7 @@ if (!class_exists('wps_ic_doctor_cache')) {
                 $rounds = [];
                 foreach ($twice ? [1, 2] : [1] as $round) {
                     $row = self::fetch_once($url, $device);
-                    
+
                     unset($row['body']);
                     $rounds[] = $row;
                 }
@@ -173,10 +153,6 @@ if (!class_exists('wps_ic_doctor_cache')) {
             $out['receipts_since_start'] = self::receipts_since($ctx, $started);
             return $out;
         }
-
-        
-
-
 
         public static function receipts_since(wps_ic_doctor_context $ctx, $since)
         {
@@ -193,10 +169,6 @@ if (!class_exists('wps_ic_doctor_cache')) {
             }
             return $events;
         }
-
-        
-
-
 
         public static function fetch_once($url, $device)
         {
@@ -231,7 +203,7 @@ if (!class_exists('wps_ic_doctor_cache')) {
                 }
             }
             $row['headers'] = $headers;
-            
+
             $row['hit'] = preg_match('/(?:^|,)\s*wpc-cache\s*;\s*desc="?hit\b/i', (string) ($headers['server-timing'] ?? '')) === 1 || isset($headers['x-cache-by']);
             $row['body'] = (string) wp_remote_retrieve_body($response);
             return $row;

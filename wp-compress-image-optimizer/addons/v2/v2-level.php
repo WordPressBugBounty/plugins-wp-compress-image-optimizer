@@ -4,24 +4,13 @@
  * File: addons/v2/v2-level.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
 if (!defined('ABSPATH')) {
     exit;
 }
 
-
-
-
-
 if (!function_exists('wpc_v2_level_for_setting')) {
-    
-
-
-
 
     function wpc_v2_level_for_setting($raw)
     {
@@ -45,7 +34,7 @@ if (!function_exists('wpc_v2_level_for_setting')) {
 }
 
 if (!function_exists('wpc_v2_normalize_quality')) {
-    
+
     function wpc_v2_normalize_quality($raw)
     {
         $level = wpc_v2_level_for_setting($raw);
@@ -54,7 +43,7 @@ if (!function_exists('wpc_v2_normalize_quality')) {
 }
 
 if (!function_exists('wpc_v2_local_quality')) {
-    
+
     function wpc_v2_local_quality()
     {
         $settings = get_option(defined('WPS_IC_SETTINGS') ? WPS_IC_SETTINGS : 'wps_ic_settings');
@@ -67,7 +56,7 @@ if (!function_exists('wpc_v2_local_quality')) {
 }
 
 if (!function_exists('wpc_v2_service_quality')) {
-    
+
     function wpc_v2_service_quality()
     {
         $signature = get_option('wpc_v2_synced_image_config', '');
@@ -83,7 +72,7 @@ if (!function_exists('wpc_v2_service_quality')) {
 }
 
 if (!function_exists('wpc_cdn_quality_letter')) {
-    
+
     function wpc_cdn_quality_letter($raw)
     {
         $letters = ['lossless' => 'l', 'intelligent' => 'i', 'ultra' => 'u'];
@@ -93,10 +82,6 @@ if (!function_exists('wpc_cdn_quality_letter')) {
 }
 
 if (!function_exists('wpc_v2_level')) {
-    
-
-
-
 
     function wpc_v2_level()
     {

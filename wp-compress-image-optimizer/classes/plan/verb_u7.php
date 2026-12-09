@@ -4,10 +4,8 @@
  * File: classes/plan/verb_u7.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 require_once __DIR__ . '/mask.php';
 
 class wps_ic_plan_verb_u7
@@ -32,7 +30,6 @@ class wps_ic_plan_verb_u7
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('plan_css_swap_compose') === 1;
     }
 
-    
     public static function shape($item)
     {
         if (!is_object($item)) { return [null, ['invalid', 'item']]; }
@@ -80,7 +77,6 @@ class wps_ic_plan_verb_u7
         return [['form' => 'mode', 'by' => $match->by, 'v' => $match->v, 't' => $match->t, 'h' => $pin, 'n' => $count, 'mode' => $item->mode], null];
     }
 
-    
     public static function sha1_16($body)
     {
         $body = (string) $body;
@@ -88,7 +84,6 @@ class wps_ic_plan_verb_u7
         return substr(sha1($mask === [] ? $body : wps_ic_plan_mask::apply($body, $mask, true)), 0, 16);
     }
 
-    
     public static function unsafe($css)
     {
         $css = (string) $css;
@@ -131,7 +126,6 @@ class wps_ic_plan_verb_u7
         return $scheme ? 'url' : '';
     }
 
-    
     public static function headEarly($html)
     {
         $html = (string) $html;
@@ -153,7 +147,6 @@ class wps_ic_plan_verb_u7
         return $first;
     }
 
-    
     public static function afterCrit($html)
     {
         foreach (wps_ic_plan_rules::tags((string) $html, 'style') as $at => $tag) {
@@ -419,11 +412,6 @@ class wps_ic_plan_verb_u7
         }
         return $out;
     }
-
-    
-
-
-
 
     public static function lazy($html, $device, $csp, $parkAllowed, callable $link)
     {
@@ -776,7 +764,6 @@ class wps_ic_plan_verb_u7
         self::$reached = false;
     }
 
-    
     public static function frame($html, $device, $sha, $id, $at, $capped)
     {
         $found = null;

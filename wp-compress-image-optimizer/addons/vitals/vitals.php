@@ -4,16 +4,14 @@
  * File: addons/vitals/vitals.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
 }
 if (!defined('ABSPATH')) {
     exit;
 }
-
 
 if (!function_exists('wpc_vitals_enabled')) {
     function wpc_vitals_enabled()
@@ -33,7 +31,6 @@ if (!function_exists('wpc_vitals_enabled')) {
         }
         return rtrim($u['basedir'], '/') . '/wpc-vitals/';
     }
-
 
     function wpc_vitals_config($refresh = false)
     {
@@ -75,7 +72,6 @@ if (!function_exists('wpc_vitals_enabled')) {
     }
 }
 
-
 if (!function_exists('wpc_vitals_emit')) {
     function wpc_vitals_emit()
     {
@@ -86,22 +82,12 @@ if (!function_exists('wpc_vitals_emit')) {
             if (function_exists('wpc_lever_test_active') && wpc_lever_test_active()) {
                 return;
             }
-            
-            
-            
-            
-            
-            
-            
+
             if (function_exists('is_user_logged_in') && is_user_logged_in() && empty($_GET['disableWPC'])
                 && !(function_exists('apply_filters') && apply_filters('wpc_vitals_collect_logged_in', false))) {
                 return;
             }
-            
-            
-            
-            
-            
+
             $cfg = wpc_vitals_config();
             if (!$cfg) {
                 return;
@@ -119,9 +105,7 @@ if (!function_exists('wpc_vitals_emit')) {
             if ($js === '' || stripos($js, '</script') !== false) {
                 return;
             }
-            
-            
-            
+
             $endpoint = defined('WPS_IC_URI')
                 ? WPS_IC_URI . 'addons/vitals/v.php'
                 : plugins_url('addons/vitals/v.php', dirname(__DIR__, 2) . '/wp-compress.php');
@@ -130,15 +114,9 @@ if (!function_exists('wpc_vitals_emit')) {
                 $endpoint = admin_url('admin-ajax.php') . '?action=wpc_v';
             }
             $token    = sha1($cfg['salt']);
-            
-            
-            
-            
+
             $bypass_flag = !empty($_GET['disableWPC']) ? ',b:1' : '';
-            
-            
-            
-            
+
             $ajax_fallback = '';
             if (function_exists('admin_url') && strpos($endpoint, 'admin-ajax.php') === false) {
                 $ajax_fallback = ',a:' . wp_json_encode(admin_url('admin-ajax.php') . '?action=wpc_v');
@@ -164,15 +142,6 @@ if (!function_exists('wpc_vitals_emit')) {
     }
     add_action('wp_footer', 'wpc_vitals_emit', 99);
 }
-
-
-
-
-
-
-
-
-
 
 if (!function_exists('wpc_vitals_channel_probe')) {
     function wpc_vitals_channel_probe($endpoint)
@@ -241,7 +210,7 @@ if (!function_exists('wpc_vitals_channel')) {
     }
 }
 if (!function_exists('wpc_vitals_disabled')) {
-    
+
     function wpc_vitals_disabled()
     {
         if (!wpc_vitals_enabled()) {
@@ -256,7 +225,7 @@ if (!function_exists('wpc_vitals_disabled')) {
     }
 }
 if (!function_exists('wpc_vitals_early_off_sync')) {
-    
+
     function wpc_vitals_early_off_sync($on)
     {
         $have = get_option('wpc_vitals_early_off', '') === '1';
@@ -268,7 +237,7 @@ if (!function_exists('wpc_vitals_early_off_sync')) {
     }
 }
 if (!function_exists('wpc_vitals_ajax_ingest')) {
-    
+
     function wpc_vitals_report_token_valid($raw_body, array $post)
     {
         $salt = get_option('wpc_vitals_salt');
@@ -362,7 +331,6 @@ if (!function_exists('wpc_vitals_ajax_ingest')) {
     }
 }
 
-
 if (!function_exists('wpc_vitals_agg_bytes')) {
     function wpc_vitals_agg_bytes($bytes)
     {
@@ -375,18 +343,11 @@ if (!function_exists('wpc_vitals_agg_bytes')) {
             'd'  => ['lcp' => [], 'cls' => [], 'inp' => [], 'inp_s' => [], 'ttfb' => [], 'fcp' => []],
             's'  => max(1, (int) get_option('wpc_vitals_sample', 1)),
         ];
-        
-        
-        
-        
-        
+
         $pings = ['v' => 0, 'hit' => 0, 'mob' => 0, 'r' => []];
         $agg['bm'] = ['lcp' => []];
         $agg['bd'] = ['lcp' => []];
-        
-        
-        
-        
+
         $agg['hm'] = ['lcp' => [], 'ttfb' => []];
         $agg['hd'] = ['lcp' => [], 'ttfb' => []];
         $agg['rv'] = [];
@@ -407,9 +368,7 @@ if (!function_exists('wpc_vitals_agg_bytes')) {
                 continue;
             }
             if ($r[1] & 0x10) {
-                
-                
-                
+
                 if ($r[2] !== 255) {
                     $baseline_lane = ($r[1] & 0x01) ? 'bm' : 'bd';
                     $agg[$baseline_lane]['lcp'][(int) $r[2]] = ($agg[$baseline_lane]['lcp'][(int) $r[2]] ?? 0) + 1;
@@ -461,14 +420,10 @@ if (!function_exists('wpc_vitals_agg_bytes')) {
     }
 }
 
-
-
-
 if (!function_exists('wpc_vitals_today_partial')) {
     function wpc_vitals_today_partial()
     {
         try {
-
 
             $wpc_tp_pre = apply_filters('wpc_vitals_today_partial_pre', null);
             if ($wpc_tp_pre !== null) {
@@ -505,7 +460,6 @@ if (!function_exists('wpc_vitals_today_partial')) {
         }
     }
 }
-
 
 if (!function_exists('wpc_vitals_rollup')) {
     function wpc_vitals_epoch_guard()
@@ -605,11 +559,6 @@ if (!function_exists('wpc_vitals_rollup')) {
             }
             update_option('wpc_vitals_daily', $kept, false);
 
-            
-            
-            
-            
-            
             $baseline = get_option('wpc_vitals_baseline');
             $baseline = is_array($baseline) ? $baseline : [];
             if (empty($baseline['lcp_m_p75']) && count($kept) >= 7 && function_exists('wpc_vitals_p75')) {
@@ -622,9 +571,7 @@ if (!function_exists('wpc_vitals_rollup')) {
                     update_option('wpc_vitals_baseline', $baseline, false);
                 }
             }
-            
-            
-            
+
             $stored_baseline = get_option('wpc_vitals_baseline');
             if (is_array($stored_baseline) && empty($stored_baseline['lcp_d_p75']) && count($kept) >= 7 && function_exists('wpc_vitals_p75')) {
                 $desktop_lcp_baseline = (int) wpc_vitals_p75(array_slice($kept, -7, null, true), 'd', 'lcp');
@@ -634,7 +581,6 @@ if (!function_exists('wpc_vitals_rollup')) {
                 }
             }
 
-            
             $yv = isset($daily[gmdate('Ymd', time() - 86400)]['v']) ? (int) $daily[gmdate('Ymd', time() - 86400)]['v'] * max(1, (int) get_option('wpc_vitals_sample', 1)) : 0;
             $new = $yv > 250000 ? 25 : ($yv > 50000 ? 10 : 1);
             if ($new !== (int) get_option('wpc_vitals_sample', 1)) {
@@ -825,9 +771,8 @@ if (!function_exists('wpc_vitals_rollup')) {
     }, 40);
 }
 
-
 if (!function_exists('wpc_vitals_p75')) {
-    
+
     function wpc_vitals_bucket_edges($cls = false)
     {
         return $cls
@@ -835,7 +780,6 @@ if (!function_exists('wpc_vitals_p75')) {
             : [100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1200, 1400, 1600, 1800, 2000, 2250, 2500, 2750, 3000, 3500, 4000, 4500, 5000, 6000, 7000, 8500, 10000, 15000, 25000, 40000];
     }
 
-    
     function wpc_vitals_pct($days, $device, $metric, $q)
     {
         $buckets = [];
@@ -865,7 +809,6 @@ if (!function_exists('wpc_vitals_p75')) {
         return end($edges);
     }
 
-    
     function wpc_vitals_share_below($days, $device, $metric, $ms)
     {
         $edges = wpc_vitals_bucket_edges($metric === 'cls');
@@ -916,7 +859,6 @@ if (!function_exists('wpc_vitals_p75')) {
     }
 }
 
-
 if (!function_exists('wpc_vitals_export')) {
     function wpc_vitals_export($maxDays = 56)
     {
@@ -927,14 +869,12 @@ if (!function_exists('wpc_vitals_export')) {
                 $daily = [];
             }
 
-
             if (function_exists('wpc_vitals_today_partial')) {
                 $tp = wpc_vitals_today_partial();
                 if (is_array($tp)) {
                     $daily[gmdate('Ymd')] = $tp;
                 }
             }
-
 
             $days = [];
             foreach ($daily as $k => $v) {
@@ -960,12 +900,6 @@ if (!function_exists('wpc_vitals_export')) {
         }
     }
 
-
-    
-    
-    
-    
-    
     function wpc_vitals_sc_sane($r)
     {
         if (!is_array($r)) {
@@ -1039,8 +973,7 @@ if (!function_exists('wpc_vitals_export')) {
             wp_send_json_error('bad');
         }
         $prev = get_option('wpc_vitals_sc');
-        
-        
+
         if (is_array($prev) && isset($prev['t']) && (float) $prev['t'] >= $sane['t']
             && isset($prev['d']) && !isset($sane['d'])) {
             wp_send_json_success('kept');
@@ -1077,7 +1010,6 @@ if (!function_exists('wpc_vitals_export')) {
         return false;
     }
 }
-
 
 if (!function_exists('wpc_vitals_base_p75')) {
     function wpc_vitals_base_p75($daily, $device)
@@ -1229,20 +1161,14 @@ if (!function_exists('wpc_vitals_base_p75')) {
     }
 }
 
-
-
-
-
-
 if (!function_exists('wpc_body_js_cfg')) {
-    
+
     function wpc_body_js_cfg($section, array $data)
     {
         $json = wp_json_encode($data, JSON_HEX_TAG | JSON_HEX_AMP);
         return '<script type="application/json" id="wpc-cfg-' . preg_replace('/[^a-z]/', '', strtolower((string) $section)) . '">' . (is_string($json) ? $json : '{}') . '</script>';
     }
 
-    
     function wpc_body_js_split_on()
     {
         return function_exists('wpc_policy_cohort') && (wpc_policy_cohort('own_scripts_after_load') === 1
@@ -1251,7 +1177,6 @@ if (!function_exists('wpc_body_js_cfg')) {
             || (wpc_policy_cohort('body_js_after_hero') === 1 && wpc_policy_cohort('starter_hero_painted') === 1));
     }
 
-    
     function wpc_body_js_source($section = 'all', $shareFontLoads = false)
     {
         static $memos = [];
@@ -1303,7 +1228,6 @@ if (!function_exists('wpc_body_js_cfg')) {
         return $memos[$memoKey];
     }
 
-    
     function wpc_body_js_file($section = 'all', $source = null, $shareFontLoads = false)
     {
         $source = $source === null ? wpc_body_js_source($section, $shareFontLoads) : $source;
@@ -1343,13 +1267,11 @@ if (!function_exists('wpc_body_js_cfg')) {
         }
     }
 
-    
     function wpc_body_js_on($shareFontLoads = false)
     {
         return function_exists('wpc_policy_cohort') && wpc_policy_cohort('body_js_ext') && wpc_body_js_file('all', null, $shareFontLoads) !== null;
     }
 
-    
     function wpc_body_js_tag($shareFontLoads = false)
     {
         $file = wpc_body_js_file('all', null, $shareFontLoads);

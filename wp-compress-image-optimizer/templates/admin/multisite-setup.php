@@ -1,13 +1,17 @@
 <?php
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/multisite-setup.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 global $wps_ic, $wpdb;
-
 
 $tab = '';
 if (!empty($_GET['tab'])) {
   $tab = $_GET['tab'];
 }
-
 
 $menu_items = [];
 $menu_items[] = ['url' => network_admin_url('admin.php?page=' . $wps_ic::$slug . '-mu&tab=default-settings'), 'tab' => 'default-settings', 'title' => esc_html__('Default Settings', WPS_IC_TEXTDOMAIN), 'class' => 'wp-mu-default-settings'];

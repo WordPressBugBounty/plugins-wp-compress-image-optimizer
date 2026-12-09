@@ -1,32 +1,17 @@
 <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/admin/debug_tool.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 if (!current_user_can('manage_options')) {
     return;
 }
 
-
 global $wps_ic, $wpdb;
 $wpc_debug_dumps = get_option('wpc_show_hidden_menus') == 'true';   
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 $gatedGetParams = ['delete_option', 'wps_ic_critical_mc', 'wps_ic_cdn_mc', 'wps_ic_delay_v2_debug',
     'optimizejs_remove', 'optimizejs_debug', 'wps_ic_debug_log', 'php_development',
@@ -47,8 +32,7 @@ if ($gatedParamSent) {
     if (!current_user_can('manage_wpc_settings') && !current_user_can('manage_options')) {
         wp_die(esc_html__('You do not have permission to perform this action.', WPS_IC_TEXTDOMAIN), 403);
     }
-    
-    
+
     $nonceValues = [];
     foreach (['_wpnonce', 'wpc_settings_save_nonce'] as $nonceField) {
         if (!empty($_REQUEST[$nonceField])) {
@@ -80,8 +64,7 @@ if (!isset($settings['cache_refresh_time'])) {
 }
 
 if (!empty($_GET['delete_option'])) {
-    
-    
+
     $optionToDelete = sanitize_text_field((string) $_GET['delete_option']);
     if (preg_match('/^(wps_ic|wpc_|ic_|wps_optimizejs|wps_critical|wps_no_content)/', $optionToDelete) && !(class_exists('wps_ic_users') && wps_ic_users::isProtectedOption($optionToDelete))) {
         delete_option($optionToDelete);
@@ -109,7 +92,6 @@ if (!empty($_POST['elementor_skip_sections'])) {
 	update_option('wps_ic_elementor_skip_sections', $skipSections);
 }
 
-
 $servers = ['auto' => 'Auto', 'vancouver.zapwp.net' => 'Canada', 'nyc.zapwp.net' => 'New York', 'la2.zapwp.net' => 'LA2', 'singapore.zapwp.net' => 'Singapore', 'dallas.zapwp.net' => 'Dallas', 'sydney.zapwp.net' => 'Sydney', 'india.zapwp.net' => 'India', 'frankfurt.zapwp.net' => 'Germany'];
 
 if (!empty($_POST['local_server'])) {
@@ -121,7 +103,6 @@ if (!empty($_POST['local_server'])) {
         $local_server = 'auto';
     }
 }
-
 
 if (isset($_POST['savePreloads'])) {
     if (empty($_POST['preloads'])) {
@@ -216,17 +197,16 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
                         $settings = get_option(WPS_IC_SETTINGS);
                         $settings['mcCriticalCSS'] = 'mc';
                         update_option(WPS_IC_SETTINGS, $settings);
-                        
+
                     } else {
                         $settings = get_option(WPS_IC_SETTINGS);
                         $settings['mcCriticalCSS'] = 'api';
                         update_option(WPS_IC_SETTINGS, $settings);
-                        
+
                     }
                 }
 
                 $cdn_critical_mc = get_option(WPS_IC_SETTINGS);
-
 
                 if (empty($settings['mcCriticalCSS']) || $settings['mcCriticalCSS'] == 'mc') {
                     echo '<a href="' . wp_nonce_url(wpc_debug_tool_base_url($wps_ic::$slug) . '&view=debug_tool&wps_ic_critical_mc=false', 'wpc_debug_action') . '" class="button-primary" style="margin-right:20px;">' . esc_html__('Enable Old API', WPS_IC_TEXTDOMAIN) . '</a>';
@@ -349,7 +329,7 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
                 <?php
                 if (!empty($_GET['php_development'])) {
                     update_option('wps_ic_development', sanitize_text_field($_GET['php_development']));
-                    
+
                     if (sanitize_text_field($_GET['php_development']) === 'true') {
                         update_option('wpc_dev_flag_seen', time(), false);
                     } else {
@@ -450,7 +430,6 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
             </p>
         </td>
     </tr>
-
 
     <tr>
         <td><?php esc_html_e('Site Url', WPS_IC_TEXTDOMAIN); ?></td>
@@ -831,7 +810,6 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
                        value="<?php echo isset($skipSections['desktop']) ? $skipSections['desktop'] : 3; ?>"
                        min="0" max="20" style="width: 80px;">
 
-
                 <label for="elementor_skip_mobile"><?php esc_html_e('Mobile Eager Sections:', WPS_IC_TEXTDOMAIN); ?></label>
                 <input type="number" id="elementor_skip_mobile" name="elementor_skip_mobile"
                        value="<?php echo isset($skipSections['mobile']) ? $skipSections['mobile'] : 3; ?>"
@@ -872,7 +850,6 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
 </table>
 
 <?php
-
 
 
 if ($wpc_debug_dumps) {
@@ -1110,9 +1087,7 @@ $wpcRestoreFailed    = (int) ($wpcRestoreFleet['total_restores_failed'] ?? 0);
             console.log(field);
             var text = document.getElementById('wps_' + field + '_field');
 
-
             navigator.clipboard.writeText(text.value);
-
 
             alert('<?php echo esc_js(__('Copied to Clipboard', WPS_IC_TEXTDOMAIN)); ?>');
         })
@@ -1174,9 +1149,6 @@ $wpcRestoreFailed    = (int) ($wpcRestoreFleet['total_restores_failed'] ?? 0);
     });
 </script>
 <?php
-
-
-
 
 
 $wpc_cfdoc_cf = get_option(WPS_IC_CF);

@@ -4,9 +4,8 @@
  * File: addons/legacy/restore-plan.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/../cache/wpc-shim.php';
 
 function wpc_restore_attached_path($imageID)

@@ -4,11 +4,9 @@
  * File: addons/cache/settings-save.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
 include __DIR__ . '/wpc-shim.php';
-
 
 const WPC_SETTINGS_SAVE_JOB_ATTEMPTS = 12;
 const WPC_SETTINGS_SAVE_WARM_JOBS = ['modern-prewarm', 'homepage-warm'];
@@ -1020,15 +1018,12 @@ function wpc_settings_save_dropped_notice()
 function wpc_settings_save_reply(array $data = [])
 {
     if (!empty($GLOBALS['wpc_settings_save_failed'])) {
-        
-        
-        
-        
+
         wp_send_json_error(isset($data['saved']) ? ['saved' => $data['saved'], 'purge' => 'incomplete'] : null);
     }
     $dropped = wpc_settings_save_dropped_notice();
     if ($dropped) {
-        
+
         wp_send_json_error($dropped + (isset($data['saved']) ? ['saved' => $data['saved']] : []));
     }
     $guard = wpc_settings_save_lock('pages', LOCK_SH | LOCK_NB);

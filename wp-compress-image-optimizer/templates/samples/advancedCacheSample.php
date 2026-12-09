@@ -1,12 +1,11 @@
 <?php
-
-
-
-
-
-
-
-
+/**
+ * WP Compress — Instant Performance & Speed Optimization.
+ * File: templates/samples/advancedCacheSample.php
+ *
+ * @package wp-compress-image-optimizer
+ * @version 7.31.27
+ */
 
 defined('ABSPATH') || exit;
 define('WP_COMPRESS_ADVANCED_CACHE', true);

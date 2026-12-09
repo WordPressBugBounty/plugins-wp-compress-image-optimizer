@@ -4,10 +4,8 @@
  * File: classes/jquery_dependency.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
 class wps_ic_jquery_dependency
 {
     const OPTION = 'wpc_async_jqdep106';
@@ -66,7 +64,6 @@ class wps_ic_jquery_dependency
     const PARSE_GUARD = '(?:typeof\s*\(?\s*(?:window\s*\.\s*)?(?:jQuery|\$)(?![\w$.\[(])\s*\)?(?:\s*[!=]==?\s*"[a-z]*")?|(?<![\w$.])(?:window\s*\.\s*)?jQuery(?![\w$]|\s*[.(\[=])|(?<![\w$.])jqueryParams(?:\s*\.\s*length)?)';
     const PARSE_USE = '(?<![\w$.])(?:(?:window|top|self|parent|globalThis)\s*\??\.\s*)?(?:jQuery(?![\w$])|\$\s*[.(])';
 
-    
     public static function parse_time_use($code, $events = false)
     {
         $code = (string) $code;

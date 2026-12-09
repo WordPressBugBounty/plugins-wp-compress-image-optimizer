@@ -4,20 +4,8 @@
  * File: classes/plan.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.22
+ * @version 7.31.27
  */
-
-
-
-
-
-
-
-
-
-
-
-
 class wps_ic_plan
 {
     const FEATURES_OPTION = 'wpc_plan_features';
@@ -25,7 +13,6 @@ class wps_ic_plan
     const REQUEST_OPTION = 'wpc_claim_request';
     const FEATURE_KEYS = ['images', 'cdn', 'crit', 'css', 'js', 'fonts', 'smart_delivery', 'on_upload'];
 
-    
     public static function version()
     {
         if (!defined('WPS_IC_OPTIONS')) {
@@ -40,17 +27,11 @@ class wps_ic_plan
         return self::version() === 'lite';
     }
 
-    
     public static function bought()
     {
         $row = get_option(self::PLAN_OPTION, []);
         return is_array($row) && !empty($row['bought']);
     }
-
-    
-
-
-
 
     public static function note_status($body, $verified = false)
     {
@@ -69,7 +50,6 @@ class wps_ic_plan
         return $bought;
     }
 
-    
     private static function status_plan($body)
     {
         $d = self::to_array($body);
@@ -95,7 +75,6 @@ class wps_ic_plan
         return $d['plan'];
     }
 
-    
     private static function verified_status_plan()
     {
         $options = get_option(WPS_IC_OPTIONS);
@@ -110,7 +89,6 @@ class wps_ic_plan
         return self::status_plan(json_decode((string) wp_remote_retrieve_body($call), true));
     }
 
-    
     private static function apply_changed_plan(array $plan, $verified = false)
     {
         $version = isset($plan['version']) ? strtolower((string) $plan['version']) : '';
@@ -159,11 +137,6 @@ class wps_ic_plan
     {
         return $v === true || $v === 1 || $v === '1' || $v === 'true';
     }
-
-    
-
-
-
 
     public static function features()
     {
@@ -259,7 +232,6 @@ class wps_ic_plan
         update_option('wpc_settings_chosen', $rec, false);
     }
 
-    
     public static function feature_settings($feature)
     {
         $map = [
@@ -274,13 +246,6 @@ class wps_ic_plan
         ];
         return isset($map[$feature]) ? $map[$feature] : [];
     }
-
-    
-
-
-
-
-
 
     public static function apply_payload($data, $source = 'claim', $prev = null)
     {
@@ -408,12 +373,6 @@ class wps_ic_plan
         return $version;
     }
 
-    
-
-
-
-
-
     public static function claim($email)
     {
         $email = sanitize_email((string) $email);
@@ -458,7 +417,6 @@ class wps_ic_plan
         return ['state' => 'error', 'code' => 'api-issue', 'msg' => __('We could not reach the optimization service. Try again in a moment.', 'wp-compress-image-optimizer')];
     }
 
-    
     public static function status()
     {
         $req = get_option(self::REQUEST_OPTION, null);
@@ -500,14 +458,12 @@ class wps_ic_plan
         return ['state' => 'pending', 'code' => 'pending', 'msg' => sprintf(__('Check %s for the link we sent.', 'wp-compress-image-optimizer'), (string) $req['email'])];
     }
 
-    
     public static function pending()
     {
         $req = get_option(self::REQUEST_OPTION, null);
         return (is_array($req) && !empty($req['id'])) ? ['email' => (string) $req['email'], 'started' => (int) $req['started']] : null;
     }
 
-    
     public static function poll_if_due()
     {
         $req = get_option(self::REQUEST_OPTION, null);
@@ -632,9 +588,6 @@ class wps_ic_plan
         self::receipt('connect-token-refused', ['code' => $code]);
     }
 
-    
-
-    
     private static function land($d, $source)
     {
         $version = self::apply_payload($d, $source);
@@ -656,7 +609,6 @@ class wps_ic_plan
                 : sprintf(__('Your site is on the %s plan.', 'wp-compress-image-optimizer'), ucfirst($version))];
     }
 
-    
     private static function lite_apikey($create)
     {
         $o = defined('WPS_IC_OPTIONS') ? get_option(WPS_IC_OPTIONS) : [];
