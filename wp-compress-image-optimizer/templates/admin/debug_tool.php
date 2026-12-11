@@ -4,7 +4,7 @@
  * File: templates/admin/debug_tool.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!current_user_can('manage_options')) {
     return;
@@ -672,11 +672,11 @@ $preloadsMobile = get_option('wps_ic_preloadsMobile');
             <?php
 
 
-            if (!class_exists('WPC_Delivery_Resolver') && defined('WPS_IC_DIR') && @file_exists(WPS_IC_DIR . 'addons/cdn/delivery-resolver.php')) {
-                @require_once WPS_IC_DIR . 'addons/cdn/delivery-resolver.php';
+            if (!class_exists('WPC_Delivery_Resolver') && defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . 'addons/cdn/delivery-resolver.php')) {
+                require_once WPS_IC_DIR . 'addons/cdn/delivery-resolver.php';
             }
-            if (!class_exists('WPC_Negotiated_Delivery') && defined('WPS_IC_DIR') && @file_exists(WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php')) {
-                @require_once WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php';
+            if (!class_exists('WPC_Negotiated_Delivery') && defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php')) {
+                require_once WPS_IC_DIR . 'addons/cdn/negotiated-delivery.php';
             }
             $wpc_dd   = ['resolver_loaded' => class_exists('WPC_Delivery_Resolver')];
             $wpc_dd['wpc_delivery_state']    = get_option('wpc_delivery_state', null);

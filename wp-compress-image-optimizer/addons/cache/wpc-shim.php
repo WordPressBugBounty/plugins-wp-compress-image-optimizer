@@ -4,7 +4,7 @@
  * File: addons/cache/wpc-shim.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!function_exists('wpc_link_hmac')) {
     function wpc_link_hmac($purpose, $secret)
@@ -53,16 +53,26 @@ if (!function_exists('wpc_plugin_dependency_load')) {
         }
         if (empty($GLOBALS['wpc_plugin_dependency_failure'])) {
             $GLOBALS['wpc_plugin_dependency_failure'] = $file;
-            if (!function_exists('wpc_plugin_tree_stand_down')) {
-                if (!defined('WPC_DECLARATIONS_ONLY')) {
-                    define('WPC_DECLARATIONS_ONLY', true);
-                }
-                include_once $root . '/wp-compress.php';
+            if (isset($GLOBALS['wpc_plugin_boot_scope'])) {
+                throw new RuntimeException($file);
             }
-            wpc_plugin_tree_stand_down([$file]);
+            if (!function_exists('wpc_plugin_tree_stand_down')) {
+                if (is_readable($root . '/wp-compress-boot.php')) {
+                    include_once $root . '/wp-compress-boot.php';
+                }
+            }
+            if (function_exists('wpc_plugin_tree_stand_down')) {
+                wpc_plugin_tree_stand_down([$file]);
+            } elseif (function_exists('wpc_plugin_boot_stand_down')) {
+                wpc_plugin_boot_stand_down([$file]);
+            }
             if (empty($GLOBALS['wpc_plugin_tree_journaled']) && !(function_exists('is_admin') && is_admin())) {
-                include_once __DIR__ . '/wpc-fs.php';
-                wpc_cache_first_log('plugin-tree-incomplete', '', '', ['missing' => [$file]]);
+                if (is_readable(__DIR__ . '/wpc-fs.php')) {
+                    include_once __DIR__ . '/wpc-fs.php';
+                }
+                if (function_exists('wpc_cache_first_log')) {
+                    wpc_cache_first_log('plugin-tree-incomplete', '', '', ['missing' => [$file]]);
+                }
                 $GLOBALS['wpc_plugin_tree_journaled'] = true;
             }
         }

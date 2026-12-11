@@ -4,7 +4,7 @@
  * File: addons/cache/host-cache-purge.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('WPC_HOST_CACHE_STATE_OPTION')) {
     define('WPC_HOST_CACHE_STATE_OPTION', 'wpc_host_cache_state');
@@ -534,7 +534,7 @@ if (!function_exists('wpc_host_cache_observe')) {
             'served_coh'  => $coh,
             'mint_from'   => $mint > 0 ? $from : '',
             'holder'      => $holder,
-            'own_stale'   => ($holder === 'origin-copy' && isset($h['x-wpc-cache']) && stripos($h['x-wpc-cache'], 'stale-rewarm') !== false) ? 1 : 0,
+            'own_stale'   => ($holder === 'origin-copy' && preg_match('/\bstale-(?:rewarm|cap|pressure|wait)\b/i', $h['x-wpc-cache'] ?? '')) ? 1 : 0,
             'crit_tag'    => strpos((string) $body, 'id="wpc-critical-css"') !== false ? 1 : 0,
             'sig'         => $sig,
         ];

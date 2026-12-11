@@ -4,7 +4,7 @@
  * File: classes/requests.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (is_file(__DIR__ . '/../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../addons/cache/wpc-shim.php';

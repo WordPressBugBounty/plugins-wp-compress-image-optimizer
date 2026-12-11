@@ -6,7 +6,7 @@
  * File: templates/admin/partials/v4/footer-scripts.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
     $labels = [];
     $in_traffic_sum = '';

@@ -4,7 +4,7 @@
  * File: api/v2/_shared.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (is_file(__DIR__ . '/../../addons/cache/wpc-shim.php')) {
     include __DIR__ . '/../../addons/cache/wpc-shim.php';
@@ -51,17 +51,40 @@ if (!defined('WP_CONTENT_URL') && function_exists('get_option')) {
     define('WP_CONTENT_URL', get_option('siteurl') . '/wp-content');
 }
 
-if (@is_file(__DIR__ . '/../../addons/v2/v2-cmd-census.php') && @is_readable(__DIR__ . '/../../addons/v2/v2-cmd-census.php')) {
-    require_once __DIR__ . '/../../addons/v2/v2-cmd-census.php';
+$wpc_v2_door_files = [];
+foreach (['addons/v2/v2-cmd-census.php' => false, 'addons/v2/v2-inbound.php' => true, 'addons/v2/v2-service.php' => false,
+    'addons/v2/v2-store.php' => true, 'addons/v2/v2-sized-spool.php' => false] as $wpc_v2_door_file => $wpc_v2_door_required) {
+    if ($wpc_v2_door_required || (@is_file(__DIR__ . '/../../' . $wpc_v2_door_file) && @is_readable(__DIR__ . '/../../' . $wpc_v2_door_file))) {
+        $wpc_v2_door_files[] = $wpc_v2_door_file;
+    }
 }
-require_once __DIR__ . '/../../addons/v2/v2-inbound.php';
-if (@is_file(__DIR__ . '/../../addons/v2/v2-service.php') && @is_readable(__DIR__ . '/../../addons/v2/v2-service.php')) {
-    require_once __DIR__ . '/../../addons/v2/v2-service.php';
+if (!wpc_v2_direct_load($wpc_v2_door_files)) {
+    wpc_v2_direct_respond(503, ['error' => 'plugin_files_incomplete', 'retry_after' => 30]);
 }
+unset($wpc_v2_door_files, $wpc_v2_door_file, $wpc_v2_door_required);
 
-require_once __DIR__ . '/../../addons/v2/v2-store.php';
-if (@is_file(__DIR__ . '/../../addons/v2/v2-sized-spool.php') && @is_readable(__DIR__ . '/../../addons/v2/v2-sized-spool.php')) {
-    require_once __DIR__ . '/../../addons/v2/v2-sized-spool.php';
+function wpc_v2_direct_load(array $files) {
+    $root = dirname(__DIR__, 2);
+    if (!function_exists('wpc_plugin_boot_load') && is_readable($root . '/wp-compress-boot.php')) {
+        try {
+            include_once $root . '/wp-compress-boot.php';
+        } catch (\Throwable $e) {
+        }
+    }
+    try {
+        if (function_exists('wpc_plugin_boot_load')) {
+            return wpc_plugin_boot_load($files);
+        }
+        foreach ($files as $file) {
+            if (!is_readable($root . '/' . $file)) {
+                return false;
+            }
+            include_once $root . '/' . $file;
+        }
+        return true;
+    } catch (\Throwable $e) {
+        return false;
+    }
 }
 
 function wpc_v2_read_apikey() {

@@ -4,7 +4,7 @@
  * File: addons/v2/v2-sized-spool.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
@@ -17,7 +17,7 @@ if (!is_file(__DIR__ . '/v2-report-stamp.php')) {
     }
     return;
 }
-require_once __DIR__ . '/v2-report-stamp.php';
+include_once __DIR__ . '/v2-report-stamp.php';
 if (!function_exists('wpc_plugin_dependency_load') || !wpc_plugin_dependency_load('addons/v2/v2-level.php', 'callable', 'wpc_v2_level_for_setting')) {
     return;
 }

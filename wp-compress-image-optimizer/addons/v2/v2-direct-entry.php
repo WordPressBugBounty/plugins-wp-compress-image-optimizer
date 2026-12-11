@@ -4,7 +4,7 @@
  * File: addons/v2/v2-direct-entry.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include __DIR__ . '/../cache/wpc-shim.php';
 
@@ -18,7 +18,13 @@ if (!is_file(__DIR__ . '/v2-service.php')) {
     }
     return;
 }
-require_once __DIR__ . '/v2-service.php';
+if (function_exists('wpc_plugin_boot_load')) {
+    if (!wpc_plugin_boot_load(['addons/v2/v2-service.php'])) {
+        return;
+    }
+} else {
+    include_once __DIR__ . '/v2-service.php';
+}
 
 if (!function_exists('wpc_v2_callback_url')) {
 

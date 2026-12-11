@@ -4,25 +4,28 @@
  * File: classes/plan_dispatch.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
-require_once __DIR__ . '/plan_store.class.php';
-require_once __DIR__ . '/plan/verb_u1.php';
-require_once __DIR__ . '/plan/verb_u2.php';
-require_once __DIR__ . '/plan/verb_u3.php';
-require_once __DIR__ . '/plan/tag.php';
-require_once __DIR__ . '/plan/verb_attr.php';
-require_once __DIR__ . '/plan/verb_head.php';
-require_once __DIR__ . '/plan/verb_loader.php';
-require_once __DIR__ . '/plan/evidence.php';
-require_once __DIR__ . '/plan/verb_when.php';
-require_once __DIR__ . '/plan/verb_u7.php';
-require_once __DIR__ . '/plan/verb_u9.php';
+include_once __DIR__ . '/plan_store.class.php';
+include_once __DIR__ . '/plan/verb_u1.php';
+include_once __DIR__ . '/plan/verb_u2.php';
+include_once __DIR__ . '/plan/verb_u3.php';
+include_once __DIR__ . '/plan/tag.php';
+include_once __DIR__ . '/plan/verb_attr.php';
+include_once __DIR__ . '/plan/verb_head.php';
+include_once __DIR__ . '/plan/verb_loader.php';
+include_once __DIR__ . '/plan/evidence.php';
+include_once __DIR__ . '/plan/verb_when.php';
+include_once __DIR__ . '/plan/verb_u7.php';
+include_once __DIR__ . '/plan/verb_u9.php';
+include_once __DIR__ . '/plan/verb_cv_sections.php';
+include_once __DIR__ . '/plan/verb_poster_after_lcp.php';
 
 class wps_ic_plan_dispatch
 {
     const SKIP_FILE = 'plan_skip.json';
-    const REGISTRY = ['swap' => 'wps_ic_plan_verb_u1', 'copy' => 'wps_ic_plan_verb_u2', 'asset' => 'wps_ic_plan_verb_u3', 'attr' => 'wps_ic_plan_verb_attr', 'head' => 'wps_ic_plan_verb_head', 'css' => 'wps_ic_plan_verb_u7', 'first_frame' => 'wps_ic_plan_verb_u9', 'loader' => 'wps_ic_plan_verb_loader', 'when' => 'wps_ic_plan_verb_when'];
+    const REGISTRY = ['swap' => 'wps_ic_plan_verb_u1', 'copy' => 'wps_ic_plan_verb_u2', 'asset' => 'wps_ic_plan_verb_u3', 'attr' => 'wps_ic_plan_verb_attr', 'head' => 'wps_ic_plan_verb_head', 'css' => 'wps_ic_plan_verb_u7', 'first_frame' => 'wps_ic_plan_verb_u9', 'loader' => 'wps_ic_plan_verb_loader', 'when' => 'wps_ic_plan_verb_when',
+        'cv_sections' => 'wps_ic_plan_verb_cv_sections', 'poster_after_lcp' => 'wps_ic_plan_verb_poster_after_lcp'];
 
     private static $late = false;
     private static $seam = [];

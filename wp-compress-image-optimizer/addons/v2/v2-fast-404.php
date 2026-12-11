@@ -4,7 +4,7 @@
  * File: addons/v2/v2-fast-404.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('ABSPATH')) {
     exit;
@@ -18,29 +18,31 @@ if (!function_exists('wpc_rung_name_pattern')) {
     }
 }
 
-if (!function_exists('wpc_rung_original_suffixes')) {
-
-    function wpc_rung_original_suffixes()
-    {
-        return ['.jpg', '.jpeg', '.png', '.webp', '-scaled.jpg', '-scaled.jpeg', '-scaled.png', '-scaled.webp'];
-    }
-}
-
 if (!function_exists('wpc_v2_fast404_upload_prefixes')) {
-
     function wpc_v2_fast404_upload_prefixes()
     {
-        if (!function_exists('wpc_uploads_public_paths') || (function_exists('is_multisite') && is_multisite())) {
+        $network = function_exists('is_multisite') && is_multisite();
+        if ($network) {
+            $paths = get_site_option('wpc_fast404_upload_prefixes');
+            if (!is_array($paths) || !$paths) {
+                return null;
+            }
+        } elseif (function_exists('wpc_uploads_public_paths')) {
+            $paths = array_map(static function ($public) {
+                return preg_replace('~/wpc$~', '/', $public);
+            }, wpc_uploads_public_paths('wpc'));
+        } else {
             return null;
         }
+
         $prefixes = [];
-        foreach (wpc_uploads_public_paths('wpc') as $public) {
-            $prefix = (string) preg_replace('~/+~', '/', rawurldecode((string) preg_replace('~/wpc$~', '/', (string) $public)));
-            if ($prefix !== '' && $prefix[0] === '/' && !in_array($prefix, $prefixes, true)) {
-                $prefixes[] = $prefix;
+        foreach ($paths as $path) {
+            if (!is_string($path) || $path === '' || $path[0] !== '/') {
+                return $network ? null : [];
             }
+            $prefixes[] = rtrim((string) preg_replace('~/+~', '/', rawurldecode($path)), '/') . '/';
         }
-        return $prefixes;
+        return array_values(array_unique($prefixes));
     }
 }
 
@@ -90,6 +92,12 @@ if (defined('WPC_FAST404_OFF') && WPC_FAST404_OFF) { return; }
     $dir = dirname($abs);
     if ($dir === '' || !is_dir($dir)) { return; }   // parent must be a real dir -> never false-404 (virtual/dynamic endpoints, foreign/relocated paths fall through to WP)
     if (@is_file($abs)) { return; }                  // exists -> let the normal path serve it
+    if (!function_exists('wpc_plugin_boot_ready')) {
+        $boot = (defined('WP_PLUGIN_DIR') ? rtrim(WP_PLUGIN_DIR, '/\\') . '/' . __PLUGIN_DIR__ : __PLUGIN_ROOT__) . '/wp-compress-boot.php';
+        if (!is_readable($boot)) { return; }
+        try { include_once $boot; } catch (\Throwable $e) { return; }
+    }
+    if (!function_exists('wpc_plugin_boot_ready') || !wpc_plugin_boot_ready()) { return; }
     // v7.21.273 -- a missing NEXT-GEN VARIANT with an on-disk source is a redirect, not a 404:
     // css/crit mint bare .avif urls while disk holds sized rungs or only the source (columbus
     // Section-6-bg.avif?src=png -> our own fast-404 answered while Section-6-bg.png sat beside
@@ -182,8 +190,9 @@ if (defined('WPC_FAST404_OFF') && WPC_FAST404_OFF) { return; }
         foreach ((array) $rungPrefixes as $rungPrefix) {
             if (strncmp($rungRel, (string) $rungPrefix, strlen((string) $rungPrefix)) === 0) { $rungInUploads = true; break; }
         }
-        foreach ($rungInUploads ? __ORIGINALS__ : array() as $rungOriginal) {
-            if (@is_file($rungName[1] . $rungOriginal)) { return; }
+        if ($rungInUploads) {
+            if (!function_exists('wpc_rung_originals_on_disk')) { return; }
+            foreach (wpc_rung_originals_on_disk($rungName[1]) as $rungOriginal) { return; }
         }
     }
     if (!headers_sent()) {
@@ -199,18 +208,14 @@ if (defined('WPC_FAST404_OFF') && WPC_FAST404_OFF) { return; }
 PHP;
         $prefixes = func_num_args() > 1 ? func_get_arg(1) : wpc_v2_fast404_upload_prefixes();
         $prefixes = is_array($prefixes) ? array_values(array_filter(array_map('strval', $prefixes), function ($p) { return $p !== '' && $p[0] === '/'; })) : null;
-        $originals = [];
-        foreach (wpc_rung_original_suffixes() as $suffix) {
-            $dot = strrpos($suffix, '.');
-            $ext = substr($suffix, $dot + 1);
-            foreach ([$ext, strtoupper($ext), ucfirst($ext)] as $case) {
-                if (!in_array(substr($suffix, 0, $dot + 1) . $case, $originals, true)) {
-                    $originals[] = substr($suffix, 0, $dot + 1) . $case;
-                }
-            }
-        }
-        return str_replace(['__VER__', '__RUNG__', '__UPLOADS__', '__ORIGINALS__'],
-            [$v, wpc_rung_name_pattern(), var_export($prefixes, true), var_export($originals, true)], $tpl);
+        $pluginRoot = dirname(__DIR__, 2);
+        return strtr($tpl, [
+            '__VER__' => $v,
+            '__RUNG__' => wpc_rung_name_pattern(),
+            '__UPLOADS__' => var_export($prefixes, true),
+            '__PLUGIN_DIR__' => var_export(basename($pluginRoot), true),
+            '__PLUGIN_ROOT__' => var_export($pluginRoot, true),
+        ]);
     }
 }
 
@@ -256,7 +261,47 @@ if (!function_exists('wpc_v2_fast404_sync')) {
     }
 }
 
-add_action('admin_init', 'wpc_v2_fast404_sync');
+add_action('admin_init', static function () {
+    if (current_user_can('manage_options')) {
+        wpc_v2_fast404_sync();
+    }
+});
+
+$wpc_fast404_sync_upload_dir = static function () {
+    if (!is_multisite()) {
+        wp_upload_dir(null, false, true);
+        wpc_v2_fast404_sync();
+    }
+};
+$wpc_fast404_sync_hmwp = static function () {
+    if (is_multisite()) {
+        return;
+    }
+    if (!is_callable(['HMWP_Classes_Tools', 'getOptions']) || !isset(HMWP_Classes_Tools::$options)) {
+        wpc_v2_fast404_sync();
+        return;
+    }
+    $cached = HMWP_Classes_Tools::$options;
+    try {
+        $fresh = HMWP_Classes_Tools::getOptions();
+    } catch (\Throwable $e) {
+        $fresh = $cached;
+    }
+    try {
+        HMWP_Classes_Tools::$options = $fresh;
+        wpc_v2_fast404_sync();
+    } finally {
+        HMWP_Classes_Tools::$options = $cached;
+    }
+};
+foreach (['add', 'update', 'delete'] as $wpc_fast404_option_event) {
+    add_action($wpc_fast404_option_event . '_option_upload_path', $wpc_fast404_sync_upload_dir, 20, 0);
+    add_action($wpc_fast404_option_event . '_option_upload_url_path', $wpc_fast404_sync_upload_dir, 20, 0);
+    add_action($wpc_fast404_option_event . '_option_hmwp_options', $wpc_fast404_sync_hmwp, 20, 0);
+    add_action($wpc_fast404_option_event . '_site_option_wpc_fast404_upload_prefixes', 'wpc_v2_fast404_sync', 20, 0);
+}
+unset($wpc_fast404_sync_upload_dir, $wpc_fast404_sync_hmwp, $wpc_fast404_option_event);
+
 if (defined('WPC_CC_PLUGIN_FILE')) {
     register_activation_hook(WPC_CC_PLUGIN_FILE, 'wpc_v2_fast404_sync');
     register_deactivation_hook(WPC_CC_PLUGIN_FILE, 'wpc_v2_fast404_remove');

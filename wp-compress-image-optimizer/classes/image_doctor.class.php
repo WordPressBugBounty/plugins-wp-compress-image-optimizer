@@ -4,7 +4,7 @@
  * File: classes/image_doctor.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 class wps_ic_image_doctor
 {

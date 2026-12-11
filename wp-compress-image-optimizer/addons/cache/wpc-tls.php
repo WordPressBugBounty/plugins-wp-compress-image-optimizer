@@ -4,11 +4,23 @@
  * File: addons/cache/wpc-tls.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!function_exists('wpc_tls_request')) {
-    function wpc_tls_request($transport, $url, array $args = [])
+    function wpc_tls_request($transport, $url, array $args = [], $deadline = null)
     {
+        if ($deadline !== null) {
+            $send = $transport;
+            $transport = static function ($url, array $args) use ($send, $deadline) {
+                $now = function_exists('wpc_policy_clock') ? wpc_policy_clock() : microtime(true);
+                $args['timeout'] = min($args['timeout'], $deadline - $now);
+                if ($args['timeout'] <= 0) {
+                    return new WP_Error('wpc_http_deadline', 'Request deadline reached');
+                }
+                $args['redirection'] = 0;
+                return $send($url, $args);
+            };
+        }
         $args['sslverify'] = $args['sslverify'] ?? (!function_exists('wpc_service_sslverify') || wpc_service_sslverify($url));
         $response = $transport($url, $args);
         if (empty($args['sslverify']) || !is_wp_error($response) || !defined('WPINC')) {

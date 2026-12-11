@@ -4,7 +4,7 @@
  * File: classes/crit_corpus.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include_once WPS_IC_DIR . 'addons/cdn/cdn-rewrite.php';
 include_once WPS_IC_DIR . 'traits/url_key.php';

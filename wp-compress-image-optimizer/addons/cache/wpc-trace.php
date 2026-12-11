@@ -4,7 +4,7 @@
  * File: addons/cache/wpc-trace.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!function_exists('wpc_diag_window_open')) {
     function wpc_diag_window_open()

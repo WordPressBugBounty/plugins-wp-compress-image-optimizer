@@ -4,7 +4,7 @@
  * File: classes/preload_warmup.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include __DIR__ . '/../addons/cache/wpc-shim.php';
 
@@ -1018,7 +1018,7 @@ class wps_ic_preload_warmup
     {
         $timing = wp_remote_retrieve_header($response, 'server-timing');
         $timing = is_array($timing) ? implode(',', $timing) : (string) $timing;
-        return preg_match('/(?:^|,)\s*wpc-coh;desc="?([0-9a-f]{12})"?\s*(?:,|$)/', $timing, $m) ? $m[1] : '';
+        return preg_match('/(?:^|,)\s*wpc-coh;desc="?([0-9a-f]{12}(?: pv=[1-9][0-9]{0,18})?|pv=[1-9][0-9]{0,18})"?\s*(?:,|$)/', $timing, $m) ? $m[1] : '';
     }
 
     private static function responseStoreReason($response)
@@ -1032,19 +1032,21 @@ class wps_ic_preload_warmup
         return function_exists('wpc_plan_line_clean') ? wpc_plan_line_clean(is_array($line) ? (string) end($line) : (string) $line) : '';
     }
 
-    private static function markWarmCopy($body, $final)
+    private static function markWarmCopy($body, $final, &$policyVersion)
     {
         $stored = is_file($final) && function_exists('gzdecode') ? @gzdecode((string) @file_get_contents($final)) : false;
-        $pattern = '/<!-- wpc-copy built=[0-9a-f]{12} cfg=([0-9a-f]{12}|unknown) sw=([a-z0-9_,]*) lqip=((?:served|none:[a-z0-9-]{1,40}))(?: jq=((?:deferred|foreign|none:[a-z0-9-]{1,40})))? -->/';
+        $pattern = '/<!-- wpc-copy built=[0-9a-f]{12} cfg=([0-9a-f]{12}|unknown) sw=([a-z0-9_,]*) lqip=((?:served|none:[a-z0-9-]{1,40}))(?: jq=((?:deferred|foreign|none:[a-z0-9-]{1,40})))?(?: pv=([1-9][0-9]{0,18}))? -->/';
         $strip = '/<!-- wpc-copy [^>]*-->/';
         if (!is_string($stored) || !preg_match($pattern, $stored, $kept) || preg_replace($strip, '', $stored) !== preg_replace($strip, '', $body)) {
-            return wpc_copy_mark($body);
+            $policyVersion = $policyVersion ?? (function_exists('wpc_copy_policy_version') ? wpc_copy_policy_version() : 0);
+            return wpc_copy_mark($body, false, $policyVersion);
         }
         $before = [array_key_exists('wpc_copy_inputs', $GLOBALS), isset($GLOBALS['wpc_copy_inputs']) ? $GLOBALS['wpc_copy_inputs'] : null, array_key_exists('wpc_copy_lqip', $GLOBALS), isset($GLOBALS['wpc_copy_lqip']) ? $GLOBALS['wpc_copy_lqip'] : null, array_key_exists('wpc_copy_jq', $GLOBALS), isset($GLOBALS['wpc_copy_jq']) ? $GLOBALS['wpc_copy_jq'] : null];
         $GLOBALS['wpc_copy_inputs'] = ['cfg' => $kept[1], 'sw' => $kept[2]];
         $GLOBALS['wpc_copy_lqip'] = $kept[3];
         if (isset($kept[4]) && $kept[4] !== '') { $GLOBALS['wpc_copy_jq'] = $kept[4]; }
-        $marked = wpc_copy_mark($body);
+        $policyVersion = $policyVersion ?? (isset($kept[5]) ? (int) $kept[5] : (function_exists('wpc_copy_policy_version') ? wpc_copy_policy_version() : 0));
+        $marked = wpc_copy_mark($body, false, $policyVersion);
         if ($before[0]) { $GLOBALS['wpc_copy_inputs'] = $before[1]; } else { unset($GLOBALS['wpc_copy_inputs']); }
         if ($before[2]) { $GLOBALS['wpc_copy_lqip'] = $before[3]; } else { unset($GLOBALS['wpc_copy_lqip']); }
         if ($before[4]) { $GLOBALS['wpc_copy_jq'] = $before[5]; } else { unset($GLOBALS['wpc_copy_jq']); }
@@ -1077,8 +1079,13 @@ class wps_ic_preload_warmup
             wpc_identity_claim($cachePath, $identity, (string) $url);
         }
         $final = $cachePath . 'index.html' . '_gzip';
+        $cohortSignature = preg_match('/^[0-9a-f]{12}(?= |$)/D', (string) $cohort, $signature) ? $signature[0] : '';
+        $policyVersion = preg_match('/(?:^| )pv=([1-9][0-9]{0,18})$/D', (string) $cohort, $version) ? (int) $version[1] : null;
         if (function_exists('wpc_copy_mark')) {
-            $body = self::markWarmCopy($body, $final);
+            $body = self::markWarmCopy($body, $final, $policyVersion);
+            if (function_exists('wpc_cohort_stamp_with_version')) {
+                $cohort = wpc_cohort_stamp_with_version($cohortSignature, $policyVersion);
+            }
         }
         $names = function_exists('wpc_copy_names') ? wpc_copy_names($cachePath, '', '') : null;
         if ($names !== null && @is_file($names['br'])) {
@@ -1092,7 +1099,7 @@ class wps_ic_preload_warmup
         }
         $preloadUntil = wpc_copy_preload_until($body);
         $wasDated = $preloadUntil !== 0;
-        $bytes = wpc_gzip_copy_bytes($tmp, $body, $preloadUntil);
+        $bytes = wpc_gzip_copy_bytes($tmp, $body, $preloadUntil, $policyVersion);
         $complete = is_string($bytes) && fwrite($fp, $bytes) === strlen($bytes);
         if (!fclose($fp) || !$complete || !wpc_copy_prepare_forced($cachePath, '', '', $reason) || !@rename($tmp, $final)) {
             @unlink($tmp);
@@ -1107,8 +1114,11 @@ class wps_ic_preload_warmup
                 wpc_served_head_record($names['head'], $body, '', $final);
             }
             if (function_exists('wpc_copy_settle')) {
-                if ($wasDated && $preloadUntil === 0 && $cohort !== '' && $cohort === wpc_cohort_stamp_now()) {
+                if ($wasDated && $preloadUntil === 0 && $cohortSignature !== '' && $cohortSignature === wpc_cohort_stamp_now()) {
                     $cohort = wpc_cohort_stamp_now('preload_measured_only');
+                    if ($policyVersion !== null && function_exists('wpc_cohort_stamp_with_version')) {
+                        $cohort = wpc_cohort_stamp_with_version($cohort, $policyVersion);
+                    }
                 }
                 return wpc_copy_settle($cachePath, '', '', $reason === 'forced-dncp' ? $reason : '', (string) $cohort, wpc_copy_link_header_stored($body), (string) $plan) !== false;
             }

@@ -4,7 +4,7 @@
  * File: addons/cdn/css-url-zoneify.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!class_exists('WPC_Css_Url_Zoneify')) {
     class WPC_Css_Url_Zoneify

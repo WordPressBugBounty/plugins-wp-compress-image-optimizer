@@ -4,7 +4,7 @@
  * File: addons/doctor/compartments/logs.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!class_exists('wps_ic_doctor_logs')) {
     class wps_ic_doctor_logs extends wps_ic_doctor_compartment

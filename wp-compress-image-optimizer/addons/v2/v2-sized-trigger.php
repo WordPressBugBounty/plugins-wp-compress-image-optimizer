@@ -4,7 +4,7 @@
  * File: addons/v2/v2-sized-trigger.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include __DIR__ . '/../cache/wpc-shim.php';
 
@@ -101,6 +101,9 @@ if (!function_exists('wpc_szt_target')) {
     function wpc_szt_target(array $meta, $width, $full_size)
     {
         $file = (string) $meta['file'];
+        if (function_exists('wpc_v2_sizing_rung_widths') && !wpc_v2_sizing_rung_widths([$width], (int) ($meta['width'] ?? 0))) {
+            $full_size = true;
+        }
         return [
             'suffix' => $full_size ? '' : wpc_v2_adaptive_variant_suffix((int) $width, $meta),
             'subdir' => (strpos($file, '/') !== false) ? substr($file, 0, strrpos($file, '/') + 1) : '',
@@ -149,12 +152,12 @@ if (!function_exists('wpc_v2_sized_trigger_queue')) {
 
         $natural = (int) $meta['width'];
         if ($width < $natural && wpc_rung_flat_graphic($meta['file'], $natural)) return wpc_szt_refuse('flat_graphic');
-        $full_size = false;
-        if ($width >= $natural) {
+        $full_size = function_exists('wpc_v2_sizing_rungs_on') && wpc_v2_sizing_rungs_on()
+            ? !wpc_v2_sizing_rung_widths([$width], $natural) : $width >= $natural;
+        if ($full_size) {
             if (!$encode_on_view) return wpc_szt_refuse('full_size_lane_off');
             $width = $natural;
             $slot_w = $natural;
-            $full_size = true;
         }
 
         if (!function_exists('wpc_v2_adaptive_variant_suffix')) return wpc_szt_refuse('no_rung_suffix');
@@ -307,6 +310,27 @@ if (!function_exists('wpc_sized_trigger_log')) {
     }
 }
 
+if (!function_exists('wpc_szt_rung_allowed')) {
+    function wpc_szt_rung_allowed($url, $attachment)
+    {
+        if (!function_exists('wpc_v2_sizing_rungs_on') || !wpc_v2_sizing_rungs_on()
+            || !function_exists('wp_get_attachment_metadata')
+            || !preg_match('/^(.*)-(\d+)w(\.[^.\/?#]+)(?:[?#].*)?$/i', $url, $parts)) {
+            return true;
+        }
+        $attachment = (int) $attachment;
+        if ($attachment <= 0 && class_exists('wps_rewriteLogic')) {
+            $attachment = wps_rewriteLogic::wpc_att_id($parts[1] . $parts[3])
+                ?: wps_rewriteLogic::wpc_att_id($parts[1] . '-scaled' . $parts[3]);
+        }
+        $meta = $attachment > 0 ? wp_get_attachment_metadata($attachment) : false;
+        if (basename((string) parse_url($url, PHP_URL_PATH)) === basename((string) ($meta['file'] ?? ''))) {
+            return true;
+        }
+        return wpc_v2_sizing_rung_widths([(int) $parts[2]], (int) ($meta['width'] ?? 0)) !== [];
+    }
+}
+
 if (!function_exists('wpc_sized_trigger_drain')) {
     function wpc_sized_trigger_drain()
     {
@@ -376,6 +400,10 @@ if (!function_exists('wpc_sized_trigger_drain')) {
             $chunk = [];
             $sent_keys = [];
             foreach ($chunk_keys as $k) {
+                if (!wpc_szt_rung_allowed($spool[$k]['origin_url'], $spool[$k]['att'] ?? 0)) {
+                    unset($spool[$k]);
+                    continue;
+                }
                 if (wpc_sized_kept_original_held($spool[$k]['origin_url'], isset($spool[$k]['format']) && $spool[$k]['format'] === 'webp' ? 'webp' : 'avif', $kept_tombs)) {
                     unset($spool[$k]);
                     wpc_sized_kept_skip_note();

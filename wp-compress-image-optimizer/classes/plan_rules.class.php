@@ -4,7 +4,7 @@
  * File: classes/plan_rules.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 class wps_ic_plan_rules
 {
@@ -746,7 +746,7 @@ class wps_ic_plan_rules
         return ['path' => $path, 'exact' => $path . ($query === false ? '' : substr($url, $query))];
     }
 
-    public static function tags($html, $name)
+    public static function tags($html, $name, $withClosing = false)
     {
         $pattern = '~<!--.*?(?:-->|$)|<(script|style|title|textarea|iframe|xmp|noembed|noframes|plaintext)(?=[\s/>])'
             . wps_rewriteLogic::TAG_TAIL . '.*?(?:</\1\s*>|$)|<(/?)([a-z][\w:-]*)(?=[\s/>])' . wps_rewriteLogic::TAG_TAIL . '~is';
@@ -770,7 +770,11 @@ class wps_ic_plan_rules
             if ($kind === 'body') { $head = false; }
             if ($raw === 'plaintext') { break; }
             $want = $name === '*' ? ($raw !== '' ? $raw : $kind) : $name;
-            if ($close || $want === '' || ($raw !== $want && $kind !== $want)) { continue; }
+            if ($want === '' || ($raw !== $want && $kind !== $want)) { continue; }
+            if ($close) {
+                if ($withClosing) { $tags[$at] = ['name' => $want, 'close' => true]; }
+                continue;
+            }
             if ($raw !== '' && !preg_match('~</' . $want . '\s*>$~i', $tag)) { continue; }
             $open = $raw !== '' && preg_match('~^' . wps_rewriteLogic::openTag($want) . '~i', $tag, $m) ? $m[0] : $tag;
             $attrs = [];

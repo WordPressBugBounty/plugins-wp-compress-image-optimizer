@@ -4,7 +4,7 @@
  * File: templates/admin/partials/v4/pageview-stats.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 global $wps_ic;
 

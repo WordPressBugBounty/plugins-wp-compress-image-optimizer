@@ -10,7 +10,7 @@
  * File: templates/admin/partials/popups/exclude-font-display.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
  echo WPS_IC_URI; ?>assets/images/logo/blue-icon.svg" class="wpc-ic-popup-logo-saving"/>
           <div class="wpc-ic-popup-logo-saving-loader" aria-hidden="true"></div>

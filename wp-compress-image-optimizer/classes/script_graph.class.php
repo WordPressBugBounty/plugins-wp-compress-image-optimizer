@@ -4,7 +4,7 @@
  * File: classes/script_graph.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!class_exists('wps_ic_script_graph')) {
     class wps_ic_script_graph
@@ -66,6 +66,7 @@ if (!class_exists('wps_ic_script_graph')) {
         const PARSE = 0;
         const DEFER = 1;
         const PARK = 2;
+        const TAP = 3;
         const SCRIPT_TAG = '<script(?=[\s/>])((?:[^>"\']++|"[^"]*"|\'[^\']*\')*)>(.*?)</script\s*>';
 
         private $registered;
@@ -575,14 +576,16 @@ if (!class_exists('wps_ic_script_graph')) {
             return self::native_phase($attributes, self::kind($attributes['type'] ?? '')) === self::PARSE;
         }
 
-        public function decisions($html, array $moves, array $asBlocking = [], $moduleOrder = false)
+        public function decisions($html, array $moves, array $asBlocking = [], $moduleOrder = false, array $nonConsumers = [], array $replays = [])
         {
             if ($moves === []) {
                 return [];
             }
             $decisions = array_fill_keys(array_keys($moves), self::UNKNOWN);
             $anchors = [];
+            $tap = false;
             foreach ($moves as $move) {
+                $tap = $tap || ($move[0] ?? null) === self::TAP;
                 if (isset($move[1])) {
                     $anchors[$move[1]] = true;
                 }
@@ -601,7 +604,28 @@ if (!class_exists('wps_ic_script_graph')) {
             $before = [];
             $unknown = null;
             $lastModule = null;
-            foreach (array_reverse(self::scripts($html)) as $tag) {
+            foreach ($replays as [$attrs, $body]) {
+                list($handle, $part) = $this->script_handle($attrs);
+                $timing = [self::PARSE, 0];
+                if ($handle === '' && (isset($attrs['src']) || !self::literal_data($body))) {
+                    $unknown = $timing;
+                }
+                $this->require_handles($this->script_needs($handle, $part, $attrs, $body), $needed, $timing);
+            }
+            $tags = array_reverse(self::scripts($html));
+            if ($tap) {
+                $earlier = [];
+                $tapped = [];
+                foreach ($tags as $tag) {
+                    if (($moves[$tag[0][1]][0] ?? null) === self::TAP) {
+                        $tapped[] = $tag;
+                    } else {
+                        $earlier[] = $tag;
+                    }
+                }
+                $tags = array_merge($earlier, $tapped);
+            }
+            foreach ($tags as $tag) {
                 $offset = $tag[0][1];
                 $attrs = wps_ic_jquery_dependency::attributes($tag[1][0]);
                 $kind = self::kind($attrs['type'] ?? '');
@@ -609,10 +633,17 @@ if (!class_exists('wps_ic_script_graph')) {
                     unset($attrs['async'], $attrs['defer']);
                 }
                 $phase = self::native_phase($attrs, $kind);
+                if ($tap && $phase === null && $kind !== '' && (isset($attrs['nomodule']) || isset($attrs['async']))) {
+                    $phase = self::PARSE;
+                }
                 if ($phase === null) {
                     continue;
                 }
                 list($handle, $part) = $this->script_handle($attrs);
+                if ($tap && $handle === '' && $part === '' && (isset($nonConsumers[$offset])
+                    || $kind === 'classic' && !isset($attrs['src']) && self::literal_data($tag[2][0]))) {
+                    continue;
+                }
                 $partBefore = $part === 'before' || $part === 'extra' || $part === 'translations';
                 $current = [$phase, $position($offset, false)];
                 $timing = $current;
@@ -630,31 +661,23 @@ if (!class_exists('wps_ic_script_graph')) {
                         $decisions[$offset] = self::FREE;
                     }
                 }
-                if ($timing[0] === self::PARK) {
+                if ($timing[0] === self::PARK || $timing[0] === self::TAP) {
                     continue;
                 }
                 if ($moduleOrder && $kind === 'module' && ($lastModule === null || $timing < $lastModule)) {
                     $lastModule = $timing;
                 }
-                if ($part === 'translations') {
-                    $this->require_handles(['wp-i18n'], $needed, $timing);
-                }
+                $this->require_handles($this->script_needs($handle, $part, $attrs, $tag[2][0]), $needed, $timing);
                 if ($handle === '') {
                     if ($unknown === null || $timing < $unknown) {
                         $unknown = $timing;
                     }
                     continue;
                 }
-                if ($part === 'after') {
-                    $this->require_handles([$handle], $needed, $timing);
-                } elseif ($part === '') {
+                if ($part === '') {
                     if (!isset($before[$handle]) || $timing < $before[$handle]) {
                         $before[$handle] = $timing;
                     }
-                    $this->require_handles($this->deps($handle), $needed, $timing);
-                } elseif ($partBefore && $part !== 'translations'
-                    && (isset($attrs['src']) || !self::literal_data($tag[2][0]))) {
-                    $this->require_handles($this->deps($handle), $needed, $timing);
                 }
             }
             return $decisions;
@@ -679,6 +702,22 @@ if (!class_exists('wps_ic_script_graph')) {
         public function has_registry()
         {
             return $this->registered !== [];
+        }
+
+        public function dependent_handles(array $handles)
+        {
+            $closure = [];
+            while ($handles !== []) {
+                $handle = array_pop($handles);
+                if (isset($closure[$handle])) {
+                    continue;
+                }
+                $closure[$handle] = true;
+                foreach ($this->dependents[$handle] ?? [] as $dependent => $present) {
+                    $handles[] = $dependent;
+                }
+            }
+            return $closure;
         }
 
         public function at_enqueue($handle)
@@ -756,6 +795,20 @@ if (!class_exists('wps_ic_script_graph')) {
         private function deps($handle)
         {
             return $this->dependencies[$handle] ?? ($handle === 'wp-i18n' ? ['wp-hooks'] : []);
+        }
+
+        private function script_needs($handle, $part, array $attrs, $body)
+        {
+            if ($part === 'translations') {
+                return ['wp-i18n'];
+            }
+            if ($handle === '') {
+                return [];
+            }
+            if ($part === 'after') {
+                return [$handle];
+            }
+            return $part === '' || isset($attrs['src']) || !self::literal_data($body) ? $this->deps($handle) : [];
         }
 
         private function require_handles(array $stack, array &$needed, $timing, $coreFallback = true)

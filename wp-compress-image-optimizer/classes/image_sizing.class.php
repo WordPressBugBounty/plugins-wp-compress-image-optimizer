@@ -4,7 +4,7 @@
  * File: classes/image_sizing.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 final class wps_ic_image_sizing
 {
@@ -438,17 +438,22 @@ final class wps_ic_image_sizing
 
     public static function mergeOneLeg($legDevice, $width, $pageSizes, $tagWidth = 0)
     {
+        $width = (int) $width;
         $other = trim((string) $pageSizes);
         $auto = false;
         if (preg_match('/^auto\s*(?:,\s*|$)/i', $other, $autoPrefix)) {
             $auto = true;
             $other = trim(substr($other, strlen($autoPrefix[0])));
         }
-        $other = trim((string) preg_replace('/^(?:\(max-width:\s*767\.98px\)|\(min-width:\s*768px\))\s+\d+px\s*,\s*/i', '', $other));
+        if (preg_match('/^\(max-width:\s*767\.98px\)\s+(\d+)px\s*,\s*\d+px$/iD', $other, $pair)
+            && (int) $pair[1] !== $width) {
+            $other = '';
+        }
+        $other = (string) preg_replace('/^(?:(?:\(max-width:\s*767\.98px\)|\(min-width:\s*768px\))\s+\d+px\s*,\s*)+/i', '', $other);
         if ($other === '') {
             $other = ((int) $tagWidth > 0) ? (int) $tagWidth . 'px' : '100vw';
         }
-        return ($auto ? 'auto, ' : '') . self::BREAKPOINT . ' ' . (int) $width . 'px, ' . $other;
+        return ($auto ? 'auto, ' : '') . self::BREAKPOINT . ' ' . $width . 'px, ' . $other;
     }
 
     public function dimsFor($src, $classAttr = '', $offersOtherRungs = false, $styleAttr = '')

@@ -4,7 +4,7 @@
  * File: addons/v2/v2-capabilities.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include __DIR__ . '/../cache/wpc-shim.php';
 
@@ -18,7 +18,7 @@ if (!is_file(__DIR__ . '/v2-service.php')) {
     }
     return;
 }
-require_once __DIR__ . '/v2-service.php';
+include_once __DIR__ . '/v2-service.php';
 
 if (!function_exists('wpc_use_v2_protocol')) {
 

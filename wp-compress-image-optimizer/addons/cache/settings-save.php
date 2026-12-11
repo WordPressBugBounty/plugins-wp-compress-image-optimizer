@@ -4,7 +4,7 @@
  * File: addons/cache/settings-save.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include __DIR__ . '/wpc-shim.php';
 
@@ -340,12 +340,12 @@ function wpc_page_copy_no_store()
     do_action('litespeed_control_set_nocache', 'wpc: settings changed during render');
 }
 
-function wpc_settings_save_pages_acquire(&$unavailable, $wait)
+function wpc_settings_save_pages_acquire(&$unavailable, $wait, $name = 'pages')
 {
     $deadline = microtime(true) + $wait;
     do {
-        $guard = wpc_settings_save_lock('pages', LOCK_EX | LOCK_NB, $unavailable);
-        if ($guard) {
+        $guard = wpc_settings_save_lock($name, LOCK_EX | LOCK_NB, $unavailable);
+        if ($guard || $wait <= 0) {
             break;
         }
         usleep(50000);

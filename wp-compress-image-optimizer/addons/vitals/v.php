@@ -4,7 +4,7 @@
  * File: addons/vitals/v.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include_once __DIR__ . '/../cache/wpc-fs.php';
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {

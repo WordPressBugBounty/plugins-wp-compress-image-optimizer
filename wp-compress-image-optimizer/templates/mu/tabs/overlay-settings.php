@@ -11,7 +11,7 @@
  * File: templates/mu/tabs/overlay-settings.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
  echo 'Default Settings'; ?></h3>
           <h5><?php echo 'setup your default configuration'; ?></h5>

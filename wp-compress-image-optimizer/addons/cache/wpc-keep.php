@@ -4,7 +4,7 @@
  * File: addons/cache/wpc-keep.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('WPC_PLAN_STORE_DIR')) {
     define('WPC_PLAN_STORE_DIR', 'plan-store');

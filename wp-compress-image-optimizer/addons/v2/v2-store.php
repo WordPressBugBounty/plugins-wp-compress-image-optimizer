@@ -4,7 +4,7 @@
  * File: addons/v2/v2-store.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('ABSPATH')) {
     exit;
@@ -13,10 +13,10 @@ if (!defined('ABSPATH')) {
 include_once __DIR__ . '/../cache/wpc-fs.php';
 
 if (@is_file(__DIR__ . '/v2-variant-identity.php') && @is_readable(__DIR__ . '/v2-variant-identity.php')) {
-    require_once __DIR__ . '/v2-variant-identity.php';
+    include_once __DIR__ . '/v2-variant-identity.php';
 }
 if (@is_file(__DIR__ . '/v2-landed.php') && @is_readable(__DIR__ . '/v2-landed.php')) {
-    require_once __DIR__ . '/v2-landed.php';
+    include_once __DIR__ . '/v2-landed.php';
 }
 
 if (!function_exists('wpc_v2_landing_refused')) {

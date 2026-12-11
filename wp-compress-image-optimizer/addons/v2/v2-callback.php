@@ -4,7 +4,7 @@
  * File: addons/v2/v2-callback.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
@@ -20,7 +20,7 @@ if (!is_file(__DIR__ . '/v2-inbound.php')) {
     }
     return;
 }
-require_once __DIR__ . '/v2-inbound.php';
+include_once __DIR__ . '/v2-inbound.php';
 
 if (!function_exists('wpc_v2_register_callback_route')) {
 

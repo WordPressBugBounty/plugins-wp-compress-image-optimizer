@@ -4,7 +4,7 @@
  * File: traits/excludes.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 class wps_ic_excludes extends wps_ic
 {

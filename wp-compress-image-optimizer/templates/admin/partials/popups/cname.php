@@ -9,7 +9,7 @@
  * File: templates/admin/partials/popups/cname.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
                 echo WPS_IC_URI; ?>assets/images/projected-alert.svg" style="width:160px;"/>
             </div>

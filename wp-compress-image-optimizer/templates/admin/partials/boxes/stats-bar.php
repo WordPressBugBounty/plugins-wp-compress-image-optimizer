@@ -4,7 +4,7 @@
  * File: templates/admin/partials/boxes/stats-bar.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (empty($wps_ic::$settings['live-cdn']) || $wps_ic::$settings['live-cdn'] == '0') {
 $donut_size = 1;

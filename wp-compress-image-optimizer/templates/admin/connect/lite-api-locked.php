@@ -4,7 +4,7 @@
  * File: templates/admin/connect/lite-api-locked.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 global $wps_ic;
 ?>

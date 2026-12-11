@@ -4,23 +4,26 @@
  * File: wp-compress-cli.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('WP_CLI') || !WP_CLI) return;
 if (!class_exists('WP_CLI_Command')) return;
+
+function wpc_cli_boot_core()
+{
+    if (!defined('WPC_CC_PLUGIN_FILE')) {
+        define('WPC_CC_PLUGIN_FILE', __DIR__ . '/wp-compress.php');
+    }
+    return wpc_plugin_boot_load(['wp-compress-core.php']);
+}
 
 class WPC_CLI_Command extends WP_CLI_Command
 {
 
     public function backfill_avif($args, $assoc)
     {
-
-        if (!function_exists('wpc_backfill_missing_avif')) {
-            $core = __DIR__ . '/wp-compress-core.php';
-            if (file_exists($core)) {
-                if (!defined('WPC_CC_PLUGIN_FILE')) define('WPC_CC_PLUGIN_FILE', __DIR__ . '/wp-compress.php');
-                require_once $core;
-            }
+        if (!function_exists('wpc_backfill_missing_avif') && !wpc_cli_boot_core()) {
+            return;
         }
         if (!function_exists('wpc_backfill_missing_avif')) {
             WP_CLI::error('wpc_backfill_missing_avif() not loaded — core bootstrap failed');
@@ -100,14 +103,8 @@ class WPC_CLI_Command extends WP_CLI_Command
     public function doctor($args, $assoc)
     {
 
-        if (!class_exists('wps_ic_url_key') && file_exists(__DIR__ . '/traits/url_key.php')) {
-            require_once __DIR__ . '/traits/url_key.php';
-        }
-        if (!class_exists('wps_rewriteLogic') && file_exists(__DIR__ . '/addons/cdn/rewriteLogic.php')) {
-            require_once __DIR__ . '/addons/cdn/rewriteLogic.php';
-        }
-        if (!function_exists('wpc_doctor_run')) {
-            require_once __DIR__ . '/addons/doctor/doctor.php';
+        if (!wpc_plugin_boot_load(['traits/url_key.php', 'addons/cdn/rewriteLogic.php', 'addons/doctor/doctor.php'])) {
+            return;
         }
 
         $assoc = (array) $assoc;
@@ -119,13 +116,8 @@ class WPC_CLI_Command extends WP_CLI_Command
 
     public function purge_variants($args, $assoc)
     {
-
-        if (!function_exists('wpc_purge_variants_for_image')) {
-            $core = __DIR__ . '/wp-compress-core.php';
-            if (file_exists($core)) {
-                if (!defined('WPC_CC_PLUGIN_FILE')) define('WPC_CC_PLUGIN_FILE', __DIR__ . '/wp-compress.php');
-                require_once $core;
-            }
+        if (!function_exists('wpc_purge_variants_for_image') && !wpc_cli_boot_core()) {
+            return;
         }
         if (!function_exists('wpc_purge_variants_for_image')) {
             WP_CLI::error('wpc_purge_variants_for_image() not loaded — core bootstrap failed');
@@ -161,14 +153,14 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
 
     public function v2_capabilities($args, $assoc)
     {
-        if (!defined('WPC_CC_PLUGIN_FILE')) define('WPC_CC_PLUGIN_FILE', __DIR__ . '/wp-compress.php');
-        require_once __DIR__ . '/wp-compress-core.php';
-
+        if (!wpc_cli_boot_core()) {
+            return;
+        }
         if (!defined('WPC_V2_LOADED')) {
-            require_once __DIR__ . '/addons/v2/v2-capabilities.php';
-            require_once __DIR__ . '/addons/v2/v2-client.php';
-            require_once __DIR__ . '/addons/v2/v2-callback.php';
-            if (!defined('WPC_V2_LOADED')) define('WPC_V2_LOADED', true);
+            if (!wpc_plugin_boot_load(['addons/v2/v2-capabilities.php', 'addons/v2/v2-client.php', 'addons/v2/v2-callback.php'])) {
+                return;
+            }
+            define('WPC_V2_LOADED', true);
         }
 
         if (!empty($assoc['orchestrator'])) {
@@ -192,10 +184,8 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
 
     public function v2_test($args, $assoc)
     {
-        if (!defined('WPC_CC_PLUGIN_FILE')) define('WPC_CC_PLUGIN_FILE', __DIR__ . '/wp-compress.php');
-        require_once __DIR__ . '/wp-compress-core.php';
-        if (!defined('WPC_V2_LOADED')) {
-            require_once __DIR__ . '/addons/v2/v2-bootstrap.php';
+        if (!wpc_cli_boot_core() || (!defined('WPC_V2_LOADED') && !wpc_plugin_boot_load(['addons/v2/v2-bootstrap.php']))) {
+            return;
         }
 
         $imageID = isset($args[0]) ? (int) $args[0] : 0;
@@ -245,10 +235,8 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
 
     public function image_doctor($args, $assoc)
     {
-        if (!defined('WPC_CC_PLUGIN_FILE')) define('WPC_CC_PLUGIN_FILE', __DIR__ . '/wp-compress.php');
-        require_once __DIR__ . '/wp-compress-core.php';
-        if (!defined('WPC_V2_LOADED')) {
-            require_once __DIR__ . '/addons/v2/v2-bootstrap.php';
+        if (!wpc_cli_boot_core() || (!defined('WPC_V2_LOADED') && !wpc_plugin_boot_load(['addons/v2/v2-bootstrap.php']))) {
+            return;
         }
         wps_ic_image_doctor::cli($args, $assoc);
     }
@@ -256,9 +244,8 @@ class WPC_CLI_V2_Command extends WP_CLI_Command
     public function fpm_stats($args, $assoc)
     {
 
-        $telemetry_file = __DIR__ . '/addons/v2/v2-telemetry.php';
-        if (!function_exists('wpc_v2_telemetry_stats') && is_readable($telemetry_file)) {
-            require_once $telemetry_file;
+        if (!wpc_plugin_boot_load(['addons/v2/v2-telemetry.php'])) {
+            return;
         }
 
         $sub = isset($args[0]) ? (string) $args[0] : 'show';

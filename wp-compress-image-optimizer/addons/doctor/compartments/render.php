@@ -4,7 +4,7 @@
  * File: addons/doctor/compartments/render.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!class_exists('wps_ic_doctor_render')) {
     class wps_ic_doctor_render extends wps_ic_doctor_compartment

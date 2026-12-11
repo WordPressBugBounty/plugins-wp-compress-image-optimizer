@@ -4,7 +4,7 @@
  * File: addons/cdn/negotiated-delivery.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('ABSPATH')) exit;
 
@@ -663,6 +663,13 @@ class WPC_Negotiated_Delivery
         $metaless = $metalessSource !== '';
         $owner = self::lazyVerdictOwner();
         if ($owner !== null && $owner->planKeepsLoading($tag)) { return $readOnly ? null : $tag; }
+        $rightSizeNeed = 0;
+        $sizedTag = !$readOnly && !$excluded && !$metaless ? wps_rewriteLogic::rightSizeImage($tag, $rightSizeNeed) : $tag;
+        $rightSized = $sizedTag !== $tag;
+        if ($rightSized) {
+            $attrs['sizes'] = wps_rewriteLogic::attributeText(wps_rewriteLogic::ownAttribute($sizedTag, 'sizes'), ENT_QUOTES);
+            $attrs['data-wpc-sized'] = '1';
+        }
         $hardCrop = isset($attrs['src']) && class_exists('wps_ic_image_sizing') && wps_ic_image_sizing::hardCropSrc($attrs['src'], $meta);
 
         $entries = [];   
@@ -703,6 +710,8 @@ class WPC_Negotiated_Delivery
                     if (self::plain_now() && preg_match('/^(\d+)w(?:-[a-z0-9]+)?$/', (string) $lk, $nwm)) {
                         $nw = (int) $nwm[1];
                         if ($nw <= 0 || isset($by_width[$nw]) || $base_pr === '') continue;
+                        if (function_exists('wpc_v2_sizing_rung_widths')
+                            && !wpc_v2_sizing_rung_widths([$nw], (int) ($meta['width'] ?? 0))) continue;
                         $nw_close = false;
                         foreach (array_keys($by_width) as $ew) {
                             if ($ew > 0 && abs($ew - $nw) / $ew < 0.08) { $nw_close = true; break; }
@@ -767,7 +776,7 @@ class WPC_Negotiated_Delivery
         $wpc_lcp_sizes = '';
         $wpc_crit_sized = false;
 
-        if (!$metaless && !empty($attrs['src'])) {
+        if (!$metaless && !$rightSized && !empty($attrs['src'])) {
             $measured = self::ownerSizes((string) $attrs['src'],
                 wps_ic_image_sizing::noShrink() ? wps_ic_image_sizing::pixelValue($attrs['width'] ?? '') : (isset($attrs['width']) ? (int) preg_replace('/\D/', '', (string) $attrs['width']) : 0),
                 isset($attrs['height']) && class_exists('wps_ic_image_sizing') ? wps_ic_image_sizing::pixelValue($attrs['height']) : 0,
@@ -826,6 +835,11 @@ class WPC_Negotiated_Delivery
             ksort($by_width);
         }
 
+        if ($rightSizeNeed > 0 && max(array_keys($by_width)) >= $rightSizeNeed) {
+            $by_width = array_filter($by_width, function ($width) use ($rightSizeNeed) {
+                return $width >= $rightSizeNeed;
+            }, ARRAY_FILTER_USE_KEY);
+        }
         foreach ($by_width as $w => $url) $entries[] = $url . ' ' . $w . 'w';
 
         $max_w = max(array_keys($by_width));
@@ -951,7 +965,7 @@ class WPC_Negotiated_Delivery
             $nd_sizes = (string) $wpc_lcp_sizes;
         } elseif (isset($attrs['sizes']) && $attrs['sizes'] !== '') {
             $nd_sizes = (string) $attrs['sizes'];
-            $ndSizesFromPageAttr = !$retiredLadderReplaced;
+            $ndSizesFromPageAttr = !$retiredLadderReplaced && !$rightSized;
         } elseif ($nd_w_attr > 0) {
 
             $nd_sizes = wps_ic_atf_observation::fallback_sizes($nd_w_attr);

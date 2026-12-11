@@ -4,9 +4,9 @@
  * File: classes/plan/verb_when.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
-require_once __DIR__ . '/mask.php';
+include_once __DIR__ . '/mask.php';
 
 class wps_ic_plan_verb_when
 {
@@ -24,6 +24,7 @@ class wps_ic_plan_verb_when
     private static $down = '';
     private static $off = '';
     private static $closedGroups = [];
+    private static $images = [];
 
     public static function begin()
     {
@@ -35,6 +36,7 @@ class wps_ic_plan_verb_when
         self::$trial = null;
         self::$settled = false;
         self::$closedGroups = [];
+        self::$images = [];
     }
 
     public static function standDown($why)
@@ -63,6 +65,22 @@ class wps_ic_plan_verb_when
         self::$trial = null;
         self::$settled = false;
         self::$closedGroups = [];
+        self::$images = [];
+    }
+
+    public static function imageTargets($device)
+    {
+        $out = [];
+        foreach (wps_ic_plan_dispatch::live('when', $device) as $entry) {
+            $shape = self::shape($entry['item']);
+            if (isset($shape['image'])) { $out[] = [$entry, $shape]; }
+        }
+        return $out;
+    }
+
+    public static function imageResult($id, $code = '', $reason = '')
+    {
+        self::$images[$id] = [$code, $reason];
     }
 
     public static function stubsAt($at)
@@ -158,7 +176,9 @@ class wps_ic_plan_verb_when
             self::$sink[$id] = ['entry' => $entry, 'code' => '', 'r' => '', 'ats' => [], 'done' => [], 'g' => $entry['g'], 'late' => false, 'skip' => false, 'mode' => [], 'h' => []];
             $shape = self::shape($entry['item']);
             if (isset($shape['code'])) { self::deny($id, $shape['code'], $shape['r']); continue; }
+            if (isset($shape['image'])) { continue; }
             $g = $entry['g'];
+            if ($g !== '' && !empty($groups[$g]['image'])) { self::deny($id, 'unsupported', 'mixed_group'); continue; }
             if ($g !== '' && $groups[$g]['other']) { self::deny($id, 'unsupported', 'mixed_group'); continue; }
             if ($g !== '' && $groups[$g]['refused']) { self::$sink[$id]['skip'] = true; continue; }
             $hits = self::bindTags($shape, $tags, $ctx);
@@ -302,6 +322,12 @@ class wps_ic_plan_verb_when
         self::settle();
         foreach ($items as $entry) {
             $id = (string) $entry['id'];
+            $shape = self::shape($entry['item']);
+            if (isset($shape['image'])) {
+                list($code, $reason) = self::$images[$id] ?? ['no_loader', self::$down !== '' ? self::$down : self::offWhy()];
+                if ($code !== '') { self::answer($entry, $refuse, $code, $reason); }
+                continue;
+            }
             if (!self::$ran && self::$down !== '') { self::answer($entry, $refuse, 'no_loader', self::$down); continue; }
             if (!self::$ran) { self::answer($entry, $refuse, 'owner_off', self::offWhy()); continue; }
             $row = self::$sink[$id] ?? null;
@@ -317,6 +343,12 @@ class wps_ic_plan_verb_when
         $marks = null;
         foreach ($items as $entry) {
             $id = (string) $entry['id'];
+            if (isset(self::$images[$id]) && self::$images[$id][0] === '') {
+                if (preg_match('~\sdata-wpc-qw-when="(?:[^"]* )?' . preg_quote($id, '~') . '(?=[ "])~', $html) === 1) {
+                    $write($id, ['attr' => 1]);
+                } else { self::answer($entry, $refuse, 'unsupported', 'proof'); }
+                continue;
+            }
             $row = self::$sink[$id] ?? null;
             if ($row === null || $row['skip']) { continue; }
             if ($row['code'] !== '') {
@@ -487,6 +519,8 @@ class wps_ic_plan_verb_when
             if ($entry['verb'] !== 'when') { $out[$g]['other'] = true; }
             else {
                 $out[$g]['whens']++;
+                $shape = self::shape($entry['item']);
+                if (isset($shape['image'])) { $out[$g]['image'] = true; }
                 if ($entry['w'] !== null) { $out[$g]['refused'] = true; }
             }
         }
@@ -513,11 +547,15 @@ class wps_ic_plan_verb_when
                 $stub[$name] = $name;
             }
         }
-        if ($match->t !== 'script') {
+        $image = in_array($match->t, ['img', 'source'], true) && $item->at === 'after_lcp';
+        if ($image && (!in_array($match->by, ['url', 'id'], true) || $stub !== [] || isset($match->h))) {
+            return $bad('unsupported', 'match');
+        }
+        if ($match->t !== 'script' && !$image) {
             return $bad(in_array($match->t, self::OTHER_TARGETS, true) ? 'unsupported' : 'invalid', in_array($match->t, self::OTHER_TARGETS, true) ? 'target' : 'match');
         }
         return ['by' => $match->by, 'v' => $match->v, 'h' => property_exists($match, 'h') ? $match->h : null, 'n' => property_exists($match, 'n') ? $match->n : null,
-            'at' => $item->at, 'stub' => array_values($stub)];
+            'at' => $item->at, 'stub' => array_values($stub)] + ($image ? ['image' => $match->t] : []);
     }
 
     private static function bindTags(array $shape, array $tags, array $ctx)

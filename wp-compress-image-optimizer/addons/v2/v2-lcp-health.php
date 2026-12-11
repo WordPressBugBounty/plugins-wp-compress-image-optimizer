@@ -4,14 +4,14 @@
  * File: addons/v2/v2-lcp-health.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('ABSPATH')) {
     exit;
 }
 
 if (!class_exists('wps_ic_atf_observation') && defined('WPS_IC_DIR')) {
-    require_once WPS_IC_DIR . 'classes/atf_observation.class.php';
+    include_once WPS_IC_DIR . 'classes/atf_observation.class.php';
 }
 
 if (!function_exists('wpc_lcp_health_json')) {

@@ -4,7 +4,7 @@
  * File: classes/enqueues.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 class wps_ic_enqueues extends wps_ic
 {
@@ -435,11 +435,16 @@ JS;
                 $this::$version,
                 true
             );
-            wp_localize_script($this::$slug . '-v2-rw-beacon', 'wpcRWBeacon', [
+            $aggregateWidths = wpc_v2_sizing_beacon_on();
+            $beaconConfig = [
                 'ajaxurl' => admin_url('admin-ajax.php'),
                 'nonce'   => wp_create_nonce('wpc_rw_beacon'),
-                'sample'  => (float) apply_filters('wpc_v2_rw_beacon_sample_rate', 0.1),
-            ]);
+                'sample'  => $aggregateWidths ? 0.01 : (float) apply_filters('wpc_v2_rw_beacon_sample_rate', 0.1),
+            ];
+            if ($aggregateWidths) {
+                $beaconConfig['aggregate'] = true;
+            }
+            wp_localize_script($this::$slug . '-v2-rw-beacon', 'wpcRWBeacon', $beaconConfig);
         }
 
         $optimizeRemove = get_option('wps_optimizejs_remove');

@@ -4,7 +4,7 @@
  * File: templates/mu/multisite-connect.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 switch_to_blog(1);
 

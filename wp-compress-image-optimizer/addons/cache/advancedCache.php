@@ -4,7 +4,7 @@
  * File: addons/cache/advancedCache.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include __DIR__ . '/wpc-shim.php';
 
@@ -34,100 +34,6 @@ if (!function_exists('wpc_cc_freshness')) {
             return $cc . ', s-maxage=' . (int) $sMaxAge . ', stale-while-revalidate=86400';
         }
         return $cc . ((int) $swr > 0 ? ', stale-while-revalidate=' . (int) $swr : ', must-revalidate');
-    }
-}
-
-if (!function_exists('wpc_stale_serve_plan')) {
-    function wpc_stale_serve_plan($dir, $prefix = '')
-    {
-        try {
-            $dir = rtrim((string) $dir, '/') . '/';
-            if (!@is_file($dir . $prefix . 'index.html') && !@is_file($dir . $prefix . 'index.html_gzip')) {
-                $stale_mtime = 0;
-                foreach (['stale.html_gzip', 'stale.html'] as $stale_file) {
-                    $stale_file_mtime = (int) @filemtime($dir . $prefix . $stale_file);
-                    if ($stale_file_mtime > $stale_mtime) {
-                        $stale_mtime = $stale_file_mtime;
-                    }
-                }
-                if ($stale_mtime > 0) {
-                    $shed_mark = strpos($prefix, 'localonly_') !== false ? (int) @filemtime($dir . $prefix . 'stale.shed') : 0;
-                    $GLOBALS['wpc_shed_seen'] = $shed_mark > 0 ? $dir . $prefix : '';
-                    if ($shed_mark > 0) {
-                        $shed_ttl = defined('WPC_SHED_COPY_TTL') ? (int) WPC_SHED_COPY_TTL : 120;
-                        return (time() - $shed_mark) <= $shed_ttl && wpc_stale_assets_ok($dir, $prefix) ? 'stale' : 'miss';
-                    }
-                    $stale_max_age = defined('WPC_STALE_SERVE_MAX') ? (int) WPC_STALE_SERVE_MAX : 86400;
-                    if ($stale_max_age > 0 && (time() - $stale_mtime) > $stale_max_age) {
-                        return 'miss';
-                    }
-                    $stale_rewarm_file = $dir . $prefix . 'wpc-rewarm43.txt';
-                    $stale_rewarm_count = (@is_file($stale_rewarm_file) && (int) @filemtime($stale_rewarm_file) >= $stale_mtime) ? (int) @file_get_contents($stale_rewarm_file) : 0;
-                    if ($stale_rewarm_count >= 4) {
-                        return 'miss';
-                    }
-                    return wpc_stale_assets_ok($dir, $prefix) ? 'stale' : 'miss';
-                }
-            }
-            if (!defined('WPS_IC_CACHE')) {
-                return 'fresh';
-            }
-            $stale_marker_file = rtrim(WPS_IC_CACHE, '/') . '/wpc-stale43.txt';
-            if (!@is_file($stale_marker_file)) {
-                return 'fresh';
-            }
-            $stale_epoch = (int) @file_get_contents($stale_marker_file);
-            if ($stale_epoch <= 0) {
-                return 'fresh';
-            }
-            $dir = rtrim((string) $dir, '/') . '/';
-            $index_mtime = 0;
-            foreach (['index.html_gzip', 'index.html'] as $index_file) {
-                $index_file_mtime = (int) @filemtime($dir . $prefix . $index_file);
-                if ($index_file_mtime > $index_mtime) {
-                    $index_mtime = $index_file_mtime;
-                }
-            }
-            if ($index_mtime === 0 || $index_mtime >= $stale_epoch) {
-                return 'fresh';
-            }
-            $marked_max_age = defined('WPC_STALE_SERVE_MAX') ? (int) WPC_STALE_SERVE_MAX : 86400;
-            if ($marked_max_age > 0 && (time() - $stale_epoch) > $marked_max_age) {
-                return 'miss';
-            }
-            $rewarm_file = $dir . $prefix . 'wpc-rewarm43.txt';
-            $rewarm_count = (@is_file($rewarm_file) && (int) @filemtime($rewarm_file) >= $stale_epoch) ? (int) @file_get_contents($rewarm_file) : 0;
-            if ($rewarm_count >= 4) {
-                return 'miss';
-            }
-            return wpc_stale_assets_ok($dir, $prefix) ? 'stale' : 'miss';
-        } catch (\Throwable $e) {
-            return 'fresh';
-        }
-    }
-
-    function wpc_stale_assets_ok($dir, $prefix = '')
-    {
-        if (!wpc_forced_dncp_copy_ok(rtrim((string) $dir, '/') . '/' . $prefix . 'stale.html_gzip')) {
-            return false;
-        }
-        if (!function_exists('wpc_cache_p1_flag') || !wpc_cache_p1_flag()) {
-            return true;
-        }
-        $missing = wpc_copy_assets_missing($dir, $prefix);
-        if ($missing !== [] && function_exists('wpc_fs_log')) {
-            wpc_fs_log('stale-assets-missing', basename(rtrim((string) $dir, '/')), ['variant' => (string) $prefix, 'missing' => $missing]);
-        }
-        return $missing === [];
-    }
-
-    function wpc_stale_unlink_copies($dir, $prefix = '')
-    {
-        $dir = rtrim((string) $dir, '/') . '/';
-        if (defined('WPS_IC_CACHE') && function_exists('wpc_fs_link_below') && wpc_fs_link_below(WPS_IC_CACHE, $dir)) {
-            return;
-        }
-        wpc_copy_unlink_all($dir, $prefix);
     }
 }
 
@@ -296,6 +202,9 @@ class wps_advancedCache
     public function cacheExists($prefix = '', $trace = false)
     {
         $this->cacheCopy = null;
+        if (strpos($_SERVER['REQUEST_URI'] ?? '', 'wpc_preview=') !== false) {
+            return false;
+        }
         if ($this->urlKey === '' || wpc_crit_mode_pending() || (method_exists('wps_ic_url_key', 'serveRefusal') && wps_ic_url_key::serveRefusal() !== '')) {
             return false;
         }
@@ -316,7 +225,9 @@ class wps_advancedCache
         $family = wpc_copy_family_on_disk($this->cachePath, $prefix);
         $stale = wpc_stale_serve_plan($this->cachePath, $prefix . $family);
         if ($stale === 'miss') {
-            wpc_stale_unlink_copies($this->cachePath, $prefix . $family);
+            if (($GLOBALS['wpc_shed_seen'] ?? '') !== rtrim($this->cachePath, '/') . '/' . $prefix . $family) {
+                wpc_stale_unlink_copies($this->cachePath, $prefix . $family);
+            }
             return false;
         }
         if ($stale === 'stale' && wpc_stale_skip_newer_post($this->cachePath, $prefix . $family, (string) $this->urlKey)) {
@@ -383,7 +294,7 @@ class wps_advancedCache
             wpc_serve_hit_kick((string) $this->urlKey, $copy);
             if ($copy['stale']) {
                 $private = $this->userFolder !== '' || ($copy['until'] !== 0 && $ages === null);
-                wpc_serve_stale_copy($this->cachePath, $copy['prefix'], $private);
+                wpc_serve_stale_copy($this->cachePath, $copy['prefix'], $private, (string) $this->urlKey);
             }
             return $ages;
         });
@@ -506,7 +417,9 @@ class wps_advancedCache
 
         wpc_cache_reason_set('hit', $wpc_localonly ? wpc_cache_verdict::HIT_LOCAL_ONLY : wpc_cache_verdict::HIT_STORED);
         $wpc_cohort_stamp = $wpc_localonly ? '' : ($copy['cohort']['stamp'] ?? wpc_copy_cohort_stamp($cache_filepath));
-        if ($wpc_cohort_stamp !== '') {
+        if (function_exists('wpc_cohort_timing_send')) {
+            wpc_cohort_timing_send($wpc_cohort_stamp);
+        } elseif ($wpc_cohort_stamp !== '') {
             wpc_send_header('Server-Timing: wpc-coh;desc=' . $wpc_cohort_stamp, false);
         }
 

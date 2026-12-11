@@ -4,7 +4,7 @@
  * File: addons/cdn/cdn-rewrite.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include __DIR__ . '/../cache/wpc-shim.php';
 if (!function_exists('wpc_plugin_dependencies_ready') || !wpc_plugin_dependencies_ready(__DIR__ . '/../..')) {
@@ -7260,7 +7260,13 @@ class wps_cdn_rewrite
     {
         $state = $ctx->planTagBound;
         $ctx->planTagBound = [];
-        if (empty($state['items']) || !is_string($html)) {
+        if (!is_string($html) || $state === []) {
+            return $html;
+        }
+        if (empty($state['items'])) {
+            if (!empty($state['script']) && substr_count($html, $state['script']) === 1) {
+                $this->persist_page_plan($ctx, $state['payload']);
+            }
             return $html;
         }
         if (!isset($state['script']) || $state['script'] === '') {
@@ -7280,7 +7286,15 @@ class wps_cdn_rewrite
             wps_ic_plan_verb_attr::receiptMiss($state['items'], $scripts);
             return $html;
         }
+        $this->persist_page_plan($ctx, $payload);
         return str_replace($state['script'], '<script type="application/json" id="wpc-plan-receipt">' . $payload . '</script>', $bound);
+    }
+
+    private function persist_page_plan($ctx, $payload)
+    {
+        if (!$ctx->traceEnabled && function_exists('wpc_plan_render_receipt')) {
+            wpc_plan_render_receipt(wps_ic_plan_envelope::folder(), $payload);
+        }
     }
 
     public static function stage_img_backfill_rule($html, $ctx = null)
@@ -7340,8 +7354,9 @@ class wps_cdn_rewrite
             $device = !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop';
             $payload = wps_ic_plan_envelope::document($rows, $receipt, $device);
             $script = $payload === '' ? '' : '<script type="application/json" id="wpc-plan-receipt">' . $payload . '</script>';
+            $ctx->planTagBound += ['script' => $script, 'payload' => $payload];
             if (!empty($ctx->planTagBound['items'])) {
-                $ctx->planTagBound += ['rows' => $rows, 'routed' => $receipt, 'device' => $device, 'script' => $script];
+                $ctx->planTagBound += ['rows' => $rows, 'routed' => $receipt, 'device' => $device];
             }
             return $script === '' ? $html : wpc_inject_before_body_close($html, $script);
         }
@@ -7929,9 +7944,11 @@ class wps_cdn_rewrite
         }
         $bucket = function_exists('wpc_cf_fronted_html') && wpc_cf_fronted_html()
             ? (wpc_ua_is_mobile() ? ' bk:m' : ' bk:d') : '';
+        $preview = function_exists('wpc_policy_preview') ? wpc_policy_preview() : null;
+        $preview_token = $preview === null ? '' : ' pv:' . $preview['set'];
         $fresh = $bucket . $fresh;
         $marker = "\n<!-- wpc " . $ver . ' r:' . $now . ' (' . gmdate('Y-m-d H:i:s', $now) . ' UTC) la:' . $la . $passthrough_token
-            . $crit_token . $lqip_token . $ah_token . $fresh . " -->\n";
+            . implode('', [$crit_token, $lqip_token, $ah_token, $preview_token, $fresh]) . " -->\n";
         return wpc_inject_before_body_close($html, $marker);
     }
 
@@ -8047,12 +8064,12 @@ class wps_cdn_rewrite
         return '<!--wpc-qw held=' . (int) $held . ' bg=' . (int) $bg . ' first=' . (int) $first . ' skip=' . ($parts === [] ? 'none' : implode(',', $parts)) . '-->';
     }
 
-    public static function wpc_img_after_hero_plan($html, $ctx, $named = false)
+    public static function wpc_img_after_hero_plan($html, $ctx, $named = false, $when = false)
     {
         self::$qwReceipt = false;
         self::$qwSkips = [];
         self::$qwWhy = '';
-        if (!($ctx instanceof wps_ic_render_context) || !function_exists('wpc_policy_cohort') || (wpc_policy_cohort('img_after_hero') !== 1 && !$named)
+        if (!($ctx instanceof wps_ic_render_context) || !function_exists('wpc_policy_cohort') || (wpc_policy_cohort('img_after_hero') !== 1 && !$named && !$when)
             || (function_exists('apply_filters') && !apply_filters('wpc_img_after_hero', true))) {
             return null;
         }
@@ -8076,16 +8093,18 @@ class wps_cdn_rewrite
         $heroDevices = $combined ? ['mobile', 'desktop'] : [$renderDevice];
         $html = $ctx->imageReadDocument($html);
         $heroes = self::wpc_measured_heroes($html, $ctx->imagePreloads->writtenLcp(true), $heroDevices, $combined, $ctx->heroLqip);
-        $textLcp = false;
-        if ($heroes === []) {
-            if (!self::wpc_img_text_lcp($heroDevices)) {
+        $textLcp = $heroes === [] && self::wpc_img_text_lcp($heroDevices);
+        $whenOnly = $heroes === [] && !$textLcp;
+        if ($whenOnly) {
+            if (!$when) {
                 $note('no-hero');
                 return null;
             }
-            $textLcp = true;
+            $only = true;
         }
-        $starter = wps_ic_js_delay_v3::wpc_img_after_hero_starter($heroes, 0, !$textLcp && function_exists('wpc_release_on_lcp_entry_on') && (wpc_release_on_lcp_entry_on() || $named || (function_exists('wpc_img_hold_first_screen_on') && wpc_img_hold_first_screen_on())), $textLcp);
-        if ($starter === '') {
+        $legacy = !$whenOnly && (!$only || $named);
+        $starter = $legacy ? wps_ic_js_delay_v3::wpc_img_after_hero_starter($heroes, 0, !$textLcp && function_exists('wpc_release_on_lcp_entry_on') && (wpc_release_on_lcp_entry_on() || $named || (function_exists('wpc_img_hold_first_screen_on') && wpc_img_hold_first_screen_on())), $textLcp) : '';
+        if ($legacy && $starter === '') {
             $note('starter');
             return null;
         }
@@ -8128,7 +8147,10 @@ class wps_cdn_rewrite
         if ($only) {
             $plan['only'] = true;
         }
-        if ($named) {
+        if ($whenOnly) {
+            $plan['when_only'] = true;
+        }
+        if ($named || $when) {
             $plan['never'] = self::wpc_img_hold_never_stems($html, $heroes);
         }
         if (!$only && function_exists('wpc_bg_after_hero_on') && wpc_bg_after_hero_on()) {
@@ -8478,15 +8500,23 @@ class wps_cdn_rewrite
 
     private static function wpc_img_lcp_settle($tag, $why, &$held = null)
     {
-        if (self::$lcpRules === null || !isset(self::$lcpNamed[$tag]) || self::$lcpNamed[$tag]['done']) {
+        if (!isset(self::$lcpNamed[$tag]) || self::$lcpNamed[$tag]['done']) {
             return false;
         }
-        if ($why === '' && is_string($held)) {
+        if ($why === '' && is_string($held) && self::$lcpNamed[$tag]['rows'] !== []) {
             $held = preg_replace('/^(<[a-z][a-z0-9-]*)\b/i', '$1 data-wpc-plan-hold="img_after_lcp"', $held, 1);
         }
         self::$lcpNamed[$tag]['done'] = true;
         foreach (self::$lcpNamed[$tag]['rows'] as $row) {
             self::$lcpRules->record('img_after_lcp', $row[1], $why, $row[0]);
+        }
+        $items = self::$lcpNamed[$tag]['when'] ?? [];
+        if ($items !== []) {
+            if ($why === '' && is_string($held)) {
+                $held = preg_replace('/^(<[a-z][a-z0-9-]*)\b/i', '$1 data-wpc-qw-when="' . implode(' ', $items) . '"', $held, 1);
+            }
+            list($code, $reason) = $why === '' ? ['', ''] : wps_ic_plan_verb_when::map($why);
+            foreach ($items as $id) { wps_ic_plan_verb_when::imageResult($id, $code, $reason); }
         }
 
         return false;
@@ -8542,10 +8572,295 @@ class wps_cdn_rewrite
         return $named;
     }
 
-    private static function wpc_img_lcp_holdable($tag, array $hold)
+    private static function wpc_when_image_bind($html, $ctx, array $items, array &$hold)
     {
+        $rules = $ctx->planRules;
+        $rules->setDocumentBase($html);
+        $tags = wps_ic_plan_rules::tags($html, '*');
+        $owners = [];
+        if (preg_match_all('~<picture\b' . wps_rewriteLogic::TAG_TAIL . '.*?</picture\s*>~is', $html, $pictures, PREG_OFFSET_CAPTURE)) {
+            foreach ($pictures[0] as list($picture, $offset)) {
+                if (($tags[$offset]['name'] ?? '') !== 'picture') { continue; }
+                $images = wps_ic_plan_rules::tags($picture, 'img');
+                if (count($images) !== 1) { continue; }
+                $owner = $offset + key($images);
+                foreach (wps_ic_plan_rules::tags($picture, 'source') as $at => $source) {
+                    if (isset($tags[$offset + $at])) { $owners[$offset + $at] = $owner; }
+                }
+            }
+        }
+        $addresses = [];
+        $related = [];
+        $urls = $ids = [];
+        foreach ($items as list(, $shape)) {
+            if ($shape['image'] !== 'img') { continue; }
+            if ($shape['by'] === 'url') { $urls[$shape['v']] = true; }
+            else { $ids[$shape['v']] = true; }
+        }
+        $sheetBacked = self::wpc_when_sheet_backgrounds($html, $tags, $rules, $urls, $ids, $sheetUnsafe);
+        foreach ($tags as $at => $tag) {
+            $attrs = $tag['attrs'];
+            $urls = [];
+            if ($tag['name'] === 'img' || isset($owners[$at])) {
+                $src = $tag['name'] === 'img' ? ['src', 'data-src', 'data-lazy-src', 'data-wpc-fb', 'data-wpc-qw-src', 'data-wpc-lazy-src'] : [];
+                foreach ($src as $attr) {
+                    if (!empty($attrs[$attr])) { $urls[] = html_entity_decode($attrs[$attr], ENT_QUOTES); }
+                }
+                foreach (['srcset', 'data-srcset', 'data-lazy-srcset', 'data-wpc-qw-srcset'] as $attr) {
+                    $urls = array_merge($urls, wpc_srcset_urls(html_entity_decode((string) ($attrs[$attr] ?? ''), ENT_QUOTES)));
+                }
+            } elseif (isset($attrs['style']) && preg_match_all('~(?:^|;)\s*background(?:-image)?\s*:\s*((?:[^;()]|\((?:[^()]|\([^()]*\))*\))*)~i',
+                html_entity_decode($attrs['style'], ENT_QUOTES), $declarations)) {
+                foreach ($declarations[1] as $declaration) {
+                    if (preg_match_all('~url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s)"\']+))\s*\)~i', $declaration, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL)) {
+                        foreach ($matches as $match) { $urls[] = $match[1] ?? $match[2] ?? $match[3]; }
+                    }
+                }
+            }
+            foreach ($urls as $url) {
+                $absolute = $rules->absoluteElementUrl($url, $at);
+                $addresses[$at][] = $absolute;
+                $related[$owners[$at] ?? $at][] = $absolute ?: $url;
+            }
+            if ($urls === [] && isset($sheetBacked[$at])) {
+                $addresses[$at] = $related[$at] = $sheetBacked[$at];
+            }
+        }
+        $lcp = $hold['never'];
+        $device = !empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop';
+        $links = array_filter($tags, static function ($tag) { return $tag['name'] === 'link'; });
+        foreach ($ctx->imagePreloads->imagePreloadAddresses(array_column($links, 'tag'), $device) as $url) {
+            $stem = self::wpc_when_image_stem($url);
+            if ($stem !== '') { $lcp[$stem] = true; }
+        }
+        $paint = $selectors = $lcpSelectors = $backgroundLcp = [];
+        $devices = wps_rewriteLogic::wpc_combined_crit_on() ? ['mobile', 'desktop'] : [$device];
+        $known = true;
+        foreach ($devices as $device) {
+            $element = wps_ic_atf_observation::lcpElement($device, true, false, true, true);
+            $legacy = wps_ic_atf_observation::lcpElement($device, true, false, false, true);
+            $selector = $element['sel'] ?? '';
+            $lcpSelectors[] = $selector;
+            $type = $element['type'] ?? '';
+            if (!in_array($type, ['img', 'text', 'video'], true)) { $backgroundLcp[] = self::wpc_when_selector_leaf($selector); }
+            $measured = self::wpc_when_image_stems(array_merge([$element, $legacy, $element['lever_view']['was'] ?? []],
+                (array) ($element['candidates'] ?? []), (array) ($legacy['candidates'] ?? [])));
+            $selectorKnown = self::rule_bg_selector($selector) && count(array_filter($tags, static function ($tag) use ($selector) {
+                return self::wpc_when_selector_may_match($selector, $tag);
+            })) === 1;
+            $known = $known && ($measured !== [] || $selectorKnown || $type === 'text');
+            $lcp += $measured;
+            $paintRows = wps_ic_atf_observation::firstPaintImages($device);
+            foreach ($paintRows as $row) {
+                if (is_array($row)) { $selectors[] = $row['sel'] ?? ''; }
+            }
+            $paint += self::wpc_when_image_stems($paintRows);
+        }
+        foreach ($items as list($entry, $shape)) {
+            $id = $entry['id'];
+            if ($entry['g'] !== '') { wps_ic_plan_verb_when::imageResult($id, 'unsupported', 'mixed_group'); continue; }
+            $hits = [];
+            $target = $shape['by'] === 'url' ? wps_ic_plan_rules::address($shape['v'], true) : null;
+            foreach ($addresses as $at => $urls) {
+                $isSource = isset($owners[$at]);
+                if ($shape['image'] === 'source' && !$isSource) { continue; }
+                if ($shape['by'] === 'id') {
+                    if ($shape['image'] === 'img' && $isSource) { continue; }
+                    if (($tags[$at]['attrs']['id'] ?? null) === $shape['v']) { $hits[] = $at; }
+                    continue;
+                }
+                foreach ($urls as $url) {
+                    if ($url !== '' && ($url === $shape['v'] || ($target !== null && wps_ic_plan_rules::address($url, true) === $target))) {
+                        $hits[] = $at;
+                        break;
+                    }
+                }
+            }
+            $hitOwners = array_unique(array_map(function ($at) use ($owners) { return $owners[$at] ?? $at; }, $hits));
+            if ($hits === []) { wps_ic_plan_verb_when::imageResult($id, 'not_on_page'); continue; }
+            foreach ($hitOwners as $owner) { $hold['when_refused'][$tags[$owner]['tag']] = true; }
+            if (count($hitOwners) !== 1 || ($shape['n'] !== null && count($hits) !== $shape['n'])) {
+                wps_ic_plan_verb_when::imageResult($id, 'ambiguous');
+                continue;
+            }
+            $at = reset($hitOwners);
+            $tag = $tags[$at]['tag'];
+            $hasStem = false;
+            foreach ($related[$at] as $url) {
+                if (stripos($url, 'data:') === 0 && $tags[$at]['name'] === 'img') { continue; }
+                $stem = self::wpc_when_image_stem($url);
+                if ($stem === '') {
+                    wps_ic_plan_verb_when::imageResult($id, 'no_measure', 'stem');
+                    continue 2;
+                }
+                $hasStem = true;
+                if (isset($lcp[$stem]) || $ctx->imagePreloads->namesImage($url)) {
+                    wps_ic_plan_verb_when::imageResult($id, 'kept', 'lcp');
+                    continue 2;
+                }
+                if ($stem !== '' && isset($paint[$stem])) {
+                    wps_ic_plan_verb_when::imageResult($id, 'kept', 'above_fold');
+                    continue 2;
+                }
+            }
+            foreach (['lcp' => $lcpSelectors, 'above_fold' => $selectors] as $reason => $list) {
+                foreach ($list as $selector) {
+                    $leaf = self::wpc_when_selector_leaf($selector);
+                    if ($leaf !== '' && ($leaf === trim($selector) || strpbrk($leaf, '#.') !== false)
+                        && self::wpc_when_selector_may_match($leaf, $tags[$at])) {
+                        wps_ic_plan_verb_when::imageResult($id, 'kept', $reason);
+                        continue 3;
+                    }
+                }
+            }
+            if (!$hasStem) { wps_ic_plan_verb_when::imageResult($id, 'no_measure', 'stem'); continue; }
+            if (!$known) { wps_ic_plan_verb_when::imageResult($id, 'no_measure', 'lcp'); continue; }
+            $sheet = isset($sheetBacked[$at]) && $related[$at] === $sheetBacked[$at];
+            if ($sheet) {
+                foreach ($backgroundLcp as $leaf) {
+                    if (self::wpc_when_selector_may_match($leaf, $tags[$at])) {
+                        wps_ic_plan_verb_when::imageResult($id, 'kept', 'lcp');
+                        continue 2;
+                    }
+                }
+                if (isset($sheetUnsafe[$at])) {
+                    wps_ic_plan_verb_when::imageResult($id, 'no_measure', 'background');
+                    continue;
+                }
+            }
+            unset($hold['when_refused'][$tag]);
+            if (!isset(self::$lcpNamed[$tag])) { self::$lcpNamed[$tag] = ['rows' => [], 'done' => false]; }
+            self::$lcpNamed[$tag]['when'][] = $id;
+            if ($sheet) { self::$lcpNamed[$tag]['sheet'] = $sheetBacked[$at][0]; }
+        }
+    }
+
+    private static function wpc_when_image_stem($url)
+    {
+        $url = trim(html_entity_decode((string) $url, ENT_QUOTES));
+        $path = parse_url($url, PHP_URL_PATH);
+        return is_string($path) && $path !== '' && substr($path, -1) !== '/' && !preg_match('~^(?:data|blob):~i', $url)
+            ? wps_rewriteLogic::wpc_image_stem(rawurldecode($path)) : '';
+    }
+
+    private static function wpc_when_image_stems(array $rows)
+    {
+        $stems = [];
+        foreach ($rows as $row) {
+            foreach (['url', 'src', 'net_url', 'stem'] as $field) {
+                if (!is_string($row[$field] ?? null)) { continue; }
+                $stem = self::wpc_when_image_stem($row[$field]);
+                if ($stem !== '') { $stems[$stem] = true; }
+            }
+        }
+        return $stems;
+    }
+
+    private static function wpc_when_selector_leaf($selector)
+    {
+        if (!is_string($selector)) { return ''; }
+        $parts = preg_split('/\s*[>+~]\s*|\s+/', trim($selector));
+        foreach ($parts as $segment) {
+            if (!self::rule_bg_selector($segment)) { return ''; }
+        }
+        return end($parts);
+    }
+
+    private static function wpc_when_selector_may_match($leaf, array $tag)
+    {
+        if ($leaf === '') { return true; }
+        foreach (['id', 'class'] as $attr) {
+            if (isset($tag['attrs'][$attr])) { $tag['attrs'][$attr] = strtolower(html_entity_decode($tag['attrs'][$attr], ENT_QUOTES)); }
+        }
+        return self::rule_bg_matches(strtolower($leaf), $tag);
+    }
+
+    private static function wpc_when_sheet_backgrounds($html, array $tags, wps_ic_plan_rules $rules, array $wanted, array $ids, &$unsafe)
+    {
+        $unsafe = [];
+        if (($wanted === [] && $ids === []) || stripos($html, '</head>') === false || self::wpc_csp_blocks_inline_styles($html)) { return []; }
+        $paths = [];
+        foreach (array_keys($wanted) as $url) {
+            $address = $rules->targetAddress($url, true);
+            if ($address !== null) { $paths[$address['exact']] = true; }
+        }
+        $links = $linkedUrls = $sheets = [];
+        foreach ($tags as $tag) {
+            if ($tag['name'] === 'style') {
+                $sheets[] = substr($tag['tag'], strlen($tag['open']), strripos($tag['tag'], '</style') - strlen($tag['open']));
+            }
+            if ($tag['name'] !== 'link') { continue; }
+            $attrs = $tag['attrs'];
+            $rel = strtolower(trim($attrs['rel'] ?? ''));
+            if (!preg_match('/(?:^|\s)[a-z-]*stylesheet(?:\s|$)/', $rel) && !($rel === 'preload' && strtolower($attrs['as'] ?? '') === 'style')
+                && !isset($attrs['data-wpc-rest']) && !isset($attrs['data-wpc-lf-href'])) { continue; }
+            $links[] = $tag['tag'];
+            foreach (['href', 'data-wpc-rest', 'data-wpc-lf-href'] as $key) {
+                if (!isset($attrs[$key])) { continue; }
+                $linkedUrls[html_entity_decode($attrs[$key], ENT_QUOTES)] = true;
+            }
+        }
+        $linkedSheets = class_exists('wps_ic_hero_land') ? wps_ic_hero_land::ownedSheetBodies(implode("\n", $links)) : [];
+        $unreadable = count($linkedSheets) !== count($linkedUrls);
+        $backgrounds = [];
+        $possible = [];
+        foreach (array_merge($sheets, $linkedSheets) as $sheet) {
+            if (stripos($sheet, '@import') !== false || strpos($sheet, '\\') !== false) { $unreadable = true; }
+            if (stripos($sheet, 'background') === false) { continue; }
+            foreach (wps_ic_image_preload_set::cssRules($sheet) as $rule) {
+                $declarations = preg_match_all('~(?<![\w-])background(?:-image)?\s*:~i', $rule['body']);
+                if ($declarations === 0) { continue; }
+                $nested = strpbrk($rule['body'], '{}') !== false;
+                if ($nested) {
+                    $unreadable = true;
+                } else {
+                    $possible[] = array_map([self::class, 'wpc_when_selector_leaf'], explode(',', $rule['sel']));
+                }
+                if (!preg_match('~(?:^|;)\s*background-image\s*:\s*url\(\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s)"\']+))\s*\)\s*(?:;|$)~i',
+                    $rule['body'], $m, PREG_UNMATCHED_AS_NULL) || !self::rule_bg_selector($rule['sel'])) { continue; }
+                $url = $m[1] ?? $m[2] ?? $m[3];
+                if (!preg_match('~^(?:https?://|//|/)~i', $url)) { continue; }
+                $backgrounds[] = [$rule['sel'], $url, $declarations === 1 && !$nested];
+            }
+        }
+        $out = [];
+        foreach ($backgrounds as list($selector, $url, $simple)) {
+            $address = $rules->targetAddress($url, true);
+            $named = isset($wanted[$url]) || ($address !== null && isset($paths[$address['exact']]));
+            foreach ($tags as $at => $tag) {
+                if (($named || isset($ids[$tag['attrs']['id'] ?? ''])) && in_array($tag['name'], ['div', 'section', 'span', 'a', 'li', 'figure', 'header', 'footer', 'article', 'aside', 'main', 'nav'], true)
+                    && stripos((string) ($tag['attrs']['style'] ?? ''), 'background') === false && self::rule_bg_matches($selector, $tag)) {
+                    $out[$at][] = $rules->absoluteElementUrl($url, $at);
+                    if (!$simple) { $unsafe[$at] = true; }
+                }
+            }
+        }
+        foreach ($out as $at => $urls) {
+            $urls = array_values(array_unique($urls));
+            $out[$at] = $urls;
+            if ($unreadable || count($urls) !== 1) { $unsafe[$at] = true; }
+            $matching = 0;
+            foreach ($possible as $leaves) {
+                foreach ($leaves as $leaf) {
+                    if (self::wpc_when_selector_may_match($leaf, $tags[$at])) {
+                        $matching++;
+                        break;
+                    }
+                }
+                if ($matching > 1) {
+                    $unsafe[$at] = true;
+                    break;
+                }
+            }
+        }
+        return $out;
+    }
+
+    private static function wpc_img_lcp_holdable($tag, array $hold, $key = null)
+    {
+        $key = $key ?? $tag;
         if (!preg_match('/\ssrc\s*=\s*(["\'])' . wpc_data_url_skip() . '([^"\']+)\1/i', $tag, $src)) {
-            return self::wpc_img_lcp_settle($tag, 'no_copy');
+            return self::wpc_img_lcp_settle($key, 'no_copy');
         }
         $named = [html_entity_decode($src[2], ENT_QUOTES)];
         if (preg_match('/\ssrcset\s*=\s*(["\'])(.*?)\1/is', $tag, $set)) {
@@ -8555,20 +8870,20 @@ class wps_cdn_rewrite
         foreach ($named as $one) {
             $stem = $one === '' ? '' : wps_rewriteLogic::wpc_image_stem($one);
             if ($stem !== '' && isset($never[$stem])) {
-                return self::wpc_img_lcp_settle($tag, 'lcp');
+                return self::wpc_img_lcp_settle($key, 'lcp');
             }
         }
-        if (isset($hold['inside'][$tag])) {
-            return self::wpc_img_lcp_settle($tag, 'unsupported');
+        if (isset($hold['inside'][$key])) {
+            return self::wpc_img_lcp_settle($key, 'unsupported');
         }
         if (preg_match('/\sfetchpriority\s*=\s*(["\']?)high\1/i', $tag)) {
-            return self::wpc_img_lcp_settle($tag, 'author_priority');
+            return self::wpc_img_lcp_settle($key, 'author_priority');
         }
         if (wps_ic_lazy_verdict::listMatches($tag, $named[0])) {
-            return self::wpc_img_lcp_settle($tag, 'excluded');
+            return self::wpc_img_lcp_settle($key, 'excluded');
         }
         if (!self::wpc_img_hold_declares_box($tag) && (empty($hold['box']) || self::wpc_img_hold_crit_box($tag, $hold['box'], $hold['sizing']) === null)) {
-            return self::wpc_img_lcp_settle($tag, 'size');
+            return self::wpc_img_lcp_settle($key, 'size');
         }
 
         return true;
@@ -8576,6 +8891,7 @@ class wps_cdn_rewrite
 
     public static function wpc_img_after_hero_holdable($tag, array $hold)
     {
+        if (isset($hold['when_refused'][$tag])) { return false; }
         if (isset(self::$lcpNamed[$tag])) {
             return self::wpc_img_lcp_holdable($tag, $hold);
         }
@@ -8688,10 +9004,11 @@ class wps_cdn_rewrite
         });
     }
 
-    private static function wpc_img_after_hero_park_sources($picture, $allAttributes = false)
+    private static function wpc_img_after_hero_park_sources($picture, $allAttributes = false, $plan = false)
     {
-        $parked = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', function ($source) use ($allAttributes) {
-            return wps_rewriteLogic::editMasked($source[0], static function ($whole) use ($allAttributes) {
+        $parked = preg_replace_callback('/' . wps_rewriteLogic::openTag('source') . '/i', function ($source) use ($allAttributes, $plan) {
+            return wps_rewriteLogic::editMasked($source[0], static function ($whole) use ($allAttributes, $plan) {
+                if ($plan) { $whole = self::wpc_when_img_srcset($whole); }
                 if ($allAttributes) return preg_replace('/\s(srcset|sizes)(\s*=\s*)/i', ' data-wpc-qw-$1$2', $whole);
                 $tag = preg_replace('/\ssrcset=(["\'])/i', ' data-wpc-qw-srcset=$1', $whole, 1);
                 $tag = preg_replace('/\ssizes=(["\'])/i', ' data-wpc-qw-sizes=$1', (string) $tag, 1);
@@ -8703,7 +9020,29 @@ class wps_cdn_rewrite
         return is_string($parked) ? $parked : $picture;
     }
 
-    public static function wpc_quiet_wire_restore_script($withRelease = false, $holdFirst = false, $withPictureSources = false, $withBackgrounds = false, $withBoxes = false, $nonce = '')
+    private static function wpc_when_img_srcset($tag)
+    {
+        $tag = self::wpc_real_lazy_srcset($tag);
+        if (!preg_match('/\sdata-srcset=(["\'])(?!data:)[^"\']+\1/i', $tag)) { return $tag; }
+        $tag = preg_replace('/\ssrcset=(["\'])data:[^"\']*\1/i', '', $tag, 1);
+        if (preg_match('/\ssrcset=/i', $tag)) { return preg_replace('/\sdata-srcset=(["\'])[^"\']*\1/i', '', $tag, 1); }
+        return preg_replace('/\sdata-srcset=/i', ' srcset=', $tag, 1);
+    }
+
+    private static function wpc_when_img_live_tag($tag)
+    {
+        if (!preg_match('/\sdata-count-lazy=/i', $tag) || !preg_match('/\sdata-src=(["\'])(?!data:)[^"\']+\1/i', $tag)) { return $tag; }
+        $tag = preg_replace('/\ssrc=(["\'])data:[^"\']*\1/i', '', $tag, 1, $removed);
+        if (!$removed) { return $tag; }
+        $tag = preg_replace('/\sdata-src=/i', ' src=', $tag, 1);
+        $tag = preg_replace_callback('/\sclass=(["\'])([^"\']*)\1/i', static function ($match) {
+            $class = trim(preg_replace('/(?:^|\s)wps-ic-lazy-image(?=\s|$)/i', '', $match[2]));
+            return $class === '' ? '' : ' class=' . $match[1] . $class . $match[1];
+        }, $tag, 1);
+        return self::wpc_when_img_srcset($tag);
+    }
+
+    public static function wpc_quiet_wire_restore_script($withRelease = false, $holdFirst = false, $withPictureSources = false, $withBackgrounds = false, $withBoxes = false, $nonce = '', $withPlan = false)
     {
         $nonceAttr = (string) $nonce === '' ? '' : ' nonce="' . htmlspecialchars((string) $nonce, ENT_QUOTES, 'UTF-8') . '"';
         $held = $withBackgrounds ? '"img[data-wpc-qw-src],[data-wpc-qw-bg]"' : '"img[data-wpc-qw-src]"';
@@ -8715,25 +9054,27 @@ class wps_cdn_rewrite
             ? 'if(n.getAttribute("data-wpc-qw-bg")||(n.tagName==="IMG"&&n.getAttribute("data-wpc-qw-src"))||(n.querySelector&&n.querySelector(' . $held . '))){f=true;break}}}'
             : 'if(n.tagName==="IMG"){if(n.getAttribute("data-wpc-qw-src")){f=true;break}}'
                 . 'else if(n.querySelector&&n.querySelector("img[data-wpc-qw-src]")){f=true;break}}}';
+        $gate = $withPlan ? 'if(!ph&&e.hasAttribute("data-wpc-qw-when"))return;' : '';
+        $sheet = $withPlan ? 'if(e.hasAttribute("data-wpc-qw-sheet")){e.removeAttribute("data-wpc-qw-sheet");return;}' : '';
         $entry = $withBackgrounds
             ? 'function rb(e,bs){var c=e.getAttribute("style")||"",h=bs.replace(/(^|;)(\\s*background(?:-image)?\\s*:)([^;]*)/gi,function(m,a,b,u){return a+b+u.replace(/url\\(\\s*(?:"[^"]*"|\\x27[^\\x27]*\\x27|[^\\s)"\\x27]+)\\s*\\)/gi,"none")}),t,i,p,u;'
                 . 'if(c===h){e.setAttribute("style",bs);return;}t=document.createElement("div");t.style.cssText=bs;'
                 . 'for(i=0;i<t.style.length;i++){p=t.style[i];u=t.style.getPropertyValue(p);if(p.indexOf("background")===0&&/url\\(/i.test(u))e.style.setProperty(p,u,t.style.getPropertyPriority(p));}}'
-                . 'function r1(e,g){if(!e||!e.getAttribute)return;if(e.hasAttribute("data-wpc-qw-bg")){var bs=e.getAttribute("data-wpc-qw-bg");e.removeAttribute("data-wpc-qw-bg");e.removeAttribute("data-wpc-qw-bgn");e.removeAttribute("data-wpc-qw-hold");rb(e,bs);return;}if(!e.getAttribute("data-wpc-qw-src"))return;'
-            : 'function r1(e,g){if(!e||!e.getAttribute||!e.getAttribute("data-wpc-qw-src"))return;';
+                . 'function r1(e,g){if(!e||!e.getAttribute)return;' . $gate . $sheet . 'if(e.hasAttribute("data-wpc-qw-bg")){var bs=e.getAttribute("data-wpc-qw-bg");e.removeAttribute("data-wpc-qw-bg");e.removeAttribute("data-wpc-qw-bgn");e.removeAttribute("data-wpc-qw-hold");rb(e,bs);return;}if(!e.getAttribute("data-wpc-qw-src"))return;'
+            : 'function r1(e,g){if(!e||!e.getAttribute||!e.getAttribute("data-wpc-qw-src"))return;' . $gate;
         $near = (function_exists('wpc_policy_cohort') && wpc_policy_cohort('lazy_margin_native') === 1) ? 1250 : 500;
         $stamp = function_exists('wpc_rum_runtime_on') && wpc_rum_runtime_on()
             ? 'try{var rt=window.__wpcRt||(window.__wpcRt={}),how=window.wpcHeroPaintedHow;'
                 . 'rt.swaps=(rt.swaps||0)+(!e.__wpcRtSwapped&&how!=="entry"&&how!=="swap"?1:0);e.__wpcRtSwapped=1}catch(x){}'
             : '';
-        return '<script id="wpc-qw-restore"' . $nonceAttr . '>(function(){var d=false;' . ($holdFirst ? 'var hf=1;' : '')
+        return '<script id="wpc-qw-restore"' . $nonceAttr . '>(function(){var d=false;' . ($holdFirst ? 'var hf=1;' : '') . ($withPlan ? 'var ph=0;' : '')
             . 'var s15=/Macintosh.*Version\/15\.[0-9.]+ Safari/.test(navigator.userAgent||"");'
             . 'function rp(e){var fin=function(){(window.requestAnimationFrame||setTimeout)(function(){'
             . 'try{var p=e.parentNode;if(p)p.replaceChild(e.cloneNode(false),e);}catch(t){}});};'
             . 'if(e.complete&&e.naturalWidth>0){fin();}else{e.addEventListener("load",fin,{once:true});}}'
             . 'function wpcQuietWireIsVisible(e){try{return!!e.getClientRects().length&&"hidden"!==getComputedStyle(e).visibility}catch(t){return!0}}'
             . $entry
-            . 'if(e.getAttribute("loading")==="lazy")e.removeAttribute("loading");'
+            . 'if(' . ($withPlan ? '!e.hasAttribute("data-wpc-qw-when")&&' : '') . 'e.getAttribute("loading")==="lazy")e.removeAttribute("loading");'
             . 'if("decoding" in e)e.decoding="sync";'
             . 'if(g&&e.getAttribute("fetchpriority")==="low"&&window.performance&&performance.timing&&performance.timing.loadEventEnd>0)e.removeAttribute("fetchpriority");'
             . 'if(e.getAttribute("data-wpc-qw-sizes"))e.setAttribute("sizes",e.getAttribute("data-wpc-qw-sizes"));'
@@ -8781,6 +9122,8 @@ class wps_cdn_rewrite
             . 'if(window.requestAnimationFrame){requestAnimationFrame(boot);}else{boot();}'
             . 'document.addEventListener("DOMContentLoaded",function(){if(d)r(1);else ob();});'
             . 'window.addEventListener("pageshow",function(e){if(e&&e.persisted)r(1);},{once:true});'
+            . ($withPlan ? 'var planGo=window.wpcQwPlanRelease=function(){if(ph)return;ph=1;var a=document.querySelectorAll("[data-wpc-qw-when]");for(var i=0;i<a.length;i++)r1(a[i],1);};'
+                . 'if(window.wpcPlanAfterLcp)window.wpcPlanAfterLcp(planGo);setTimeout(function(){if(!window.wpcPlanAfterLcp)planGo()},Math.max(0,3000-performance.now()));' : '')
             . '})();</script>';
     }
 
@@ -8805,12 +9148,17 @@ class wps_cdn_rewrite
         return substr($html, 0, $headAt) . $rule . substr($html, $headAt);
     }
 
+    private static function wpc_bg_after_hero_excluded($tag, $address)
+    {
+        return stripos($address, 'logo') !== false || wps_ic_lazy_verdict::listMatches($tag, $address);
+    }
+
     private static function wpc_bg_after_hero_hold($html, array $hold)
     {
         $held = 0;
         $first = 0;
         $rules = '';
-        if (!is_string($html) || stripos($html, 'url(') === false || stripos($html, 'background') === false) {
+        if (!is_string($html) || ((stripos($html, 'url(') === false || stripos($html, 'background') === false) && !array_column(self::$lcpNamed, 'sheet'))) {
             return [$html, 0, 0, ''];
         }
         $never = isset($hold['never']) && is_array($hold['never']) ? $hold['never'] : [];
@@ -8824,13 +9172,35 @@ class wps_cdn_rewrite
                 $tag = $m[1];
                 $rest = substr($m[0], strlen($m[1]));
             }
-            if (preg_match('/^<(?:noscript|template|script|style|svg|textarea)\b|^<(?:title|xmp|noembed|noframes)(?=[\s\/>])|^<!--/i', $tag) || stripos($tag, 'url(') === false || stripos($tag, 'background') === false || stripos($tag, 'data-wpc-qw') !== false) {
+            $key = $tag;
+            $sheetUrl = self::$lcpNamed[$key]['sheet'] ?? '';
+            if (preg_match('/^<(?:noscript|template|script|style|svg|textarea)\b|^<(?:title|xmp|noembed|noframes)(?=[\s\/>])|^<!--/i', $tag)
+                || ($sheetUrl === '' && (stripos($tag, 'url(') === false || stripos($tag, 'background') === false))
+                || stripos($tag, 'data-wpc-qw') !== false) {
                 return $tag . $rest;
             }
-            $key = $tag;
+            $whenNamed = !empty(self::$lcpNamed[$key]['when']);
+            if (isset($hold['when_refused'][$key]) && !$whenNamed) { return $tag . $rest; }
             $named = isset(self::$lcpNamed[$key]);
             if (empty($hold['bg']) && !$named) {
                 return $tag . $rest;
+            }
+            $class = preg_match('/\sclass\s*=\s*(["\'])(.*?)\1/is', $tag, $classMatch) ? strtolower($classMatch[2]) : '';
+            $words = array_filter((array) preg_split('/\s+/', trim($class)), 'strlen');
+            if (array_intersect($words, wps_ic_lazy_verdict::MARKER_CLASS_WORDS) || array_intersect($words, wps_ic_lazy_verdict::LIBRARY_CLASS_WORDS)
+                || preg_match(wps_ic_lazy_verdict::SLIDER_ENGINE_PATTERN, $class) || strpos($class, 'logo') !== false) {
+                if ($whenNamed) { self::wpc_img_lcp_settle($key, 'excluded'); }
+                return $tag . $rest;
+            }
+            if ($sheetUrl !== '') {
+                if (self::wpc_bg_after_hero_excluded($tag, $sheetUrl)) {
+                    self::wpc_img_lcp_settle($key, 'excluded');
+                    return $tag . $rest;
+                }
+                $open = preg_replace('/^(<[a-z][a-z0-9-]*)\b/i', '$1 data-wpc-qw-sheet="1"', $tag, 1);
+                self::wpc_img_lcp_settle($key, '', $open);
+                $held++;
+                return $open . $rest;
             }
             $style = null;
             foreach (wps_rewriteLogic::tagAttributes($tag) as $attribute) {
@@ -8840,12 +9210,6 @@ class wps_cdn_rewrite
                 }
             }
             if ($style === null || $style['quote'] === '' || $style['raw'] === null || stripos($style['raw'], 'url(') === false) {
-                return $tag . $rest;
-            }
-            $class = preg_match('/\sclass\s*=\s*(["\'])(.*?)\1/is', $tag, $classMatch) ? strtolower($classMatch[2]) : '';
-            $words = array_filter((array) preg_split('/\s+/', trim($class)), 'strlen');
-            if (array_intersect($words, wps_ic_lazy_verdict::MARKER_CLASS_WORDS) || array_intersect($words, wps_ic_lazy_verdict::LIBRARY_CLASS_WORDS)
-                || preg_match(wps_ic_lazy_verdict::SLIDER_ENGINE_PATTERN, $class) || strpos($class, 'logo') !== false) {
                 return $tag . $rest;
             }
             $raw = $style['raw'];
@@ -8876,7 +9240,8 @@ class wps_cdn_rewrite
                     if ($address === '' || stripos($address, 'data:') === 0) {
                         continue;
                     }
-                    if (stripos($address, 'logo') !== false || wps_ic_lazy_verdict::listMatches($tag, $address)) {
+                    if (self::wpc_bg_after_hero_excluded($tag, $address)) {
+                        if ($whenNamed) { self::wpc_img_lcp_settle($key, 'excluded'); }
                         return $tag . $rest;
                     }
                     $stem = wps_rewriteLogic::wpc_image_stem($address);
@@ -8940,7 +9305,23 @@ class wps_cdn_rewrite
         if (self::$lcpRules !== null) {
             self::$lcpNamed = self::wpc_img_lcp_bind($html, self::$lcpRules);
         }
-        $hold = $deferImages ? self::wpc_img_after_hero_plan($html, $ctx, self::$lcpNamed !== []) : null;
+        $when = $ctx instanceof wps_ic_render_context && $ctx->planRules instanceof wps_ic_plan_rules && wps_ic_atf_observation::planV2()
+            ? wps_ic_plan_verb_when::imageTargets(!empty(wps_rewriteLogic::$isMobile) ? 'mobile' : 'desktop') : [];
+        $whenCanHold = $when !== [] && $ctx->delayV3Ran && strpos($html, '"planImageAfterLcp":1') !== false && stripos($html, '</body>') !== false;
+        $hold = $deferImages ? self::wpc_img_after_hero_plan($html, $ctx, self::$lcpNamed !== [], $whenCanHold) : null;
+        if (!empty($hold['when_only'])) {
+            foreach (array_keys(self::$lcpNamed) as $lcpTag) { self::wpc_img_lcp_settle($lcpTag, 'no_measure'); }
+            self::$lcpNamed = [];
+        }
+        if ($when !== []) {
+            if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('off_plan_img_after_lcp') === 1) {
+                foreach ($when as list($entry)) { wps_ic_plan_verb_when::imageResult($entry['id'], 'killed', 'off_plan_img_after_lcp'); }
+            } elseif ($hold !== null && $whenCanHold) {
+                self::wpc_when_image_bind($html, $ctx, $when, $hold);
+            } else {
+                foreach ($when as list($entry)) { wps_ic_plan_verb_when::imageResult($entry['id'], 'no_loader', $qwStandDown || self::$qwWhy === 'csp' ? 'csp' : 'emit'); }
+            }
+        }
         if ($hold === null && self::$lcpNamed !== []) {
             $lcpWhy = !$deferImages ? ($qwStandDown ? 'no_loader' : 'owner_off') : ['csp' => 'no_loader', 'no-hero' => 'no_measure', 'starter' => 'no_loader'][self::$qwWhy] ?? (self::$qwWhy === '' ? 'owner_off' : 'unsupported');
             foreach (array_keys(self::$lcpNamed) as $lcpTag) {
@@ -8985,7 +9366,11 @@ class wps_cdn_rewrite
             if ($hold !== null && self::$qwReceipt && stripos($t, 'data-wpc-qw') === false && !preg_match('/\ssrc=/i', $t)) {
                 self::wpc_qw_skip('lazy-src');
             }
-            $held = $hold !== null && stripos($t, 'data-wpc-qw') === false && preg_match('/\ssrc=/i', $t) && self::wpc_img_after_hero_holdable(isset($m['original']) ? $m['original'] : $m[0], $hold);
+            $key = $m['original'] ?? $m[0];
+            $whenImage = $hold !== null && !empty(self::$lcpNamed[$key]['when']);
+            $held = $hold !== null && stripos($t, 'data-wpc-qw') === false && preg_match('/\ssrc=/i', $t)
+                && ($whenImage ? self::wpc_img_lcp_holdable(self::wpc_when_img_live_tag($key), $hold, $key) : self::wpc_img_after_hero_holdable($key, $hold));
+            if ($held && $whenImage) { $t = self::wpc_when_img_live_tag($t); }
             $lastHeld = false;
             $lazyTag = stripos($t, 'loading="lazy"') !== false || stripos($t, "loading='lazy'") !== false;
             if ($nativePicture && $lazyTag && !$parkLazyPicture) return $t;
@@ -9125,7 +9510,11 @@ class wps_cdn_rewrite
                 if (preg_match('~' . $heroOnlyVerdict->imageScanPattern(wps_rewriteLogic::IMG_TAG) . '~is', $m[0], $image)) { $tagPass($image, true); }
                 return $m[0];
             }
-            if ($parkLazyPicture) {
+            $whenPicture = false;
+            if ($hold !== null && self::$lcpNamed !== [] && preg_match('/' . wps_rewriteLogic::IMG_TAG . '/is', $m[0], $owner)) {
+                $whenPicture = !empty(self::$lcpNamed[$owner[0]]['when']);
+            }
+            if ($parkLazyPicture && !$whenPicture) {
                 if (!preg_match('/' . wps_rewriteLogic::IMG_TAG . '/is', $m[0], $image)) return $m[0];
                 $loading = wps_rewriteLogic::tagAttribute($image[0], 'loading');
                 if ($loading === null || strcasecmp((string) $loading['raw'], 'lazy') !== 0) {
@@ -9167,13 +9556,19 @@ class wps_cdn_rewrite
             }, $m[0]);
             if (!is_string($inner)) return $m[0];
             $heldPictures += $lastHeld ? 1 : 0;
-            return $lastHeld ? self::wpc_img_after_hero_park_sources($inner) : $inner;
+            return $lastHeld ? self::wpc_img_after_hero_park_sources($inner, $whenPicture, $whenPicture) : $inner;
         }, $html);
         if (is_string($out)) $html = $out;
         $bgHeld = 0;
         $bgRules = '';
         if ($hold !== null && (!empty($hold['bg']) || self::$lcpNamed !== []) && stripos($html, '</body>') !== false) {
             list($html, $bgHeld, $bgFirst, $bgRules) = self::wpc_bg_after_hero_hold($html, $hold);
+            if ($when !== [] && strpos($html, ' data-wpc-qw-sheet="1"') !== false) {
+                $head = stripos($html, '</head>');
+                $guard = '<script data-nodefer="1">document.documentElement.classList.add("wpc-qw-sheet")</script>'
+                    . '<style>html.wpc-qw-sheet [data-wpc-qw-sheet]{background-image:none!important}</style>';
+                $html = substr_replace($html, $guard, $head, 0);
+            }
         }
         foreach (array_keys(self::$lcpNamed) as $lcpTag) {
             self::wpc_img_lcp_settle($lcpTag, 'unsupported');
@@ -9223,7 +9618,8 @@ class wps_cdn_rewrite
         }
         if (($deferredCount > 0 || $bgHeld > 0) && stripos($html, '</body>') !== false) {
 
-            $restoreScript = self::wpc_quiet_wire_restore_script($hold !== null, $hold !== null && (!empty($hold['first']) || $firstCount > 0), $pictureRestorer, $bgHeld > 0, $boxCount > 0, $qwNonce);
+            $restoreScript = self::wpc_quiet_wire_restore_script($hold !== null, $hold !== null && (!empty($hold['first']) || $firstCount > 0), $pictureRestorer, $bgHeld > 0, $boxCount > 0, $qwNonce,
+                $when !== [] && strpos($html, ' data-wpc-qw-when="') !== false);
 
             if (isset($_GET['wpc_qw_debug'])) {
                 $restoreScript .= '<script id="wpc-qw-diag"' . ($qwNonce === '' ? '' : ' nonce="' . htmlspecialchars($qwNonce, ENT_QUOTES, 'UTF-8') . '"') . '>(function(){'
@@ -9946,10 +10342,12 @@ class wps_cdn_rewrite
 
     public static function stage_image_sizes_pass($html, $ctx)
     {
+        $rightSized = is_string($html) && strpos($html, 'data-wpc-sized="1"') !== false
+            && function_exists('wpc_policy_cohort') && wpc_policy_cohort('sizing_v1') === 1;
         $imageReader = $ctx->excludedImageTags === [] ? null : $ctx->lazyVerdict;
         if (!is_string($html) || $html === '' || ($imageReader === null && stripos($html, '<img') === false)
             || wps_ic_image_sizing::off() || !($ctx->imageSizing instanceof wps_ic_image_sizing)) {
-            return $html;
+            return $rightSized ? str_replace(' data-wpc-sized="1"', '', $html) : $html;
         }
         $sizing = $ctx->imageSizing;
         $pattern = $imageReader === null ? wps_rewriteLogic::IMG_TAG : $imageReader->imageScanPattern(wps_rewriteLogic::IMG_TAG, false);
@@ -10036,6 +10434,11 @@ class wps_cdn_rewrite
     private static function apply_image_sizes_rules($tag, $sizing, $pictureOffersRungs, $sourceSrcsets = '')
     {
         $tag = self::drop_same_url_ladder($tag, $sizing);
+        $rightSized = strpos($tag, ' data-wpc-sized="1"') !== false
+            && function_exists('wpc_policy_cohort') && wpc_policy_cohort('sizing_v1') === 1;
+        if ($rightSized) {
+            return str_replace(' data-wpc-sized="1"', '', $tag);
+        }
         if (class_exists('WPC_Negotiated_Delivery', false) && WPC_Negotiated_Delivery::metaless_source($tag) !== null) {
             return $tag;
         }
@@ -12701,8 +13104,10 @@ WPCDEVJS;
         }
         $hasStarter = preg_match('#<script id="' . preg_quote($starterId, '#') . '"[^>]*>.*?</script>#s', $html, $existing);
         $lcp = function_exists('wpc_deferred_after_lcp_on') && wpc_deferred_after_lcp_on();
+        $hasAsync = $lcp && strpos($html, '<script type="wpc-late-async-script"') !== false;
+        $hasTap = $lcp && preg_match('/<script type="wpc-late-script"[^>]*\sdata-wpc-late-tap="1"/', $html) === 1;
         $tag = wps_ic_js_delay_v3::wpc_after_hero_starter($heroes, true, $lcp, strpos($html, 'id="wpc-menu-live"') !== false,
-            function_exists('wpc_release_on_lcp_entry_on') && wpc_release_on_lcp_entry_on(), true, false, function_exists('wpc_policy_cohort') && wpc_policy_cohort('late_chain_bound') === 1);
+            function_exists('wpc_release_on_lcp_entry_on') && wpc_release_on_lcp_entry_on(), true, false, function_exists('wpc_policy_cohort') && wpc_policy_cohort('late_chain_bound') === 1, $hasAsync, true, $hasTap);
         if (!preg_match('#^<script[^>]*>(.*?)</script>$#s', $tag, $starter)) {
             return $html;
         }
@@ -14498,17 +14903,20 @@ WPCSZRJS;
 
     private static function wpc_late_chain_plan($html, $event, $keeps = null, $strict = false, $lcp = false, $protect = false, $standdown = false)
     {
-        $degraded = '';
-        $note = function ($why) use ($event, &$degraded) {
-            if (function_exists('wpc_render_belt_note')) {
-                wpc_render_belt_note($event, ['why' => $why], true);
-            }
-            return ['chain' => [], 'why' => $why, 'degraded' => $degraded !== ''];
-        };
         $scripts = wps_ic_script_graph::scripts($html);
         if ($scripts === []) {
             return ['chain' => [], 'why' => ''];
         }
+        $thirdParty = $lcp && function_exists('wpc_policy_cohort') && wpc_policy_cohort('after_lcp_third_party') === 1
+            ? self::wpc_late_chain_third_party($html, $scripts) : [];
+        $side = $thirdParty === [] ? [] : ['third_party' => $thirdParty];
+        $degraded = '';
+        $note = function ($why) use ($event, &$degraded, $side) {
+            if (function_exists('wpc_render_belt_note')) {
+                wpc_render_belt_note($event, ['why' => $why], true);
+            }
+            return ['chain' => [], 'why' => $why, 'degraded' => $degraded !== ''] + $side;
+        };
         $word = function ($attrs, $words) {
             $bare = preg_replace('/(["\'])(?:(?!\1).)*\1/s', ' ', $attrs);
             return (bool) preg_match('/(?<![-\w=])(?:' . $words . ')(?![-\w])/i', (string) $bare);
@@ -14517,6 +14925,17 @@ WPCSZRJS;
             return !preg_match('/\btype\s*=\s*["\']?([^"\'\s>]+)/i', $attrs, $type) || (bool) preg_match('#^(?:text|application)/(?:x-)?(?:java|ecma)script$#i', $type[1]);
         };
         $chain = [];
+        $asBlocking = [];
+        $graph = null;
+        $skipBlocker = function ($script) use (&$graph, &$asBlocking, &$chain) {
+            $graph ??= wps_ic_script_graph::for_request();
+            if (!$graph->has_registry() || $graph->tag_handle(wps_ic_jquery_dependency::attributes($script[1][0]))[0] === '') {
+                $chain = [];
+                $asBlocking = [];
+                return;
+            }
+            $asBlocking[$script[0][1]] = strlen($script[0][0]);
+        };
         $bodyFileMoves = $lcp && strpos($html, 'id="wpc-scripts-late"') === false
             && !(function_exists('wpc_body_js_split_on') && wpc_body_js_split_on() && function_exists('wpc_body_js_on') && wpc_body_js_on());
         $guards = ($lcp || $standdown) ? self::wpc_late_chain_guards($standdown, $html) : null;
@@ -14536,13 +14955,13 @@ WPCSZRJS;
                 continue;
             }
             if (!preg_match('/\bsrc\s*=\s*(["\'])(.*?)\1/is', $attrs, $src)) {
-                $readyReset = false;
+                $readySkip = false;
                 if ($protect && !$isOwn && trim($body) !== '' && preg_match(self::LATE_CHAIN_READY_CALLBACK, $body)) {
                     $readyHold = $degradeInline ? self::wpc_late_chain_ready_hold($html, $body) : '';
                     if ($readyHold === '') {
                         return $note('inline-ready-callback');
                     }
-                    $readyReset = true;
+                    $readySkip = true;
                     if ($readyHold === 'tag' && $holdAt === null) {
                         $holdAt = (int) $script[0][1];
                     }
@@ -14556,8 +14975,8 @@ WPCSZRJS;
                     && !($lcp && self::wpc_late_chain_listener_safe($body))) {
                     return $note('inline-load-listener');
                 }
-                if ($readyReset) {
-                    $chain = [];
+                if ($readySkip) {
+                    $skipBlocker($script);
                     $degraded = $degraded !== '' ? $degraded : 'inline-ready-callback';
                 }
                 continue;
@@ -14584,12 +15003,17 @@ WPCSZRJS;
             if (!$isOwn && wpc_script_opted_out($attrs) && !$word($attrs, 'async|nomodule')
                 && !preg_match('~delay-v3-loader|/wpc-assets/|wpc-yield-|vitals-collector~i', $src[2])) {
                 if ($word($attrs, 'defer')) {
-                    $chain = [];
+                    if ($degradeEager) {
+                        $skipBlocker($script);
+                    } else {
+                        $chain = [];
+                        $asBlocking = [];
+                    }
                     continue;
                 }
                 if ($strict) {
                     if ($degradeEager) {
-                        $chain = [];
+                        $skipBlocker($script);
                         $degraded = $degraded !== '' ? $degraded : 'eager-keep';
                         continue;
                     }
@@ -14603,7 +15027,7 @@ WPCSZRJS;
             if ($keeps !== null && stripos($src[2], 'data:') !== 0 && !(($lcp || $standdown) && self::wpc_late_chain_jquery_core($attrs, $src[2]))
                 && WPC_Callbacks::callWithValue($keeps, html_entity_decode($src[2], ENT_QUOTES))) {
                 if ($degradeManifest) {
-                    $chain = [];
+                    $skipBlocker($script);
                     $degraded = $degraded !== '' ? $degraded : 'kept-by-manifest';
                     continue;
                 }
@@ -14611,7 +15035,7 @@ WPCSZRJS;
             }
             if ($guards !== null && stripos($src[2], 'data:') !== 0 && ($guarded = self::wpc_late_chain_guard($guards, $attrs, $src[2])) !== '') {
                 if ($degradeGuard) {
-                    $chain = [];
+                    $skipBlocker($script);
                     $degraded = $degraded !== '' ? $degraded : $guarded;
                     continue;
                 }
@@ -14619,26 +15043,250 @@ WPCSZRJS;
             }
             $chain[] = [$script[0][1], strlen($script[0][0]), $attrs, $src[2]];
         }
-        if ($chain === []) {
-            return ['chain' => [], 'why' => $degraded, 'degraded' => $degraded !== ''];
-        }
-        if (stripos($html, 'wpcJqueryDeferMarker') !== false && strpos($html, self::JQ_DEFER_GATE_OPEN) === false) {
-            return $note('gate-not-ours');
-        }
         $moves = [];
         foreach ($chain as $script) {
             $moves[$script[0]] = [wps_ic_script_graph::PARK];
         }
-        $protected = wps_ic_script_graph::for_request()->protected_tags($html, $moves);
-        if ($protected !== []) {
-            $chain = array_values(array_filter($chain, function ($script) use ($protected) {
-                return !isset($protected[$script[0]]);
-            }));
-            if ($chain === []) {
-                return $note('native-dependent');
+        if ($moves !== [] && $asBlocking !== []) {
+            $lastBlocker = array_key_last($asBlocking);
+            $prefixMoves = array_filter($moves, function ($offset) use ($lastBlocker) {
+                return $offset < $lastBlocker;
+            }, ARRAY_FILTER_USE_KEY);
+            $prefix = substr($html, 0, $lastBlocker + $asBlocking[$lastBlocker]);
+            $decisions = $graph->decisions($prefix, $prefixMoves, $asBlocking);
+            $unknown = array_keys($decisions, wps_ic_script_graph::UNKNOWN, true);
+            if ($unknown !== []) {
+                $lastUnknown = end($unknown);
+                foreach ($asBlocking as $offset => $length) {
+                    unset($asBlocking[$offset]);
+                    if ($offset > $lastUnknown) {
+                        $moves = array_filter($moves, function ($moveOffset) use ($offset) {
+                            return $moveOffset > $offset;
+                        }, ARRAY_FILTER_USE_KEY);
+                        break;
+                    }
+                }
             }
         }
-        return ['chain' => $chain, 'why' => $degraded, 'degraded' => $degraded !== '', 'hold' => $holdAt];
+        if ($moves === []) {
+            return ['chain' => [], 'why' => $degraded, 'degraded' => $degraded !== ''] + $side;
+        }
+        if (stripos($html, 'wpcJqueryDeferMarker') !== false && strpos($html, self::JQ_DEFER_GATE_OPEN) === false) {
+            return $note('gate-not-ours');
+        }
+        $graph ??= wps_ic_script_graph::for_request();
+        $protected = $graph->protected_tags($html, $moves, $asBlocking);
+        $dep = 0;
+        if ($asBlocking !== [] && $protected !== []) {
+            $withoutBlockers = $html;
+            foreach ($asBlocking as $offset => $length) {
+                $withoutBlockers = substr_replace($withoutBlockers, str_repeat(' ', $length), $offset, $length);
+            }
+            $nativeProtected = $graph->protected_tags($withoutBlockers, $moves);
+            $dep = count(array_diff_key($protected, $nativeProtected));
+        }
+        $held = array_diff_key($moves, $protected);
+        if ($held === [] && $dep === 0) {
+            return $note('native-dependent');
+        }
+        $chain = array_values(array_filter($chain, function ($script) use ($held) {
+            return isset($held[$script[0]]);
+        }));
+        $tap = [];
+        if ($chain !== [] && $lcp && function_exists('wpc_policy_cohort') && wpc_policy_cohort('after_lcp_on_interaction') === 1
+            && strpos($html, 'id="wpc-scripts-late"') === false) {
+            $ids = wpc_policy_list('interaction_ids');
+            if ($ids !== []) {
+                $tap = self::wpc_late_chain_tap($html, $scripts, $chain, $graph, $guards, $ids);
+            }
+        }
+        return ['chain' => $chain, 'why' => $degraded, 'degraded' => $degraded !== '', 'hold' => $holdAt, 'dep' => $dep, 'tap' => $tap] + $side;
+    }
+
+    private static function wpc_late_chain_tap($html, array $scripts, array $chain, wps_ic_script_graph $graph, array $guards, array $ids)
+    {
+        $nonConsumers = [];
+        $withAfter = [];
+        $replays = [];
+        $recordAfter = static function ($id, $src) use (&$withAfter) {
+            if (($src === null || stripos($src, 'data:') === 0) && preg_match('/^(.*-js)-after$/iD', $id, $companion)) {
+                $withAfter[strtolower($companion[1])] = true;
+            }
+        };
+        foreach ($scripts as $script) {
+            $attrs = wps_ic_jquery_dependency::attributes($script[1][0]);
+            $id = (string) ($attrs['id'] ?? '');
+            if ($id === 'wpc-delay-v3-registry') {
+                if (!preg_match('/\bvar wpcScriptRegistry=(\[.*?\]);var wpcDelayV3Cfg=/s', $script[2][0], $registry)) {
+                    return [];
+                }
+                $entries = json_decode($registry[1], true);
+                if (!is_array($entries)) {
+                    return [];
+                }
+                foreach ($entries as $entry) {
+                    $replay = (array) ($entry['attributes'] ?? []);
+                    if (wps_ic_script_graph::kind($replay['type'] ?? '') === '') {
+                        continue;
+                    }
+                    $src = (string) ($entry['src'] ?? '');
+                    $body = (string) ($entry['content'] ?? '');
+                    if (!empty($entry['encoded'])) {
+                        $src = base64_decode($src, true);
+                        $body = base64_decode($body, true);
+                    }
+                    if ($src === false || $body === false || !empty($entry['ext'])) {
+                        return [];
+                    }
+                    $source = $src === '' ? null : trim($src, " \t\n\r\f");
+                    if (self::wpc_late_chain_tap_consumer($source, $body)) {
+                        return [];
+                    }
+                    $recordAfter((string) ($replay['id'] ?? ''), $source);
+                    if ($src !== '') {
+                        $replay['src'] = $src;
+                    }
+                    $replays[] = [$replay, $body];
+                }
+            }
+            if (in_array($id, ['wpc-delay-v3-loader', 'wpc-delay-v3-registry', 'wpc-jquery-defer-marker', 'wpc-jquery-ready-hold', 'wpc-body-js', 'wpc-bgl255-arm', 'wpc-ucss-boot'], true)
+                || self::wpc_own_inline_script($script[1][0])
+                || isset($attrs['src']) && self::wpc_own_script_kind($attrs['src']) !== '') {
+                $nonConsumers[$script[0][1]] = true;
+                continue;
+            }
+            if (wps_ic_script_graph::kind($attrs['type'] ?? '') === '') {
+                continue;
+            }
+            $src = isset($attrs['src']) ? trim(wps_ic_script_graph::decode($attrs['src']), " \t\n\r\f") : null;
+            if (self::wpc_late_chain_tap_consumer($src, $script[2][0])) {
+                return [];
+            }
+            $recordAfter($id, $src);
+        }
+
+        $eligible = [];
+        $roots = [];
+        $guards['tokens'] = array_merge($guards['tokens'], array_map('strtolower', wpc_consent_family_tokens()), wps_ic_js_delay_v3::wpc_analytics_tokens());
+        foreach ($chain as [$offset, , $attrs, $src]) {
+            $attributes = wps_ic_jquery_dependency::attributes($attrs);
+            $id = wps_ic_script_graph::decode($attributes['id'] ?? '');
+            $lowerId = strtolower($id);
+            if (isset($nonConsumers[$offset]) || isset($withAfter[$lowerId])
+                || isset($attributes['data-wpc-menu']) || self::wpc_late_chain_guard($guards, $attrs, $src, $lowerId) !== ''
+                || wps_ic_js_delay_v3::wpc_jquery_family_tag($attributes)
+                || wpc_policy_host_listed($src, wps_ic_js_delay_v3::WPC_AD_CONSENT_HOSTS)) {
+                continue;
+            }
+            list($handle, $inlinePosition) = $graph->tag_handle($attributes);
+            if ($handle !== '' && $inlinePosition === '') {
+                $eligible[$offset] = $handle;
+                if (in_array($id, $ids, true)) {
+                    $roots[$offset] = $handle;
+                }
+            }
+        }
+        if ($roots === []) {
+            return [];
+        }
+
+        $closure = $graph->dependent_handles(array_values($roots));
+        $candidates = array_intersect($eligible, array_keys($closure));
+        $moves = array_fill_keys(array_keys($candidates), [wps_ic_script_graph::TAP]);
+        $free = array_keys($graph->decisions($html, $moves, [], false, $nonConsumers, $replays), wps_ic_script_graph::FREE, true);
+        $remaining = array_fill_keys($free, true);
+        $closure = $graph->dependent_handles(array_values(array_intersect_key($roots, $remaining)));
+        return array_intersect(array_intersect_key($candidates, $remaining), array_keys($closure));
+    }
+
+    private static function wpc_late_chain_tap_consumer($src, $body)
+    {
+        if ($src !== null) {
+            if (stripos($src, 'data:') !== 0) {
+                return false;
+            }
+            if (!preg_match('/^data:([^,]*),(.*)$/isD', $src, $carrier)) {
+                return true;
+            }
+            $body = rawurldecode($carrier[2]);
+            if (strcasecmp(substr($carrier[1], -7), ';base64') === 0) {
+                $body = base64_decode($body, true);
+                if ($body === false) {
+                    return true;
+                }
+            }
+        }
+
+        return wps_ic_jquery_dependency::code_uses_jquery($body)
+            || preg_match('/DOMContentLoaded|readystatechange|addEventListener\s*\(\s*["\']load["\']|\.onload\s*=|\bwindow\.load\b|\.load\(\s*function|\$\(\s*window\s*\)\.on\(\s*["\']load/i', $body);
+    }
+
+    private static function wpc_late_chain_third_party($html, array $scripts)
+    {
+        $bodyAt = wps_ic_js_delay_v3::wpc_real_body_offset($html);
+        if ($bodyAt !== false && preg_match('/\G<body\b((?:[^"\'<>]++|"[^"]*"|\'[^\']*\')*)>/i', $html, $body, 0, $bodyAt)
+            && isset(wps_ic_jquery_dependency::attributes($body[1])['onload'])) {
+            return [];
+        }
+        list($home, $zoneHosts) = wpc_policy_list_hosts();
+        $zoneHosts[] = (string) strtok((string) self::$zone_name, '/');
+        $bareHost = static function ($host) {
+            return preg_replace('/^www\./', '', rtrim(strtolower((string) $host), '.'));
+        };
+        $ownHosts = array_map($bareHost, array_merge([$home], $zoneHosts));
+        $consentHosts = wps_ic_js_delay_v3::WPC_AD_CONSENT_HOSTS;
+        $consentTokens = array_map('strtolower', wpc_consent_family_tokens());
+        $keptHosts = wpc_policy_list('third_party_keep_hosts');
+        $held = [];
+        $containers = [];
+        $hasConsentManager = false;
+        foreach ($scripts as $script) {
+            $attributes = wps_ic_jquery_dependency::attributes($script[1][0]);
+            if (wps_ic_script_graph::kind($attributes['type'] ?? '') !== 'classic') {
+                continue;
+            }
+            $id = strtolower($attributes['id'] ?? '');
+            $body = $script[2][0];
+            if (strpos($id, 'wpc-') === 0 || preg_match('/wpcScriptRegistry|wpcDelayV3Cfg|wpcJqueryDeferMarker|wpcVitals|__wpc/', $body)) {
+                continue;
+            }
+            if (!isset($attributes['src'])) {
+                if (preg_match('/DOMContentLoaded|readystatechange|addEventListener\s*\(\s*["\']load["\']|\.onload\s*=|\bwindow\.load\b|\.load\(\s*function|(?:jQuery|\$)\s*\(\s*window\s*\)\s*\.\s*(?:(?:on|one|bind)\s*\(\s*["\']load|load\s*\()/i', $body)
+                    && !self::wpc_late_chain_listener_safe($body)) {
+                    return [];
+                }
+                continue;
+            }
+            $address = $attributes['src'];
+            $url = trim(html_entity_decode($address, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $name = strtolower($url . ' ' . $id);
+            if (wpc_policy_host_listed($url, $consentHosts)) {
+                $hasConsentManager = true;
+                continue;
+            }
+            foreach ($consentTokens as $token) {
+                if (strpos($name, $token) !== false) {
+                    $hasConsentManager = true;
+                    continue 2;
+                }
+            }
+            if (!isset($attributes['async']) || isset($attributes['nomodule']) || isset($attributes['data-wpc-menu'])
+                || wpc_script_opted_out($attributes) || !preg_match('~^(?:https?:)?//~i', $url)) {
+                continue;
+            }
+            $host = $bareHost(wp_parse_url($url, PHP_URL_HOST));
+            if ($host === '' || in_array($host, $ownHosts, true) || wpc_policy_host_listed($url, $keptHosts)
+                || preg_match('~delay-v3-loader|/wpc-assets/|wpc-yield-|vitals-collector~i', $url)) {
+                continue;
+            }
+            $offset = $script[0][1];
+            if (wp_parse_url($url, PHP_URL_PATH) === '/gtm.js') {
+                $containers[$offset] = true;
+            }
+            $held[$offset] = [$offset, strlen($script[0][0]), $script[1][0], $address, 'wpc-late-async-script'];
+        }
+
+        return $hasConsentManager ? $held : array_diff_key($held, $containers);
     }
 
     private static function wpc_late_chain_ready_hold($html, $body)
@@ -14720,10 +15368,12 @@ WPCSZRJS;
         return $guards;
     }
 
-    private static function wpc_late_chain_guard(array $guards, $attrs, $address)
+    private static function wpc_late_chain_guard(array $guards, $attrs, $address, $id = null)
     {
         $path = strtolower((string) parse_url(html_entity_decode((string) $address, ENT_QUOTES), PHP_URL_PATH));
-        $id = preg_match('/\bid\s*=\s*["\']([^"\']+)["\']/i', (string) $attrs, $named) ? strtolower($named[1]) : '';
+        if ($id === null) {
+            $id = preg_match('/\bid\s*=\s*["\']([^"\']+)["\']/i', (string) $attrs, $named) ? strtolower($named[1]) : '';
+        }
         if (($path !== '' && isset($guards['paths'][$path])) || ($id !== '' && isset($guards['ids'][$id]))) {
             return 'interactive-binder';
         }
@@ -14781,23 +15431,28 @@ WPCSZRJS;
         return true;
     }
 
-    private static function wpc_late_chain_inert($html, array $chain, $type = 'wpc-late-script', $own = false, &$changed = null)
+    private static function wpc_late_chain_inert($html, array $chain, $type = 'wpc-late-script', $own = false, &$changed = null, &$holdAt = null, array $tap = [])
     {
         $changed = 0;
         for ($i = count($chain) - 1; $i >= 0; $i--) {
             list($offset, $length, $attrs, $address) = $chain[$i];
+            $inertType = $chain[$i][4] ?? $type;
             $kept = '';
             if (preg_match_all('/([^\s=\/>"\']+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+)))?/', $attrs, $parts, PREG_SET_ORDER)) {
                 foreach ($parts as $attr) {
                     $name = strtolower($attr[1]);
-                    if ($name === 'defer' || $name === 'src' || $name === 'type') {
+                    if ($name === 'defer' || $name === 'src' || $name === 'type' || ($tap !== [] && $inertType === 'wpc-late-script' && $name === 'data-wpc-late-tap')) {
                         continue;
                     }
                     $value = isset($attr[4]) && $attr[4] !== '' ? $attr[4] : (isset($attr[3]) && $attr[3] !== '' ? $attr[3] : (isset($attr[2]) ? $attr[2] : null));
                     $kept .= ' ' . $attr[1] . ($value === null ? '' : '="' . str_replace('"', '&quot;', $value) . '"');
                 }
             }
-            $inert = '<script type="' . $type . '"' . $kept . ($own ? ' data-wpc-own="1"' : '') . ' data-wpc-late-src="' . str_replace('"', '&quot;', $address) . '"></script>';
+            $inert = '<script type="' . $inertType . '"' . $kept . ($own ? ' data-wpc-own="1"' : '') . (isset($tap[$offset]) ? ' data-wpc-late-tap="1"' : '')
+                . ' data-wpc-late-src="' . str_replace('"', '&quot;', $address) . '"></script>';
+            if ($holdAt !== null && $offset < $holdAt) {
+                $holdAt += strlen($inert) - $length;
+            }
             $next = substr($html, 0, $offset) . $inert . substr($html, $offset + $length);
             $changed += $next !== $html ? 1 : 0;
             $html = $next;
@@ -15693,17 +16348,26 @@ WPCSZRJS;
         };
         $plan = self::wpc_late_chain_plan($html, 'after-hero-skip', $keeps, true, $lcp, self::wpc_csp_carrier_safe_on());
         $chain = $plan['chain'];
+        $thirdParty = $plan['third_party'] ?? [];
+        $tap = $plan['tap'] ?? [];
         $entry = function_exists('wpc_release_on_lcp_entry_on') && wpc_release_on_lcp_entry_on();
-        $starter = wps_ic_js_delay_v3::wpc_after_hero_starter($heroes, $chain !== [], $lcp, strpos($html, 'id="wpc-menu-live"') !== false, $entry, false, !empty($plan['degraded']), function_exists('wpc_policy_cohort') && wpc_policy_cohort('late_chain_bound') === 1);
+        $chainEvent = $thirdParty === [] || $chain !== [] || ($plan['why'] !== 'gate-not-ours' && strpos($html, 'id="wpc-scripts-late"') === false);
+        $starter = wps_ic_js_delay_v3::wpc_after_hero_starter($heroes, $chain !== [], $lcp, strpos($html, 'id="wpc-menu-live"') !== false, $entry, false, !empty($plan['degraded']), function_exists('wpc_policy_cohort') && wpc_policy_cohort('late_chain_bound') === 1, $thirdParty !== [], $chainEvent, $tap !== []);
         if ($starter === '') {
             $note('starter');
             return $html;
         }
         $held = 0;
-        if ($chain !== []) {
-            $html = self::wpc_late_chain_inert($html, $chain, 'wpc-late-script', false, $held);
-            if (isset($plan['hold']) && is_int($plan['hold'])) {
-                $html = substr_replace($html, self::wpc_late_ready_hold_tag(), $plan['hold'], 0);
+        if ($chain !== [] || $thirdParty !== []) {
+            $inert = $chain;
+            if ($thirdParty !== []) {
+                $inert = array_merge($inert, $thirdParty);
+                usort($inert, static function ($a, $b) { return $a[0] <=> $b[0]; });
+            }
+            $holdAt = $chain !== [] ? ($plan['hold'] ?? null) : null;
+            $html = self::wpc_late_chain_inert($html, $inert, 'wpc-late-script', false, $held, $holdAt, $tap);
+            if ($holdAt !== null) {
+                $html = substr_replace($html, self::wpc_late_ready_hold_tag(), $holdAt, 0);
             }
         }
         $gateMoved = 0;
@@ -15717,7 +16381,7 @@ WPCSZRJS;
                 return '<script type="wpc-late-script" data-wpc-late-first="1" data-wpc-late-src="' . $address[1] . '"' . $rest . '></script>';
             }, $html, 1);
         }
-        $verdict = 'held-' . $held . ($plan['why'] !== '' ? '-' . $plan['why'] : '') . (!empty($plan['degraded']) ? '-d' : '') . '-c' . wps_ic_js_delay_v3::wpc_after_hero_cap($entry);
+        $verdict = 'held-' . $held . (!empty($plan['dep']) ? '-dep' . (int) $plan['dep'] : '') . ($tap !== [] ? '-i' . count($tap) : '') . ($thirdParty !== [] ? '-tp' . count($thirdParty) : '') . ($plan['why'] !== '' ? '-' . $plan['why'] : '') . (!empty($plan['degraded']) ? '-d' : '') . '-c' . wps_ic_js_delay_v3::wpc_after_hero_cap($entry);
         if (function_exists('wpc_render_belt_note')) {
             wpc_render_belt_note('after-hero', ['chain' => count($chain), 'gate' => (int) $gateMoved, 'why' => $plan['why']] + ($lcp ? ['lcp' => 1] : []), true);
         }
@@ -16232,6 +16896,11 @@ WPCSZRJS;
 
         if (isset($_GET['cdn']) && (string) $_GET['cdn'] === '0') {
             self::$cdnEnabled = false;
+        }
+
+        if (function_exists('wpc_cdn_off_is_transient') && function_exists('wp_load_alloptions')
+            && isset(wp_load_alloptions()['wpc_cdn_off_since'])) {
+            wpc_cdn_off_is_transient();
         }
 
         if (!self::$cdnEnabled && !in_array($_SERVER['PHP_SELF'], ['/wp-login.php', '/wp-register.php'])) {
@@ -20831,6 +21500,22 @@ WPCSZRJS;
 
         if (!empty(self::$settings['background-sizing']) && self::$settings['background-sizing'] == 1) {
             $backgroundUrlPattern = '/background-image:\s*url\((\'|"|&quot;)(.*?)(\'|"|&quot;)\)/i';
+            if (function_exists('wpc_policy_cohort') && wpc_policy_cohort('sizing_v1') === 1) {
+                $html = preg_replace_callback('~' . wps_rewriteLogic::openTag('[a-z][a-z0-9:_-]*') . '~i', function ($match) use ($ctx, $backgroundUrlPattern) {
+                    $tag = $match[0];
+                    $style = wps_rewriteLogic::tagAttribute($tag, 'style');
+                    if (empty($style['raw'])) {
+                        return $tag;
+                    }
+                    $sized = preg_replace_callback($backgroundUrlPattern, function ($url) use ($ctx, $tag) {
+                        $origin = str_replace('&#039;', '', $url[2]);
+                        $rewritten = $this->cdn_rewrite_url([$origin], false, $ctx);
+                        $sizedUrl = wps_rewriteLogic::rightSizeBackgroundUrl($origin, (string) $rewritten, '', $tag);
+                        return $sizedUrl !== $origin && $sizedUrl !== '' ? str_replace($url[2], $sizedUrl, $url[0]) : $url[0];
+                    }, $style['raw']);
+                    return is_string($sized) ? substr_replace($tag, $sized, $style['value_at'], strlen($style['raw'])) : $tag;
+                }, $html) ?? $html;
+            }
             $html = preg_replace_callback($backgroundUrlPattern, function ($matches) use ($ctx) {
                 $rawUrl = (string) $matches[2];
                 if ($rawUrl === '' || stripos($rawUrl, 'data:') === 0) {
@@ -20841,6 +21526,7 @@ WPCSZRJS;
                 if (!is_string($rewrittenUrl) || $rewrittenUrl === '') {
                     return $matches[0];
                 }
+                $rewrittenUrl = wps_rewriteLogic::rightSizeBackgroundUrl($url, $rewrittenUrl);
                 return 'background-image: url(' . $matches[1] . $rewrittenUrl . $matches[3] . ')';
             }, $html);
         }
@@ -23080,6 +23766,9 @@ JS;
 
         if ((self::$externalUrlEnabled == 'false' || self::$externalUrlEnabled == '0') && !self::image_url_matching_site_url($image[0])) {
             return $image[0];
+        }
+        if (!$readOnly && !$ctx->isAmp) {
+            $image[0] = $image_tag = wps_rewriteLogic::rightSizeImage($image[0]);
         }
 
         $hiddenReason = $lazyVerdict->hiddenReason($image[0], $ctx->deviceHiddenImages);

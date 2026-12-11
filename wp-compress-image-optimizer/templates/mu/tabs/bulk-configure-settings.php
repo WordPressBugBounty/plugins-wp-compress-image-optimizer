@@ -4,7 +4,7 @@
  * File: templates/mu/tabs/bulk-configure-settings.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include WPS_IC_DIR . 'classes/gui-v4.class.php';
 $options = new wps_ic_options();

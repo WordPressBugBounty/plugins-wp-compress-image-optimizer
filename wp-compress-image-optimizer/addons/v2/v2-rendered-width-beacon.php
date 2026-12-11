@@ -4,7 +4,7 @@
  * File: addons/v2/v2-rendered-width-beacon.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('ABSPATH')) {
     exit;
@@ -13,8 +13,55 @@ if (!defined('ABSPATH')) {
 if (!function_exists('wpc_v2_rendered_width_beacon_enabled')) {
     function wpc_v2_rendered_width_beacon_enabled()
     {
+        if (wpc_v2_sizing_beacon_on()) {
+            return true;
+        }
         $opt = function_exists('get_option') ? get_option('wpc_v2_rendered_width_beacon_enabled', 0) : 0;
         return (bool) apply_filters('wpc_v2_rendered_width_beacon_enabled', !empty($opt));
+    }
+}
+
+if (!function_exists('wpc_v2_sizing_beacon_on')) {
+    function wpc_v2_sizing_beacon_on()
+    {
+        return function_exists('wpc_policy_cohort') && wpc_policy_cohort('sizing_beacon') === 1;
+    }
+}
+
+if (!function_exists('wpc_v2_sizing_beacon_rows')) {
+    function wpc_v2_sizing_beacon_rows(array $samples)
+    {
+        $rows = [];
+        foreach ($samples as $sample) {
+            if (!is_array($sample)) {
+                continue;
+            }
+            $hash = $sample['path_hash'] ?? '';
+            $width = $sample['css_px'] ?? 0;
+            $dpr = $sample['dpr'] ?? 0;
+            $kind = $sample['kind'] ?? '';
+            if (!is_string($hash) || !preg_match('/\A[0-9a-f]{64}\z/', $hash)
+                || !is_int($width) || $width < 1 || $width > 16384
+                || (!is_int($dpr) && !is_float($dpr)) || $dpr < 0.1 || $dpr > 16
+                || !in_array($kind, ['img', 'link'], true)) {
+                continue;
+            }
+            $dpr = round($dpr, 2);
+            $key = $hash . '/' . $width . '/' . $dpr . '/' . $kind;
+            unset($rows[$key]);
+            $rows[$key] = ['path_hash' => $hash, 'css_px' => $width, 'dpr' => $dpr, 'kind' => $kind];
+        }
+        return array_slice(array_values($rows), -100);
+    }
+}
+
+if (!function_exists('wpc_v2_sizing_beacon_payload')) {
+    function wpc_v2_sizing_beacon_payload()
+    {
+        if (!wpc_v2_sizing_beacon_on()) {
+            return [];
+        }
+        return wpc_v2_sizing_beacon_rows((array) get_option('wpc_v2_sizing_beacon_aggregate', []));
     }
 }
 
@@ -73,6 +120,14 @@ if (!function_exists('wpc_v2_rw_beacon_receive')) {
             wp_send_json_error('busy', 429);
         }
 
+        if (wpc_v2_sizing_beacon_on()) {
+            $incoming = wpc_v2_sizing_beacon_rows(array_slice($samples, 0, 50));
+            $aggregate = wpc_v2_sizing_beacon_rows(array_merge(wpc_v2_sizing_beacon_payload(), $incoming));
+            update_option('wpc_v2_sizing_beacon_aggregate', $aggregate, false);
+            wp_send_json_success(['stored' => count($incoming)]);
+            return;
+        }
+
         $store = get_option('wpc_v2_rw_beacon_samples', []);
         if (!is_array($store)) {
             $store = [];
@@ -106,7 +161,13 @@ if (!function_exists('wpc_v2_rw_beacon_receive')) {
     }
 }
 
-if (wpc_v2_rendered_width_beacon_enabled()) {
-    add_action('wp_ajax_wpc_v2_rw_beacon',        'wpc_v2_rw_beacon_receive');
-    add_action('wp_ajax_nopriv_wpc_v2_rw_beacon', 'wpc_v2_rw_beacon_receive');
-}
+add_action('wp_ajax_wpc_v2_rw_beacon', function () {
+    if (wpc_v2_rendered_width_beacon_enabled()) {
+        wpc_v2_rw_beacon_receive();
+    }
+}, 10, 0);
+add_action('wp_ajax_nopriv_wpc_v2_rw_beacon', function () {
+    if (wpc_v2_rendered_width_beacon_enabled()) {
+        wpc_v2_rw_beacon_receive();
+    }
+}, 10, 0);

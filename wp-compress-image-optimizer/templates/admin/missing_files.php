@@ -4,7 +4,7 @@
  * File: templates/admin/missing_files.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!current_user_can('manage_options')) {
     return;

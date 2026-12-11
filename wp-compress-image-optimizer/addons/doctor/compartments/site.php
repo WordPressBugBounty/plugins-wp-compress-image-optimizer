@@ -4,7 +4,7 @@
  * File: addons/doctor/compartments/site.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!class_exists('wps_ic_doctor_site')) {
     class wps_ic_doctor_site extends wps_ic_doctor_compartment

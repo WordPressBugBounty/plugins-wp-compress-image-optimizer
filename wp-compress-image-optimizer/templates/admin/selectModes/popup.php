@@ -4,7 +4,7 @@
  * File: templates/admin/selectModes/popup.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
  if (!defined('WPS_IC_TEXTDOMAIN')) return; ?>
 <div id="select-mode" style="display: none;">

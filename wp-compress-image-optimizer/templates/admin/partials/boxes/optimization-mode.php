@@ -6,7 +6,7 @@
  * File: templates/admin/partials/boxes/optimization-mode.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
     echo $user_credits->bytes->leftover; ?>" style="padding-top: 0px;">
         <input type="checkbox" id="wp-ic-setting[live-cdn]" data-on-text="Live CDN" data-off-text="Local" value="1"

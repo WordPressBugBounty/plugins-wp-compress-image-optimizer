@@ -4,7 +4,7 @@
  * File: templates/admin/partials/popups/exclude-url.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if ($option = 'exclude-url-from-all'){
 	$current_option = 'exclude-url-from-all';

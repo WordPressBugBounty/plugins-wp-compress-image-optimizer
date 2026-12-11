@@ -21,7 +21,7 @@
 
     
     var rate = (typeof cfg.sample === 'number') ? cfg.sample : 1;
-    if (rate < 1 && Math.random() > rate) {
+    if (rate < 1 && (cfg.aggregate ? Math.random() >= rate : Math.random() > rate)) {
         return;
     }
 
@@ -50,8 +50,61 @@
         return out;
     }
 
-    function send() {
-        var samples = collect();
+    function collectAggregate() {
+        if (!window.crypto || !window.crypto.subtle || typeof TextEncoder === 'undefined') {
+            return Promise.resolve([]);
+        }
+        var imgs = document.querySelectorAll('img');
+        var dpr = Math.round((window.devicePixelRatio || 1) * 100) / 100;
+        var seen = Object.create(null);
+        var pending = [];
+        var encoder = new TextEncoder();
+
+        function add(address, width, kind) {
+            if (!address || pending.length >= 50) {
+                return;
+            }
+            var url;
+            try {
+                url = new URL(address, document.baseURI);
+            } catch (error) {
+                return;
+            }
+            if (!/^https?:$/.test(url.protocol)) {
+                return;
+            }
+            var path = url.pathname.replace(/^.*\/(?:u|a):https?:\/\/[^/]+(?=\/)/, '');
+            var key = kind + '/' + width + '/' + path;
+            if (!/\.(?:jpe?g|png|gif|webp|avif|svg)$/i.test(path) || seen[key]) {
+                return;
+            }
+            seen[key] = true;
+            pending.push(window.crypto.subtle.digest('SHA-256', encoder.encode(path)).then(function (digest) {
+                var bytes = new Uint8Array(digest);
+                var hash = '';
+                for (var i = 0; i < bytes.length; i++) {
+                    hash += ('0' + bytes[i].toString(16)).slice(-2);
+                }
+                return { path_hash: hash, css_px: width, dpr: dpr, kind: kind };
+            }));
+        }
+
+        for (var i = 0; i < imgs.length && pending.length < 50; i++) {
+            var el = imgs[i];
+            var width = Math.ceil(el.getBoundingClientRect().width);
+            if (width <= 0) {
+                continue;
+            }
+            add(el.currentSrc || el.src, width, 'img');
+            var link = el.closest('a[href]');
+            if (link) {
+                add(link.href, width, 'link');
+            }
+        }
+        return Promise.all(pending);
+    }
+
+    function sendSamples(samples) {
         if (!samples.length) {
             return;
         }
@@ -78,7 +131,15 @@
     }
 
     
-    function schedule() { setTimeout(send, 800); }
+    function schedule() {
+        setTimeout(function () {
+            if (cfg.aggregate) {
+                collectAggregate().then(sendSamples, function () {});
+            } else {
+                sendSamples(collect());
+            }
+        }, 800);
+    }
     if (document.readyState === 'complete') {
         schedule();
     } else {

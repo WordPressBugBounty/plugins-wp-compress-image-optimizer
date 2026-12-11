@@ -4,13 +4,13 @@
  * File: defines.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('ABSPATH')) { exit; }
 include __DIR__ . '/addons/cache/wpc-shim.php';
 include_once __DIR__ . '/addons/cache/wpc-fs.php';
 if (is_file(__DIR__ . '/addons/cache/wpc-tls.php')) {
-    require_once __DIR__ . '/addons/cache/wpc-tls.php';
+    include_once __DIR__ . '/addons/cache/wpc-tls.php';
 }
 add_filter('pre_http_request', 'wpc_upgrade_http_guard', PHP_INT_MAX, 3);
 add_filter('upgrader_pre_install', 'wpc_upgrade_begin', PHP_INT_MAX, 2);
@@ -38,8 +38,11 @@ if (!function_exists('wpc_dncp_checkpoint')) {
 
     function wpc_crit_ignore_dncp()
     {
-        return function_exists('wpc_policy_cohort') ? wpc_policy_cohort('crit_input_ignore_dncp') === 1
-            : (int) (wpc_policy_snapshot()['cohorts']['crit_input_ignore_dncp'] ?? 0) === 1;
+        if (function_exists('wpc_policy_cohort')) {
+            return wpc_policy_cohort('crit_input_ignore_dncp') === 1;
+        }
+        $policy = wpc_policy_snapshot();
+        return (int) ($policy['cohorts']['crit_input_ignore_dncp'] ?? 0) === 1 && !isset(wpc_policy_trial_due($policy)['crit_input_ignore_dncp']);
     }
 
     function wpc_dncp_fields($includeOwn = false, $forced = false)
@@ -178,7 +181,8 @@ if (!function_exists('wpc_crit_meta_files')) {
 
     function wpc_crit_meta_files()
     {
-        return ['url.txt', 'uuid.txt', 'land_uuid.txt', 'pointer_checked.txt', 'pointer_fast.txt', 'dispatch_ts.txt', 'land_ts.txt',
+        return ['url.txt', 'uuid.txt', 'land_uuid.txt', 'plan_signal_gen.txt', 'pointer_checked.txt', 'pointer_fast.txt', 'pointer_swept.txt',
+            'pointer_failures.txt', 'derived_repull.txt', 'dispatch_ts.txt', 'land_ts.txt',
             'stale.txt', 'tpl.txt', 'used_tpl.txt', 'lcp_url.txt', 'lcp_src.txt',
             'delay_url.txt', 'fonts_url.txt', 'used_css_url.txt', 'used_css_mobile_url.txt',
             'used_css_desktop_url.txt', 'used_css_sheets_url.txt', 'crit_combined_url.txt',
@@ -350,12 +354,18 @@ if (!function_exists('wpc_policy_snapshot')) {
         $p = wpc_policy_defaults();
         $stored = wpc_policy_stored($memo_inputs);
         if (is_array($stored)) {
-            foreach (['serve', 'land', 'scope', 'formats', 'budget', 'version', 'cohorts', 'wpc_levers', 'wpc_lists', 'wpc_trial', 'pull_poll_s'] as $k) {
+            foreach (['serve', 'land', 'scope', 'formats', 'budget', 'version', 'cohorts', 'wpc_levers', 'wpc_lists', 'wpc_trial', 'pull_poll_s', 'trial_until'] as $k) {
                 if (array_key_exists($k, $stored)) {
                     $p[$k] = $stored[$k];
                 }
             }
             $p['source'] = 'orchestrator';
+            if (is_array($stored['trial_until'] ?? null) && $stored['trial_until'] !== [] && empty($GLOBALS['wpc_trial_render_private'])
+                && array_intersect_key(array_filter((array) ($stored['cohorts'] ?? [])), $stored['trial_until']) !== []) {
+                $GLOBALS['wpc_trial_render_private'] = true;
+                wpc_policy_trial_headers();
+                add_action('send_headers', 'wpc_policy_trial_headers', 99);
+            }
         }
         if (!is_array($stored) || $stored === []) {
             $builtin = function_exists('wpc_policy_builtin_cohorts') ? wpc_policy_builtin_cohorts() : wpc_policy_builtin_cohorts_for_site();
@@ -385,12 +395,38 @@ if (!function_exists('wpc_policy_snapshot')) {
     }
 }
 
+function wpc_policy_trial_due(array $policy)
+{
+    $due = [];
+    if (!empty($policy['trial_until']) && is_array($policy['trial_until'])) {
+        $now = time();
+        foreach ($policy['trial_until'] as $name => $until) {
+            if ($until <= $now && ($policy['cohorts'][$name] ?? 0) === 1) {
+                $due[$name] = 0;
+            }
+        }
+    }
+    return $due;
+}
+
+function wpc_policy_trial_headers()
+{
+    if (function_exists('wpc_send_header') && !headers_sent()) {
+        if (function_exists('wpc_drop_cache_control_overrides')) {
+            wpc_drop_cache_control_overrides();
+        }
+        wpc_send_header('Cache-Control: private, no-store, max-age=0', true);
+        wpc_send_header('X-LiteSpeed-Cache-Control: no-cache', true);
+    }
+}
+
 if (!function_exists('wpc_policy_cohort_stored')) {
 
     function wpc_policy_cohort_stored($name)
     {
         $policy = function_exists('get_option') ? get_option(defined('WPC_POLICY_OPTION') ? WPC_POLICY_OPTION : 'wpc_policy23', []) : [];
-        return is_array($policy) && isset($policy['cohorts'][$name]) && (int) $policy['cohorts'][$name] === 1;
+        return is_array($policy) && isset($policy['cohorts'][$name]) && (int) $policy['cohorts'][$name] === 1
+            && (!isset($policy['trial_until'][$name]) || $policy['trial_until'][$name] > time());
     }
 }
 
@@ -405,8 +441,8 @@ if (!function_exists('wpc_dispatch_after_response_on')) {
         }
         if (function_exists('has_filter')
             && (has_filter(WPC_POLICY_OPTION) !== false || has_filter('wpc_plugin_default_cohorts') !== false)) {
-            $cohorts = wpc_policy_snapshot()['cohorts'] ?? [];
-            return is_array($cohorts) && (int) ($cohorts['dispatch_after_response'] ?? 0) === 1;
+            $policy = wpc_policy_snapshot();
+            return (int) ($policy['cohorts']['dispatch_after_response'] ?? 0) === 1 && !isset(wpc_policy_trial_due($policy)['dispatch_after_response']);
         }
         return wpc_policy_cohort_stored('dispatch_after_response');
     }
@@ -752,9 +788,8 @@ if (!function_exists('wpc_litespeed_purge_url')) {
         do_action('litespeed_purge_url', $url);
     }
 }
-
-if (!function_exists('wpc_v2_att_map_forget')) {
-    function wpc_v2_att_map_forget()
+if (!function_exists('wpc_att_map_forget')) {
+    function wpc_att_map_forget()
     {
         if (!class_exists('wps_rewriteLogic') && @is_file(__DIR__ . '/addons/cdn/rewriteLogic.php')) {
             include_once __DIR__ . '/addons/cdn/rewriteLogic.php';
@@ -763,7 +798,7 @@ if (!function_exists('wpc_v2_att_map_forget')) {
             wps_rewriteLogic::wpc_att_map_forget();
         }
     }
-    add_action('add_attachment', 'wpc_v2_att_map_forget');
+    add_action('add_attachment', 'wpc_att_map_forget');
 }
 
 if (!function_exists('wpc_object_cache_flush')) {
@@ -909,7 +944,8 @@ if (!function_exists('wpc_service_sslverify')) {
     function wpc_service_sslverify($url = '')
     {
         $policy = wpc_policy_stored();
-        $verify = ($policy['cohorts']['tls_verify'] ?? null) !== 0;
+        $verify = ($policy['cohorts']['tls_verify'] ?? null) !== 0
+            && (!is_array($policy) || !isset(wpc_policy_trial_due($policy)['tls_verify']));
         return function_exists('apply_filters') ? (bool) apply_filters('wpc_service_sslverify', $verify, (string) $url) : $verify;
     }
 }
@@ -4854,6 +4890,9 @@ if (!function_exists('wpc_purge_is_first_party')) {
 if (!function_exists('wpc_purge_request_allowed')) {
     function wpc_purge_request_allowed($what = '')
     {
+        if (function_exists('wpc_policy_preview') && wpc_policy_preview() !== null) {
+            return false;
+        }
         if (wpc_purge_is_first_party()) {
             return true;
         }
@@ -6941,7 +6980,17 @@ if (!function_exists('wpc_saved_page_read')) {
             if (!$lock || !@flock($lock, LOCK_EX | LOCK_NB)) { return false; }
             $tmp = $file . '.tmp.' . wpc_host_call('getmypid') . '.' . substr(md5(uniqid('', true)), 0, 8);
             $gzip = gzencode($html, 6);
-            if ($afterResponse && is_string($gzip)) {
+            $anonymous = ($afterResponse || wpc_saved_page_cookies_ok(true)) && wps_ic_url_key::sessionCookieMatch() === ''
+                && !wpc_crit_foreign_personal_page();
+            if ($anonymous && function_exists('headers_list')) {
+                foreach (headers_list() as $header) {
+                    if (stripos($header, 'Set-Cookie:') === 0) {
+                        $anonymous = false;
+                        break;
+                    }
+                }
+            }
+            if ($anonymous && is_string($gzip)) {
                 $gzip[3] = "\x10";
                 $gzip = substr($gzip, 0, 10) . "wpc-anonymous\0" . substr($gzip, 10);
             }
@@ -8380,9 +8429,20 @@ if (!function_exists('wpc_lever_test_headers')) {
             . ';test=' . (int) $signed['test'] . ';applied=' . implode(',', $applied)
             . ($unknown !== [] ? ';unknown=' . implode(',', $unknown) : '')
             . ($blocked !== [] ? ';blocked=' . implode(',', $blocked) : '');
+        if (isset($signed['preview']) && function_exists('wpc_drop_cache_control_overrides')) {
+            wpc_drop_cache_control_overrides();
+        }
         wpc_send_header('Cache-Control: private, no-store, max-age=0', true);
         wpc_send_header('Expires: ' . gmdate('D, d M Y H:i:s') . ' GMT', true);
         wpc_send_header($line, true);
+        if (isset($signed['preview'])) {
+            wpc_send_header('X-LiteSpeed-Cache-Control: no-cache', true);
+            wpc_send_header('X-WPC-Preview-Baked: critical-css,plan-files,lcp.json,delay.json,cohort.txt,mu-fast-404,htaccess', true);
+            $baked = array_intersect(['off_bc_htaccess', 'htaccess_upload_hosts'], array_keys($signed['preview']['cohorts']));
+            if ($baked !== []) {
+                wpc_send_header('X-WPC-Preview-Baked-Switches: ' . implode(',', $baked), true);
+            }
+        }
     }
 }
 if (!function_exists('wpc_lever_test_begin')) {
@@ -10222,6 +10282,14 @@ if (!function_exists('wpc_levered_settings')) {
             return $settings;
         }
         $settings = wpc_crit_shown_settings(wpc_fonts_origin_settings($settings));
+        $preview = function_exists('wpc_policy_preview') ? wpc_policy_preview() : null;
+        if (isset($preview['formats']) && class_exists('WPC_Delivery_Resolver')) {
+            $mode = WPC_Delivery_Resolver::effective_ceiling($settings);
+            $rank = ['off' => 0, 'webp' => 1, 'avif' => 2];
+            if ($rank[$preview['formats']] < $rank[$mode]) {
+                $settings[WPC_Delivery_Resolver::NEXTGEN_OPTION] = $preview['formats'];
+            }
+        }
         if (!function_exists('wpc_lever')) {
             return $settings;
         }
@@ -11655,8 +11723,11 @@ if (!function_exists('wpc_delivery_config_stamped')) {
     }
 }
 if (!function_exists('wpc_delivery_config_version_flip')) {
-    function wpc_delivery_config_version_flip($force = false, $hard = false)
+    function wpc_delivery_config_version_flip($force = false, $hard = false, $policy = false)
     {
+        if (function_exists('wpc_policy_preview') && wpc_policy_preview() !== null) {
+            return;
+        }
         try {
             $hard = $force === true && $hard === true;
             $config_signature = wpc_delivery_config_signature();
@@ -11674,7 +11745,8 @@ if (!function_exists('wpc_delivery_config_version_flip')) {
                 update_option('wpc_dcv', $config_signature, false);
             }
             if (class_exists('wps_ic_cache_integrations')) {
-                $mode = $hard || (function_exists('wpc_policy_cohort') && wpc_policy_cohort('render_flip_hard_purge') === 1) ? 'render-flip' : null;
+                $mode = $hard || (function_exists('wpc_policy_cohort') && wpc_policy_cohort('render_flip_hard_purge') === 1)
+                    ? 'render-flip' : ($policy ? 'render-flip-soft' : null);
                 if (wps_ic_cache_integrations::purgeAll(false, true, false, true, true, false, $mode) === false) {
                     return;
                 }
@@ -12980,7 +13052,7 @@ if (!function_exists('wpc_site_key_matches')) {
     }
 }
 
-require_once __DIR__ . '/addons/v2/v2-cmd-census.php';
+include_once __DIR__ . '/addons/v2/v2-cmd-census.php';
 
 if (!function_exists('wpc_hidden_menus_request')) {
 
@@ -13087,10 +13159,10 @@ if (!function_exists('wpc_v2_identity_clear')) {
 
 if (!function_exists('wpc_site_address_confirmed')) {
 
-    function wpc_site_address_confirmed($sender)
+    function wpc_site_address_confirmed($sender, $deadline = null)
     {
         if (class_exists('wps_ic') && method_exists('wps_ic', 'site_address_confirmed')) {
-            return wps_ic::site_address_confirmed($sender);
+            return wps_ic::site_address_confirmed($sender, $deadline);
         }
         if (function_exists('wpc_cache_first_log')) {
             wpc_cache_first_log('config-sync-refused', '', '', ['why' => 'checker-unloaded', 'sender' => (string) $sender]);

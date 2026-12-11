@@ -4,7 +4,7 @@
  * File: traits/url_key.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!function_exists('str_contains')) {
     function str_contains($haystack, $needle)
@@ -117,7 +117,7 @@ if (!function_exists('wpc_cache_host_origin')) {
 }
 
 if (is_file(dirname(__DIR__) . '/addons/cache/host-admission.php')) {
-    require_once dirname(__DIR__) . '/addons/cache/host-admission.php';
+    include_once dirname(__DIR__) . '/addons/cache/host-admission.php';
 }
 
 class wps_ic_url_key
@@ -667,7 +667,7 @@ class wps_ic_url_key
             'disablewpc', 'wpc_visitor_mode', 'remote_generate_critical', 'dbgcache',
             'forcecritical', 'removecritical', 'forcerecombine', 'crit', 'cdn', 'nocache',
             'wpc_no_buffer', 'wpc_smoke', 'wpcdoc', 'wpc_perf_debug', 'wpc_img_debug',
-            'wpc_tier', 'wpc_key', 'wpc_stages', 'stop_before', 'stop_after', 'no_rewriter', 'apikey', 'wpc_sig', 'wpc_exp'];
+            'wpc_tier', 'wpc_key', 'wpc_stages', 'stop_before', 'stop_after', 'no_rewriter', 'apikey', 'wpc_sig', 'wpc_exp', 'wpc_preview'];
     }
 
     public static function tierNames()
@@ -891,6 +891,15 @@ class wps_ic_url_key
         }
 
         parse_str($parts['query'], $query);
+
+        if (array_key_exists('wpc_preview', $query)) {
+            unset($query['wpc_preview'], $query['wpc_exp'], $query['wpc_sig']);
+            foreach (array_keys($query) as $param) {
+                if (strpos((string) $param, 'wpc_lever_') === 0) {
+                    unset($query[$param]);
+                }
+            }
+        }
 
         foreach ($trackingParams as $param) {
             unset($query[$param]);

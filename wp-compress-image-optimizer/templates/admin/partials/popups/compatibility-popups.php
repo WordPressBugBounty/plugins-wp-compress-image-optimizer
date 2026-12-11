@@ -8,7 +8,7 @@
  * File: templates/admin/partials/popups/compatibility-popups.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
  echo WPS_IC_URI; ?>assets/images/compatibility.svg"/>
         </div>

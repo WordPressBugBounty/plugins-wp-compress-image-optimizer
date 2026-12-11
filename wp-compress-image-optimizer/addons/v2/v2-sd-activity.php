@@ -4,7 +4,7 @@
  * File: addons/v2/v2-sd-activity.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('WPC_SD_FEED_OPTION')) {
     define('WPC_SD_FEED_OPTION', 'wpc_sd_feed');

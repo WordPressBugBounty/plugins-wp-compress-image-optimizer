@@ -4,7 +4,7 @@
  * File: templates/samples/advancedCacheSample.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 
 defined('ABSPATH') || exit;
@@ -73,16 +73,18 @@ if (version_compare(PHP_VERSION, '7.2', '<')
   return;
 }
 
-foreach (['traits/url_key.php', 'classes/config.class.php', 'addons/cache/wpc-shim.php', 'addons/cache/wpc-fs.php', 'addons/cache/advancedCache.php'] as $wpc_part) {
-  if (!file_exists($pluginExists . $wpc_part)) {
-    return;
-  }
+$wpc_dropin_boot = $pluginExists . 'wp-compress-boot.php';
+if (!function_exists('wpc_plugin_boot_load') && is_readable($wpc_dropin_boot)) {
+    try {
+        include_once $wpc_dropin_boot;
+    } catch (\Throwable $wpc_dropin_boot_error) {
+    }
 }
-
-include_once $pluginExists . 'traits/url_key.php';
-include_once $pluginExists . 'classes/config.class.php';
-include_once $pluginExists . 'addons/cache/advancedCache.php';
-
+if (!function_exists('wpc_plugin_boot_load')
+    || !wpc_plugin_boot_ready()
+    || !wpc_plugin_boot_load(['traits/url_key.php', 'classes/config.class.php', 'addons/cache/advancedCache.php'])) {
+    return;
+}
 
 if (class_exists('wps_ic_url_key') && method_exists('wps_ic_url_key', 'loginCookieName')) {
   $wpc_signed_in = wps_ic_url_key::loginCookieName() !== '';
@@ -252,7 +254,7 @@ if (!$cache->byPass() && $cache->cacheExists($prefix)) {
 function wps_ic_early_buffer_callback($html) {
 		global $wps_ic_cdn_instance;
 
-		if (isset($wps_ic_cdn_instance) && method_exists($wps_ic_cdn_instance, 'saveCache')) {
+		if (empty($GLOBALS['wpc_plugin_tree_incomplete']) && isset($wps_ic_cdn_instance) && method_exists($wps_ic_cdn_instance, 'saveCache')) {
 			return $wps_ic_cdn_instance->saveCache($html);
 		}
 

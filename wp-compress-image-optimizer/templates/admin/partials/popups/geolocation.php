@@ -8,7 +8,7 @@
  * File: templates/admin/partials/popups/geolocation.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
  echo esc_html__('Site Geo Location', WPS_IC_TEXTDOMAIN); ?></h3>
       <img class="popup-icon" src="<?php

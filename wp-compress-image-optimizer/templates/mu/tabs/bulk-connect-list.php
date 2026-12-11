@@ -4,7 +4,7 @@
  * File: templates/mu/tabs/bulk-connect-list.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 switch_to_blog(1);
 $mu_settings = get_option(WPS_IC_MU_SETTINGS);

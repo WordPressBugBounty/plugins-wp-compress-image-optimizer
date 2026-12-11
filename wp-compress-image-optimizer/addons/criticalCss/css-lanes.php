@@ -4,7 +4,7 @@
  * File: addons/criticalCss/css-lanes.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 const WPC_CSS_TAG_ATTRIBUTES = '(?:[^>"\']++|"[^"]*+"|\'[^\']*+\')*+';
 

@@ -4,7 +4,7 @@
  * File: templates/mu/not-connected.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 global $wpc_siteID;
 

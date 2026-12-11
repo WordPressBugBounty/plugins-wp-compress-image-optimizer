@@ -4,7 +4,7 @@
  * File: classes/plan_envelope.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 class wps_ic_plan_envelope
 {
@@ -17,9 +17,11 @@ class wps_ic_plan_envelope
         'crit1' => 'nasOJHjz+HiE71LgXfHAI+OKrR+S9cbkpf8IPyH3OuM=',
         'crit2' => 'wP822i/Kw0tlgoLlekhG3dwtSZUXBnh/kBKHLvvv3oA=',
     ];
-    const VERBS = ['swap' => 1, 'copy' => 2, 'asset' => 3, 'when' => 4, 'attr' => 5, 'head' => 6, 'css' => 7, 'loader' => 8, 'first_frame' => 9];
+    const VERBS = ['swap' => 1, 'copy' => 2, 'asset' => 3, 'when' => 4, 'attr' => 5, 'head' => 6, 'css' => 7, 'loader' => 8, 'first_frame' => 9,
+        'cv_sections' => 10, 'poster_after_lcp' => 11];
+    const DARK_VERBS = ['cv_sections', 'poster_after_lcp'];
     const ROUTED = ['preload', 'priority'];
-    const SHARED = ['when', 'attr', 'head', 'loader'];
+    const SHARED = ['when', 'attr', 'head', 'loader', 'cv_sections', 'poster_after_lcp'];
     const SAME_VERBS = ['css'];
     const LOADER_STEPS = ['font_scan', 'grid_probe', 'swap_late'];
     const FAMILY_CAPS = ['script' => 96, 'font' => 24, 'media' => 64, 'css' => 32, 'head' => 24, 'copy' => 20, 'asset' => 32];
@@ -102,7 +104,7 @@ class wps_ic_plan_envelope
         return $plan === null ? null : ['pv' => $plan->pv, 'gen' => $plan->gen];
     }
 
-    public static function landedPlan($dir, $body = null)
+    public static function landedPlan($dir, $body = null, $firstGen = '')
     {
         $dir = rtrim((string) $dir, '/');
         $key = basename($dir);
@@ -113,11 +115,25 @@ class wps_ic_plan_envelope
         $doc = $key === '' || !is_string($body) ? null : json_decode($body, false, 64);
         if (!is_object($doc) || !property_exists($doc, 'plan_raw')) { return null; }
         $out = ['st' => 'absent', 'plan' => null, 'gen' => '', 'pv' => 0, 'rj' => null];
-        $st = self::judge(['raw' => $doc->plan_raw, 'sig' => property_exists($doc, 'plan_sig') ? $doc->plan_sig : null, 'file' => $file, 'bare' => false], $out, $key);
+        $st = self::judge(['raw' => $doc->plan_raw, 'sig' => property_exists($doc, 'plan_sig') ? $doc->plan_sig : null, 'file' => $file, 'bare' => false], $out, $key, $firstGen);
         return $st === 'ok' ? $out['plan'] : null;
     }
 
-    private static function judge(array $c, array &$out, $key = null)
+    public static function generationMatches($dir, $gen, $firstSignal = false)
+    {
+        if (!function_exists('wpc_crit_cur_uuid')) { return false; }
+        $dir = rtrim($dir, '/') . '/';
+        $landed = wpc_crit_cur_uuid($dir, true);
+        if ($landed !== '') { return $gen === $landed; }
+        if (@is_file($dir . 'land_uuid.txt') || ($firstSignal && preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/D', $gen) !== 1)) { return false; }
+        if (!$firstSignal && $gen !== (string) @file_get_contents($dir . 'plan_signal_gen.txt')) { return false; }
+        $local = wpc_crit_cur_uuid($dir);
+        $retired = @file_get_contents($dir . 'plan_retired.txt');
+        return ($local === '' || $local === $gen)
+            && ($retired === false ? !@is_file($dir . 'plan_retired.txt') : !in_array($gen, preg_split('/\s+/', $retired, -1, PREG_SPLIT_NO_EMPTY), true));
+    }
+
+    private static function judge(array $c, array &$out, $key = null, $firstGen = '')
     {
         if ($c['bare']) { return 'unsigned'; }
         $raw = $c['raw'];
@@ -140,9 +156,9 @@ class wps_ic_plan_envelope
         if ($plan->issued > time() + self::SKEW) { return 'invalid'; }
         $file = $c['file'];
         $key = $key !== null ? (string) $key : (function_exists('wpc_crit_push_url_key') ? (string) wpc_crit_push_url_key() : '');
-        $landed = $file !== '' && function_exists('wpc_crit_cur_uuid') ? (string) wpc_crit_cur_uuid(dirname($file), true) : '';
         if (!isset($plan->gen) || !is_string($plan->gen) || !preg_match('/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/D', $plan->gen)
-            || $landed === '' || $plan->gen !== $landed || $key === '' || $plan->key !== $key || basename(dirname($file)) !== $key) { return 'gen_mismatch'; }
+            || $file === '' || $key === '' || $plan->key !== $key || basename(dirname($file)) !== $key
+            || !self::generationMatches(dirname($file), $plan->gen, $firstGen === $plan->gen)) { return 'gen_mismatch'; }
         $ttl = 30;
         if (property_exists($plan, 'ttl_days')) {
             if (!is_int($plan->ttl_days) || $plan->ttl_days < 1 || $plan->ttl_days > 30) { return 'invalid'; }
@@ -159,7 +175,7 @@ class wps_ic_plan_envelope
             if (!is_object($plan->$short)) { return 'invalid'; }
             $ids = [];
             foreach (get_object_vars($plan->$short) as $verb => $value) {
-                if (!isset(self::VERBS[$verb])) { continue; }
+                if (!self::knownVerb($verb)) { continue; }
                 foreach ($verb === 'loader' ? [$value] : (is_array($value) ? $value : []) as $item) {
                     if (is_object($item) && isset($item->id) && is_string($item->id) && preg_match('/^[a-z0-9]{10}$/D', $item->id)) {
                         if (isset($ids[$item->id])) { return 'invalid'; }
@@ -268,6 +284,12 @@ class wps_ic_plan_envelope
         return class_exists('wps_rewriteLogic') && method_exists('wps_rewriteLogic', 'wpc_combined_crit_on') && wps_rewriteLogic::wpc_combined_crit_on();
     }
 
+    private static function knownVerb($verb)
+    {
+        return isset(self::VERBS[$verb]) && (!in_array($verb, self::DARK_VERBS, true)
+            || (function_exists('wpc_policy_cohort') && wpc_policy_cohort('plan_' . $verb) === 1));
+    }
+
     public static function verbs($shared = false)
     {
         $out = [];
@@ -302,7 +324,7 @@ class wps_ic_plan_envelope
     {
         if (self::combined() && self::carried() && self::read()['st'] === 'ok') {
             self::forRender($device);
-            return self::$sharedHero ?? '';
+            return self::sharedHero();
         }
         return self::heroSelector($device);
     }
@@ -426,10 +448,11 @@ class wps_ic_plan_envelope
         if (in_array($verb, ['attr', 'head'], true) && wpc_policy_cohort('off_plan_' . $verb) === 1) { return true; }
         if ($verb === 'when') {
             $at = is_string($item->at ?? null) ? $item->at : '';
+            $image = in_array($item->match->t ?? null, ['img', 'source'], true);
             $kill = wps_ic_plan_verb_when::VERBS[$at] ?? '';
             if (self::scoped('plan_script_veto_overrides') || (!empty(self::read()['plan']->mask) && self::scoped('off_plan_mask'))
                 || ($kill !== '' && self::scoped('off_plan_' . $kill))) { return true; }
-            if ($at === 'after_lcp' && self::sharedHero() === '') { return true; }
+            if ($at === 'after_lcp' && ($image ? self::scoped('off_plan_img_after_lcp') : self::sharedHero() === '')) { return true; }
         }
         if ($verb === 'css') {
             $mode = $item->mode ?? null;
@@ -603,12 +626,14 @@ class wps_ic_plan_envelope
             case 'swap':
                 return $kind === 'font' ? ['font'] : (in_array($kind, ['img', 'media'], true) ? ['media'] : ($kind === 'css' ? ['css'] : []));
             case 'when':
-                return $t === 'script' ? ['script'] : ($t === 'font' ? ['font'] : (in_array($t, ['img', 'video', 'iframe'], true) ? ['media'] : []));
+                return $t === 'script' ? ['script'] : ($t === 'font' ? ['font'] : (in_array($t, ['img', 'source', 'video', 'iframe'], true) ? ['media'] : []));
             case 'attr':
+            case 'poster_after_lcp':
                 return ['media'];
             case 'head':
                 return isset($item->add) && is_object($item->add) && isset($item->add->as) && $item->add->as === 'font' ? ['head', 'font'] : ['head'];
             case 'css':
+            case 'cv_sections':
                 return ['css'];
             case 'copy':
             case 'asset':
@@ -661,7 +686,7 @@ class wps_ic_plan_envelope
         $reserved = 0;
         foreach (get_object_vars($leg) as $verb => $value) {
             if (in_array($verb, self::ROUTED, true)) { continue; }
-            if (!isset(self::VERBS[$verb])) {
+            if (!self::knownVerb($verb)) {
                 $name = is_string($verb) && preg_match('/^[a-z][a-z0-9_]{0,47}$/D', $verb) ? $verb : 'reserved';
                 if ($shared) {
                     foreach (is_array($value) ? $value : [$value] as $item) {

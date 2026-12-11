@@ -4,7 +4,7 @@
  * File: addons/cdn/render-pipeline.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
@@ -1996,6 +1996,44 @@ final class wps_ic_image_preload_set
             }
         }
         return false;
+    }
+
+    public function imagePreloadAddresses(array $links, $device)
+    {
+        $offers = [];
+        foreach (array_unique(array_merge($links, array_keys($this->pagePreloads), array_values($this->parkedPreloads))) as $tag) {
+            $attrs = self::hintAttributes($tag);
+            if (strtolower(trim($attrs['rel'] ?? '')) !== 'preload' || strtolower(trim($attrs['as'] ?? '')) !== 'image') {
+                continue;
+            }
+            $offers[] = $attrs;
+        }
+        foreach ((array) wpc_response_header_lines() as $header) {
+            if (stripos($header, 'link:') !== 0) { continue; }
+            foreach (preg_split('/,(?=\s*<)/', substr($header, 5)) as $entry) {
+                if (!preg_match('/^\s*<([^>]*)>(.*)$/s', $entry, $parts)) { continue; }
+                $attrs = self::hintAttributes($parts[2], true);
+                if (in_array('preload', preg_split('/\s+/', strtolower(trim($attrs['rel'] ?? ''))), true)
+                    && strtolower($attrs['as'] ?? '') === 'image') { $offers[] = ['href' => $parts[1]] + $attrs; }
+            }
+        }
+        if (wpc_policy_cohort('off_plan_head') !== 1) {
+            foreach (wps_ic_plan_dispatch::live('head', $device) as $entry) {
+                $shape = wps_ic_plan_verb_head::shape($entry['item']);
+                if (is_array($shape) && ($shape['rel'] ?? '') === 'preload' && ($shape['attrs']['as'] ?? '') === 'image') {
+                    $offers[] = ['href' => $shape['href']] + $shape['attrs'];
+                }
+            }
+        }
+        foreach ($this->written + $this->sliderLcp as $candidate) {
+            $offers = array_merge($offers, [$candidate], $candidate['arms'] ?? []);
+        }
+        $addresses = [];
+        foreach ($offers as $offer) {
+            if (!empty($offer['href'])) { $addresses[] = $offer['href']; }
+            foreach (wpc_srcset_urls(html_entity_decode($offer['imagesrcset'] ?? '', ENT_QUOTES)) as $url) { $addresses[] = $url; }
+        }
+        return $addresses;
     }
 
     public static function fileStem($url)
@@ -4558,10 +4596,12 @@ final class wps_ic_image_preload_set
         return null;
     }
 
-    private static function hintAttributes($tag)
+    private static function hintAttributes($tag, $header = false)
     {
         $attrs = [];
-        if (preg_match_all('/\s([\w-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/s', $tag, $matches, PREG_SET_ORDER)) {
+        $pattern = $header ? '/;\s*([\w-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s;]+))/s'
+            : '/\s([\w-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/s';
+        if (preg_match_all($pattern, $tag, $matches, PREG_SET_ORDER)) {
             foreach ($matches as $match) {
                 $attrs[strtolower($match[1])] = html_entity_decode($match[2] !== '' ? $match[2] : (($match[3] ?? '') !== '' ? $match[3] : ($match[4] ?? '')), ENT_QUOTES);
             }

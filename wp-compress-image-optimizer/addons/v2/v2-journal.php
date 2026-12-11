@@ -4,7 +4,7 @@
  * File: addons/v2/v2-journal.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
     include __DIR__ . '/../cache/wpc-shim.php';
@@ -27,7 +27,7 @@ if (!is_file(__DIR__ . '/v2-service.php')) {
     }
     return;
 }
-require_once __DIR__ . '/v2-service.php';
+include_once __DIR__ . '/v2-service.php';
 
 function wpc_v2_journal_dir() {
     if (!function_exists('wpc_v2_journal_queue_dir')) {

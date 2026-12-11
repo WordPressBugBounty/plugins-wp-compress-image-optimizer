@@ -4,7 +4,7 @@
  * File: addons/v2/v2-lazy-cdn.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include __DIR__ . '/../cache/wpc-shim.php';
 
@@ -85,6 +85,31 @@ if (!function_exists('wpc_v2_wp_made_suffix')) {
             if (preg_match('/-(\d+)x(\d+)$/', $name, $box) && (int) $box[1] === $width) return $box[0];
         }
         return '';
+    }
+}
+
+if (!function_exists('wpc_v2_sizing_rungs_on')) {
+    function wpc_v2_sizing_rungs_on()
+    {
+        return function_exists('wpc_policy_cohort') && wpc_policy_cohort('sizing_rungs_v1') === 1;
+    }
+}
+
+if (!function_exists('wpc_v2_sizing_rung_widths')) {
+    function wpc_v2_sizing_rung_widths(array $widths, $sourceWidth, $addIntermediate = false)
+    {
+        if (!wpc_v2_sizing_rungs_on()) {
+            return $widths;
+        }
+        if ($addIntermediate && $sourceWidth > 0) {
+            $widths = array_merge($widths, [1200, 1440, 1600]);
+        }
+        $widths = array_filter(array_map('intval', $widths), function ($width) use ($sourceWidth) {
+            return $width > 0 && ($sourceWidth <= 0 || $width < $sourceWidth);
+        });
+        $widths = array_values(array_unique($widths));
+        sort($widths, SORT_NUMERIC);
+        return $widths;
     }
 }
 

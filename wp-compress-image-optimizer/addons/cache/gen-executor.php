@@ -4,11 +4,15 @@
  * File: addons/cache/gen-executor.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!defined('ABSPATH')) {
     exit;
 }
+
+const WPC_DISPATCH_POLICY_JOB = 'policy:exec';
+const WPC_DISPATCH_POLICY_SOURCE = 'policy-exec';
+const WPC_DISPATCH_POLICY_STAMP = 'policy_exec';
 
 if (!function_exists('wpc_gen_executor_args')) {
     function wpc_gen_executor_args(array $args, string $urlKey = ''): array

@@ -4,7 +4,7 @@
  * File: addons/doctor/compartments/crit.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (!class_exists('wps_ic_doctor_crit')) {
     class wps_ic_doctor_crit extends wps_ic_doctor_compartment

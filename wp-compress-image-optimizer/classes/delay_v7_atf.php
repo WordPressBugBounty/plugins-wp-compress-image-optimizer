@@ -4,7 +4,7 @@
  * File: classes/delay_v7_atf.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 trait WpcDelayV7Atf
 {

@@ -4,11 +4,11 @@
  * File: classes/js_delay_v3.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
-require_once __DIR__ . "/delay_v6_flags.php";
-require_once __DIR__ . "/delay_v7_flags.php";
-require_once __DIR__ . "/delay_v7_atf.php";
+include_once __DIR__ . "/delay_v6_flags.php";
+include_once __DIR__ . "/delay_v7_flags.php";
+include_once __DIR__ . "/delay_v7_atf.php";
 
 class wps_ic_js_delay_v3 extends wps_ic_js_delay_v2
 {
@@ -4122,8 +4122,12 @@ JS;
         if ($host === '' || $this->wpc_is_own_host($host)) {
             return false;
         }
-        $tokens = (array) apply_filters('wpc_analytics_lane_tokens', ['analytics', 'gtag', 'googletagmanager', 'gtm.js', 'fbevents', 'hotjar', 'clarity', 'mixpanel', 'segment', 'matomo', 'plausible']);
-        return $this->checkKeyword(strtolower($decoded), $tokens);
+        return $this->checkKeyword(strtolower($decoded), self::wpc_analytics_tokens());
+    }
+
+    public static function wpc_analytics_tokens()
+    {
+        return (array) apply_filters('wpc_analytics_lane_tokens', ['analytics', 'gtag', 'googletagmanager', 'gtm.js', 'fbevents', 'hotjar', 'clarity', 'mixpanel', 'segment', 'matomo', 'plausible']);
     }
 
     protected function wpc_analytics_keep_src_apply($html)
@@ -9122,10 +9126,16 @@ JS;
         return null;
     }
 
-    public static function wpc_loader_script_tag($wpc_v6_loader = false, $wpc_v7_loader = false, $planLoader = false, $nonce = '', $fontLoader = false)
+    private static function wpc_plan_loader_dir($imagePlan)
+    {
+        $dir = $imagePlan ? 'assets/js/plan-image' : 'assets/js/plan';
+        return $dir . (class_exists('wps_ic_plan_verb_when') && wps_ic_plan_verb_when::overrides() ? '-ov/' : '/');
+    }
+
+    public static function wpc_loader_script_tag($wpc_v6_loader = false, $wpc_v7_loader = false, $planLoader = false, $nonce = '', $fontLoader = false, $imagePlan = false)
     {
         $wpc_loader_base = defined('WPS_IC_URI') ? WPS_IC_URI : plugins_url('/', dirname(__FILE__));
-        $wpc_loader_dir = $planLoader ? (class_exists('wps_ic_plan_verb_when') && wps_ic_plan_verb_when::overrides() ? 'assets/js/plan-ov/' : 'assets/js/plan/') : ($wpc_v7_loader ? 'assets/js/v7/' : self::wpc_v6_loader_dir($wpc_v6_loader));
+        $wpc_loader_dir = $planLoader ? self::wpc_plan_loader_dir($imagePlan) : ($wpc_v7_loader ? 'assets/js/v7/' : self::wpc_v6_loader_dir($wpc_v6_loader));
         $fontDir = 'assets/js/font/' . substr($wpc_loader_dir, strlen('assets/js/'));
         if ($fontLoader && defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . $fontDir . 'delay-v3-loader.min.js')) {
             $wpc_loader_dir = $fontDir;
@@ -10853,11 +10863,16 @@ JS;
         $afterLcp = $this->wpc_plan_releases['after_lcp'] ?? [];
         $onInteraction = $this->wpc_plan_releases['on_interaction'] ?? [];
         $afterLoad = $this->wpc_plan_releases['after_load'] ?? [];
+        $imageAfterLcp = $this->wpc_plan_rules instanceof wps_ic_plan_when_rules
+            && wps_ic_plan_verb_when::imageTargets(self::wpc_plan_device()) !== []
+            && wpc_policy_cohort('off_plan_img_after_lcp') !== 1
+            && defined('WPS_IC_DIR') && is_readable(WPS_IC_DIR . self::wpc_plan_loader_dir(true) . 'delay-v3-loader.min.js');
         $planRelease = $afterLcp !== [] || $onInteraction !== [] || $afterLoad !== [];
         if ($planRelease && class_exists('wps_ic_plan_verb_when') && wps_ic_plan_verb_when::overrides()) { $wpc_cfg['planScriptVetoOverrides'] = 1; }
         if ($afterLcp !== []) { $wpc_cfg['planAfterLcp'] = $afterLcp; }
+        if ($imageAfterLcp) { $wpc_cfg['planImageAfterLcp'] = 1; }
         if ($afterLoad !== []) { $wpc_cfg['planAfterLoad'] = $afterLoad; }
-        if ($afterLcp !== [] && class_exists('wps_ic_plan_envelope')) {
+        if (($afterLcp !== [] || $imageAfterLcp) && class_exists('wps_ic_plan_envelope')) {
             $planHero = wps_ic_plan_envelope::planHero(self::wpc_plan_device());
             if ($planHero !== '') { $wpc_cfg['planHero'] = $planHero; }
         }
@@ -10901,8 +10916,9 @@ JS;
 
         $delay_script .= self::wpc_v6_bootstrap_tag(isset($wpc_cfg['v6']) ? $wpc_cfg['v6'] : []);
         $delay_script .= self::wpc_v7_bootstrap_tag(isset($wpc_cfg['v7']) ? $wpc_cfg['v7'] : []);
-        $wpc_loader = self::wpc_loader_script_tag($wpc_loader_v6, $wpc_loader_v7, $planRelease, $this->wpc_nonce, self::wpc_font_loader_needed($html, $wpc_cfg, $fontFaces));
-        $delay_script .= $this->wpc_script_queue ? $wpc_loader : self::wpc_loader_after_lcp_tag($wpc_loader, $html, $afterLcp !== []);
+        $wpc_loader = self::wpc_loader_script_tag($wpc_loader_v6, $wpc_loader_v7, $planRelease || $imageAfterLcp, $this->wpc_nonce,
+            self::wpc_font_loader_needed($html, $wpc_cfg, $fontFaces), $imageAfterLcp);
+        $delay_script .= $this->wpc_script_queue ? $wpc_loader : self::wpc_loader_after_lcp_tag($wpc_loader, $html, $afterLcp !== [] || $imageAfterLcp);
 
         $delay_script = self::wpc_nonce_stamp($delay_script, $this->wpc_nonce);
 
@@ -11382,7 +11398,7 @@ JS;
 
     const LATE_CHAIN_BOUND_MS = 30000;
 
-    public static function wpc_late_chain_js($keepErrors = false, $afterChain = false, $own = false, $templates = false, $boundMs = 0)
+    public static function wpc_late_chain_js($keepErrors = false, $afterChain = false, $own = false, $templates = false, $boundMs = 0, $hasAsync = false, $notify = true, $onDone = '')
     {
         $v7 = self::wpc_v7_runtime_flags();
         $heavy = !empty($v7['heavyChain']);
@@ -11422,6 +11438,7 @@ JS;
                 . 't.parentNode.replaceChild(s,t);if(!loads)finish()})'
             : 'T.forEach(function(o){var s=document.createElement("script");for(var i=0;i<o.attributes.length;i++){var a=o.attributes[i];if(a.name!=="type"&&a.name!=="data-wpc-late-src")s.setAttribute(a.name,a.value)}'
                 . ($own ? 'if(o.onload)s.addEventListener("load",o.onload);if(o.onerror)s.addEventListener("error",o.onerror);' : '')
+                . ($hasAsync ? 'if(o.getAttribute("type")==="wpc-late-async-script"){s.async=true;s.src=o.getAttribute("data-wpc-late-src");o.parentNode.replaceChild(s,o);fin();return}' : '')
                 . $listeners . 's.src=o.getAttribute("data-wpc-late-src");'
                 . ($heavy ? 'if(s.hasAttribute("data-wpc-embed-held"))' . ($afterChain ? '{v7set();v7fin()}' : 'v7fin();') : '')
                 . 'o.parentNode.replaceChild(s,o)})';
@@ -11429,7 +11446,7 @@ JS;
             . $late
             . ($afterChain ? 'var lbt=0,lpend=[],larm=function(){clearTimeout(lbt);lbt=setTimeout(function(){lpend.slice().forEach(function(f){f()})},30000)};' . $restore : '')
             . ($bound ? 'var bt=0,bd=0,barm=function(){clearTimeout(bt);bt=setTimeout(function(){if(n<last&&!bd){bd=1;try{window.dispatchEvent(new Event("wpc-late-chain"))}catch(e){}}},' . (int) $boundMs . ')};' : '')
-            . 'var done=function(){' . ($afterChain ? 'clearTimeout(lbt);dn=1;if(nr===last)back();' : $restore) . $flush . ($own ? '' : ($bound ? 'if(!bd){try{window.dispatchEvent(new Event("wpc-late-chain"))}catch(e){}}' : 'try{window.dispatchEvent(new Event("wpc-late-chain"))}catch(e){}')) . '};'
+            . 'var done=function(){' . ($afterChain ? 'clearTimeout(lbt);dn=1;if(nr===last)back();' : $restore) . $flush . ($own || !$notify ? '' : ($bound ? 'if(!bd){try{window.dispatchEvent(new Event("wpc-late-chain"))}catch(e){}}' : 'try{window.dispatchEvent(new Event("wpc-late-chain"))}catch(e){}')) . $onDone . '};'
             . ($bound ? 'var fin=function(){if(++n===last){clearTimeout(bt);setTimeout(done,0)}else if(!bd){barm()}};' : 'var fin=function(){if(++n===last)setTimeout(done,0)};')
             . 'var go=function(){T=T.filter(function(o){return!!o.parentNode});last=T.length;if(!last){setTimeout(done,0);return}'
             . $docSet . '(t,f,o){var r=document.readyState;if(' . $docCond . '){late(this,t,f);return}return(dp&&dp.value||EventTarget.prototype.addEventListener).apply(this,arguments)};'
@@ -11459,7 +11476,7 @@ JS;
         return $entry ? self::num('AFTER_HERO_ENTRY_CAP_MS') : self::num('AFTER_HERO_CAP_MS');
     }
 
-    public static function wpc_after_hero_starter(array $heroes, $hasChain, $lcp = false, $menuLive = false, $entry = false, $bodyFile = false, $afterParse = false, $bound = false)
+    public static function wpc_after_hero_starter(array $heroes, $hasChain, $lcp = false, $menuLive = false, $entry = false, $bodyFile = false, $afterParse = false, $bound = false, $hasAsync = false, $notify = true, $hasTap = false)
     {
         $config = json_encode(['c' => self::wpc_after_hero_cap($entry), 'p' => self::num('AFTER_HERO_PAINT_MS'), 'h' => $heroes] + ($lcp ? ['l' => 1] : []) + ($entry ? ['e' => 1] : []), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
         if (!is_string($config) || $config === '') {
@@ -11479,19 +11496,32 @@ JS;
             $noHero = $noHero || !empty($hero['m']);
             $hasQ = $hasQ || !empty($hero['q']);
         }
-        $chainOpens = $hasChain && self::wpc_late_chain_gate_on();
         $scope = function_exists('wpc_policy_cohort') && wpc_policy_cohort('own_scripts_after_load') === 1 ? ':not([data-wpc-own])' : '';
+        $tapAttr = '[data-wpc-late-tap="1"]';
+        $selectors = $hasChain ? ['script[type="wpc-late-script"]:not([data-wpc-late-first])' . $scope . ($hasTap ? ':not(' . $tapAttr . ')' : '') . ($bodyFile ? ',script[type="wpc-body-script"]' : '')] : [];
+        if ($hasAsync) {
+            $selectors[] = 'script[type="wpc-late-async-script"]';
+        }
+        $chainOpens = $selectors !== [] && self::wpc_late_chain_gate_on();
+        $tap = $hasTap
+            ? 'var tapReady=0,tapSeen=w.wpcHardSeen===1||w.wpcPlanGesture===1||!!(w.navigator.userActivation&&w.navigator.userActivation.hasBeenActive),tapEvents=["pointerdown","keydown","touchstart","wheel","click"],'
+                . 'tapRun=function(){if(!tapReady||!tapSeen)return;tapSeen=0;var T=[].slice.call(d.querySelectorAll(\'script[type="wpc-late-script"]' . $tapAttr . $scope . '\'));'
+                . self::wpc_late_chain_js(true, false, false, false, 0, false, false)
+                . 'go()},tapOn=function(e){if(e.isTrusted!==!0)return;tapEvents.forEach(function(t){w.removeEventListener(t,tapOn,!0)});tapSeen=1;tapRun()};'
+                . 'if(!tapSeen)tapEvents.forEach(function(e){w.addEventListener(e,tapOn,{passive:!0,capture:!0})});'
+            : '';
         return '<script id="wpc-after-hero" data-nodefer="1">(function(){var d=document,w=window,h=d.documentElement,C=' . $config . ','
-            . 'G=[].slice.call(d.querySelectorAll(\'script[type="wpc-late-script"][data-wpc-late-first]' . $scope . '\')),T=' . ($hasChain ? '[].slice.call(d.querySelectorAll(\'script[type="wpc-late-script"]:not([data-wpc-late-first])' . $scope . ($bodyFile ? ',script[type="wpc-body-script"]' : '') . '\'))' : '[]') . ','
+            . 'G=[].slice.call(d.querySelectorAll(\'script[type="wpc-late-script"][data-wpc-late-first]' . $scope . '\')),T=' . ($selectors !== [] ? '[].slice.call(d.querySelectorAll(\'' . implode(',', $selectors) . '\'))' : '[]') . ','
             . 'E=' . $events . ',f=0,tm=0;'
-            . self::wpc_late_chain_js($lcp, false, false, false, $hasChain && $bound ? self::LATE_CHAIN_BOUND_MS : 0)
+            . self::wpc_late_chain_js($lcp, false, false, false, $hasChain && $bound ? self::LATE_CHAIN_BOUND_MS : 0, $hasAsync, $notify, $hasTap ? 'tapReady=1;tapRun();' : '')
+            . $tap
             . ($afterParse && $hasChain ? 'var dl=0,dq=0,go0=go;d.addEventListener("DOMContentLoaded",function(){dl=1;if(dq)go0()});go=function(){if(!dl&&d.readyState!=="complete"){dq=1;return}go0()};' : '')
             . 'var sn=function(t){var s=(t.getAttribute("aria-expanded")||"")+"|"+(t.getAttribute("class")||"");try{var c=t.getAttribute("aria-controls"),p=c?d.getElementById(c):t.nextElementSibling;if(p&&p.nodeType===1)s+="|"+(p.getAttribute("class")||"")+"|"+(p.getAttribute("style")||"")+"|"+(p.getAttribute("aria-hidden")||"")+(p.hidden?"H":"")}catch(x){}return s},'
             . 'sc=function(t){var r=[];try{for(var i=0;t&&t.nodeType===1&&i<5;i++,t=t.parentNode){r.push(t,sn(t))}}catch(x){}return r};'
             . ($lcp ? 'var sd=0,cg=function(){if(sd)return;sd=1;go()};' : '')
             . 'var open=function(g){' . ($trusted ? 'if(g)w.wpcHardSeen=1;' : '') . ($lcp ? 'if(g)w.wpcAfterHeroGesture=1;' : '') . 'if(f)return;f=1;clearTimeout(tm);E.forEach(function(e){if(e!=="click")try{w.removeEventListener(e,on,!0)}catch(x){}});w.wpcAfterHero=1;if(g)w.wpcAfterHeroGesture=1;'
             . ($lcp ? 'try{var pl=function(o,p){var u=o.getAttribute("data-wpc-late-src");if(!u||u.indexOf("data:")===0)return;var l=d.createElement("link");l.rel="preload";l.as="script";l.href=u;if(p)l.setAttribute("fetchpriority",p);var x=o.getAttribute("crossorigin");if(x!==null)l.setAttribute("crossorigin",x);var g=o.getAttribute("integrity");if(g)l.setAttribute("integrity",g);(d.head||d.documentElement).appendChild(l)};G.forEach(function(o){if(o.id!=="wpc-delay-v3-loader")pl(o,"")});T.forEach(function(o){pl(o,"low")})}catch(x){}' : '')
-            . 'try{G.forEach(function(o){if(!o.parentNode)return;var s=d.createElement("script");for(var i=0;i<o.attributes.length;i++){var a=o.attributes[i];if(a.name!=="type"&&a.name!=="data-wpc-late-src"&&a.name!=="data-wpc-late-first")s.setAttribute(a.name,a.value)}' . ($lcp ? 's.addEventListener("load",cg);s.addEventListener("error",cg);' : '') . 's.src=o.getAttribute("data-wpc-late-src");o.parentNode.replaceChild(s,o)});' . ($chainOpens ? '{' : 'if(T.length){') . ($lcp ? 'if(G.length){setTimeout(cg,1500)}else{cg()}' : 'go()') . '}}catch(x){}};'
+            . 'try{G.forEach(function(o){if(!o.parentNode)return;var s=d.createElement("script");for(var i=0;i<o.attributes.length;i++){var a=o.attributes[i];if(a.name!=="type"&&a.name!=="data-wpc-late-src"&&a.name!=="data-wpc-late-first")s.setAttribute(a.name,a.value)}' . ($lcp ? 's.addEventListener("load",cg);s.addEventListener("error",cg);' : '') . 's.src=o.getAttribute("data-wpc-late-src");o.parentNode.replaceChild(s,o)});' . ($chainOpens || $hasTap ? '{' : 'if(T.length){') . ($lcp ? 'if(G.length){setTimeout(cg,1500)}else{cg()}' : 'go()') . '}}catch(x){}};'
             . ($menuLive ? 'var hd=0,mn=function(e){var S=w.wpcMenuLiveSel,t=e&&e.target;if(!S||w.wpcMenuLiveDone||!t||!t.closest)return 0;try{if(t.closest(".elementor-menu-toggle"))return 0;for(var j=0;j<S.length;j++){if(t.closest(S[j])){if(!hd){hd=1;setTimeout(function(){open(1)},1500);w.addEventListener("wpc-menu-live-done",function(){open(1)},{once:!0})}return 1}}}catch(x){}return 0};' : '')
             . 'var on=function(e){if(e&&e.isTrusted===!1)return;if(e&&e.type==="scroll"){var q=e.target;if(q&&q!==d&&q!==w&&q!==h&&q!==d.scrollingElement)return}if(w.wpcStartDelayed){try{w.removeEventListener("click",on,!0)}catch(x){}return}'
             . 'if(e&&e.type==="click")w.wpcPreBootClick={ev:e,t:performance.now(),y:w.pageYOffset||0,m:sc(e.target)};' . ($menuLive ? 'if(mn(e))return;' : '') . 'open(' . ($needs ? '/^(?:pointerdown|touchstart)$/.test(e.type)?1:0' : '1') . ')};'
@@ -11556,7 +11586,7 @@ JS;
         return $aliases;
     }
 
-    public static function wpc_hero_painted_tag(array $heroes, $timeoutMs = 0, $swap = false, array $observations = [])
+    public static function wpc_hero_painted_tag(array $heroes, $timeoutMs = 0, $swap = false, array $observations = [], array $entryAction = [])
     {
         $options = ['h' => $heroes, 't' => (int) $timeoutMs > 0 ? (int) $timeoutMs : self::num('HERO_PAINTED_TIMEOUT_MS'),
             'format' => wps_ic_lazy_verdict::imageFormatRules(), 'deferredSrc' => wps_ic_lazy_verdict::DEFERRED_IMAGE_SRC];
@@ -11741,6 +11771,41 @@ function heroPainted(entry, hero, observation) {
 }
 
 JS;
+        }
+        if ($entryAction !== []) {
+            $action = <<<'JS'
+
+var restored=false,observer,loadTimer,capTimer;
+var gestures=["pointerdown","touchstart","keydown","wheel","click"];
+function release(){
+    if(restored)return;
+    restored=true;
+    clearTimeout(capTimer);
+    clearTimeout(loadTimer);
+    w.removeEventListener("load",afterLoad);
+    gestures.forEach(function(event){w.removeEventListener(event,release,true)});
+    if(observer)observer.disconnect();
+    restore();
+}
+function afterLoad(){loadTimer=setTimeout(release,250)}
+gestures.forEach(function(event){w.addEventListener(event,release,{capture:true,passive:true})});
+capTimer=setTimeout(release,C.t);
+if(d.readyState==="complete")afterLoad();
+else w.addEventListener("load",afterLoad,{once:true});
+try{
+    if((PerformanceObserver.supportedEntryTypes||[]).indexOf("largest-contentful-paint")<0)return;
+    var heroes=C.h.filter(function(hero){return inViewport(hero.m)});
+    if(!heroes.length)return;
+    observer=new PerformanceObserver(function(list){
+        if(list.getEntries().some(function(entry){
+            return heroes.some(function(hero){return painted(entry,hero,{urls:hero.urls})});
+        }))release();
+    });
+    observer.observe({type:"largest-contentful-paint",buffered:true});
+}catch(e){}
+JS;
+            return '<script id="' . esc_attr($entryAction['id']) . '" data-nodefer="1">(function(){var w=window,d=document,C=' . $config . ';'
+                . $matcher . 'var restore=' . $entryAction['callback'] . ',painted=' . $painted . ';' . $action . '})();</script>';
         }
         return '<script id="wpc-hero-painted" data-nodefer="1">(function(){var w=window,d=document,C=' . $config . ',Q=[],first="",settled="",tm=0,po=0;'
             . 'var fire=function(h){var soft=h==="swap"||h==="timeout";if(settled||(soft&&first))return;'
@@ -12887,7 +12952,7 @@ JS;
             $pluginUrl = $fallback !== '' ? $fallback : $src;
             if ($pluginUrl === '' && $tag[2][0] !== '') {
                 $body = $tag[2][0];
-                foreach (['', 'v6/', 'v7/', 'plan/', 'plan-ov/'] as $variant) {
+                foreach (['', 'v6/', 'v7/', 'plan/', 'plan-ov/', 'plan-image/', 'plan-image-ov/'] as $variant) {
                     foreach (['delay-v3-loader.min.js', 'delay-v3-loader.js'] as $name) {
                         $base = WPS_IC_DIR . 'assets/js/' . $variant . $name;
                         if ((int) @filesize($base) === strlen($body) && @file_get_contents($base) === $body) {
@@ -12899,7 +12964,7 @@ JS;
                 }
                 return $html;
             }
-            if (!preg_match('~^(.*?/)?assets/js/((?:v6/|v7/|plan/|plan-ov/)?)(?:delay-v3-loader(?:\.min)?\.js)(?:\?[^#]*)?$~', $pluginUrl, $asset)) {
+            if (!preg_match('~^(.*?/)?assets/js/((?:v6/|v7/|plan(?:-image)?(?:-ov)?/)?)(?:delay-v3-loader(?:\.min)?\.js)(?:\?[^#]*)?$~', $pluginUrl, $asset)) {
                 return $html;
             }
             $file = 'assets/js/font/' . $asset[2] . 'delay-v3-loader.min.js';

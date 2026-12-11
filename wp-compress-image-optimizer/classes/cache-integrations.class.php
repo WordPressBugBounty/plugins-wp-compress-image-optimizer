@@ -4,7 +4,7 @@
  * File: classes/cache-integrations.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include_once __DIR__ . '/../traits/url_key.php';
 include_once __DIR__ . '/../defines.php';
@@ -362,7 +362,7 @@ class wps_ic_cache_integrations
 
     public static function purgeAll($url_key = false, $varnish = false, $critSave = false, $purgeJS = true, $forcePurge = false, $preserve_assets = false, $purge_mode = null)
     {
-        if ($url_key === '') {
+        if ($url_key === '' || (function_exists('wpc_policy_preview') && wpc_policy_preview() !== null)) {
             return;
         }
 
@@ -629,6 +629,16 @@ class wps_ic_cache_integrations
             if ($is_soft) {
                 wpc_mark_site_stale();
                 if (class_exists('wps_cacheHtml') && method_exists('wps_cacheHtml', 'wpc_stale_walk_after_response')) {
+                    if ($purge_mode === 'render-flip-soft' && function_exists('home_url')) {
+                        $home = home_url('/');
+                        $folders = [wps_cacheHtml::staticMirrorFolder($home), wps_cacheHtml::staticHomeMirrorFolder($home)];
+                        $epoch = time();
+                        foreach (array_unique($folders) as $mirror) {
+                            if ($mirror !== '') {
+                                wps_cacheHtml::wpc_stale_mark_page_dir($mirror, true, $epoch);
+                            }
+                        }
+                    }
                     wps_cacheHtml::wpc_stale_walk_after_response();
                 }
                 return true;

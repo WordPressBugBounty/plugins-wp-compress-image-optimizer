@@ -4,7 +4,7 @@
  * File: addons/v2/v2-landed.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include __DIR__ . '/../cache/wpc-shim.php';
 
@@ -13,11 +13,11 @@ if (!defined('ABSPATH')) {
 }
 
 if (@is_file(__DIR__ . '/v2-service.php') && @is_readable(__DIR__ . '/v2-service.php')) {
-    require_once __DIR__ . '/v2-service.php';
+    include_once __DIR__ . '/v2-service.php';
 }
 
 if (@is_file(__DIR__ . '/v2-local-trigger.php') && @is_readable(__DIR__ . '/v2-local-trigger.php')) {
-    require_once __DIR__ . '/v2-local-trigger.php';
+    include_once __DIR__ . '/v2-local-trigger.php';
 }
 
 if (!function_exists('wpc_v2_landed_limits')) {

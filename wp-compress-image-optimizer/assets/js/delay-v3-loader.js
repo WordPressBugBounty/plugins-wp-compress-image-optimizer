@@ -6138,17 +6138,48 @@ window.wpcUrlActionBound = function(name) {
     ) {
         
         if (plan) {
-            if (wpcPlanLcpGate) return wpcPlanLcpGate.done ? void fn(wpcPlanLcpGate.painted) : void wpcPlanLcpGate.wait.push(fn);
-            var cfg = window.wpcDelayV3Cfg || {}, gate = wpcPlanLcpGate = { done: false, wait: [fn] }, observer, timer;
+            
+
+
+
+
+
+
+
+
+
+
+
+
+            
+            var gate = wpcPlanLcpGate || { script: { wait: [] }, image: { wait: [] } };
+            var lane = plan === "image" ? gate.image : gate.script;
+            if (lane.done) return void fn(lane.painted);
+            lane.wait.push(fn);
+            if (wpcPlanLcpGate) return;
+            wpcPlanLcpGate = gate;
+            var cfg = window.wpcDelayV3Cfg || {}, observer, timer, paint, paintTimer, imageTimer;
+            var release = function(lane, painted) {
+                lane.done = true;
+                lane.painted = painted === true;
+                lane.wait.splice(0).forEach(function(cb) { try { cb(lane.painted); } catch (z) {} });
+            };
+            var passImage = function(painted) {
+                if (gate.image.done) return;
+                clearTimeout(imageTimer);
+                clearTimeout(paintTimer);
+                try { paint && paint.disconnect(); } catch (z) {}
+                release(gate.image, painted);
+            };
             var pass = function(painted) {
-                if (gate.done) return;
-                gate.done = true;
-                gate.painted = painted === true;
+                if (gate.script.done) return;
                 clearTimeout(timer);
                 ["pointerdown", "keydown", "touchstart", "wheel", "click"].forEach(function(type) { f.call(document, type, input, true); });
                 try { observer && observer.disconnect(); } catch (z) {}
-                gate.wait.splice(0).forEach(function(cb) { try { cb(gate.painted); } catch (z) {} });
+                release(gate.script, painted);
+                passImage(painted);
             };
+            
             var input = function(event) { if (event.isTrusted === true) pass(); };
             ["pointerdown", "keydown", "touchstart", "wheel", "click"].forEach(function(type) { y.call(document, type, input, { capture: true, passive: true }); });
             try {
@@ -6163,10 +6194,35 @@ window.wpcUrlActionBound = function(name) {
             } catch (z) {}
             var loaded = function() {
                 clearTimeout(timer);
-                if (!gate.done) timer = wpcNativeTimeout.call(window, pass, 3000);
+                
+
+
+                
+                if (!gate.script.done) timer = wpcNativeTimeout.call(window, pass, 3000);
+                
             };
             timer = wpcNativeTimeout.call(window, function() { if (!wpcEarlyLoaded()) pass(); }, Math.max(0, 3000 - performance.now()));
             wpcEarlyLoaded() ? loaded() : y.call(window, "load", loaded, { once: true });
+            
+            if (cfg.planImageAfterLcp) {
+                var fallback = function(entry) {
+                    if (gate.image.done || paintTimer) return;
+                    paintTimer = wpcNativeTimeout.call(window, passImage, Math.max(0, entry.startTime + 400 - performance.now()));
+                };
+                try {
+                    var fcp = performance.getEntriesByName("first-contentful-paint")[0];
+                    if (fcp) fallback(fcp);
+                    else {
+                        paint = new PerformanceObserver(function(list) {
+                            list.getEntries().forEach(function(entry) { if (entry.name === "first-contentful-paint") fallback(entry); });
+                        });
+                        paint.observe({ type: "paint", buffered: true });
+                    }
+                } catch (z) {}
+                imageTimer = wpcNativeTimeout.call(window, passImage, Math.max(0, 3000 - performance.now()));
+                if (window.wpcGestureSeen === 1 || window.wpcHardSeen === 1 || window.wpcAfterHeroGesture === 1) passImage();
+            }
+            
             return;
         }
         
@@ -6292,11 +6348,23 @@ window.wpcUrlActionBound = function(name) {
             plan = null;
             wpcPlanRunAll(pending);
         };
+    
+
+
+
+
+
+
+    
+        wpcPlanAfterLcp(release);
+    }
+    function wpcPlanAfterLcp(release, image) {
         wpcAfterLcp(function(painted) {
             if (painted && typeof window.requestIdleCallback === "function") window.requestIdleCallback(release, { timeout: 1 });
             else wpcNativeTimeout.call(window, release, 0);
-        }, true);
+        }, image ? "image" : true);
     }
+    
     function wpcArmPlanLoad() {
         var pending = window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.planAfterLoad;
         if (!Array.isArray(pending) || !pending.length) return;
@@ -6574,6 +6642,12 @@ window.wpcUrlActionBound = function(name) {
         }
         wpcPlanOwned({});
         wpcArmPlanAfterLcp();
+        
+        if (window.wpcDelayV3Cfg && window.wpcDelayV3Cfg.planImageAfterLcp) {
+            window.wpcPlanAfterLcp = function(release) { wpcPlanAfterLcp(release, true); };
+            window.wpcPlanAfterLcp(window.wpcQwPlanRelease || function() {});
+        }
+        
         wpcArmPlanInteraction();
         wpcArmPlanLoad();
         

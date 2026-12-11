@@ -4,7 +4,7 @@
  * File: api/v2/bg_swap.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 define('WPC_V2_DIRECT_ENTRY', true);
 require __DIR__ . '/_shared.php';

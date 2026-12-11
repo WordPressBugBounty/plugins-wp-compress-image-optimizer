@@ -4,16 +4,37 @@
  * File: addons/cdn/fast404-guard.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
-if (is_file(__DIR__ . '/../cache/wpc-shim.php')) {
+if (!defined('ABSPATH') || !empty($GLOBALS['wpc_plugin_tree_incomplete'])) {
+    return;
+}
+if (!function_exists('wpc_plugin_boot_start')) {
+    $wpc_fast404_boot = dirname(__DIR__, 2) . '/wp-compress-boot.php';
+    if (is_readable($wpc_fast404_boot)) {
+        try {
+            include_once $wpc_fast404_boot;
+        } catch (\Throwable $wpc_fast404_boot_error) {
+        }
+    }
+}
+$wpc_fast404_scope = empty($GLOBALS['wpc_plugin_boot_scope']);
+if ($wpc_fast404_scope && (!function_exists('wpc_plugin_boot_start') || !wpc_plugin_boot_start())) {
+    return;
+}
+try {
+    if ($wpc_fast404_scope) {
+        wpc_plugin_boot_ready();
+    }
     include __DIR__ . '/../cache/wpc-shim.php';
+    include_once __DIR__ . '/../v2/v2-fast-404.php';
+} catch (Throwable $wpc_fast404_error) {
+    if (!$wpc_fast404_scope) {
+        throw $wpc_fast404_error;
+    }
+    wpc_plugin_boot_finish($wpc_fast404_error);
+    return;
 }
-if (!defined('ABSPATH')) {
-    exit;
-}
-
-require_once __DIR__ . '/../v2/v2-fast-404.php';
 
 if (!function_exists('wpc_fast404_guard_active')) {
     function wpc_fast404_guard_active()
@@ -57,6 +78,9 @@ if (!function_exists('wpc_fast404_front_controller')) {
 if (!function_exists('wpc_fast404_guard_rules')) {
     function wpc_fast404_guard_rules()
     {
+        if (!function_exists('wpc_rung_name_pattern') || !empty($GLOBALS['wpc_plugin_tree_incomplete'])) {
+            return [];
+        }
         $rules = [
             '<IfModule mod_rewrite.c>',
             'RewriteEngine On',
@@ -199,6 +223,9 @@ if (!function_exists('wpc_fast404_parts')) {
 if (!function_exists('wpc_fast404_root_rules')) {
     function wpc_fast404_root_rules($only = null)
     {
+        if (!function_exists('wpc_rung_name_pattern') || !empty($GLOBALS['wpc_plugin_tree_incomplete'])) {
+            return [];
+        }
         $parts = wpc_fast404_parts();
         $want = function ($name) use ($parts, $only) {
             return $parts[$name]['path'] !== '' && ($only === null || in_array($name, (array) $only, true));
@@ -486,4 +513,8 @@ if (!function_exists('wpc_fast404_guard_tick')) {
         }
     }
     add_action('wpc_natural_converge_hook', 'wpc_fast404_guard_tick');
+}
+
+if ($wpc_fast404_scope) {
+    wpc_plugin_boot_finish();
 }

@@ -4,7 +4,7 @@
  * File: templates/admin/scan-fonts.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 global $wps_ic, $wpdb;
 $gui = new wpc_gui_v4();

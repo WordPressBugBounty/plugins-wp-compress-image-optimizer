@@ -4,7 +4,7 @@
  * File: addons/doctor/compartments/cache.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 if (is_file(__DIR__ . '/../../cache/wpc-shim.php')) {
     include __DIR__ . '/../../cache/wpc-shim.php';
@@ -52,9 +52,14 @@ if (!class_exists('wps_ic_doctor_cache')) {
             } else {
                 foreach ($ctx->devices as $device) {
                     $prefix = self::DEVICE_PREFIX[$device];
-                    $family = wpc_copy_family_on_disk($ctx->cache_dir, $prefix);
+                    $family = wpc_copy_family_on_disk($ctx->cache_dir, $prefix, false);
+                    $names = wpc_copy_names($ctx->cache_dir, $prefix, $family);
+                    $shed = @is_file($names['shed']);
                     $files = [];
-                    foreach (wpc_copy_names($ctx->cache_dir, $prefix, $family) as $role => $path) {
+                    foreach ($names as $role => $path) {
+                        if ($shed && ($role === 'shed' || strpos($role, 'stale_') === 0)) {
+                            continue;
+                        }
                         $state = self::file_state($path, $now);
                         if ($state !== null) {
                             $files[$role] = $state;

@@ -4,7 +4,7 @@
  * File: traits/agency.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 trait wps_ic_agency_trait
 {

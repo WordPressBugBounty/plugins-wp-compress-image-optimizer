@@ -4,7 +4,7 @@
  * File: classes/gui-v4.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 class wpc_gui_v4 extends wps_ic
 {

@@ -4,7 +4,7 @@
  * File: classes/atf_observation.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 class wps_ic_atf_observation
 {
@@ -19,7 +19,7 @@ class wps_ic_atf_observation
     const SCOPE_ALL = 'atf+oversized';
 
     const ATF_COMPLETE_SELF_LIFT_SVC = '3.198.365';
-    const PAGE_ROWS = ['lcp_element', 'lcp', 'atf_images', 'oversized_images', 'cv_containers', 'img_boxes', 'atf_complete', 'plan', 'video_posters', 'carried_from', 'atf_interactive', 'atf_reveal', 'atf_conceal'];
+    const PAGE_ROWS = ['lcp_element', 'lcp', 'atf_images', 'oversized_images', 'wire_images', 'cv_containers', 'img_boxes', 'atf_complete', 'plan', 'video_posters', 'carried_from', 'atf_interactive', 'atf_reveal', 'atf_conceal'];
 
     const HERO_LQIP_IMAGE_MAX = 10240;
     const HERO_LQIP_INLINE_MAX = 12288;
@@ -83,6 +83,7 @@ class wps_ic_atf_observation
     private static $foreignLast = [];
 
     private static $rows = [];
+    private static $sizingRows = [];
     private static $widths = [];
     private static $imgBoxes = false;
     private static $multiUse = [];
@@ -141,6 +142,58 @@ class wps_ic_atf_observation
         }
         self::$rows[$cache_key] = $out;
         return self::$rows[$cache_key];
+    }
+
+    public static function sizingFor($device, $kind, $url, $matchesSelector)
+    {
+        if (!isset(self::$sizingRows[$device])) {
+            $document = self::document(true);
+            $dpr = self::measuredDpr($device, true);
+            $byImage = [];
+            foreach (['oversized_images', 'wire_images'] as $field) {
+                foreach ((array) ($document[$field][$device] ?? []) as $entry) {
+                    if (!is_array($entry) || !is_string($entry['stem'] ?? null)
+                        || !is_numeric($entry['need_px'] ?? null) || (float) $entry['need_px'] <= 0
+                        || (float) $entry['need_px'] > 32768) {
+                        continue;
+                    }
+                    $entry['nat_w'] = $entry['nat_w'] ?? $entry['natural_w'] ?? null;
+                    $entry['nat_h'] = $entry['nat_h'] ?? $entry['natural_h'] ?? null;
+                    if (!self::entry_is_laid_out($entry)) {
+                        continue;
+                    }
+                    $type = $entry['kind'] ?? 'img';
+                    $stem = self::joinStem($entry['stem']);
+                    if ($stem === '' || !in_array($type, ['img', 'bg'], true)) {
+                        continue;
+                    }
+                    $need = (int) ceil((float) $entry['need_px']);
+                    $css = is_numeric($entry['css_w'] ?? null) ? (float) $entry['css_w'] : 0;
+                    $css = $css > 0 && $css <= 32768 ? $css : 0;
+                    $ratio = $dpr > 0 ? $dpr : ($css > 0 ? $need / $css : 1);
+                    $entry = self::with_proven_selector($entry);
+                    $byImage[$type][$stem][] = [
+                        'need' => $need,
+                        'css' => max((int) ceil($css), (int) ceil($need / $ratio)),
+                        'sel' => $entry['sel'] ?? '',
+                        'multiple' => self::reports_multiple_uses($entry),
+                    ];
+                }
+            }
+            self::$sizingRows[$device] = $byImage;
+        }
+
+        $rows = self::$sizingRows[$device][$kind][self::joinStem($url)] ?? [];
+        $scoped = in_array(true, array_column($rows, 'multiple'), true);
+        $answer = ['need' => 0, 'css' => 0];
+        foreach ($rows as $row) {
+            if ($scoped && ($row['sel'] === '' || !$matchesSelector($row['sel']))) {
+                continue;
+            }
+            $answer['need'] = max($answer['need'], $row['need']);
+            $answer['css'] = max($answer['css'], $row['css']);
+        }
+        return $answer;
     }
 
     public static function stemJoinOn()
@@ -370,7 +423,7 @@ class wps_ic_atf_observation
         return $record;
     }
 
-    public static function lcpElement($device, $page = false, $exact = false, $firstScreen = false)
+    public static function lcpElement($device, $page = false, $exact = false, $firstScreen = false, $keepHeldUrls = false)
     {
         $document = self::document($page, $exact);
         if (!is_array($document)) {
@@ -427,7 +480,7 @@ class wps_ic_atf_observation
             $element['type'] = 'video';
         }
 
-        if (self::heroFold() && self::documentHolds($document, $device)) {
+        if (!$keepHeldUrls && self::heroFold() && self::documentHolds($document, $device)) {
             unset($element['url'], $element['net_url']);
         }
         if (isset($element['nat_w'], $element['nat_h']) && wps_ic_image_sizing::isPlaceholderSize($element['nat_w'], $element['nat_h'])) {
@@ -674,7 +727,7 @@ class wps_ic_atf_observation
         return self::imageLcpHint($device, $document, $element);
     }
 
-    public static function measuredLcp($device)
+    public static function measuredLcp($device, $allowVideo = false)
     {
         $document = self::document(true, true);
         if (!is_array($document) || !in_array($device, ['mobile', 'desktop'], true)) {
@@ -710,7 +763,8 @@ class wps_ic_atf_observation
         $element['type'] = strtolower(trim((string) ($element['type'] ?? (!empty($element['bg']) ? 'bg' : 'img'))));
         if (strtolower((string) ($element['tag'] ?? '')) === 'video'
             || self::names_video_file($element['url'] ?? '') || self::names_video_file($element['src'] ?? '')) {
-            return [];
+            if (!$allowVideo) { return []; }
+            $element['type'] = 'video';
         }
         return $element;
     }
@@ -795,9 +849,9 @@ class wps_ic_atf_observation
             ? $document['page']['url_key'] : '';
     }
 
-    public static function measuredDpr($device)
+    public static function measuredDpr($device, $page = false)
     {
-        $document = self::document();
+        $document = self::document($page);
         $key = $device . '_dpr';
         if (!is_array($document) || !isset($document['meta'][$key]) || !is_numeric($document['meta'][$key])) {
             return 0.0;
@@ -1061,6 +1115,14 @@ class wps_ic_atf_observation
             }
         }
         return $selectors;
+    }
+
+    public static function firstPaintImages($device)
+    {
+        $document = self::document(true);
+        $entries = $document['atf_images'] ?? [];
+        if (isset($entries['desktop']) || isset($entries['mobile'])) { $entries = $entries[$device] ?? []; }
+        return is_array($entries) ? $entries : [];
     }
 
     public static function heroFold()
@@ -2378,18 +2440,18 @@ class wps_ic_atf_observation
         return $facts;
     }
 
-    public static function videoFold($device)
+    public static function videoFold($device, $exact = false)
     {
         $device = $device === 'mobile' ? 'mobile' : 'desktop';
         if (!class_exists('wps_rewriteLogic') || !method_exists('wps_rewriteLogic', 'wpc_image_stem')) {
             return null;
         }
-        $facts = self::foldFacts($device);
+        $facts = self::foldFacts($device, false, $exact);
         if ($facts === null || !$facts['measured'] || $facts['reason'] !== ''
             || ($facts['carried_age'] !== null && $facts['carried_age'] > (class_exists('wps_ic_lazy_verdict') ? wps_ic_lazy_verdict::CARRIED_MAX_AGE : 604800))) {
             return null;
         }
-        $document = self::document(true);
+        $document = self::document(true, $exact);
         if (!is_array($document)) {
             return null;
         }
@@ -2428,9 +2490,9 @@ class wps_ic_atf_observation
         foreach ((array) $facts['listed'] as $named) {
             $listed[] = wps_rewriteLogic::wpc_image_stem($named);
         }
-        $element = self::lcpElement($device, true);
+        $element = self::lcpElement($device, true, $exact);
         $lcpVideo = isset($element['type']) && $element['type'] === 'video';
-        $cv = self::cvContainers($device);
+        $cv = self::cvContainers($device, $exact);
         return [
             'vh' => $vh,
             'posters' => $posters,
@@ -2473,9 +2535,9 @@ class wps_ic_atf_observation
         return array_diff_key($posters, $refused);
     }
 
-    public static function viewportHeight($device)
+    public static function viewportHeight($device, $exact = false)
     {
-        $document = self::document(true);
+        $document = self::document(true, $exact);
         $key = ($device === 'mobile' ? 'mobile' : 'desktop') . '_vh';
         $height = isset($document['meta'][$key]) && is_numeric($document['meta'][$key]) ? (float) $document['meta'][$key] : 0;
         return is_finite($height) && $height >= 200 && $height <= 20000 ? $height : 0;
@@ -3298,35 +3360,36 @@ class wps_ic_atf_observation
         return 0;
     }
 
-    public static function cvContainers($device)
+    public static function cvContainers($device, $exact = false)
     {
         $device = $device === 'mobile' ? 'mobile' : 'desktop';
-        if (isset(self::$cvContainers[$device])) {
-            return self::$cvContainers[$device];
+        $key = $device . ($exact ? '-exact' : '');
+        if (isset(self::$cvContainers[$key])) {
+            return self::$cvContainers[$key];
         }
         $out = ['state' => 'absent', 'entries' => []];
-        self::$cvContainers[$device] = $out;
-        $document = self::document(true);
+        self::$cvContainers[$key] = $out;
+        $document = self::document(true, $exact);
         if (!is_array($document) || !isset($document[self::CV_CONTAINERS_FIELD])) {
             return $out;
         }
         if (self::census_fallback($document)) {
             $out['state'] = 'unmeasured';
-            return self::$cvContainers[$device] = $out;
+            return self::$cvContainers[$key] = $out;
         }
         $field = $document[self::CV_CONTAINERS_FIELD];
         if (!is_array($field)) {
             $out['state'] = 'unparseable';
-            return self::$cvContainers[$device] = $out;
+            return self::$cvContainers[$key] = $out;
         }
         if (!array_key_exists($device, $field) || $field[$device] === null) {
             $out['state'] = 'unmeasured';
-            return self::$cvContainers[$device] = $out;
+            return self::$cvContainers[$key] = $out;
         }
         $list = $field[$device];
         if (!is_array($list) || $list !== array_values($list)) {
             $out['state'] = 'unparseable';
-            return self::$cvContainers[$device] = $out;
+            return self::$cvContainers[$key] = $out;
         }
         $entries = [];
         $seen = [];
@@ -3334,12 +3397,12 @@ class wps_ic_atf_observation
             $entry = self::cv_container_entry($raw);
             if ($entry === null || isset($seen[$entry['sel']])) {
                 $out['state'] = 'unparseable';
-                return self::$cvContainers[$device] = $out;
+                return self::$cvContainers[$key] = $out;
             }
             $seen[$entry['sel']] = true;
             $entries[] = $entry;
         }
-        return self::$cvContainers[$device] = ['state' => 'measured', 'entries' => $entries];
+        return self::$cvContainers[$key] = ['state' => 'measured', 'entries' => $entries];
     }
 
     private static function cv_container_entry($raw)
@@ -3803,6 +3866,7 @@ class wps_ic_atf_observation
         self::$planProof = null;
         if (class_exists('wps_ic_plan_envelope', false)) { wps_ic_plan_envelope::reset(); }
         self::$rows = [];
+        self::$sizingRows = [];
         self::$widths = [];
         self::$imgBoxes = false;
         self::$multiUse = [];

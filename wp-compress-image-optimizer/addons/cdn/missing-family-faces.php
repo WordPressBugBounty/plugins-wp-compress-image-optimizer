@@ -4,7 +4,7 @@
  * File: addons/cdn/missing-family-faces.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 trait WPC_Cdn_Missing_Family_Faces
 {

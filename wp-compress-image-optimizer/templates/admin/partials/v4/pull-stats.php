@@ -7,7 +7,7 @@
  * File: templates/admin/partials/v4/pull-stats.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
  echo WPS_IC_ASSETS; ?>/v4/images/refresh-page-option.svg" class="wpc-pull-stats-icon" style=""> Pull Now</a>
         </h3>

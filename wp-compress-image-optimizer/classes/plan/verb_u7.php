@@ -4,9 +4,9 @@
  * File: classes/plan/verb_u7.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
-require_once __DIR__ . '/mask.php';
+include_once __DIR__ . '/mask.php';
 
 class wps_ic_plan_verb_u7
 {

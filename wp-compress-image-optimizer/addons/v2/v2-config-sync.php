@@ -4,7 +4,7 @@
  * File: addons/v2/v2-config-sync.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 include __DIR__ . '/../cache/wpc-shim.php';
 
@@ -475,6 +475,22 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         }
     }
 
+    function wpc_v2_config_sync_post($url, $apikey, $body, $timeout, array $headers = [], $deadline = null)
+    {
+        $ts = time();
+        $sig = hash_hmac('sha256', $ts . '.' . hash('sha256', $body), $apikey);
+        return wpc_tls_request('wp_remote_post', $url, [
+            'timeout' => $timeout,
+            'sslverify' => true,
+            'headers' => [
+                'Content-Type' => 'application/json',
+                'X-WPC-Sig' => 't=' . $ts . ',v1=' . $sig,
+                'User-Agent' => 'WPCompress/' . (defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '7.05.1'),
+            ] + $headers,
+            'body' => $body,
+        ], $deadline);
+    }
+
     function wpc_v2_config_sync_zones_locked(array $zones, $zoneless, array $claim)
     {
 
@@ -517,7 +533,8 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
         if ($apikey === '' || $orch_url === '') {
             return ['ok' => false, 'http_code' => 0, 'reason' => 'plugin_misconfigured'];
         }
-        if (!wpc_site_address_confirmed(($claim['stage'] ?? '') === 'self-poll' ? 'config-sync-self-poll' : ($zoneless ? 'config-sync-zoneless' : 'config-sync'))) {
+        $deadline = $claim['deadline'] ?? null;
+        if (!wpc_site_address_confirmed(($claim['stage'] ?? '') === 'self-poll' ? 'config-sync-self-poll' : ($zoneless ? 'config-sync-zoneless' : 'config-sync'), $deadline)) {
             return ['ok' => false, 'http_code' => 0, 'reason' => 'site_address_refused'];
         }
 
@@ -570,6 +587,7 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             'apikey' => $apikey,
             'zones'  => $clean,
         ];
+        $policy_echo = [];
         if (empty($clean)) {
             $body_payload['cb_secret'] = function_exists('wpc_v2_callback_secret') ? wpc_v2_callback_secret() : '';
         }
@@ -579,7 +597,8 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             $body_payload['plan_version'] = class_exists('wps_ic_plan') ? wps_ic_plan::version() : '';
             $body_payload['crit_state'] = function_exists('wpc_crit_state') ? wpc_crit_state() : '';
             if (function_exists('wpc_policy_echo_fields')) {
-                $body_payload = array_merge($body_payload, wpc_policy_echo_fields());
+                $policy_echo = wpc_policy_echo_fields();
+                $body_payload = array_merge($body_payload, $policy_echo);
             }
         }
         $body_payload['php_version'] = PHP_VERSION;
@@ -619,15 +638,17 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
                 ];
             }
         }
+        $rendered_widths = function_exists('wpc_v2_sizing_beacon_payload') ? wpc_v2_sizing_beacon_payload() : [];
+        if ($rendered_widths !== []) {
+            $body_payload['rendered_widths'] = $rendered_widths;
+        }
         $body_raw = wp_json_encode($body_payload);
         if ($body_raw === false) {
             return ['ok' => false, 'http_code' => 0, 'reason' => 'json_encode_failed'];
         }
-        $ts  = time();
-        $sig = hash_hmac('sha256', $ts . '.' . hash('sha256', $body_raw), $apikey);
 
         $sync_start_t = microtime(true);
-        if (function_exists('wpc_mc_up') && !wpc_mc_up()) {
+        if (empty($claim['bypass_mc']) && function_exists('wpc_mc_up') && !wpc_mc_up()) {
             return wpc_v2_log_config_sync_result(['ok' => false, 'http_code' => 0, 'reason' => 'mc_breaker_open'], $sync_start_t);
         }
         if (!wpc_policy_config_owns($claim)) {
@@ -641,17 +662,13 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             && ($poll_validator['identity'] ?? '') === $poll_identity ? (string) ($poll_validator['etag'] ?? '') : '';
         $poll_headers = $poll_etag === '' ? [] : ['If-None-Match' => $poll_etag];
         $url = rtrim($orch_url, '/') . '/v2/config?sync=1';
-        $resp = wpc_tls_request('wp_remote_post', $url, [
-
-            'timeout'   => (defined('DOING_CRON') && DOING_CRON) ? 30 : 8,
-            'sslverify' => true,
-            'headers'   => [
-                'Content-Type' => 'application/json',
-                'X-WPC-Sig'    => 't=' . $ts . ',v1=' . $sig,
-                'User-Agent'   => 'WPCompress/' . (defined('WPC_PLUGIN_VERSION') ? WPC_PLUGIN_VERSION : '7.05.1'),
-            ] + $poll_headers,
-            'body' => $body_raw,
-        ]);
+        $timeout = $deadline === null ? ((defined('DOING_CRON') && DOING_CRON) ? 30 : 8)
+            : min(4.0, $deadline - wpc_policy_clock());
+        if ($timeout <= 0) {
+            return ['ok' => false, 'http_code' => 0, 'reason' => 'deadline'];
+        }
+        $resp = wpc_v2_config_sync_post($url, $apikey, $body_raw, $timeout, $poll_headers,
+            $deadline === null ? null : min($deadline, wpc_policy_clock() + $timeout));
         if (!wpc_policy_config_owns($claim)) {
             return ['ok' => false, 'http_code' => 0, 'reason' => 'claim_lost'];
         }
@@ -916,9 +933,7 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
             }
         }
 
-        if (function_exists('wpc_policy_ingest')) {
-            wpc_policy_ingest($rbody);
-        }
+        $policy_ingested = function_exists('wpc_policy_ingest') && wpc_policy_ingest($rbody);
         if (function_exists('wpc_v2_landed_ingest')) {
             wpc_v2_landed_ingest($rbody);
         }
@@ -988,7 +1003,33 @@ if (!function_exists('wpc_v2_config_sync_zones')) {
                 delete_transient('wpc_wake_poll_etag');
             }
         }
-        return wpc_v2_log_config_sync_result(['ok' => true, 'http_code' => $code], $sync_start_t);
+        $result = wpc_v2_log_config_sync_result(['ok' => true, 'http_code' => $code], $sync_start_t);
+        if ($policy_ingested && $policy_echo !== []
+            && ($policy_echo['policy_version'] !== (int) wpc_policy_version()
+                || (array) $policy_echo['cohorts_seen'] != (array) wpc_policy_get('cohorts', []))) {
+            $config = array_diff_key($body_payload, $policy_echo);
+            $confirm = static function () use ($config, $claim, $deadline, $url, $apikey) {
+                $body = wp_json_encode(array_merge($config, wpc_policy_echo_fields(), ['policy_echo_followup' => 1]));
+                $timeout = $deadline === null ? 4.0 : min(4.0, $deadline - wpc_policy_clock());
+                if ($body === false || $timeout <= 0 || !wpc_policy_config_owns($claim)) {
+                    wpc_v2_config_sync_resend_owed();
+                    return;
+                }
+                $response = wpc_v2_config_sync_post($url, $apikey, $body, $timeout, [],
+                    $deadline === null ? null : min($deadline, wpc_policy_clock() + $timeout));
+                $status = is_wp_error($response) ? 0 : (int) wp_remote_retrieve_response_code($response);
+                $reply = $status >= 200 && $status < 300 ? json_decode(wp_remote_retrieve_body($response), true) : null;
+                if ($status < 200 || $status >= 300 || $status === 202 || !empty($reply['failed'])) {
+                    wpc_v2_config_sync_resend_owed();
+                }
+            };
+            if (isset($claim['stage'])) {
+                $result['confirm_policy'] = $confirm;
+            } else {
+                $confirm();
+            }
+        }
+        return $result;
     }
 }
 

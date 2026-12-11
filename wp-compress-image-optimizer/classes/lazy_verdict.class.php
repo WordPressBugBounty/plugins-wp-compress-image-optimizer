@@ -4,7 +4,7 @@
  * File: classes/lazy_verdict.class.php
  *
  * @package wp-compress-image-optimizer
- * @version 7.31.27
+ * @version 7.31.28
  */
 final class wps_ic_lazy_verdict
 {
@@ -2275,7 +2275,7 @@ final class wps_ic_lazy_verdict
         return false;
     }
 
-    private static function sliderContainer($name, array $attrs, $inTablist)
+    public static function sliderContainer($name, array $attrs, $inTablist)
     {
         foreach (['data-slider_options', 'data-flickity', 'data-slick', 'data-splide', 'data-bs-ride', 'data-ride', 'data-glide-el', 'data-swiper', 'data-carousel', 'data-slider'] as $attribute) {
             if (array_key_exists($attribute, $attrs)) { return true; }
